@@ -67,6 +67,7 @@ type VaultScope = {
 };
 
 type VaultAccessServiceShape = {
+  readonly membership: (userId: Uuid, vaultId: Uuid) => Effect.Effect<VaultScope | null, Forbidden>;
   readonly requireMember: (
     userId: Uuid,
     vaultId: Uuid,
@@ -320,19 +321,13 @@ export const VaultAccessServiceLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* Database;
 
-    const requireMember = (
-      userId: Uuid,
-      vaultId: Uuid,
-      detail = "Only vault members can perform this action",
-    ) =>
+    const membership = (userId: Uuid, vaultId: Uuid) =>
       Effect.gen(function* () {
         const keyVaults = yield* keyVaultIds;
         if (keyVaults !== null && !keyVaults.includes(vaultId))
           return yield* new Forbidden({ detail: "This API key can't reach this vault." });
         const [row] = yield* db.query((d) => vaultMember(d, userId, vaultId));
-        if (row === undefined) {
-          return yield* new Forbidden({ detail });
-        }
+        if (row === undefined) return null;
         if (row.deletedAt !== null) return yield* vaultBeingDeleted();
         return {
           vaultId,
@@ -341,7 +336,19 @@ export const VaultAccessServiceLive = Layer.effect(
         };
       });
 
+    const requireMember = (
+      userId: Uuid,
+      vaultId: Uuid,
+      detail = "Only vault members can perform this action",
+    ) =>
+      Effect.gen(function* () {
+        const scope = yield* membership(userId, vaultId);
+        if (scope === null) return yield* new Forbidden({ detail });
+        return scope;
+      });
+
     return {
+      membership,
       requireMember,
       requireOwner: (userId, vaultId) =>
         Effect.gen(function* () {

@@ -39,6 +39,7 @@ const overview = (query: string, origin: SessionOrigin | null) => ({
   created_at: new Date("2026-01-01"),
   updated_at: new Date("2026-01-01"),
   user_id: uuid(2),
+  vault_available: true,
   origin,
   origin_title: null,
 });

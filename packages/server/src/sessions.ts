@@ -195,7 +195,30 @@ const makeSessions = Effect.gen(function* () {
       Effect.mapError(unavailable),
     );
 
-  const confirmAccess = (userId: Uuid, vaultId: Uuid, ids: readonly SessionId[]) =>
+  const readableSession = (userId: Uuid, vaultId: Uuid, sessionId: SessionId) =>
+    Effect.gen(function* () {
+      const scope = yield* access.membership(userId, vaultId);
+      const rows = yield* db.query((d) =>
+        d
+          .select()
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.vaultId, vaultId),
+              eq(sessions.id, sessionId),
+              eq(sessions.userId, userId),
+            ),
+          )
+          .limit(1),
+      );
+      const row = rows[0];
+      if (row !== undefined) return { row, member: scope !== null };
+      if (scope === null)
+        return yield* new Forbidden({ detail: "Only vault members can perform this action" });
+      return yield* new NotFound({ detail: "Session not found" });
+    });
+
+  const confirmAccess = (userId: Uuid, vaultId: Uuid, ids: readonly SessionId[], member = true) =>
     Effect.gen(function* () {
       if (ids.length > 0) {
         const owned = yield* db.query((d) =>
@@ -213,7 +236,8 @@ const makeSessions = Effect.gen(function* () {
         if (owned.length !== new Set(ids).size)
           return yield* new NotFound({ detail: "Session not found" });
       }
-      yield* access.requireMember(userId, vaultId);
+      if (member) yield* access.requireMember(userId, vaultId);
+      else yield* access.membership(userId, vaultId);
     });
 
   const confirmReceipt = (row: SessionRow, history: ConversationHistory) =>
@@ -318,7 +342,7 @@ const makeSessions = Effect.gen(function* () {
       } satisfies SessionContent;
     });
 
-  const originTitles = (userId: Uuid, vaultId: Uuid, rows: readonly SessionRow[]) =>
+  const originTitles = (userId: Uuid, vaultId: Uuid, rows: readonly SessionRow[], member = true) =>
     Effect.gen(function* () {
       const parents = new Set<SessionId>();
       const personal = new Set<string>();
@@ -359,7 +383,9 @@ const makeSessions = Effect.gen(function* () {
                     ),
                   ),
               ),
-          sourceDocuments.titlesByPath(vaultId, [...vault]),
+          member
+            ? sourceDocuments.titlesByPath(vaultId, [...vault])
+            : Effect.succeed(new Map<string, string | null>()),
         ],
         { concurrency: 3 },
       );
@@ -373,6 +399,7 @@ const makeSessions = Effect.gen(function* () {
           created_at: row.createdAt,
           updated_at: row.updatedAt,
           user_id: row.userId,
+          vault_available: member,
           origin,
           origin_title:
             origin === null
@@ -553,50 +580,63 @@ const makeSessions = Effect.gen(function* () {
     listAccountSessions: (userId, params) =>
       Effect.gen(function* () {
         const keyVaults = yield* keyVaultIds;
-        const membership = and(
-          eq(vaultMemberships.vaultId, sessions.vaultId),
-          eq(vaultMemberships.userId, sessions.userId),
-        );
-        const readable = and(
+        const owned = and(
           eq(sessions.userId, userId),
-          isNull(vaults.deletedAt),
           keyVaults === null ? undefined : inArray(sessions.vaultId, [...keyVaults]),
         );
         const counts = yield* db.query((d) =>
           d
             .select({ total: sql<number>`count(*)::int` })
             .from(sessions)
-            .innerJoin(vaultMemberships, membership)
-            .innerJoin(vaults, eq(vaults.id, sessions.vaultId))
-            .where(readable),
+            .where(owned),
         );
         const rows = yield* db.query((d) =>
           d
-            .select({ session: sessions, vaultName: vaults.name })
+            .select({
+              session: sessions,
+              vaultName: vaults.name,
+              membershipId: vaultMemberships.id,
+            })
             .from(sessions)
-            .innerJoin(vaultMemberships, membership)
-            .innerJoin(vaults, eq(vaults.id, sessions.vaultId))
-            .where(readable)
+            .leftJoin(vaults, and(eq(vaults.id, sessions.vaultId), isNull(vaults.deletedAt)))
+            .leftJoin(
+              vaultMemberships,
+              and(
+                eq(vaultMemberships.vaultId, vaults.id),
+                eq(vaultMemberships.userId, sessions.userId),
+              ),
+            )
+            .where(owned)
             .orderBy(desc(sessions.updatedAt), desc(sessions.id))
             .limit(params.limit)
             .offset(params.offset),
         );
         const overviews = new Map<Uuid, (row: SessionRow) => SessionOverview>();
-        for (const vaultId of new Set(rows.map((row) => row.session.vaultId)))
+        for (const found of rows) {
+          const vaultId = found.session.vaultId;
+          if (overviews.has(vaultId)) continue;
           overviews.set(
             vaultId,
             yield* originTitles(
               userId,
               vaultId,
               rows.flatMap((row) => (row.session.vaultId === vaultId ? [row.session] : [])),
+              found.membershipId !== null,
             ),
           );
+        }
         return pageEnvelope(
-          rows.flatMap(({ session, vaultName }) => {
+          rows.flatMap(({ session, vaultName, membershipId }) => {
             const overview = overviews.get(session.vaultId);
             return overview === undefined
               ? []
-              : [{ ...overview(session), vault_id: session.vaultId, vault_name: vaultName }];
+              : [
+                  {
+                    ...overview(session),
+                    vault_id: session.vaultId,
+                    vault_name: membershipId === null ? null : vaultName,
+                  },
+                ];
           }),
           params,
           oneTotal(counts),
@@ -631,8 +671,7 @@ const makeSessions = Effect.gen(function* () {
       }),
     readSession: (userId, vaultId, sessionId) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
-        const row = yield* requireSessionOwner(userId, vaultId, sessionId);
+        const { row, member } = yield* readableSession(userId, vaultId, sessionId);
         const content = yield* readContent(row);
         const children = yield* db.query((d) =>
           d
@@ -648,13 +687,18 @@ const makeSessions = Effect.gen(function* () {
             )
             .orderBy(asc(sessions.createdAt)),
         );
-        const overview = yield* originTitles(userId, vaultId, [row, ...children]);
+        const overview = yield* originTitles(userId, vaultId, [row, ...children], member);
         const threads = yield* Effect.forEach(
           children,
           (child) => sessionDetail(child, overview(child)),
           { concurrency: 4 },
         );
-        yield* confirmAccess(userId, vaultId, [sessionId, ...children.map((child) => child.id)]);
+        yield* confirmAccess(
+          userId,
+          vaultId,
+          [sessionId, ...children.map((child) => child.id)],
+          member,
+        );
         return {
           availability: "available" as const,
           session: overview(row),

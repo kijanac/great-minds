@@ -2189,12 +2189,75 @@ describe("read-only HTTP integration", () => {
       }),
     );
     const afterLoss = await conversations(aliceToken);
-    expect(afterLoss.page?.pagination.total).toBe(6);
-    expect(itemRecords(afterLoss.page!).map((session) => session.id)).not.toContain(inBeta);
-    expect(afterLoss.text).not.toContain("Beta");
+    expect(afterLoss.page?.pagination.total).toBe(7);
+    expect(afterLoss.text).not.toContain("Beta Vault");
+    expect(afterLoss.text).not.toContain("Beta Source");
+    expect(itemRecords(afterLoss.page!).find((session) => session.id === inBeta)).toMatchObject({
+      vault_id: id.vaultBeta,
+      vault_name: null,
+      vault_available: false,
+      origin: { kind: "document", doc_path: "raw/books/beta.md" },
+      origin_title: null,
+    });
+    expect(itemRecords(afterLoss.page!).find((session) => session.id === anchored)).toMatchObject({
+      vault_name: "Alpha Vault",
+      vault_available: true,
+    });
+    const kept = await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, aliceToken);
+    expect(kept.status).toBe(200);
+    expect(asRecord(asRecord(kept.body).session)).toMatchObject({
+      vault_available: false,
+      origin_title: null,
+    });
     expect(
-      (await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, aliceToken)).status,
+      asArray(asRecord(kept.body).exchanges)
+        .map(asRecord)
+        .map((exchange) => exchange.answer),
+    ).toEqual(["An answer drawn from Beta."]);
+    const exported = await rawApi(
+      "POST",
+      `/vaults/${id.vaultBeta}/sessions/${inBeta}/export`,
+      aliceToken,
+      { format: "markdown" },
+    );
+    expect(exported.status).toBe(200);
+    expect(await exported.text()).toContain("An answer drawn from Beta.");
+    expect(
+      (
+        await api("POST", `/vaults/${id.vaultBeta}/replies`, aliceToken, {
+          question: "A follow-up after losing access",
+          reply_id: "00000000-0000-4000-8000-000000000321",
+          exchange_id: "00000000-0000-4000-8000-000000000322",
+          session: { kind: "existing", id: inBeta },
+        })
+      ).status,
     ).toBe(403);
+    expect(
+      (
+        await api(
+          "GET",
+          `/vaults/${id.vaultBeta}/sessions/by-origin?doc_path=raw%2Fbooks%2Fbeta.md`,
+          aliceToken,
+        )
+      ).status,
+    ).toBe(403);
+    expect((await api("GET", `/vaults/${id.vaultBeta}/sessions`, aliceToken)).status).toBe(403);
+    expect(
+      (await api("POST", "/shares", aliceToken, { subject_kind: "session", subject_id: inBeta }))
+        .status,
+    ).toBe(404);
+    expect((await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, bobToken)).status).toBe(
+      404,
+    );
+    expect(
+      (await api("GET", `/vaults/${id.vaultBeta}/sessions/${id.sessionBob}`, aliceToken)).status,
+    ).toBe(403);
+    const scopedAfterLoss = await api(
+      "GET",
+      `/vaults/${id.vaultBeta}/sessions/${inBeta}`,
+      String(asRecord(created.body).raw_key),
+    );
+    expect(scopedAfterLoss.status).toBe(403);
     expect(
       (await api("GET", `/vaults/${id.vaultBeta}/doc?path=raw%2Fbooks%2Fbeta.md`, aliceToken))
         .status,

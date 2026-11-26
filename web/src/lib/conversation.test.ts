@@ -62,6 +62,7 @@ const saved = (
     created_at: now,
     updated_at: now,
     user_id: exchangeId,
+    vault_available: true,
     origin,
     origin_title: null,
   },

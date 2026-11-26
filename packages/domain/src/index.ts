@@ -1068,6 +1068,7 @@ export const SessionOverview = Schema.Struct({
   created_at: IsoDateTime,
   updated_at: IsoDateTime,
   user_id: Uuid,
+  vault_available: Schema.Boolean,
   origin: Schema.NullOr(SessionOrigin),
   // Resolved at read time from the origin document's current title; never
   // stored on the session row (titles change). Null when unresolvable.
@@ -1079,7 +1080,11 @@ export const SessionPage = pageOf(SessionOverview);
 export type SessionPage = typeof SessionPage.Type;
 
 export const AccountConversationPage = pageOf(
-  Schema.Struct({ ...SessionOverview.fields, vault_id: Uuid, vault_name: Schema.String }),
+  Schema.Struct({
+    ...SessionOverview.fields,
+    vault_id: Uuid,
+    vault_name: Schema.NullOr(Schema.String),
+  }),
 );
 export type AccountConversationPage = typeof AccountConversationPage.Type;
 
