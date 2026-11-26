@@ -274,12 +274,12 @@ export const makeReplyAdmission = (
           .select()
           .from(sessions)
           .where(
-            and(
-              eq(sessions.vaultId, vaultId),
-              destination.kind === "existing"
-                ? eq(sessions.id, destination.id)
-                : eq(sessions.idempotencyKey, destination.idempotency_key),
-            ),
+            destination.kind === "existing"
+              ? and(eq(sessions.vaultId, vaultId), eq(sessions.id, destination.id))
+              : and(
+                  eq(sessions.userId, userId),
+                  eq(sessions.idempotencyKey, destination.idempotency_key),
+                ),
           )
           .limit(1),
       );
@@ -292,6 +292,10 @@ export const makeReplyAdmission = (
       } else {
         if (existingSession.userId !== userId)
           return yield* new NotFound({ detail: "Session not found" });
+        if (existingSession.vaultId !== vaultId)
+          return yield* new Conflict({
+            detail: "This conversation was already started in another vault",
+          });
         const [live] = yield* db.query((client) =>
           client
             .select()

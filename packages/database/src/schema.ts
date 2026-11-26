@@ -478,7 +478,7 @@ export const searchIndex = pgTable(
 export const sessions = pgTable(
   "sessions",
   {
-    id: sessionIdColumn("id").notNull(),
+    id: sessionIdColumn("id").primaryKey(),
     vaultId: uuidColumn("vault_id").notNull(),
     userId: uuidColumn("user_id").notNull(),
     query: text("query").notNull(),
@@ -492,8 +492,7 @@ export const sessions = pgTable(
   (table) => [
     references(table.vaultId, vaults.id, "sessions_vault_id_fkey", "cascade"),
     references(table.userId, users.id, "sessions_user_id_fkey", "cascade"),
-    primaryKey({ columns: [table.id, table.vaultId] }),
-    unique("uq_sessions_vault_idempotency").on(table.vaultId, table.idempotencyKey),
+    unique("uq_sessions_user_idempotency").on(table.userId, table.idempotencyKey),
     index("ix_sessions_updated_at").on(table.updatedAt),
     index("ix_sessions_user_id").on(table.userId),
     index("ix_sessions_vault_id").on(table.vaultId),
@@ -537,11 +536,7 @@ export const replies = pgTable(
   (table) => [
     references(table.vaultId, vaults.id, "replies_vault_id_fkey", "cascade"),
     references(table.userId, users.id, "replies_user_id_fkey", "cascade"),
-    foreignKey({
-      columns: [table.sessionId, table.vaultId],
-      foreignColumns: [sessions.id, sessions.vaultId],
-      name: "replies_session_id_vault_id_fkey",
-    }).onDelete("cascade"),
+    references(table.sessionId, sessions.id, "replies_session_id_fkey", "cascade"),
     index("ix_replies_vault_id").on(table.vaultId),
     index("ix_replies_user_id").on(table.userId),
     index("ix_replies_session_id").on(table.sessionId),
@@ -555,7 +550,7 @@ export const replies = pgTable(
       .on(table.createdAt)
       .where(sql`${table.status} = 'admitting'`),
     uniqueIndex("uq_replies_live_session")
-      .on(table.vaultId, table.sessionId)
+      .on(table.sessionId)
       .where(sql`${table.status} IN ('admitting', 'running', 'settling')`),
     check(
       "replies_status_check",

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { type Database, replies } from "@great-minds/database";
+import { type Database, replies, vaultMemberships, vaults } from "@great-minds/database";
 import { type CreateReplyRequest, type SessionId, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Result, Schema } from "effect";
@@ -298,6 +298,42 @@ describe("durable admission", () => {
           "Conflict",
         ]);
         expect(yield* f.allReplies()).toHaveLength(2);
+      }),
+    ));
+
+  it("keeps one conversation per account for a repeated new-conversation request, whichever vault it names", () =>
+    withAdmission((f) =>
+      Effect.gen(function* () {
+        const otherVault = nextId();
+        yield* f.db.transaction((tx) =>
+          Effect.gen(function* () {
+            yield* tx
+              .insert(vaults)
+              .values({ id: otherVault, ownerId: f.userId, name: "Second vault" });
+            yield* tx
+              .insert(vaultMemberships)
+              .values({ id: nextId(), vaultId: otherVault, userId: f.userId, role: "EDITOR" });
+          }),
+        );
+        const first = command();
+        const accepted = yield* f.admission.accept(f.userId, f.vaultId, first);
+        yield* f.finalize(first.reply_id);
+        yield* expectFailure(
+          f.admission.accept(f.userId, otherVault, { ...first, reply_id: nextId() }),
+          "Conflict",
+        );
+        yield* expectFailure(f.admission.accept(f.userId, otherVault, first), "Conflict");
+        const elsewhere = command();
+        const second = yield* f.admission.accept(f.userId, otherVault, elsewhere);
+        expect(second.session_id).not.toBe(accepted.session_id);
+        yield* expectFailure(
+          f.admission.accept(f.userId, f.vaultId, followUp(second.session_id)),
+          "NotFound",
+        );
+        expect((yield* f.allSessions()).map((session) => session.id)).toEqual([
+          accepted.session_id,
+        ]);
+        expect(yield* f.allReplies()).toHaveLength(1);
       }),
     ));
 
