@@ -2051,7 +2051,7 @@ Query parameters: `limit`, `offset` (see [Pagination](#pagination)).
 
 Response: `200` with a standard page envelope. Each item is a `SessionOverview` plus `vault_id` (`Uuid`) and `vault_name` (string or `null`): the vault the conversation searched.
 
-A conversation stays listed after the caller loses membership of its vault. It then has `vault_name: null`, and `origin_title: null` for an origin inside that vault. A key limited to some vaults lists only those vaults' conversations. Listing grants no access to vault content.
+A conversation stays listed after the caller loses membership of its vault, with the vault's current name and the origin document's current title. A key limited to some vaults lists only those vaults' conversations. Listing grants no access to vault documents, search or follow-ups.
 
 Errors: `422 Validation`.
 
@@ -2115,7 +2115,7 @@ Auth: required.
 
 Reads an owned session's native history projection. It returns the session's overview and the selected attempt for each exchange, plus owned direct answer-origin threads. Retained provider messages and generation internals are not exposed.
 
-The owner can read a conversation after losing membership of its vault: the saved exchanges are returned as written and titles from that vault are withheld. Asking a follow-up, exporting through a share link, and reading the vault's documents still require current membership. A key limited to other vaults is refused with `403`.
+The owner can read a conversation after losing membership of its vault: the saved exchanges are returned as written. Asking a follow-up, exporting through a share link, and reading the vault's documents still require current membership. A key limited to other vaults is refused with `403`.
 
 Path parameters: `vault_id` (`Uuid`), `session_id` (`SessionId`).
 

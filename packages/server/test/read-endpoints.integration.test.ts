@@ -2190,20 +2190,18 @@ describe("read-only HTTP integration", () => {
     );
     const afterLoss = await conversations(aliceToken);
     expect(afterLoss.page?.pagination.total).toBe(7);
-    expect(afterLoss.text).not.toContain("Beta Vault");
-    expect(afterLoss.text).not.toContain("Beta Source");
     expect(itemRecords(afterLoss.page!).find((session) => session.id === inBeta)).toMatchObject({
       vault_id: id.vaultBeta,
-      vault_name: null,
+      vault_name: "Beta Vault",
       origin: { kind: "document", doc_path: "raw/books/beta.md" },
-      origin_title: null,
+      origin_title: "Beta Source",
     });
     expect(itemRecords(afterLoss.page!).find((session) => session.id === anchored)).toMatchObject({
       vault_name: "Alpha Vault",
     });
     const kept = await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, aliceToken);
     expect(kept.status).toBe(200);
-    expect(asRecord(asRecord(kept.body).session)).toMatchObject({ origin_title: null });
+    expect(asRecord(asRecord(kept.body).session)).toMatchObject({ origin_title: "Beta Source" });
     expect(
       asArray(asRecord(kept.body).exchanges)
         .map(asRecord)

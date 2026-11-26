@@ -1,11 +1,4 @@
-import {
-  Database,
-  replies,
-  sessions,
-  userDocuments,
-  vaultMemberships,
-  vaults,
-} from "@great-minds/database";
+import { Database, replies, sessions, userDocuments, vaults } from "@great-minds/database";
 import {
   BadRequest,
   citationsOf,
@@ -28,7 +21,7 @@ import {
   type SessionResponse,
   type Uuid,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
@@ -342,7 +335,7 @@ const makeSessions = Effect.gen(function* () {
       } satisfies SessionContent;
     });
 
-  const originTitles = (userId: Uuid, vaultId: Uuid, rows: readonly SessionRow[], member = true) =>
+  const originTitles = (userId: Uuid, vaultId: Uuid, rows: readonly SessionRow[]) =>
     Effect.gen(function* () {
       const parents = new Set<SessionId>();
       const personal = new Set<string>();
@@ -383,9 +376,7 @@ const makeSessions = Effect.gen(function* () {
                     ),
                   ),
               ),
-          member
-            ? sourceDocuments.titlesByPath(vaultId, [...vault])
-            : Effect.succeed(new Map<string, string | null>()),
+          sourceDocuments.titlesByPath(vaultId, [...vault]),
         ],
         { concurrency: 3 },
       );
@@ -591,51 +582,30 @@ const makeSessions = Effect.gen(function* () {
         );
         const rows = yield* db.query((d) =>
           d
-            .select({
-              session: sessions,
-              vaultName: vaults.name,
-              membershipId: vaultMemberships.id,
-            })
+            .select({ session: sessions, vaultName: vaults.name })
             .from(sessions)
-            .leftJoin(vaults, and(eq(vaults.id, sessions.vaultId), isNull(vaults.deletedAt)))
-            .leftJoin(
-              vaultMemberships,
-              and(
-                eq(vaultMemberships.vaultId, vaults.id),
-                eq(vaultMemberships.userId, sessions.userId),
-              ),
-            )
+            .leftJoin(vaults, eq(vaults.id, sessions.vaultId))
             .where(owned)
             .orderBy(desc(sessions.updatedAt), desc(sessions.id))
             .limit(params.limit)
             .offset(params.offset),
         );
         const overviews = new Map<Uuid, (row: SessionRow) => SessionOverview>();
-        for (const found of rows) {
-          const vaultId = found.session.vaultId;
-          if (overviews.has(vaultId)) continue;
+        for (const vaultId of new Set(rows.map((row) => row.session.vaultId)))
           overviews.set(
             vaultId,
             yield* originTitles(
               userId,
               vaultId,
               rows.flatMap((row) => (row.session.vaultId === vaultId ? [row.session] : [])),
-              found.membershipId !== null,
             ),
           );
-        }
         return pageEnvelope(
-          rows.flatMap(({ session, vaultName, membershipId }) => {
+          rows.flatMap(({ session, vaultName }) => {
             const overview = overviews.get(session.vaultId);
             return overview === undefined
               ? []
-              : [
-                  {
-                    ...overview(session),
-                    vault_id: session.vaultId,
-                    vault_name: membershipId === null ? null : vaultName,
-                  },
-                ];
+              : [{ ...overview(session), vault_id: session.vaultId, vault_name: vaultName }];
           }),
           params,
           oneTotal(counts),
@@ -686,7 +656,7 @@ const makeSessions = Effect.gen(function* () {
             )
             .orderBy(asc(sessions.createdAt)),
         );
-        const overview = yield* originTitles(userId, vaultId, [row, ...children], member);
+        const overview = yield* originTitles(userId, vaultId, [row, ...children]);
         const threads = yield* Effect.forEach(
           children,
           (child) => sessionDetail(child, overview(child)),
