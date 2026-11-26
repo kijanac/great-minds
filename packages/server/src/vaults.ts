@@ -4,6 +4,7 @@ import {
   Database,
   type DrizzleClient,
   pipelineRuns,
+  replies,
   sessions,
   shares,
   type TransactionClient,
@@ -441,6 +442,12 @@ export const VaultsServiceLive = Layer.effect(
         })
         .where(and(inVaults, isActiveRun));
 
+    const stopLiveReplies = (tx: TransactionClient, inVaults: SQL) =>
+      tx
+        .update(replies)
+        .set({ stopRequested: true, updatedAt: sql`now()` })
+        .where(and(inVaults, inArray(replies.status, ["admitting", "running"])));
+
     const finishVaultDeletion = (vaultId: Uuid) =>
       Effect.gen(function* () {
         yield* storage.clear(vaultOwner(vaultId));
@@ -581,6 +588,10 @@ export const VaultsServiceLive = Layer.effect(
               yield* cancelActiveRuns(
                 tx,
                 sql`${pipelineRuns.vaultId} in (select ${vaults.id} from ${vaults} where ${vaults.ownerId} = ${userId})`,
+              );
+              yield* stopLiveReplies(
+                tx,
+                sql`${replies.vaultId} in (select ${vaults.id} from ${vaults} where ${vaults.ownerId} = ${userId})`,
               );
             }),
           );
@@ -912,6 +923,7 @@ export const VaultsServiceLive = Layer.effect(
                 .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
                 .where(eq(vaults.id, vaultId));
               yield* cancelActiveRuns(tx, eq(pipelineRuns.vaultId, vaultId));
+              yield* stopLiveReplies(tx, eq(replies.vaultId, vaultId));
             }),
           );
           yield* finishVaultDeletion(vaultId).pipe(
