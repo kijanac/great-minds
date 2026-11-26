@@ -4,9 +4,9 @@
 
 | Fact | Authority |
 | --- | --- |
-| Accepted questions, attempts, saved answers, sources, follow-up context, origin/cutoff | Versioned JSONL in `vaults/<vault_id>/sessions/<session_id>.jsonl` |
+| Accepted questions, attempts, saved answers, sources, follow-up context, origin/cutoff | Versioned JSONL in `users/<user_id>/conversations/<session_id>.jsonl` |
 | Access, operation status/progress, acknowledged history receipt | PostgreSQL |
-| Unfinished generation | Effect workflow journal and `vaults/<vault_id>/operations/replies/<reply_id>.json` |
+| Unfinished generation | Effect workflow journal and `users/<user_id>/operations/replies/<reply_id>.json` |
 | Markdown and PDF | Derived publications, never a second transcript authority |
 
 The runtime accepts only native version-1 history. Parsing requires valid UTF-8, complete newline-terminated records, valid identities and ancestry, and consecutive sequence numbers. Corrupt files are rejected rather than salvaged as apparently complete conversations. A session's sequence/SHA-256 receipt verifies the acknowledged byte prefix; missing or shortened acknowledged history is an error, not permission to recreate it.

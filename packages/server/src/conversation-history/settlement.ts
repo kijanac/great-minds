@@ -174,7 +174,7 @@ export const makeReplySettlement = (
       const initial = yield* readReplyOperation(db, replyId);
       if (initial === undefined || initial.reply.status !== "running") return;
       const file = yield* histories.read(
-        { vault_id: initial.reply.vaultId, session_id: initial.reply.sessionId },
+        { user_id: initial.reply.userId, session_id: initial.reply.sessionId },
         yield* acknowledgedReceipt(initial.session),
       );
       const recorded = file.history.records.find(
@@ -261,7 +261,7 @@ export const makeReplySettlement = (
       const receipt = yield* acknowledgedReceipt(initial.session);
       const committed = yield* histories.commit(
         {
-          vault_id: initial.reply.vaultId,
+          user_id: initial.reply.userId,
           session_id: initial.reply.sessionId,
         },
         [payload],

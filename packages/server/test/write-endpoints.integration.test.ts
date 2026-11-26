@@ -3615,7 +3615,7 @@ describe("M3.1 write endpoint integration", () => {
     expect(await countTable(wikiArticles)).toBe(0);
     expect(await countTable(ideas)).toBe(0);
     expect(await countTable(topics)).toBe(0);
-    expect(await countTable(sessions)).toBe(0);
+    expect(await countTable(sessions)).toBe(1);
     expect(await countTable(sourceProposals)).toBe(0);
     expect(await countTable(compileIntents)).toBe(0);
     expect(await countTable(pipelineRuns)).toBe(0);

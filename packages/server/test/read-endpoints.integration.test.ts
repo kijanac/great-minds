@@ -279,7 +279,7 @@ const acceptReadReply = (confirm = true) =>
 const sessionPath = (sessionId = id.sessionAliceMain) =>
   `/vaults/${id.vaultAlpha}/sessions/${sessionId}`;
 const historyFile = (sessionId: SessionId) =>
-  join(currentState().storageRoot, "vaults", id.vaultAlpha, "sessions", `${sessionId}.jsonl`);
+  join(currentState().storageRoot, "users", id.alice, "conversations", `${sessionId}.jsonl`);
 const updateReadReply = (replyId: Uuid, values: Partial<typeof replies.$inferInsert>) =>
   runDb(
     Effect.gen(function* () {
@@ -1002,12 +1002,8 @@ const seedFixtures = async (): Promise<Fixture> => {
       "2026-07-09T11:01:00.000Z",
     ),
   ]);
-  const malformedPath = `sessions/${id.sessionMalformed}.jsonl`;
-  const prefix = await readFile(
-    join(currentState().storageRoot, "vaults", id.vaultAlpha, malformedPath),
-    "utf8",
-  );
-  await writeVaultFile(id.vaultAlpha, malformedPath, `${prefix}{not valid json}\n`);
+  const malformed = historyFile(id.sessionMalformed);
+  await writeFile(malformed, `${await readFile(malformed, "utf8")}{not valid json}\n`, "utf8");
 
   return {
     aliceToken: await issueToken(id.alice),
@@ -2255,14 +2251,37 @@ describe("read-only HTTP integration", () => {
       (await api("GET", `/vaults/${id.vaultBeta}/doc?path=raw%2Fbooks%2Fbeta.md`, aliceToken))
         .status,
     ).toBe(403);
-    expect(
-      await readFile(
-        join(currentState().storageRoot, "vaults", id.vaultBeta, "sessions", `${inBeta}.jsonl`),
-        "utf8",
-      ),
-    ).toContain("An answer drawn from Beta.");
+    expect(await readFile(historyFile(inBeta), "utf8")).toContain("An answer drawn from Beta.");
     expect((await conversations(aliceToken, "?limit=1&offset=0")).page?.items).toHaveLength(1);
     expect((await conversations(aliceToken, "?limit=201")).status).toBe(422);
+
+    expect((await api("DELETE", `/vaults/${id.vaultBeta}`, bobToken)).status).toBe(204);
+    const afterDeletion = await conversations(aliceToken);
+    expect(afterDeletion.page?.pagination.total).toBe(7);
+    expect(itemRecords(afterDeletion.page!).find((session) => session.id === inBeta)).toMatchObject(
+      { vault_id: id.vaultBeta, vault_name: null, origin_title: null },
+    );
+    const outlived = await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, aliceToken);
+    expect(outlived.status).toBe(200);
+    expect(
+      asArray(asRecord(outlived.body).exchanges)
+        .map(asRecord)
+        .map((exchange) => exchange.answer),
+    ).toEqual(["An answer drawn from Beta."]);
+    expect(await readFile(historyFile(inBeta), "utf8")).toContain("An answer drawn from Beta.");
+    expect(
+      (
+        await api("POST", `/vaults/${id.vaultBeta}/replies`, aliceToken, {
+          question: "A follow-up after the vault is gone",
+          reply_id: "00000000-0000-4000-8000-000000000323",
+          exchange_id: "00000000-0000-4000-8000-000000000324",
+          session: { kind: "existing", id: inBeta },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, bobToken)).status).toBe(
+      403,
+    );
   });
 
   it("rejects markdown reads of another member's session", async () => {
@@ -2390,7 +2409,7 @@ describe("read-only HTTP integration", () => {
       runDb(db.query((d) => d.select().from(replies).where(eq(replies.id, accepted.reply_id))));
     const [frozen] = await row();
     await runDb(
-      histories.commit({ vault_id: id.vaultAlpha, session_id: accepted.session_id }, [
+      histories.commit({ user_id: id.alice, session_id: accepted.session_id }, [
         Schema.decodeUnknownSync(HistorySettlementWrite)(frozen.settlement),
       ]),
     );

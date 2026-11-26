@@ -18,7 +18,7 @@ import {
 } from "./history.ts";
 
 export type HistoryAddress = {
-  readonly vault_id: Uuid;
+  readonly user_id: Uuid;
   readonly session_id: SessionId;
 };
 
@@ -56,7 +56,7 @@ export class HistoryStore extends Context.Service<HistoryStore, HistoryStoreShap
 ) {}
 
 const objectKey = (address: HistoryAddress) =>
-  `vaults/${address.vault_id}/sessions/${address.session_id}.jsonl`;
+  `users/${address.user_id}/conversations/${address.session_id}.jsonl`;
 
 export const makeHistoryStore = (objects: ConditionalObjectStore): HistoryStoreShape => {
   const load = (address: HistoryAddress) =>

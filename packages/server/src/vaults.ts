@@ -321,20 +321,26 @@ export const VaultAccessServiceLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* Database;
 
-    const membership = (userId: Uuid, vaultId: Uuid) =>
+    const reachable = (userId: Uuid, vaultId: Uuid) =>
       Effect.gen(function* () {
         const keyVaults = yield* keyVaultIds;
         if (keyVaults !== null && !keyVaults.includes(vaultId))
           return yield* new Forbidden({ detail: "This API key can't reach this vault." });
         const [row] = yield* db.query((d) => vaultMember(d, userId, vaultId));
-        if (row === undefined) return null;
-        if (row.deletedAt !== null) return yield* vaultBeingDeleted();
-        return {
-          vaultId,
-          userId,
-          role: memberRole(row.ownerId, userId, row.role),
-        };
+        return row;
       });
+    const scopeOf = (
+      userId: Uuid,
+      vaultId: Uuid,
+      row: { readonly ownerId: Uuid; readonly role: DbMemberRole },
+    ): VaultScope => ({ vaultId, userId, role: memberRole(row.ownerId, userId, row.role) });
+
+    const membership = (userId: Uuid, vaultId: Uuid) =>
+      reachable(userId, vaultId).pipe(
+        Effect.map((row) =>
+          row === undefined || row.deletedAt !== null ? null : scopeOf(userId, vaultId, row),
+        ),
+      );
 
     const requireMember = (
       userId: Uuid,
@@ -342,9 +348,10 @@ export const VaultAccessServiceLive = Layer.effect(
       detail = "Only vault members can perform this action",
     ) =>
       Effect.gen(function* () {
-        const scope = yield* membership(userId, vaultId);
-        if (scope === null) return yield* new Forbidden({ detail });
-        return scope;
+        const row = yield* reachable(userId, vaultId);
+        if (row === undefined) return yield* new Forbidden({ detail });
+        if (row.deletedAt !== null) return yield* vaultBeingDeleted();
+        return scopeOf(userId, vaultId, row);
       });
 
     return {

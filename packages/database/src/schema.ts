@@ -490,7 +490,6 @@ export const sessions = pgTable(
     idempotencyKey: text("idempotency_key"),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "sessions_vault_id_fkey", "cascade"),
     references(table.userId, users.id, "sessions_user_id_fkey", "cascade"),
     unique("uq_sessions_user_idempotency").on(table.userId, table.idempotencyKey),
     index("ix_sessions_updated_at").on(table.updatedAt),
@@ -534,7 +533,6 @@ export const replies = pgTable(
     updatedAt: timestamptz("updated_at").defaultNow().notNull(),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "replies_vault_id_fkey", "cascade"),
     references(table.userId, users.id, "replies_user_id_fkey", "cascade"),
     references(table.sessionId, sessions.id, "replies_session_id_fkey", "cascade"),
     index("ix_replies_vault_id").on(table.vaultId),

@@ -574,7 +574,7 @@ const retryReply = async (replyId: string, nextReplyId = crypto.randomUUID()) =>
 
 const readSessionEvents = async (sessionId: string) => {
   const content = await readFile(
-    join(currentState().storageRoot, "vaults", id.vault, "sessions", `${sessionId}.jsonl`),
+    join(currentState().storageRoot, "users", id.alice, "conversations", `${sessionId}.jsonl`),
     "utf8",
   );
   const parsed = parseHistory(SessionId.make(sessionId), new TextEncoder().encode(content));

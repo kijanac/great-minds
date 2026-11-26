@@ -163,7 +163,7 @@ const withReply = async (
         parseHistory(
           response.session_id,
           await readFile(
-            join(storageRoot, "vaults", vaultId, "sessions", `${response.session_id}.jsonl`),
+            join(storageRoot, "users", userId, "conversations", `${response.session_id}.jsonl`),
           ),
         ),
       stop: () =>

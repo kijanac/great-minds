@@ -172,7 +172,7 @@ const makeSessions = Effect.gen(function* () {
   const loadHistory = (row: SessionRow) =>
     Effect.gen(function* () {
       const file = yield* histories.read(
-        { vault_id: row.vaultId, session_id: row.id },
+        { user_id: row.userId, session_id: row.id },
         yield* acknowledgedReceipt(row),
       );
       return file.history;

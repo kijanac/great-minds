@@ -15,12 +15,12 @@ import {
   header,
   sessionId,
   settlement,
-  vaultId,
+  authorId,
 } from "./fixtures/conversation-history.ts";
 import { failure } from "./fixtures/history-storage.ts";
 
-const address = { vault_id: vaultId, session_id: sessionId };
-const key = `vaults/${vaultId}/sessions/${sessionId}.jsonl`;
+const address = { user_id: authorId, session_id: sessionId };
+const key = `users/${authorId}/conversations/${sessionId}.jsonl`;
 
 const startPausedWriter = (directory: string, phase: string, mode: string) => {
   const child = fork(

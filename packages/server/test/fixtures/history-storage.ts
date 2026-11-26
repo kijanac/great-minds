@@ -43,7 +43,7 @@ export const withObjects = <Value, Error>(
   );
 
 export const storedHistory = (objects: ConditionalObjectStore, address: HistoryAddress) =>
-  objects.getVersioned(`vaults/${address.vault_id}/sessions/${address.session_id}.jsonl`).pipe(
+  objects.getVersioned(`users/${address.user_id}/conversations/${address.session_id}.jsonl`).pipe(
     Effect.map((object) => ({
       history: Result.getOrThrow(parseHistory(address.session_id, object.bytes)),
       version: object.version,

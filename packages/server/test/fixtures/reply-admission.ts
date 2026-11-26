@@ -86,8 +86,8 @@ const setup = Effect.gen(function* () {
       access,
       options.configured === false ? "OPENROUTER_API_KEY" : undefined,
     );
-  const address = (sessionId: SessionId) => ({ vault_id: vaultId, session_id: sessionId });
-  const key = (sessionId: SessionId) => `vaults/${vaultId}/sessions/${sessionId}.jsonl`;
+  const address = (sessionId: SessionId) => ({ user_id: userId, session_id: sessionId });
+  const key = (sessionId: SessionId) => `users/${userId}/conversations/${sessionId}.jsonl`;
   const finalize = (replyId: Uuid, result: ReplySettlementResult = completion()) =>
     Effect.gen(function* () {
       const finalizer = makeReplySettlement(db, histories, clock);

@@ -46,7 +46,7 @@ import {
 } from "./query.ts";
 import { SessionsService } from "./sessions.ts";
 import { snapshotSse } from "./snapshot-sse.ts";
-import { ContentStorage, vaultOwner } from "./storage.ts";
+import { ContentStorage, userOwner } from "./storage.ts";
 import { liveVaultMember, VaultAccessService } from "./vaults.ts";
 
 const generationFailed = (message: string = sanitizedStreamError): ReplyFailure => ({
@@ -395,7 +395,7 @@ export const RepliesServiceLive = Layer.effect(
       );
 
     const readCheckpoint = (row: ReplyRow) =>
-      storage.readText(vaultOwner(row.vaultId), checkpointPath(row.id)).pipe(
+      storage.readText(userOwner(row.userId), checkpointPath(row.id)).pipe(
         Effect.catchTag("StorageFileMissing", () => Effect.succeed(undefined)),
         Effect.flatMap((text) =>
           text === undefined
@@ -405,7 +405,7 @@ export const RepliesServiceLive = Layer.effect(
       );
     const writeCheckpoint = (row: ReplyRow, checkpoint: ReplyCheckpoint) =>
       storage.writeText(
-        vaultOwner(row.vaultId),
+        userOwner(row.userId),
         checkpointPath(row.id),
         encodeReplyCheckpoint(checkpoint),
       );
@@ -787,7 +787,7 @@ export const RepliesServiceLive = Layer.effect(
         yield* query.finalizeExecution(checkpoint.query);
         const settled = yield* readReplyById(replyId);
         if (settled !== undefined && !isReplyPending(settled.status))
-          yield* storage.deletePath(vaultOwner(row.vaultId), checkpointPath(replyId));
+          yield* storage.deletePath(userOwner(row.userId), checkpointPath(replyId));
       }).pipe(Effect.catchCause(deferFailure("reply_finalization_deferred", replyId)));
 
     const dispatchBestEffort = (replyId: Uuid) =>
