@@ -2051,7 +2051,7 @@ Query parameters: `limit`, `offset` (see [Pagination](#pagination)).
 
 Response: `200` with a standard page envelope. Each item is a `SessionOverview` plus `vault_id` (`Uuid`) and `vault_name` (string or `null`): the vault the conversation searched.
 
-A conversation stays listed after the caller loses membership of its vault. It then has `vault_available: false`, `vault_name: null`, and `origin_title: null` for an origin inside that vault. A key limited to some vaults lists only those vaults' conversations. Listing grants no access to vault content.
+A conversation stays listed after the caller loses membership of its vault. It then has `vault_name: null`, and `origin_title: null` for an origin inside that vault. A key limited to some vaults lists only those vaults' conversations. Listing grants no access to vault content.
 
 Errors: `422 Validation`.
 
@@ -2077,7 +2077,6 @@ Response: `200` with a `SessionPage` (standard page envelope). Each item is a
 | `created_at` | ISO 8601 | Creation time. |
 | `updated_at` | ISO 8601 | Last update time. |
 | `user_id` | `Uuid` | Owner of the session. |
-| `vault_available` | boolean | Whether the caller is currently a member of the conversation's vault. When `false`, the conversation is read-only: follow-ups are refused and titles from that vault are withheld. |
 | `origin` | `SessionOrigin` or `null` | The document the session originated from, if any. |
 | `origin_title` | string or `null` | The current title of the origin document, resolved at read time; `null` when the origin document cannot be resolved. |
 
@@ -2116,7 +2115,7 @@ Auth: required.
 
 Reads an owned session's native history projection. It returns the session's overview and the selected attempt for each exchange, plus owned direct answer-origin threads. Retained provider messages and generation internals are not exposed.
 
-The owner can read a conversation after losing membership of its vault: the saved exchanges are returned as written, `session.vault_available` is `false`, and titles from that vault are withheld. Asking a follow-up, exporting through a share link, and reading the vault's documents still require current membership. A key limited to other vaults is refused with `403`.
+The owner can read a conversation after losing membership of its vault: the saved exchanges are returned as written and titles from that vault are withheld. Asking a follow-up, exporting through a share link, and reading the vault's documents still require current membership. A key limited to other vaults is refused with `403`.
 
 Path parameters: `vault_id` (`Uuid`), `session_id` (`SessionId`).
 

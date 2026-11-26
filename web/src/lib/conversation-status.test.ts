@@ -36,7 +36,6 @@ const session = {
   created_at: new Date("2026-09-17T12:00:00Z"),
   updated_at: new Date("2026-09-17T12:00:00Z"),
   user_id: replyId,
-  vault_available: true,
   origin: null,
   origin_title: null,
 } as const;

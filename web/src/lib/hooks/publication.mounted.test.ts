@@ -18,7 +18,6 @@ const savedSession = {
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     user_id: uuid(100),
-    vault_available: true,
     origin: null,
     origin_title: null,
   },

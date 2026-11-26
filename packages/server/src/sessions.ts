@@ -399,7 +399,6 @@ const makeSessions = Effect.gen(function* () {
           created_at: row.createdAt,
           updated_at: row.updatedAt,
           user_id: row.userId,
-          vault_available: member,
           origin,
           origin_title:
             origin === null

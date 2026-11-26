@@ -1068,7 +1068,6 @@ export const SessionOverview = Schema.Struct({
   created_at: IsoDateTime,
   updated_at: IsoDateTime,
   user_id: Uuid,
-  vault_available: Schema.Boolean,
   origin: Schema.NullOr(SessionOrigin),
   // Resolved at read time from the origin document's current title; never
   // stored on the session row (titles change). Null when unresolvable.
