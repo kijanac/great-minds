@@ -2041,6 +2041,20 @@ Response: `201 Created` with a `PromoteExchangeResponse`:
 Errors: `400 BadRequest` (not completed/stopped, or no nonempty answer), `403 Forbidden`,
 `404 NotFound`, `503 ServiceUnavailable`, `422 Validation`.
 
+#### GET /v1/me/conversations
+
+Auth: required.
+
+Lists the caller's conversations across every vault they can currently read, standalone and anchored alike, most recently updated first. Use it to find a conversation without first selecting its vault; open it at `GET /v1/vaults/:vault_id/sessions/:session_id` with the returned `vault_id`.
+
+Query parameters: `limit`, `offset` (see [Pagination](#pagination)).
+
+Response: `200` with a standard page envelope. Each item is a `SessionOverview` plus `vault_id` (`Uuid`) and `vault_name` (string): the vault the conversation searches.
+
+A conversation is listed only while the caller is a member of its vault and the vault is not being deleted; a key limited to some vaults lists only those vaults. Listing grants nothing else: reading a conversation or its sources goes through the vault-scoped endpoints and their checks.
+
+Errors: `422 Validation`.
+
 #### GET /v1/vaults/:vault_id/sessions
 
 Auth: required.

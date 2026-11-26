@@ -655,6 +655,9 @@ const SessionsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "session
         sessions.promoteExchange(userId, params.vault_id, params.session_id, params.exchange_id),
       ),
     )
+    .handle("listAccountConversations", ({ query }) =>
+      asUser(SessionsService, (sessions, userId) => sessions.listAccountSessions(userId, query)),
+    )
     .handle("listSessions", ({ params, query }) =>
       asUser(SessionsService, (sessions, userId) =>
         sessions.listSessions(userId, params.vault_id, query),

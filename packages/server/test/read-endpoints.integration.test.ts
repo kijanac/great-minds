@@ -14,6 +14,7 @@ import {
   sourceDocuments,
   topicRelated,
   topics,
+  userDocuments,
   users,
   vaultMemberships,
   vaults,
@@ -2013,6 +2014,199 @@ describe("read-only HTTP integration", () => {
       malloryToken,
     );
     expect(nonMember.status).toBe(403);
+  });
+
+  it("finds the owner's conversations across vaults without widening access", async () => {
+    const { aliceToken, bobToken, malloryToken } = currentFixture();
+    const anchored = sessionId("00000000-0000-4000-8000-00000000b00a");
+    const inBeta = sessionId("00000000-0000-4000-8000-00000000b00b");
+    const anchoredExchange = "00000000-0000-4000-8000-00000000080b";
+    const referenceId = uuid("00000000-0000-4000-8000-000000000901");
+    const referencePath = `refs/workbook-${referenceId}.md`;
+    const referenceFile = join(currentState().storageRoot, "users", id.alice, referencePath);
+    await mkdir(dirname(referenceFile), { recursive: true });
+    await writeFile(referenceFile, "---\nsource_type: document\n---\nA personal passage. ^p0\n");
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        yield* db.query((d) =>
+          d.insert(userDocuments).values({
+            id: referenceId,
+            userId: id.alice,
+            filePath: referencePath,
+            fileHash: "reference-file",
+            bodyHash: "reference-body",
+            title: "Workbook reference",
+            url: "https://example.com/workbook",
+          }),
+        );
+        yield* db.query((d) =>
+          d.insert(sessions).values([
+            {
+              id: anchored,
+              vaultId: id.vaultAlpha,
+              userId: id.alice,
+              query: "What does the personal passage claim?",
+              origin: {
+                kind: "document",
+                doc_path: referencePath,
+                origin_scope: "personal",
+                passage: {
+                  quote: "personal passage",
+                  context: "A personal passage.",
+                  section: 0,
+                  occurrence: 1,
+                },
+              },
+              createdAt: new Date("2026-07-12T08:00:00.000Z"),
+              updatedAt: new Date("2026-07-12T08:05:00.000Z"),
+            },
+            {
+              id: inBeta,
+              vaultId: id.vaultBeta,
+              userId: id.alice,
+              query: "What does the Beta source say?",
+              origin: {
+                kind: "document",
+                doc_path: "raw/books/beta.md",
+                origin_scope: "vault",
+                passage: null,
+              },
+              createdAt: new Date("2026-07-11T08:00:00.000Z"),
+              updatedAt: new Date("2026-07-11T08:05:00.000Z"),
+            },
+          ]),
+        );
+      }),
+    );
+    await writeSessionFixture(id.vaultAlpha, `sessions/${anchored}.jsonl`, [
+      replyNode(
+        "00000000-0000-4000-8000-000000000311",
+        anchoredExchange,
+        "What does the personal passage claim?",
+        "It claims something private.",
+        "2026-07-12T08:05:00.000Z",
+      ),
+    ]);
+    await writeSessionFixture(id.vaultBeta, `sessions/${inBeta}.jsonl`, [
+      replyNode(
+        "00000000-0000-4000-8000-000000000312",
+        "00000000-0000-4000-8000-00000000080c",
+        "What does the Beta source say?",
+        "An answer drawn from Beta.",
+        "2026-07-11T08:05:00.000Z",
+      ),
+    ]);
+    const conversations = async (bearer?: string, query = "") => {
+      const response = await api("GET", `/me/conversations${query}`, bearer);
+      return {
+        status: response.status,
+        text: response.text,
+        page: response.status === 200 ? asPage(response.body) : undefined,
+      };
+    };
+
+    const found = await conversations(aliceToken);
+    expect(found.page?.pagination).toEqual({ limit: 50, offset: 0, total: 7 });
+    const [first, second] = itemRecords(found.page!);
+    expect(first).toMatchObject({
+      id: anchored,
+      vault_id: id.vaultAlpha,
+      vault_name: "Alpha Vault",
+      user_id: id.alice,
+      origin: {
+        kind: "document",
+        doc_path: referencePath,
+        origin_scope: "personal",
+        passage: { quote: "personal passage", section: 0, occurrence: 1 },
+      },
+      origin_title: "Workbook reference",
+    });
+    expect(second).toMatchObject({
+      id: inBeta,
+      vault_id: id.vaultBeta,
+      vault_name: "Beta Vault",
+      origin_title: "Beta Source",
+    });
+
+    const reopened = await api(
+      "GET",
+      `/vaults/${first?.vault_id}/sessions/${anchored}`,
+      aliceToken,
+    );
+    expect(reopened.status).toBe(200);
+    expect(
+      asArray(asRecord(reopened.body).exchanges)
+        .map(asRecord)
+        .map((exchange) => exchange.exchange_id),
+    ).toEqual([anchoredExchange]);
+    expect(
+      (await api("GET", `/vaults/${id.vaultBeta}/sessions/${anchored}`, aliceToken)).status,
+    ).toBe(404);
+
+    const references = await api("GET", "/me/refs", aliceToken);
+    expect(itemRecords(asPage(references.body)).map((reference) => reference.id)).toEqual([
+      referenceId,
+    ]);
+    const referencePage = `/me/refs/doc?path=${encodeURIComponent(referencePath)}`;
+    expect((await api("GET", referencePage, aliceToken)).status).toBe(200);
+
+    const bob = await conversations(bobToken);
+    expect(itemRecords(bob.page!).map((session) => session.id)).toEqual([id.sessionBob]);
+    expect(
+      (await api("GET", `/vaults/${id.vaultAlpha}/sessions/${anchored}`, bobToken)).status,
+    ).toBe(404);
+    expect((await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, bobToken)).status).toBe(
+      404,
+    );
+    expect((await api("GET", referencePage, bobToken)).status).toBe(404);
+    expect((await conversations(malloryToken)).page).toEqual({
+      items: [],
+      pagination: { limit: 50, offset: 0, total: 0 },
+    });
+    expect((await conversations()).status).toBe(401);
+
+    const created = await api("POST", "/auth/api-keys", aliceToken, {
+      label: "alpha reader",
+      vault_ids: [id.vaultAlpha],
+      can_ask: false,
+      can_change: false,
+    });
+    const scoped = await conversations(String(asRecord(created.body).raw_key));
+    expect(scoped.page?.pagination.total).toBe(6);
+    expect(itemRecords(scoped.page!).map((session) => session.vault_id)).not.toContain(
+      id.vaultBeta,
+    );
+
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        yield* db.query((d) =>
+          d
+            .delete(vaultMemberships)
+            .where(eq(vaultMemberships.id, uuid("00000000-0000-4000-8000-000000000704"))),
+        );
+      }),
+    );
+    const afterLoss = await conversations(aliceToken);
+    expect(afterLoss.page?.pagination.total).toBe(6);
+    expect(itemRecords(afterLoss.page!).map((session) => session.id)).not.toContain(inBeta);
+    expect(afterLoss.text).not.toContain("Beta");
+    expect(
+      (await api("GET", `/vaults/${id.vaultBeta}/sessions/${inBeta}`, aliceToken)).status,
+    ).toBe(403);
+    expect(
+      (await api("GET", `/vaults/${id.vaultBeta}/doc?path=raw%2Fbooks%2Fbeta.md`, aliceToken))
+        .status,
+    ).toBe(403);
+    expect(
+      await readFile(
+        join(currentState().storageRoot, "vaults", id.vaultBeta, "sessions", `${inBeta}.jsonl`),
+        "utf8",
+      ),
+    ).toContain("An answer drawn from Beta.");
+    expect((await conversations(aliceToken, "?limit=1&offset=0")).page?.items).toHaveLength(1);
+    expect((await conversations(aliceToken, "?limit=201")).status).toBe(422);
   });
 
   it("rejects markdown reads of another member's session", async () => {

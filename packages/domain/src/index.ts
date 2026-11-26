@@ -1078,6 +1078,11 @@ export type SessionOverview = typeof SessionOverview.Type;
 export const SessionPage = pageOf(SessionOverview);
 export type SessionPage = typeof SessionPage.Type;
 
+export const AccountConversationPage = pageOf(
+  Schema.Struct({ ...SessionOverview.fields, vault_id: Uuid, vault_name: Schema.String }),
+);
+export type AccountConversationPage = typeof AccountConversationPage.Type;
+
 export const SessionContent = Schema.Struct({
   exchanges: Schema.Array(SessionExchange),
   activity: Schema.NullOr(SessionActivity),
@@ -2170,6 +2175,11 @@ const SessionsApiGroup = HttpApiGroup.make("sessions").add(
       ] as const,
     },
   ).middleware(AuthMiddleware),
+  HttpApiEndpoint.get("listAccountConversations", "/me/conversations", {
+    query: PageParamsQuery,
+    success: AccountConversationPage,
+    error: ValidationErrors,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.get("listSessions", "/vaults/:vault_id/sessions", {
     params: VaultIdParams,
     query: PageParamsQuery,
@@ -2391,6 +2401,7 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   readChunks: "read",
   searchVault: "read",
   readLinks: "read",
+  listAccountConversations: "read",
   listSessions: "read",
   listSessionsByOrigin: "read",
   readSession: "read",

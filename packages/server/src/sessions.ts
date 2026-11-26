@@ -1,4 +1,11 @@
-import { Database, replies, sessions, userDocuments } from "@great-minds/database";
+import {
+  Database,
+  replies,
+  sessions,
+  userDocuments,
+  vaultMemberships,
+  vaults,
+} from "@great-minds/database";
 import {
   BadRequest,
   citationsOf,
@@ -9,6 +16,7 @@ import {
   NotFound,
   ServiceUnavailable,
   SessionActivity,
+  type AccountConversationPage,
   type PageParams,
   type PromoteExchangeResponse,
   type SessionContent,
@@ -20,7 +28,7 @@ import {
   type SessionResponse,
   type Uuid,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
@@ -45,7 +53,7 @@ import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { keyVaultIds, VaultAccessService } from "./vaults.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 type SessionReadError = Forbidden | NotFound | ServiceUnavailable;
@@ -80,6 +88,10 @@ type SessionsServiceShape = {
     vaultId: Uuid,
     params: PageParams,
   ) => Effect.Effect<SessionPage, Forbidden>;
+  readonly listAccountSessions: (
+    userId: Uuid,
+    params: PageParams,
+  ) => Effect.Effect<AccountConversationPage>;
   readonly listSessionsByOrigin: (
     userId: Uuid,
     vaultId: Uuid,
@@ -537,6 +549,58 @@ const makeSessions = Effect.gen(function* () {
         );
         const overview = yield* originTitles(userId, vaultId, rows);
         return pageEnvelope(rows.map(overview), params, oneTotal(counts));
+      }),
+    listAccountSessions: (userId, params) =>
+      Effect.gen(function* () {
+        const keyVaults = yield* keyVaultIds;
+        const membership = and(
+          eq(vaultMemberships.vaultId, sessions.vaultId),
+          eq(vaultMemberships.userId, sessions.userId),
+        );
+        const readable = and(
+          eq(sessions.userId, userId),
+          isNull(vaults.deletedAt),
+          keyVaults === null ? undefined : inArray(sessions.vaultId, [...keyVaults]),
+        );
+        const counts = yield* db.query((d) =>
+          d
+            .select({ total: sql<number>`count(*)::int` })
+            .from(sessions)
+            .innerJoin(vaultMemberships, membership)
+            .innerJoin(vaults, eq(vaults.id, sessions.vaultId))
+            .where(readable),
+        );
+        const rows = yield* db.query((d) =>
+          d
+            .select({ session: sessions, vaultName: vaults.name })
+            .from(sessions)
+            .innerJoin(vaultMemberships, membership)
+            .innerJoin(vaults, eq(vaults.id, sessions.vaultId))
+            .where(readable)
+            .orderBy(desc(sessions.updatedAt), desc(sessions.id))
+            .limit(params.limit)
+            .offset(params.offset),
+        );
+        const overviews = new Map<Uuid, (row: SessionRow) => SessionOverview>();
+        for (const vaultId of new Set(rows.map((row) => row.session.vaultId)))
+          overviews.set(
+            vaultId,
+            yield* originTitles(
+              userId,
+              vaultId,
+              rows.flatMap((row) => (row.session.vaultId === vaultId ? [row.session] : [])),
+            ),
+          );
+        return pageEnvelope(
+          rows.flatMap(({ session, vaultName }) => {
+            const overview = overviews.get(session.vaultId);
+            return overview === undefined
+              ? []
+              : [{ ...overview(session), vault_id: session.vaultId, vault_name: vaultName }];
+          }),
+          params,
+          oneTotal(counts),
+        );
       }),
     listSessionsByOrigin: (userId, vaultId, docPath) =>
       Effect.gen(function* () {

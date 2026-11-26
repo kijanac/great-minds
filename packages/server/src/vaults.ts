@@ -298,7 +298,7 @@ const lockTransferTarget = (tx: TransactionClient, vaultId: Uuid, userId: Uuid) 
     if (target.deletedAt !== null) return yield* accountBeingDeleted();
   });
 
-const keyVaultIds = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
+export const keyVaultIds = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
   Option.isSome(current) && current.value.key_scope !== null
     ? current.value.key_scope.vault_ids
     : null,
