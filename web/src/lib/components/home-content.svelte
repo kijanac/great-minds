@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import type { SessionId, SessionResponse } from "@great-minds/domain";
+  import type { SessionId, SessionResponse, Uuid } from "@great-minds/domain";
+  import { useQueryClient } from "@tanstack/svelte-query";
   import Download from "@lucide/svelte/icons/download";
   import Home from "@lucide/svelte/icons/home";
   import Share2 from "@lucide/svelte/icons/share-2";
@@ -30,17 +31,22 @@
   import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { ExportController } from "#lib/hooks/use-session-export.svelte.ts";
   import { Conversation } from "#lib/conversation.svelte.ts";
+  import type { LinkDestination } from "#lib/markdown-links.ts";
 
   let {
     saved,
+    lostVaultId,
     initialQuery,
     origin,
   }: {
     saved?: SessionResponse;
+    lostVaultId?: Uuid;
     initialQuery?: string;
     origin?: string;
   } = $props();
 
+  const readOnly = $derived(lostVaultId !== undefined);
+  const queryClient = useQueryClient();
   const sessions = useSessions();
   const vaults = useVaults();
   const attention = useAttention();
@@ -67,7 +73,10 @@
     onCreated: handleSessionCreated,
   });
   onDestroy(session.destroy);
-  const publication = new ExportController(() => session.sessionId);
+  const publication = new ExportController(
+    () => session.sessionId,
+    () => lostVaultId ?? activeVault.id,
+  );
   let exportButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let contentsOpen = $state(false);
   async function closeExport() {
@@ -95,7 +104,21 @@
   function handleSessionCreated(id: SessionId) {
     goto(`/sessions/${id}`, { shallow: true, replace: true });
     void sessions.refetch();
+    void queryClient.invalidateQueries({ queryKey: ["conversations"] });
   }
+
+  const vaultLinks = $derived(
+    readOnly
+      ? {
+          toggle: () => {},
+          openTrail: () => {},
+          openPath: () => {},
+          onLinkClick: (link: LinkDestination, event: MouseEvent) => {
+            if (link.kind === "wiki" || link.kind === "raw") event.preventDefault();
+          },
+        }
+      : card,
+  );
 
   function submit() {
     if (!query.trim()) return;
@@ -142,7 +165,11 @@
           <span
             class="ml-1 min-w-0 flex-1 truncate font-mono text-[length:var(--text-chrome)] tracking-[0.12em] text-warm-ghost uppercase"
           >
-            {currentVault ? `${currentVault.name} · conversation` : "conversation"}
+            {readOnly
+              ? "conversation · read only"
+              : currentVault
+                ? `${currentVault.name} · conversation`
+                : "conversation"}
           </span>
           {#if hasOutline}
             <Button
@@ -156,7 +183,7 @@
               <TableOfContents size={15} />
             </Button>
           {/if}
-          {#if session.sessionId}
+          {#if session.sessionId && !readOnly}
             <ShareDialog subjectKind="session" subjectId={session.sessionId}>
               {#snippet trigger({ props })}
                 <Button
@@ -269,12 +296,13 @@
                 bind:contentsOpen
                 {session}
                 activeCard={card.selectedCard?.label ?? null}
-                vaultRole={vaultDetail.data?.role ?? null}
+                {readOnly}
+                vaultRole={readOnly ? null : (vaultDetail.data?.role ?? null)}
                 panelDocked={!!card.selectedCard}
-                onCardClick={card.toggle}
-                onOpenTrail={card.openTrail}
-                onOpenPath={card.openPath}
-                onLinkClick={card.onLinkClick}
+                onCardClick={vaultLinks.toggle}
+                onOpenTrail={vaultLinks.openTrail}
+                onOpenPath={vaultLinks.openPath}
+                onLinkClick={vaultLinks.onLinkClick}
                 {receive}
               />
             </div>

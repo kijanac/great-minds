@@ -8,7 +8,8 @@ import {
 
 import { nextPageOffset } from "@great-minds/client";
 import { errorMessage } from "@great-minds/client";
-import { listSessions, promoteExchange } from "#lib/api/sessions.ts";
+import { listAccountConversations, listSessions, promoteExchange } from "#lib/api/sessions.ts";
+import { auth } from "#lib/auth.svelte.ts";
 import { invalidateSourceLists } from "#lib/hooks/use-library.svelte.ts";
 import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
 
@@ -50,12 +51,12 @@ export function useExchangePromotion() {
   };
 }
 
-export function useInfiniteSessions(pageSize: number = 50) {
+export function useAccountConversations(pageSize: number = 50) {
   return createInfiniteQuery(() => ({
-    queryKey: ["vault", activeVault.id, "sessions", "infinite"],
-    queryFn: ({ pageParam }) => listSessions({ limit: pageSize, offset: pageParam }),
+    queryKey: ["conversations", auth.userId],
+    queryFn: ({ pageParam }) => listAccountConversations({ limit: pageSize, offset: pageParam }),
     initialPageParam: 0,
     getNextPageParam: (lastPage) => nextPageOffset(lastPage),
-    enabled: !!activeVault.id,
+    enabled: auth.isAuthenticated,
   }));
 }

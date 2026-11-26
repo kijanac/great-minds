@@ -7,9 +7,11 @@
 
   let {
     session,
+    place,
     onOpen,
   }: {
     session: SessionSummary;
+    place?: string;
     onOpen: (id: string) => void;
   } = $props();
 
@@ -48,6 +50,9 @@
             ? docDisplayName(session.origin.doc_path)
             : "a conversation")}
       </span>
+    {/if}
+    {#if place}
+      <span class="min-w-0 text-warm-ghost [overflow-wrap:anywhere]">{place}</span>
     {/if}
     <span class="shrink-0">{formatDate(session.updated_at)}</span>
   </span>

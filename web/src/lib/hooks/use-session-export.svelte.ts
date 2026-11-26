@@ -4,6 +4,7 @@ import {
   type SessionExportFormat,
   type SessionExportMessage,
   type SessionId,
+  type Uuid,
 } from "@great-minds/domain";
 import { Data, Effect, Fiber, type Scope } from "effect";
 
@@ -52,10 +53,13 @@ export class ExportController {
   private owner: Fiber.Fiber<void> | null = null;
   private revision = 0;
 
-  constructor(private readonly sessionId: () => SessionId | null) {
+  constructor(
+    private readonly sessionId: () => SessionId | null,
+    private readonly vaultId: () => Uuid | null = () => activeVault.id,
+  ) {
     $effect(() => {
       sessionId();
-      void activeVault.id;
+      void vaultId();
       void auth.userId;
       return this.close;
     });
@@ -96,7 +100,7 @@ export class ExportController {
 
   begin = () => {
     const id = this.sessionId();
-    const vaultId = activeVault.id;
+    const vaultId = this.vaultId();
     if (id === null || vaultId === null) return;
     this.view = "selection";
     this.messages = [];
@@ -128,7 +132,7 @@ export class ExportController {
 
   prepare = (action: "download" | "preview") => {
     const id = this.sessionId();
-    const vaultId = activeVault.id;
+    const vaultId = this.vaultId();
     const [first, ...rest] = this.messages.filter((entry) => entry.selected);
     if (this.pending || id === null || vaultId === null || first === undefined) return;
     if (action === "preview" && this.prepared) {

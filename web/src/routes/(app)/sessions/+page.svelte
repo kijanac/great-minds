@@ -9,9 +9,20 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Separator } from "#lib/components/ui/separator/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
-  import { useInfiniteSessions } from "#lib/hooks/use-sessions.svelte.ts";
+  import type { AccountConversation } from "#lib/api/sessions.ts";
+  import { useAccountConversations } from "#lib/hooks/use-sessions.svelte.ts";
+  import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
 
-  const query = useInfiniteSessions();
+  const query = useAccountConversations();
+  const vaults = useVaults();
+  const place = (session: AccountConversation) => {
+    if (!vaults.isSuccess || session.vault_id === activeVault.id) return undefined;
+    if (vaults.data.some((vault) => vault.id === session.vault_id))
+      return session.vault_name ?? undefined;
+    return session.vault_name === null
+      ? "deleted vault · read only"
+      : `${session.vault_name} · read only`;
+  };
   let filter = $state("");
 
   const sessions = $derived(query.data?.pages.flatMap((page) => page.items) ?? []);
@@ -85,7 +96,11 @@
           {#if index > 0}
             <Separator class="my-4 bg-ink-subtle" />
           {/if}
-          <SessionRow {session} onOpen={(id) => void goto(`/sessions/${id}`)} />
+          <SessionRow
+            {session}
+            place={place(session)}
+            onOpen={(id) => void goto(`/sessions/${id}?vault=${session.vault_id}`)}
+          />
         {/each}
 
         {#if !filter && query.hasNextPage}

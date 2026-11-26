@@ -33,6 +33,7 @@
     session,
     activeCard,
     vaultRole = null,
+    readOnly = false,
     panelDocked = false,
     onCardClick,
     onOpenTrail,
@@ -44,6 +45,7 @@
     session: Conversation;
     activeCard: string | null;
     vaultRole?: MemberRole | null;
+    readOnly?: boolean;
     panelDocked?: boolean;
     onCardClick: (source: SourceRef) => void;
     onOpenTrail: (trail: ReadingTrail) => void;
@@ -191,7 +193,11 @@
     });
   });
   const originHref = $derived(
-    origin && session.sessionId ? sessionOriginHref(origin, session.sessionId) : null,
+    origin &&
+      session.sessionId &&
+      (!readOnly || (origin.kind === "document" && origin.origin_scope === "personal"))
+      ? sessionOriginHref(origin, session.sessionId)
+      : null,
   );
 
   let focusedThread: string | null = null;
@@ -210,7 +216,8 @@
     });
   });
   const showHint = $derived(
-    !onboardingHintSeen() &&
+    !readOnly &&
+      !onboardingHintSeen() &&
       !origin?.passage &&
       session.phase === "done" &&
       !session.submissionFailed &&
@@ -281,6 +288,7 @@
               btws={exchange.btws}
               {streaming}
               {panelDocked}
+              {readOnly}
               onSelection={(info) => (popover = info)}
               onBtwDismiss={session.dismissBtw}
               {onLinkClick}
@@ -295,7 +303,7 @@
           <ReplyInterrupted
             partial={exchange.answer.length > 0}
             stopped={exchange.status === "stopped"}
-            onRetry={session.retryTarget?.exchange.id === exchange.id
+            onRetry={!readOnly && session.retryTarget?.exchange.id === exchange.id
               ? () => session.retry(exchange.id)
               : undefined}
           />
@@ -371,7 +379,15 @@
   </div>
 {/if}
 
-{#if session.phase !== "idle"}
+{#if readOnly}
+  <p
+    data-lean
+    role="status"
+    class="mx-auto w-full max-w-[720px] shrink-0 px-4 py-4 font-mono text-[length:var(--text-chrome)] leading-[1.7] tracking-[0.04em] text-warm-faint"
+  >
+    You no longer have access to this conversation’s vault. You can still read and export it.
+  </p>
+{:else if session.phase !== "idle"}
   <FollowUpBar
     bind:value={followUpDraft}
     {chips}
@@ -422,7 +438,7 @@
   </Dialog.Portal>
 </Dialog.Root>
 
-{#if popover}
+{#if popover && !readOnly}
   {@const selection = popover}
   <SelectionPopover
     info={selection}
