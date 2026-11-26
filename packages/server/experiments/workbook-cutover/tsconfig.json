@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@great-minds/database": ["../../../database/src/index.ts"],
+      "@great-minds/database/schema": ["../../../database/src/schema.ts"],
+      "@great-minds/domain": ["../../../domain/src/index.ts"]
+    }
+  },
+  "include": [".", "../../src/storage/fs-native-extensions.d.ts"]
+}
