@@ -7,11 +7,13 @@
 
   let {
     question,
+    toolbar = false,
     busy = false,
     error = null,
     onDelete,
   }: {
     question: string;
+    toolbar?: boolean;
     busy?: boolean;
     error?: string | null;
     onDelete: () => Promise<unknown>;
@@ -36,12 +38,15 @@
       <Button
         {...props}
         variant="ghost"
-        size="icon-xs"
+        size={toolbar ? "icon-sm" : "icon-xs"}
         aria-label="delete conversation"
+        title={toolbar ? "Delete" : undefined}
         disabled={busy}
-        class="mr-2 shrink-0 text-warm-ghost opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-transparent hover:text-gold focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        class={toolbar
+          ? "shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold"
+          : "mr-2 shrink-0 text-warm-ghost opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-transparent hover:text-gold focus-visible:opacity-100 [@media(hover:none)]:opacity-100"}
       >
-        <Trash2 class="size-3.5" />
+        <Trash2 class={toolbar ? "size-[15px]" : "size-3.5"} />
       </Button>
     {/snippet}
   </AlertDialog.Trigger>

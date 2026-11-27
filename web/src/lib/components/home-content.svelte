@@ -13,6 +13,7 @@
   import { auth } from "#lib/auth.svelte.ts";
   import ArticlePanel from "#lib/components/article-panel.svelte";
   import AttentionIndicator from "#lib/components/attention-indicator.svelte";
+  import ConversationDelete from "#lib/components/conversation-delete.svelte";
   import IngestionFlow from "#lib/components/ingestion-flow.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
   import PanelHost from "#lib/components/panel-host.svelte";
@@ -28,7 +29,7 @@
   import { useAttention } from "#lib/hooks/use-attention.svelte.ts";
   import { usePanelCard } from "#lib/hooks/use-panel-card.svelte.ts";
   import { usePanelContent } from "#lib/hooks/use-panel-content.svelte.ts";
-  import { useSessions } from "#lib/hooks/use-sessions.svelte.ts";
+  import { useConversationDeletion, useSessions } from "#lib/hooks/use-sessions.svelte.ts";
   import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { ExportController } from "#lib/hooks/use-session-export.svelte.ts";
   import { Conversation } from "#lib/conversation.svelte.ts";
@@ -49,6 +50,7 @@
   const readOnly = $derived(lostVaultId !== undefined);
   const queryClient = useQueryClient();
   const sessions = useSessions();
+  const deletion = useConversationDeletion();
   const vaults = useVaults();
   const attention = useAttention();
   const activeJobs = useActiveJobs();
@@ -219,6 +221,19 @@
           >
             <Download size={15} />
           </Button>
+          {#if session.sessionId}
+            {@const id = session.sessionId}
+            <ConversationDelete
+              toolbar
+              question={session.exchanges[0]?.query ?? ""}
+              busy={deletion.pending === id}
+              error={deletion.error}
+              onDelete={async () => {
+                await deletion.remove(id);
+                await goto("/workbook", { replace: true });
+              }}
+            />
+          {/if}
         </header>
       {/if}
 

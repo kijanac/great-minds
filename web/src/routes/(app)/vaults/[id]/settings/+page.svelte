@@ -321,8 +321,8 @@
               danger zone
             </h2>
             <p class="mb-4 text-[length:var(--text-small)] leading-relaxed text-warm-ghost">
-              Permanently delete this vault and all its documents, articles, and conversations for
-              everyone in the vault. This cannot be undone.
+              Permanently delete this vault and all its documents and articles for everyone in the
+              vault. Members keep their own conversations, read only. This cannot be undone.
             </p>
 
             <AlertDialog.Root bind:open={deleteOpen}>
@@ -345,8 +345,8 @@
                   <AlertDialog.Description
                     class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
                   >
-                    This permanently deletes all documents, articles, and conversations for everyone
-                    in the vault. This cannot be undone. Type
+                    This permanently deletes all documents and articles for everyone in the vault.
+                    Members keep their own conversations, read only. This cannot be undone. Type
                     <span class="text-destructive">delete</span> to confirm.
                   </AlertDialog.Description>
                 </AlertDialog.Header>

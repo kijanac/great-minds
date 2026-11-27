@@ -478,7 +478,9 @@ Errors: `404 NotFound`, `422 Validation`.
 Auth: required.
 
 Permanently deletes the authenticated user's account, all vaults they own,
-and all stored content. This cannot be undone.
+their conversations and personal references in every vault, and all stored
+content. Other members' conversations in the deleted vaults are kept for
+those members. This cannot be undone.
 
 The deletion is recorded first, in the same transaction that marks every vault
 the user owns at that moment as being deleted. From then on the account cannot
@@ -1003,6 +1005,11 @@ content is removed, so the vault becomes inaccessible immediately; content
 and rows are then removed, and a background reconciler finishes the cleanup if
 it is interrupted. Repeating the request while cleanup is still underway
 succeeds.
+
+Conversations are not vault content: each member keeps the conversations they
+asked in the vault and can still read, export and delete them. Follow-ups are
+refused, a reply in progress is stopped with its partial answer saved, and
+share links to those conversations are removed.
 
 Path parameters: `vault_id` (`Uuid`).
 
