@@ -380,13 +380,17 @@
 {/if}
 
 {#if readOnly}
-  <p
-    data-lean
-    role="status"
-    class="mx-auto w-full max-w-[720px] shrink-0 px-4 py-4 font-mono text-[length:var(--text-chrome)] leading-[1.7] tracking-[0.04em] text-warm-faint"
+  <div
+    class="shrink-0 border-t border-ink-subtle pt-3 pr-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pl-[var(--shell-utility-inset)] md:pr-[var(--shell-utility-inset)]"
   >
-    You no longer have access to this conversation’s vault. You can still read and export it.
-  </p>
+    <p
+      data-lean
+      role="status"
+      class="mx-auto w-full max-w-[720px] font-mono text-[length:var(--text-chrome)] leading-[1.7] tracking-[0.04em] text-warm-faint"
+    >
+      You no longer have access to this conversation’s vault. You can still read and export it.
+    </p>
+  </div>
 {:else if session.phase !== "idle"}
   <FollowUpBar
     bind:value={followUpDraft}
