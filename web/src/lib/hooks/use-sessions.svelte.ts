@@ -8,7 +8,12 @@ import {
 
 import { nextPageOffset } from "@great-minds/client";
 import { errorMessage } from "@great-minds/client";
-import { listAccountConversations, listSessions, promoteExchange } from "#lib/api/sessions.ts";
+import {
+  deleteConversation,
+  listAccountConversations,
+  listSessions,
+  promoteExchange,
+} from "#lib/api/sessions.ts";
 import { auth } from "#lib/auth.svelte.ts";
 import { invalidateSourceLists } from "#lib/hooks/use-library.svelte.ts";
 import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
@@ -48,6 +53,29 @@ export function useExchangePromotion() {
         : null;
     },
     promote: (sessionId: SessionId, exchangeId: Uuid) => mutation.mutate({ sessionId, exchangeId }),
+  };
+}
+
+export function useConversationDeletion() {
+  const queryClient = useQueryClient();
+  const mutation = createMutation(() => ({
+    mutationFn: (sessionId: SessionId) => deleteConversation(sessionId),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+        queryClient.invalidateQueries({ queryKey: ["vault"] }),
+      ]),
+  }));
+  return {
+    get pending() {
+      return mutation.isPending ? mutation.variables : null;
+    },
+    get error() {
+      return mutation.error
+        ? errorMessage(mutation.error, "Couldn't delete this conversation.")
+        : null;
+    },
+    remove: (sessionId: SessionId) => mutation.mutateAsync(sessionId),
   };
 }
 

@@ -11,11 +11,16 @@
   import { Separator } from "#lib/components/ui/separator/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import type { AccountConversation } from "#lib/api/sessions.ts";
-  import { useAccountConversations } from "#lib/hooks/use-sessions.svelte.ts";
+  import ConversationDelete from "#lib/components/conversation-delete.svelte";
+  import {
+    useAccountConversations,
+    useConversationDeletion,
+  } from "#lib/hooks/use-sessions.svelte.ts";
   import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
 
   const query = useAccountConversations();
   const vaults = useVaults();
+  const deletion = useConversationDeletion();
   const place = (session: AccountConversation) => {
     if (!vaults.isSuccess || session.vault_id === activeVault.id) return undefined;
     if (vaults.data.some((vault) => vault.id === session.vault_id))
@@ -106,7 +111,16 @@
             {session}
             place={place(session)}
             onOpen={(id) => void goto(`/sessions/${id}?vault=${session.vault_id}`)}
-          />
+          >
+            {#snippet action()}
+              <ConversationDelete
+                question={session.query}
+                busy={deletion.pending === session.id}
+                error={deletion.error}
+                onDelete={() => deletion.remove(session.id)}
+              />
+            {/snippet}
+          </SessionRow>
         {/each}
 
         {#if !filter && query.hasNextPage}

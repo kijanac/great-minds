@@ -36,6 +36,10 @@ export function listAccountConversations(params: {
   return run(api.sessions.listAccountConversations({ query: params }));
 }
 
+export function deleteConversation(sessionId: SessionId): Promise<void> {
+  return run(api.sessions.deleteConversation({ params: { session_id: sessionId } }));
+}
+
 export function listSessionsByOrigin(
   docPath: string,
   signal?: AbortSignal,
