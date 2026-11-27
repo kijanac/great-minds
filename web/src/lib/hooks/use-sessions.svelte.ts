@@ -1,5 +1,6 @@
 import type { SessionId, Uuid } from "@great-minds/domain";
 import {
+  keepPreviousData,
   createInfiniteQuery,
   createMutation,
   createQuery,
@@ -79,10 +80,16 @@ export function useConversationDeletion() {
   };
 }
 
-export function useAccountConversations(pageSize: number = 50) {
+export function useAccountConversations(search: () => string, pageSize: number = 50) {
   return createInfiniteQuery(() => ({
-    queryKey: ["conversations", auth.userId],
-    queryFn: ({ pageParam }) => listAccountConversations({ limit: pageSize, offset: pageParam }),
+    queryKey: ["conversations", auth.userId, search()],
+    queryFn: ({ pageParam }) =>
+      listAccountConversations({
+        limit: pageSize,
+        offset: pageParam,
+        ...(search() === "" ? {} : { search: search() }),
+      }),
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     getNextPageParam: (lastPage) => nextPageOffset(lastPage),
     enabled: auth.isAuthenticated,

@@ -2458,6 +2458,36 @@ describe("M3.1 write endpoint integration", () => {
           items: [createdBody],
           pagination: { limit: 10, offset: 0, total: 1 },
         });
+        for (const [search, total] of [
+          ["personal art", 1],
+          ["LOVELACE", 1],
+          ["  127.0.0.1  ", 1],
+          ["/article", 1],
+          ["no such reading", 0],
+          ["%", 0],
+          ["_ersonal", 0],
+        ] as const) {
+          const found = await api(
+            "GET",
+            `/me/refs?limit=10&offset=0&search=${encodeURIComponent(search)}`,
+            aliceToken,
+          );
+          expect([search, asRecord(asRecord(found.body).pagination).total]).toEqual([
+            search,
+            total,
+          ]);
+        }
+        expect(
+          asRecord(
+            asRecord(
+              (await api("GET", "/me/refs?limit=10&offset=0&search=personal", bobToken)).body,
+            ).pagination,
+          ).total,
+        ).toBe(0);
+        expect(
+          (await api("GET", `/me/refs?limit=10&offset=0&search=${"x".repeat(201)}`, aliceToken))
+            .status,
+        ).toBe(422);
 
         const read = await api(
           "GET",

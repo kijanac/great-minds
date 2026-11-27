@@ -655,7 +655,7 @@ Auth: required.
 
 Lists the authenticated user's references, newest first.
 
-Query parameters: `limit`, `offset` (see [Pagination](#pagination)).
+Query parameters: `limit`, `offset` (see [Pagination](#pagination)); optional `search` (at most 200 characters), a case-insensitive substring matched against title, author, origin and URL. `pagination.total` counts the matches.
 
 Response: `200` with a `ReferencePage` (standard page envelope of
 `ReferenceDetail`-overview objects; each item has the same fields as the
@@ -2047,7 +2047,7 @@ Auth: required.
 
 Lists every conversation the caller owns, standalone and anchored alike, most recently updated first. Use it to find a conversation without first selecting its vault; open it at `GET /v1/vaults/:vault_id/sessions/:session_id` with the returned `vault_id`.
 
-Query parameters: `limit`, `offset` (see [Pagination](#pagination)).
+Query parameters: `limit`, `offset` (see [Pagination](#pagination)); optional `search` (at most 200 characters), a case-insensitive substring matched against the opening question and the anchored passage's quote. `pagination.total` counts the matches.
 
 Response: `200` with a standard page envelope. Each item is a `SessionOverview` plus `vault_id` (`Uuid`) and `vault_name` (string or `null`): the vault the conversation searched.
 

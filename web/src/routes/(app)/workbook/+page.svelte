@@ -16,9 +16,12 @@
     useAccountConversations,
     useConversationDeletion,
   } from "#lib/hooks/use-sessions.svelte.ts";
+  import { useSettledText } from "#lib/hooks/use-settled-text.svelte.ts";
   import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
 
-  const query = useAccountConversations();
+  let filter = $state("");
+  const search = useSettledText(() => filter);
+  const query = useAccountConversations(() => search.value);
   const vaults = useVaults();
   const deletion = useConversationDeletion();
   const place = (session: AccountConversation) => {
@@ -29,17 +32,8 @@
       ? "deleted vault · read only"
       : `${session.vault_name} · read only`;
   };
-  let filter = $state("");
 
-  const sessions = $derived(query.data?.pages.flatMap((page) => page.items) ?? []);
-  const filtered = $derived.by(() => {
-    const term = filter.trim().toLowerCase();
-    return term
-      ? sessions.filter((session) =>
-          `${session.query} ${session.origin?.passage?.quote ?? ""}`.toLowerCase().includes(term),
-        )
-      : sessions;
-  });
+  const filtered = $derived(query.data?.pages.flatMap((page) => page.items) ?? []);
 </script>
 
 <svelte:head>
@@ -63,7 +57,7 @@
   <div class="min-h-0 flex-1 overflow-y-auto">
     <main class="mx-auto max-w-[740px] px-4 pt-8 pb-20 md:px-10">
       <WorkbookTabs />
-      {#if sessions.length > 0}
+      {#if filtered.length > 0 || search.value !== "" || filter !== ""}
         <div class="mb-6">{@render filterInput()}</div>
       {/if}
       {#if query.error}
@@ -80,7 +74,7 @@
             </div>
           {/each}
         </div>
-      {:else if filtered.length === 0 && filter}
+      {:else if filtered.length === 0 && search.value !== ""}
         <p class="text-[length:var(--text-body)] text-warm-faint">
           No conversations match your filter.
         </p>
@@ -123,7 +117,7 @@
           </SessionRow>
         {/each}
 
-        {#if !filter && query.hasNextPage}
+        {#if query.hasNextPage}
           <div class="mt-6 text-center">
             <Button
               variant="ghost"

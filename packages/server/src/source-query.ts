@@ -8,7 +8,7 @@ import type { VaultConfigFile } from "./vault-config.ts";
 export const tagCondition = (tag: string) =>
   sql`exists (select 1 from unnest(${sourceDocuments.tags}) as tag_value where lower(tag_value) = lower(${tag}))`;
 
-const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+export const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
 const datePrefix = sql`substring(${sourceDocuments.publishedDate} from '^[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?)?')`;
 

@@ -2254,6 +2254,22 @@ describe("read-only HTTP integration", () => {
     expect(await readFile(historyFile(inBeta), "utf8")).toContain("An answer drawn from Beta.");
     expect((await conversations(aliceToken, "?limit=1&offset=0")).page?.items).toHaveLength(1);
     expect((await conversations(aliceToken, "?limit=201")).status).toBe(422);
+    const searched = async (search: string, bearer = aliceToken) =>
+      itemRecords(
+        (await conversations(bearer, `?limit=50&offset=0&search=${encodeURIComponent(search)}`))
+          .page!,
+      ).map((session) => session.id);
+    expect(await searched("PERSONAL PASSAGE")).toEqual([anchored]);
+    expect(await searched("beta source say")).toEqual([inBeta]);
+    expect(await searched("  study circles ")).toEqual([id.sessionAliceMain]);
+    expect(await searched("concrete passage")).toEqual([id.sessionAliceBtw]);
+    expect(await searched("no such conversation")).toEqual([]);
+    expect(await searched("%")).toEqual([]);
+    expect(await searched("personal passage", bobToken)).toEqual([]);
+    expect(
+      (await conversations(aliceToken, "?limit=1&offset=0&search=passage")).page?.pagination,
+    ).toMatchObject({ limit: 1, total: 2 });
+    expect((await conversations(aliceToken, `?search=${"x".repeat(201)}`)).status).toBe(422);
 
     expect((await api("DELETE", `/vaults/${id.vaultBeta}`, bobToken)).status).toBe(204);
     const afterDeletion = await conversations(aliceToken);

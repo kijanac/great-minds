@@ -11,6 +11,7 @@ import {
   SessionActivity,
   type AccountConversationPage,
   type PageParams,
+  type SearchablePageParams,
   type PromoteExchangeResponse,
   type SessionContent,
   type SessionDetail,
@@ -21,7 +22,7 @@ import {
   type SessionResponse,
   Uuid,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
@@ -46,6 +47,7 @@ import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
+import { likePattern } from "./source-query.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
 import { keyVaultIds, VaultAccessService } from "./vaults.ts";
 
@@ -85,7 +87,7 @@ type SessionsServiceShape = {
   ) => Effect.Effect<SessionPage, Forbidden>;
   readonly listAccountSessions: (
     userId: Uuid,
-    params: PageParams,
+    params: SearchablePageParams,
   ) => Effect.Effect<AccountConversationPage>;
   readonly deleteConversation: (
     userId: Uuid,
@@ -577,9 +579,17 @@ const makeSessions = Effect.gen(function* () {
     listAccountSessions: (userId, params) =>
       Effect.gen(function* () {
         const keyVaults = yield* keyVaultIds;
+        const term = params.search?.trim() ?? "";
+        const pattern = likePattern(term);
         const owned = and(
           eq(sessions.userId, userId),
           keyVaults === null ? undefined : inArray(sessions.vaultId, [...keyVaults]),
+          term === ""
+            ? undefined
+            : or(
+                ilike(sessions.query, pattern),
+                ilike(sql`${sessions.origin}->'passage'->>'quote'`, pattern),
+              ),
         );
         const counts = yield* db.query((d) =>
           d

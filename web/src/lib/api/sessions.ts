@@ -32,6 +32,7 @@ export type AccountConversation = AccountConversationPage["items"][number];
 export function listAccountConversations(params: {
   limit: number;
   offset: number;
+  search?: string;
 }): Promise<AccountConversationPage> {
   return run(api.sessions.listAccountConversations({ query: params }));
 }

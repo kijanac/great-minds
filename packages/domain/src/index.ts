@@ -367,6 +367,12 @@ export const PageParamsQuery = Schema.Struct({
 });
 export type PageParams = typeof PageParamsQuery.Type;
 
+export const SearchablePageQuery = Schema.Struct({
+  ...PageParamsQuery.fields,
+  search: Schema.optionalKey(Schema.String.pipe(Schema.check(Schema.isMaxLength(200)))),
+});
+export type SearchablePageParams = typeof SearchablePageQuery.Type;
+
 export const PageInfo = Schema.Struct({
   limit: Schema.Number,
   offset: Schema.Number,
@@ -1782,7 +1788,7 @@ const RefsApiGroup = HttpApiGroup.make("refs")
   )
   .add(
     HttpApiEndpoint.get("listReferences", "/me/refs", {
-      query: PageParamsQuery,
+      query: SearchablePageQuery,
       success: ReferencePage,
       error: ValidationErrors,
     }).middleware(AuthMiddleware),
@@ -2180,7 +2186,7 @@ const SessionsApiGroup = HttpApiGroup.make("sessions").add(
     },
   ).middleware(AuthMiddleware),
   HttpApiEndpoint.get("listAccountConversations", "/me/conversations", {
-    query: PageParamsQuery,
+    query: SearchablePageQuery,
     success: AccountConversationPage,
     error: ValidationErrors,
   }).middleware(AuthMiddleware),

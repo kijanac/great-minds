@@ -7,19 +7,11 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import WorkbookTabs from "#lib/components/workbook-tabs.svelte";
   import { useReferences } from "#lib/hooks/use-references.svelte.ts";
+  import { useSettledText } from "#lib/hooks/use-settled-text.svelte.ts";
 
-  const readings = useReferences();
   let filter = $state("");
-  const shown = $derived.by(() => {
-    const term = filter.trim().toLowerCase();
-    return term
-      ? readings.items.filter((reading) =>
-          `${reading.title ?? ""} ${reading.author ?? ""} ${reading.origin ?? ""} ${reading.url ?? ""}`
-            .toLowerCase()
-            .includes(term),
-        )
-      : readings.items;
-  });
+  const search = useSettledText(() => filter);
+  const readings = useReferences(() => search.value);
 
   async function openExternal(url: string) {
     try {
@@ -42,7 +34,7 @@
     <main class="mx-auto max-w-[740px] px-4 pt-8 pb-20 md:px-10">
       <WorkbookTabs />
       {#snippet find()}
-        {#if readings.items.length > 0}
+        {#if readings.items.length > 0 || search.value !== "" || filter !== ""}
           <div class="mb-6 flex w-full items-center gap-2">
             <Search size={14} class="shrink-0 text-muted-foreground" />
             <Input
@@ -55,9 +47,9 @@
         {/if}
       {/snippet}
       <ReadingsShelf
-        items={shown}
+        items={readings.items}
         {find}
-        filtered={filter.trim().length > 0}
+        filtered={search.value !== ""}
         loading={readings.loading}
         error={readings.error}
         creating={readings.creating}
