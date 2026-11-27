@@ -2368,8 +2368,28 @@ describe("read-only HTTP integration", () => {
       }),
     );
 
+    const mcp = await openMcp(currentState().started.url, rawKey);
+    const listedByTool = asRecord(
+      asRecord((await mcp.call("list_conversations", { search: "study circles" })).result)
+        .structuredContent,
+    );
+    expect(listedByTool).toEqual(
+      (await api("GET", "/me/conversations?limit=50&offset=0&search=study%20circles", aliceToken))
+        .body,
+    );
+    expect(itemRecords(asPage(listedByTool)).map((session) => session.id)).toEqual([
+      id.sessionAliceMain,
+    ]);
+    const removedByTool = asRecord(
+      (await mcp.call("delete_conversation", { session_id: id.sessionAliceOlder })).result,
+    );
+    expect(removedByTool.structuredContent).toEqual({ session_id: id.sessionAliceOlder });
+    expect(
+      asRecord((await mcp.call("delete_conversation", { session_id: id.sessionAliceOlder })).result)
+        .isError,
+    ).toBe(true);
     expect((await remove(id.sessionAliceMain, rawKey)).status).toBe(204);
-    expect(await present()).toEqual([false, false, true, true]);
+    expect(await present()).toEqual([false, false, false, true]);
     expect((await api("GET", sessionPath(), aliceToken)).status).toBe(404);
     expect((await api("GET", sessionPath(id.sessionAliceBtw), aliceToken)).status).toBe(404);
     expect((await api("GET", `/public/shares/${token}`)).status).toBe(404);
@@ -2378,7 +2398,8 @@ describe("read-only HTTP integration", () => {
     ).map((session) => session.id);
     expect(remaining).not.toContain(id.sessionAliceMain);
     expect(remaining).not.toContain(id.sessionAliceBtw);
-    expect(remaining).toContain(id.sessionAliceOlder);
+    expect(remaining).not.toContain(id.sessionAliceOlder);
+    expect(remaining).toContain(id.sessionNoMarkdown);
     expect((await api("GET", sessionPath(id.sessionBob), bobToken)).status).toBe(200);
     expect((await remove(id.sessionAliceMain, aliceToken)).status).toBe(404);
   });

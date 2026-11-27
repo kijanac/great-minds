@@ -1332,6 +1332,8 @@ describe("auth HTTP integration", () => {
       "query_sources",
       "list_sessions",
       "read_session",
+      "list_conversations",
+      "delete_conversation",
       "stop_reply",
       "retry_reply",
       "promote_answer",

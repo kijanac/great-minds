@@ -697,18 +697,27 @@ export const ingestText = (
     yield* printDocument(document, input.json);
   });
 
-export const listReferences = (input: PageParams & { readonly json: boolean }) =>
+type AccountListOptions = PageParams & {
+  readonly search: Option.Option<string>;
+  readonly json: boolean;
+};
+
+export const listReferences = (input: AccountListOptions) =>
   Effect.gen(function* () {
     const { connection } = yield* signedInConnection;
     const page = yield* connection.use(
       connection.api.refs.listReferences({
-        query: { limit: input.limit, offset: input.offset },
+        query: {
+          limit: input.limit,
+          offset: input.offset,
+          ...Record.getSomes({ search: input.search }),
+        },
       }),
     );
     yield* printPage(
       page,
       input.json,
-      "No personal references yet.",
+      Option.isSome(input.search) ? "No readings match." : "No personal references yet.",
       (ref) => `${ref.id}  ${ref.file_path}  ${ref.title ?? ""}`,
     );
   });
@@ -911,6 +920,39 @@ export const listSources = (input: {
       const date = source.published_date === null ? "" : `  ${source.published_date}`;
       return `${source.file_path}  ${source.title ?? ""}${by}${date}`;
     });
+  });
+
+export const listConversations = (input: AccountListOptions) =>
+  Effect.gen(function* () {
+    const { connection } = yield* signedInConnection;
+    const page = yield* connection.use(
+      connection.api.sessions.listAccountConversations({
+        query: {
+          limit: input.limit,
+          offset: input.offset,
+          ...Record.getSomes({ search: input.search }),
+        },
+      }),
+    );
+    yield* printPage(
+      page,
+      input.json,
+      Option.isSome(input.search) ? "No conversations match." : "No conversations yet.",
+      (conversation) =>
+        `${conversation.id}  ${shortDate(conversation.updated_at)}  ${conversation.vault_name ?? conversation.vault_id}  ${conversation.query}`,
+    );
+  });
+
+export const deleteConversation = (input: {
+  readonly session: SessionId;
+  readonly json: boolean;
+}) =>
+  Effect.gen(function* () {
+    const { connection } = yield* signedInConnection;
+    yield* connection.use(
+      connection.api.sessions.deleteConversation({ params: { session_id: input.session } }),
+    );
+    yield* input.json ? printJson({}) : Console.log(`Deleted conversation ${input.session}.`);
   });
 
 export const listSessions = (input: ReadOptions & PageParams) =>

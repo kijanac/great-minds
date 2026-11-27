@@ -1,5 +1,6 @@
 import {
   PageParamsQuery,
+  SearchablePageQuery,
   PipelineRunFilter,
   ProposalStatus,
   ProposalUpdate,
@@ -19,6 +20,8 @@ import {
   addUrl,
   ingestText,
   listReferences,
+  listConversations,
+  deleteConversation,
   reference,
   promoteReference,
   source,
@@ -72,6 +75,16 @@ const pageFlags = {
     Flag.withDescription("Skip this many results"),
     Flag.withDefault(0),
   ),
+};
+const accountListFlags = {
+  limit: pageFlags.limit,
+  offset: pageFlags.offset,
+  search: Flag.String("search").pipe(
+    Flag.withSchema(Schema.toType(SearchablePageQuery.fields.search)),
+    Flag.withDescription("Only items containing this text"),
+    Flag.optional,
+  ),
+  json: jsonFlag,
 };
 const idArgument = Argument.String("id").pipe(Argument.withSchema(Uuid));
 const sourceFlags = { ...vaultFlags, source_id: idArgument };
@@ -200,15 +213,9 @@ const gm = Command.make("gm").pipe(
         "Import Markdown directly from a file as a new source and queue an Update",
       ),
     ),
-    Command.make(
-      "references",
-      {
-        limit: pageFlags.limit,
-        offset: pageFlags.offset,
-        json: jsonFlag,
-      },
-      listReferences,
-    ).pipe(Command.withDescription("List personal Reading Room references")),
+    Command.make("references", accountListFlags, listReferences).pipe(
+      Command.withDescription("List your personal readings"),
+    ),
     Command.make("reference").pipe(
       Command.withDescription("Save, read and manage personal Reading Room references"),
       Command.withSubcommands([
@@ -375,6 +382,23 @@ const gm = Command.make("gm").pipe(
       Command.withDescription(
         "Submit a note or correction; owners add it directly, editors propose it",
       ),
+    ),
+    Command.make("conversations", accountListFlags, listConversations).pipe(
+      Command.withDescription("List your conversations across every vault, newest first"),
+    ),
+    Command.make("conversation").pipe(
+      Command.withDescription("Manage one of your conversations"),
+      Command.withSubcommands([
+        Command.make(
+          "delete",
+          { session: sessionArgument, json: jsonFlag },
+          deleteConversation,
+        ).pipe(
+          Command.withDescription(
+            "Permanently delete a conversation, its notes and any share links to it",
+          ),
+        ),
+      ]),
     ),
     Command.make("sessions", pageFlags, listSessions).pipe(
       Command.withDescription("List recent sessions, newest first"),
