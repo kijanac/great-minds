@@ -80,7 +80,7 @@ Saved browser storage states are under `.state/browser/`. The private `.state/ma
 
 - three sources: a titled/tagged book, a titled/tagged article, and a null-title document;
 - two cross-linked, tagged wiki articles;
-- one personal Reading room reference containing a unique `silver kingfisher` phrase;
+- one personal Readings reference containing a unique `silver kingfisher` phrase;
 - one two-exchange research session with raw/article evidence and a BTW thread;
 - one personal-reference anchored note and one article-anchored note;
 - searchable chunks for every seeded source/article.

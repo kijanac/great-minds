@@ -300,7 +300,7 @@ const seedContent = async (primaryVaultId, ownerUserId) => {
   const referenceTitle = "Personal verification reference";
   const referenceBody = `# Personal verification reference
 
-This sentence is private to the owner's reading room and contains the silver kingfisher phrase. ^p0
+This sentence is private to the owner's readings and contains the silver kingfisher phrase. ^p0
 
 A personal reference should retain personal scope when it starts a query or anchored note. ^p1
 `;

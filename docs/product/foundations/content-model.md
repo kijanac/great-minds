@@ -10,7 +10,7 @@ The owner adds source material to the active vault. Great Minds stores a Markdow
 
 A compile extracts ideas from the vault's sources, groups them into topics, and writes one live article for each rendered topic. Articles appear separately in the library with a title and précis. The owner can read both sources and articles through the same full-page vault reader, while their headers and available actions differ by kind.
 
-Separately, the owner can open an external article into the personal reading room. Its saved reference has a title, URL, origin host, author, and publication date when extraction finds them. It is not searchable by vault questions and does not influence articles until the owner promotes it into the active vault.
+Separately, the owner can open an external article into their personal readings. Its saved reference has a title, URL, origin host, author, and publication date when extraction finds them. It is not searchable by vault questions and does not influence articles until the owner promotes it into the active vault.
 
 ## The interaction, event by event
 
@@ -28,7 +28,7 @@ stateDiagram-v2
 
 ### Arrive
 
-The [library](../glossary.md#content-and-the-library) is the primary inventory. Its **All** view combines live articles and sources from the active vault. **Articles** narrows to live articles. A source-type filter narrows to matching sources. **Reading room** replaces vault rows with the signed-in account's references.
+The [library](../glossary.md#content-and-the-library) is the primary inventory. Its **All** view combines live articles and sources from the active vault. **Articles** narrows to live articles. A source-type filter narrows to matching sources. The signed-in account's references are not in the Library; they are in the Workbook's Readings.
 
 Every readable item has a stable scope and path:
 
@@ -48,7 +48,7 @@ Reading a document does not mark it read, change its update time, or create hist
 
 A new vault source begins when ingest has a safe destination path, a converted Markdown body, and enough provenance to identify where it came from. Great Minds computes a hash for the full stored file and another for the body. File uploads can also retain the browser-computed raw-byte hash for duplicate detection. The source is scoped by both vault and path, so the same path in another vault is a different source.
 
-A personal reference begins from a fetched external URL as described by the [pilot](../reading-room/open-an-external-article.md). It receives account-and-path identity rather than vault-and-path identity. Promotion copies its stored content into the selected vault; it does not move or delete the personal original.
+A personal reference begins from a fetched external URL as described by the [pilot](../readings/open-an-external-article.md). It receives account-and-path identity rather than vault-and-path identity. Promotion copies its stored content into the selected vault; it does not move or delete the personal original.
 
 An article begins from a compiled topic. Each topic has a vault-unique slug and at most one article row. The article retains the topic identity even when a later compile changes its path or title, allowing Great Minds to replace or archive the rendered form without treating every render as unrelated content.
 
@@ -68,7 +68,7 @@ A saved source appears in the library newest-update first and can be read immedi
 
 A live article appears alphabetically by title in the ordinary library. If its topic is retired, the live list excludes it. A direct read of retained archived content can show an **archived article** notice and either link to the successor topic or state that no successor was identified.
 
-A saved reference appears newest-first in Reading room and remains available across vault switches. Renaming changes its title metadata but not its stored Markdown body or path. The server can delete its registry row and stored file, but the current authenticated web surface exposes no delete control. Promoting leaves it in Reading room and creates an idempotent vault-scoped copy.
+A saved reference appears newest-first in Readings and remains available across vault switches. Renaming changes its title metadata but not its stored Markdown body or path. The server can delete its registry row and stored file, but the current authenticated web surface exposes no delete control. Promoting leaves it in Readings and creates an idempotent vault-scoped copy.
 
 For a vault document to be readable, its stored file and registry row must agree. A missing file returns **Document not found**. A file with no matching source or article registry row is treated as an internal consistency failure rather than anonymous readable content.
 
@@ -128,9 +128,9 @@ For a vault document to be readable, its stored file and registry row must agree
 - A reference can have the same URL and visible title as a vault source while remaining a separate account object after promotion.
 - Library text search is not full-body search: articles match title and précis; sources match title and author.
 - Articles are sorted alphabetically, sources by most recent update, and references by creation time. “All” therefore consists of separate article and source sections rather than one global chronology.
-- The first 50 items of each family load independently. **Load more articles**, **load more sources**, and Reading room **load more** advance different result sets.
+- The first 50 items of each family load independently. **Load more articles**, **load more sources**, and Readings **load more** advance different result sets.
 - A tag filter can surface a matching article as a distinct **synthesis** row when the article title or slug matches the tag; it is removed from the ordinary rows to avoid duplication.
-- References have no tags. Reading room intentionally shows zero rows under an active tag even though the personal-reference total is nonzero.
+- References have no tags.
 - An archived topic can have no successor. Its reader says so rather than redirecting automatically.
 - Search chunks and the stored Markdown body can become inconsistent only through a failed or defective write path; user-facing reads do not silently reconstruct one from the other.
 

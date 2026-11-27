@@ -6,7 +6,7 @@ The feature documents were written from Great Minds source and tests. This direc
 
 | File | Covers |
 | --- | --- |
-| [foundations-and-reading-room.md](foundations-and-reading-room.md) | `foundations/*` and `reading-room/open-an-external-article.md` |
+| [foundations-and-readings.md](foundations-and-readings.md) | `foundations/*` and `readings/open-an-external-article.md` |
 | [research.md](research.md) | `research/*` |
 | [sources-and-library.md](sources-and-library.md) | `sources/*`, `library/*`, and `health/*` |
 | [sharing-and-export.md](sharing-and-export.md) | `cross-cutting/share-and-export.md` |

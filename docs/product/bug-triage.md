@@ -425,7 +425,7 @@ The drafting pass raised 50 deduplicated items: 16 high, 30 medium, and 4 low. P
 
 ### B-35: Personal references cannot be deleted in the authenticated web UI
 
-- **Where the user meets it:** Reading room row/reference header.
+- **Where the user meets it:** Readings row/reference header.
 - **What happens / what was expected:** Server supports creator-scoped delete but browser exposes no method/control, leaving no way to remove personal saved material.
 - **Reproduce:** Inspect all reference row/header actions with keyboard and mouse.
 - **Why (from the code):** Server route exists at `packages/domain/src/index.ts:1376-1383` / `packages/server/src/server.ts:368-375`; `web/src/lib/api/references.ts` exports list/create/promote/rename only and reader/header has no delete action.
@@ -569,10 +569,10 @@ The drafting pass raised 50 deduplicated items: 16 high, 30 medium, and 4 low. P
 
 ### B-47: Library count, wildcard, tag, and synthesis-pin semantics are misleading
 
-- **Where the user meets it:** Search/type/tag/Reading room chip counts and tagged results.
-- **What happens / what was expected:** Source facets/All ignore search, header mixes scopes, `%`/`_` act as SQL wildcards, tagged Reading room says empty, and exact synthesis pin depends on fetched pages.
+- **Where the user meets it:** Search/type/tag chip counts and tagged results.
+- **What happens / what was expected:** Source facets/All ignore search, header mixes scopes, `%`/`_` act as SQL wildcards, and exact synthesis pin depends on fetched pages.
 - **Reproduce:** Use controlled metadata/search, `%`/`_`, active tag with references, and >50 matching articles.
-- **Why (from the code):** `packages/server/src/sources.ts:68-82, 111-125` constructs unescaped patterns and search-agnostic facets; `web/src/lib/hooks/use-library.svelte.ts:135-153, 244-272` computes differing totals/page-local pin; `library-content.svelte:75-98` forces tagged references empty and `reading-room-shelf.svelte:55-67` uses generic empty copy.
+- **Why (from the code):** `packages/server/src/sources.ts:68-82, 111-125` constructs unescaped patterns and search-agnostic facets; `web/src/lib/hooks/use-library.svelte.ts:135-153, 244-272` computes differing totals/page-local pin.
 - **Severity:** `low`. Results remain recoverable but labels/counts can confuse.
 - **Decision needed:** `product call`. Define literal/wildcard search, count scopes, tagged-reference copy, and pin query semantics.
 - **Raised by:** [Library](library/browse-search-and-filter.md#open-questions-and-verification), [content model](foundations/content-model.md#open-questions-and-verification).
@@ -599,10 +599,10 @@ The drafting pass raised 50 deduplicated items: 16 high, 30 medium, and 4 low. P
 
 ### B-50: Small discovery/copy inconsistencies obscure notes and filtered content
 
-- **Where the user meets it:** First selection tip, compact BTW evidence, and Reading room under tag.
-- **What happens / what was expected:** Reader/session share one global hint flag, so dismissing one suppresses the other; compact article evidence looks like main evidence but cannot open; tagged Reading room says personally empty rather than “references have no tags.”
-- **Reproduce:** Clear/dismiss each hint in turn, click BTW badges, and select Reading room under a tag.
-- **Why (from the code):** Both `article-reader.svelte:36-37, 156-157` and `session-thread.svelte:44-54` use `onboarding-hint-seen`; `btw-thread.svelte:115-143` renders `ArticleBadge` without `onClick`; `library-content.svelte:75-98` supplies no items and `reading-room-shelf.svelte:55-67` chooses generic empty text.
+- **Where the user meets it:** First selection tip and compact BTW evidence.
+- **What happens / what was expected:** Reader/session share one global hint flag, so dismissing one suppresses the other; compact article evidence looks like main evidence but cannot open.
+- **Reproduce:** Clear/dismiss each hint in turn, and click BTW badges.
+- **Why (from the code):** Both `article-reader.svelte:36-37, 156-157` and `session-thread.svelte:44-54` use `onboarding-hint-seen`; `btw-thread.svelte:115-143` renders `ArticleBadge` without `onClick`.
 - **Severity:** `low`. No durable data is lost, but affordance/copy consistency suffers.
 - **Decision needed:** `fix`. Separate hint keys/context, make evidence styling/interaction honest, and use tag-specific empty copy.
 - **Raised by:** [reader](library/read-content.md#edge-cases), [BTW](research/btw-threads.md#open-questions-and-verification), [Library](library/browse-search-and-filter.md#open-questions-and-verification).
