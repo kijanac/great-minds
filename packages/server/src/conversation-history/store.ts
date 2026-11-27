@@ -55,8 +55,10 @@ export class HistoryStore extends Context.Service<HistoryStore, HistoryStoreShap
   "@great-minds/server/HistoryStore",
 ) {}
 
+export const historyPath = (sessionId: SessionId) => `conversations/${sessionId}.jsonl`;
+
 const objectKey = (address: HistoryAddress) =>
-  `users/${address.user_id}/conversations/${address.session_id}.jsonl`;
+  `users/${address.user_id}/${historyPath(address.session_id)}`;
 
 export const makeHistoryStore = (objects: ConditionalObjectStore): HistoryStoreShape => {
   const load = (address: HistoryAddress) =>

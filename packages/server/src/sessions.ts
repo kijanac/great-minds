@@ -1,4 +1,4 @@
-import { Database, replies, sessions, userDocuments, vaults } from "@great-minds/database";
+import { Database, replies, sessions, shares, userDocuments, vaults } from "@great-minds/database";
 import {
   BadRequest,
   citationsOf,
@@ -19,10 +19,10 @@ import {
   type SessionOverview,
   type SessionPage,
   type SessionResponse,
-  type Uuid,
+  Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Result } from "effect";
+import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
 import {
@@ -37,7 +37,7 @@ import {
   projectSession,
   type PublishedExchange,
 } from "./conversation-history/presentation.ts";
-import { HistoryStore } from "./conversation-history/store.ts";
+import { historyPath, HistoryStore } from "./conversation-history/store.ts";
 import { IngestService } from "./ingest.ts";
 import type { LlmMessage } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -46,9 +46,11 @@ import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
+import { ContentStorage, userOwner } from "./storage.ts";
 import { keyVaultIds, VaultAccessService } from "./vaults.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
+const sessionUuid = Schema.decodeSync(Uuid);
 type SessionReadError = Forbidden | NotFound | ServiceUnavailable;
 
 export type ReplyTranscript = {
@@ -85,6 +87,10 @@ type SessionsServiceShape = {
     userId: Uuid,
     params: PageParams,
   ) => Effect.Effect<AccountConversationPage>;
+  readonly deleteConversation: (
+    userId: Uuid,
+    sessionId: SessionId,
+  ) => Effect.Effect<void, Conflict | Forbidden | NotFound>;
   readonly listSessionsByOrigin: (
     userId: Uuid,
     vaultId: Uuid,
@@ -143,6 +149,7 @@ const makeSessions = Effect.gen(function* () {
   const sourceDocuments = yield* SourceDocumentsService;
   const proposals = yield* ProposalsService;
   const ingest = yield* IngestService;
+  const storage = yield* ContentStorage;
 
   const unavailable = () =>
     new ServiceUnavailable({
@@ -609,6 +616,68 @@ const makeSessions = Effect.gen(function* () {
           }),
           params,
           oneTotal(counts),
+        );
+      }),
+    deleteConversation: (userId, sessionId) =>
+      Effect.gen(function* () {
+        const keyVaults = yield* keyVaultIds;
+        const removed = yield* db.transaction((tx) =>
+          Effect.gen(function* () {
+            const [root] = yield* tx
+              .select({ id: sessions.id, vaultId: sessions.vaultId })
+              .from(sessions)
+              .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+              .for("update");
+            if (root === undefined) return yield* new NotFound({ detail: "Session not found" });
+            if (keyVaults !== null && !keyVaults.includes(root.vaultId))
+              return yield* new Forbidden({ detail: "This API key can't reach this vault." });
+            const ids = [root.id];
+            for (let frontier = ids; frontier.length > 0;) {
+              const notes = yield* tx
+                .select({ id: sessions.id })
+                .from(sessions)
+                .where(
+                  and(
+                    eq(sessions.userId, userId),
+                    sql`${sessions.origin}->>'kind' = 'answer'`,
+                    inArray(sql`${sessions.origin}->>'session_id'`, frontier),
+                  ),
+                )
+                .for("update");
+              frontier = notes.map((note) => note.id).filter((id) => !ids.includes(id));
+              ids.push(...frontier);
+            }
+            const live = yield* tx
+              .select({ id: replies.id })
+              .from(replies)
+              .where(
+                and(
+                  inArray(replies.sessionId, ids),
+                  inArray(replies.status, SessionActivity.fields.status.literals),
+                ),
+              )
+              .limit(1);
+            if (live.length > 0)
+              return yield* new Conflict({
+                detail: "Stop the reply in progress before deleting this conversation",
+              });
+            yield* tx.delete(shares).where(
+              and(
+                eq(shares.subjectKind, "session"),
+                inArray(
+                  shares.subjectId,
+                  ids.map((id) => sessionUuid(id)),
+                ),
+              ),
+            );
+            yield* tx.delete(sessions).where(inArray(sessions.id, ids));
+            return ids;
+          }),
+        );
+        yield* Effect.forEach(
+          removed,
+          (id) => storage.deletePath(userOwner(userId), historyPath(id)),
+          { concurrency: 4, discard: true },
         );
       }),
     listSessionsByOrigin: (userId, vaultId, docPath) =>

@@ -2184,6 +2184,11 @@ const SessionsApiGroup = HttpApiGroup.make("sessions").add(
     success: AccountConversationPage,
     error: ValidationErrors,
   }).middleware(AuthMiddleware),
+  HttpApiEndpoint.delete("deleteConversation", "/me/conversations/:session_id", {
+    params: { session_id: SessionId },
+    success: HttpApiSchema.NoContent,
+    error: [ForbiddenResponse, NotFoundResponse, ConflictResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.get("listSessions", "/vaults/:vault_id/sessions", {
     params: VaultIdParams,
     query: PageParamsQuery,
@@ -2406,6 +2411,7 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   searchVault: "read",
   readLinks: "read",
   listAccountConversations: "read",
+  deleteConversation: "change",
   listSessions: "read",
   listSessionsByOrigin: "read",
   readSession: "read",

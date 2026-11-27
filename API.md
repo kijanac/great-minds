@@ -2055,6 +2055,18 @@ A conversation stays listed after the caller loses membership of its vault, with
 
 Errors: `422 Validation`.
 
+#### DELETE /v1/me/conversations/:session_id
+
+Auth: required.
+
+Deletes a conversation the caller owns, together with every conversation anchored on its answers, their history, and any share links to them. Current membership of the conversation's vault is not required.
+
+Path parameters: `session_id` (`SessionId`).
+
+Response: `204`.
+
+Errors: `403 Forbidden` (the key cannot make changes, or is limited to other vaults), `404 NotFound` (no such conversation owned by the caller), `409 Conflict` (a reply is in progress; stop it first), `422 Validation`.
+
 #### GET /v1/vaults/:vault_id/sessions
 
 Auth: required.
@@ -2765,6 +2777,8 @@ Every error body has the same shape:
 | GET | `/v1/vaults/:vault_id/chunks` | required | documents |
 | GET | `/v1/vaults/:vault_id/links` | required | documents |
 | POST | `/v1/vaults/:vault_id/sessions/:session_id/exchanges/:exchange_id/promote` | required | sessions |
+| GET | `/v1/me/conversations` | required | sessions |
+| DELETE | `/v1/me/conversations/:session_id` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions/by-origin` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions/:session_id` | required | sessions |

@@ -2284,6 +2284,89 @@ describe("read-only HTTP integration", () => {
     );
   });
 
+  it("deletes an owned conversation with its notes, history files and share links, and nothing else", async () => {
+    const { aliceToken, bobToken, malloryToken, aliceApiKey: rawKey } = currentFixture();
+    const remove = (session: string, bearer?: string) =>
+      api("DELETE", `/me/conversations/${session}`, bearer);
+    const shared = await api("POST", "/shares", aliceToken, {
+      subject_kind: "session",
+      subject_id: id.sessionAliceMain,
+    });
+    expect(shared.status).toBe(201);
+    const token = String(asRecord(shared.body).token);
+    expect((await api("GET", `/public/shares/${token}`)).status).toBe(200);
+    const files = [id.sessionAliceMain, id.sessionAliceBtw, id.sessionAliceOlder, id.sessionBob];
+    const present = () =>
+      Promise.all(
+        files.map((session) =>
+          readFile(
+            session === id.sessionBob
+              ? join(
+                  currentState().storageRoot,
+                  "users",
+                  id.bob,
+                  "conversations",
+                  `${session}.jsonl`,
+                )
+              : historyFile(session),
+          ).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      );
+    expect(await present()).toEqual([true, true, true, true]);
+
+    expect((await remove(id.sessionAliceMain)).status).toBe(401);
+    expect((await remove(id.sessionAliceMain, bobToken)).status).toBe(404);
+    expect((await remove(id.sessionAliceMain, malloryToken)).status).toBe(404);
+    expect((await remove("00000000-0000-4000-8000-00000000b0ff", aliceToken)).status).toBe(404);
+    expect((await remove("not-a-session", aliceToken)).status).toBe(422);
+    const readOnly = await api("POST", "/auth/api-keys", aliceToken, {
+      label: "reader",
+      can_ask: false,
+      can_change: false,
+    });
+    expect(
+      (await remove(id.sessionAliceMain, String(asRecord(readOnly.body).raw_key))).status,
+    ).toBe(403);
+    const elsewhere = await api("POST", "/auth/api-keys", aliceToken, {
+      label: "beta only",
+      vault_ids: [id.vaultBeta],
+    });
+    expect(
+      (await remove(id.sessionAliceMain, String(asRecord(elsewhere.body).raw_key))).status,
+    ).toBe(403);
+    expect(await present()).toEqual([true, true, true, true]);
+
+    const { accepted } = await acceptReadReply();
+    const busy = await remove(id.sessionAliceMain, aliceToken);
+    expect(busy.status).toBe(409);
+    expect(busy.body).toMatchObject({
+      detail: "Stop the reply in progress before deleting this conversation",
+    });
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        yield* db.query((d) => d.delete(replies).where(eq(replies.id, accepted.reply_id)));
+      }),
+    );
+
+    expect((await remove(id.sessionAliceMain, rawKey)).status).toBe(204);
+    expect(await present()).toEqual([false, false, true, true]);
+    expect((await api("GET", sessionPath(), aliceToken)).status).toBe(404);
+    expect((await api("GET", sessionPath(id.sessionAliceBtw), aliceToken)).status).toBe(404);
+    expect((await api("GET", `/public/shares/${token}`)).status).toBe(404);
+    const remaining = itemRecords(
+      asPage((await api("GET", "/me/conversations", aliceToken)).body),
+    ).map((session) => session.id);
+    expect(remaining).not.toContain(id.sessionAliceMain);
+    expect(remaining).not.toContain(id.sessionAliceBtw);
+    expect(remaining).toContain(id.sessionAliceOlder);
+    expect((await api("GET", sessionPath(id.sessionBob), bobToken)).status).toBe(200);
+    expect((await remove(id.sessionAliceMain, aliceToken)).status).toBe(404);
+  });
+
   it("rejects markdown reads of another member's session", async () => {
     const { bobToken } = currentFixture();
     const markdown = await api(
