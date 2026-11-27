@@ -54,8 +54,6 @@ export function useReferences() {
   };
 }
 
-export type ReadingRoomView = ReturnType<typeof useReferences>;
-
 export function useReferenceRename() {
   const queryClient = useQueryClient();
   return createMutation(() => ({

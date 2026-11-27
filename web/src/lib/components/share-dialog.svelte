@@ -63,7 +63,7 @@
     error = null;
     if (!isUuid(subjectId)) {
       creating = false;
-      error = "This session cannot be shared.";
+      error = "This conversation cannot be shared.";
       return;
     }
     try {

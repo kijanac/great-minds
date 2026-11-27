@@ -4,9 +4,12 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import type { ReferenceOverview } from "#lib/api/references.ts";
+  import type { Snippet } from "svelte";
 
   let {
     items,
+    find,
+    filtered = false,
     loading,
     error,
     creating,
@@ -18,6 +21,8 @@
     onOpenExternal,
   }: {
     items: ReferenceOverview[];
+    find?: Snippet;
+    filtered?: boolean;
     loading: boolean;
     error: string | null;
     creating: boolean;
@@ -31,6 +36,7 @@
 </script>
 
 <OpenReferenceForm pending={creating} error={createError} onOpen={onOpenExternal} />
+{@render find?.()}
 
 {#if loading && items.length === 0}
   <div class="space-y-3">
@@ -48,13 +54,13 @@
   <p class="pt-6 text-center font-serif text-[length:var(--text-body)] text-destructive">
     {error}
   </p>
+{:else if items.length === 0 && filtered}
+  <p class="text-[length:var(--text-body)] text-warm-faint">No readings match.</p>
 {:else if items.length === 0}
   <div class="pt-6 text-center">
-    <p class="mb-2 font-serif text-[length:var(--text-body)] text-warm-dim">
-      Your reading room is empty
-    </p>
+    <p class="mb-2 font-serif text-[length:var(--text-body)] text-warm-dim">No readings yet</p>
     <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      open an external article to keep it here
+      open an article from the web to keep it here
     </p>
   </div>
 {:else}

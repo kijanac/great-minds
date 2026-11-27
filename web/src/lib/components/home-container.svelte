@@ -45,9 +45,9 @@
 {:else if vaults.isPending}
   <LoadingState label="Loading…" />
 {:else if sessionId && saved.error}
-  <ErrorState message="Couldn't load this session." onRetry={() => void saved.refetch()} />
+  <ErrorState message="Couldn't load this conversation." onRetry={() => void saved.refetch()} />
 {:else if sessionId && saved.isLoading}
-  <LoadingState label="Loading session…" />
+  <LoadingState label="Loading conversation…" />
 {:else}
   {#key `${sessionId ?? "new"}:${visit}`}
     <HomeContent saved={saved.data} {lostVaultId} {initialQuery} {origin} />

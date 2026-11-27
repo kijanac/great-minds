@@ -14,6 +14,7 @@
   import ArticlePanel from "#lib/components/article-panel.svelte";
   import AttentionIndicator from "#lib/components/attention-indicator.svelte";
   import IngestionFlow from "#lib/components/ingestion-flow.svelte";
+  import PageHeader from "#lib/components/page-header.svelte";
   import PanelHost from "#lib/components/panel-host.svelte";
   import VaultSwitcher from "#lib/components/vault-switcher.svelte";
   import SearchBar from "#lib/components/search-bar.svelte";
@@ -147,7 +148,9 @@
 
   <div class="relative flex h-dvh overflow-hidden">
     <div class="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-      {#if isActive}
+      {#if !isActive}
+        <PageHeader />
+      {:else}
         <header
           class="flex shrink-0 items-center gap-1.5 border-b border-ink-subtle bg-background/90 px-3 py-2 backdrop-blur-sm md:px-5"
           in:fade={{ duration: 150 }}
@@ -263,7 +266,7 @@
                     locked={!me.canUseModels}
                     onQueryChange={session.clearSubmissionFailure}
                     onSessionClick={(id) => void goto(`/sessions/${id}`)}
-                    onViewAllSessions={() => void goto("/sessions")}
+                    onViewAllSessions={() => void goto("/workbook")}
                   />
                 </div>
               </div>

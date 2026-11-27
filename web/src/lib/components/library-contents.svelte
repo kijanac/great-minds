@@ -18,7 +18,6 @@
     updateError,
     onOpen,
     onSources,
-    onReadingRoom,
     onUpdate,
   }: {
     articles: readonly WikiArticleOverview[];
@@ -33,7 +32,6 @@
     updateError: string | null;
     onOpen: (article: WikiArticleOverview) => void;
     onSources: () => void;
-    onReadingRoom: () => void;
     onUpdate: () => void;
   } = $props();
 
@@ -94,13 +92,6 @@
       onclick={onSources}
       class="text-warm-faint underline decoration-ink-border underline-offset-[3px] hover:text-warm-dim"
       >{sourceTotal.toLocaleString("en-US")} sources</button
-    >
-    ·
-    <button
-      type="button"
-      onclick={onReadingRoom}
-      class="text-warm-faint underline decoration-ink-border underline-offset-[3px] hover:text-warm-dim"
-      >reading room</button
     >
   </p>
 </div>

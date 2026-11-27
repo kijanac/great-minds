@@ -19,7 +19,8 @@
 
   const share = $derived(query.data?.status === "ok" ? query.data.share : null);
   const title = $derived(
-    share?.title ?? (share?.subject_kind === "session" ? "Shared session" : "Shared reference"),
+    share?.title ??
+      (share?.subject_kind === "session" ? "Shared conversation" : "Shared reference"),
   );
   const createdLabel = $derived(
     share

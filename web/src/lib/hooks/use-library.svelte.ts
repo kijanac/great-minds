@@ -27,7 +27,6 @@ const PAGE_SIZE = 50;
 export const LIBRARY_ALL = "all";
 export const LIBRARY_ARTICLES = "articles";
 export const LIBRARY_SOURCES = "sources";
-export const LIBRARY_READING_ROOM = "reading-room";
 const START_HERE = 8;
 
 export function invalidateSourceLists(queryClient: QueryClient, vaultId: Uuid | null) {
@@ -52,10 +51,7 @@ export function useLibrary(
   const activeTag = $derived(page.url.searchParams.get("tag") ?? "");
   const searchQuery = $derived(page.url.searchParams.get("q")?.trim() ?? "");
   const sourceType = $derived(
-    activeType === LIBRARY_ALL ||
-      activeType === LIBRARY_ARTICLES ||
-      activeType === LIBRARY_SOURCES ||
-      activeType === LIBRARY_READING_ROOM
+    activeType === LIBRARY_ALL || activeType === LIBRARY_ARTICLES || activeType === LIBRARY_SOURCES
       ? undefined
       : activeType,
   );
@@ -147,11 +143,7 @@ export function useLibrary(
       }),
     initialPageParam: 0,
     getNextPageParam: (lastPage) => nextPageOffset(lastPage),
-    enabled:
-      !!activeVault.id &&
-      !showContents &&
-      activeType !== LIBRARY_ARTICLES &&
-      activeType !== LIBRARY_READING_ROOM,
+    enabled: !!activeVault.id && !showContents && activeType !== LIBRARY_ARTICLES,
   }));
 
   const role = useVaultDetail(() => activeVault.id);

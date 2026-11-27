@@ -159,7 +159,7 @@
 </svelte:head>
 
 <div class="flex h-dvh flex-col overflow-hidden">
-  <PageHeader title="settings" onHome={() => void goto("/")} />
+  <PageHeader title="settings" />
 
   <div class="min-h-0 flex-1 overflow-y-auto">
     <main class="mx-auto max-w-[740px] px-4 pt-8 pb-20 md:px-10">
