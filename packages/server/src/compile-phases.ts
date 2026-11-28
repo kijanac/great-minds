@@ -341,10 +341,12 @@ export const CompilePhasesLive = Layer.effect(
               unindexed.add(piece.document);
               if (!recordedFailures.has(piece.document)) {
                 recordedFailures.add(piece.document);
-                yield* recordFailure(db, vaultId, "embed:search", failureKey(piece.document), {
-                  reason: "timeout",
-                  message: details.message,
-                });
+                yield* db.query((d) =>
+                  recordFailure(d, vaultId, "embed:search", failureKey(piece.document), {
+                    reason: "timeout",
+                    message: details.message,
+                  }),
+                );
               }
               continue;
             }
