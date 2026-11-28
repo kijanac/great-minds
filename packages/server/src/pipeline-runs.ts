@@ -81,6 +81,51 @@ export const progressSteps = (
     };
   });
 
+export const progressStepper = (
+  pipeline: Pick<PipelineRunsServiceShape, "updateProgress">,
+  runId: Uuid,
+  phase: string,
+  labels: Record<string, string>,
+) => {
+  const counts: Record<string, readonly [number, number]> = {};
+  const completed = new Set<string>();
+  let active = "";
+  let written = -1;
+  const write = () =>
+    pipeline.updateProgress(
+      runId,
+      phase,
+      "progress",
+      progressSteps(labels, active, { completed, counts }),
+    );
+  const start = (step: string, total?: number) =>
+    Effect.suspend(() => {
+      if (active !== "") completed.add(active);
+      active = step;
+      written = total === undefined ? -1 : 0;
+      if (total !== undefined) counts[step] = [0, total];
+      return write();
+    });
+  const progress = (step: string, done: number, total: number) =>
+    Effect.suspend(() => {
+      counts[step] = [done, total];
+      if (step !== active) return Effect.void;
+      if (done !== total && written >= 0 && done - written < Math.max(1, total / 100))
+        return Effect.void;
+      written = done;
+      return write();
+    });
+  const finish = Effect.suspend(() =>
+    pipeline.updateProgress(
+      runId,
+      phase,
+      "completed",
+      progressSteps(labels, active, { completed: new Set(Object.keys(labels)), counts }),
+    ),
+  );
+  return { start, progress, finish };
+};
+
 export const PipelineRunsServiceLive = Layer.effect(
   PipelineRunsService,
   Effect.gen(function* () {
