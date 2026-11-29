@@ -349,28 +349,46 @@ export const proposeTopics = (
           topic,
         })),
       );
+    let newTopics = 0;
     for (let offset = 0; offset < fresh.length; offset += EMBEDDING_BATCH) {
       const batch = fresh.slice(offset, offset + EMBEDDING_BATCH);
       const vectors = yield* embeddings.embed(
         batch.map(({ topic }) => `${topic.title.trim()}. ${topic.description.trim()}`),
       );
-      yield* db.query((d) =>
-        d
-          .insert(topicProposals)
-          .values(
-            batch.map(({ documentId, askKey, position, topic }, index) => ({
-              vaultId,
-              documentId,
-              askKey,
-              position,
-              title: topic.title.trim(),
-              description: topic.description.trim(),
-              inclusionTest: topic.inclusionTest.trim(),
-              ideaIds: [...topic.ideaIds],
-              embedding: [...(vectors[index] ?? [])],
-            })),
-          )
-          .onConflictDoNothing(),
+      newTopics += yield* db.transaction((tx) =>
+        Effect.gen(function* () {
+          const live = new Set(
+            (yield* tx
+              .select({ id: sourceDocuments.id })
+              .from(sourceDocuments)
+              .where(
+                and(
+                  eq(sourceDocuments.vaultId, vaultId),
+                  inUuidArray(sourceDocuments.id, [...new Set(batch.map((row) => row.documentId))]),
+                ),
+              )
+              .for("key share")).map((row) => row.id),
+          );
+          const rows = batch.flatMap(({ documentId, askKey, position, topic }, index) =>
+            live.has(documentId)
+              ? [
+                  {
+                    vaultId,
+                    documentId,
+                    askKey,
+                    position,
+                    title: topic.title.trim(),
+                    description: topic.description.trim(),
+                    inclusionTest: topic.inclusionTest.trim(),
+                    ideaIds: [...topic.ideaIds],
+                    embedding: [...(vectors[index] ?? [])],
+                  },
+                ]
+              : [],
+          );
+          if (rows.length > 0) yield* tx.insert(topicProposals).values(rows).onConflictDoNothing();
+          return rows.length;
+        }),
       );
     }
     return {
@@ -387,7 +405,7 @@ export const proposeTopics = (
             : [],
         ),
       }),
-      newTopics: fresh.length,
+      newTopics,
     };
   });
 

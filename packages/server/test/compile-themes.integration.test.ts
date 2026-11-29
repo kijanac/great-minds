@@ -5,6 +5,7 @@ import {
   anchors,
   Database,
   ideas,
+  sourceDocuments,
   topicCandidates,
   topicProposals,
   users,
@@ -12,6 +13,7 @@ import {
   vaults,
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
+import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -58,6 +60,7 @@ const settings = {
 };
 
 const calls: CompleteInput[] = [];
+let beforeReply = (_input: CompleteInput): Effect.Effect<void> => Effect.void;
 const titleOf = (input: CompleteInput) =>
   /## Doc: (.*)/.exec(String(input.messages[0]?.content))?.[1] ?? "";
 const reply = (input: CompleteInput): ModelCompletion => {
@@ -86,7 +89,11 @@ const reply = (input: CompleteInput): ModelCompletion => {
 };
 const languageModel = {
   streamChat: () => Stream.empty,
-  complete: (input: CompleteInput) => Effect.sync(() => reply(input)),
+  complete: (input: CompleteInput) =>
+    Effect.andThen(
+      beforeReply(input),
+      Effect.sync(() => reply(input)),
+    ),
 };
 const unit = (axis: number) =>
   Array.from({ length: 1024 }, (_unused, index) => (index === axis ? 1 : 0));
@@ -122,6 +129,7 @@ const build = (runId: Uuid) =>
 
 beforeEach(async () => {
   calls.length = 0;
+  beforeReply = () => Effect.void;
   await runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* Database;
@@ -196,6 +204,33 @@ describe("themes from per-document topics", () => {
     expect(again.paired.paired).toBe(0);
     expect(again.themes.map((theme) => [...theme.members].sort())).toEqual(
       first.themes.map((theme) => [...theme.members].sort()),
+    );
+  });
+
+  it("stores no topics for a document deleted while its question was out", async () => {
+    const deleted = documents[2]!;
+    beforeReply = (input) =>
+      titleOf(input) === deleted.title
+        ? Effect.promise(() =>
+            runHistoryDatabase(
+              Effect.flatMap(Database, (db) =>
+                db.query((d) =>
+                  d.delete(sourceDocuments).where(eq(sourceDocuments.id, deleted.id)),
+                ),
+              ),
+            ),
+          )
+        : Effect.void;
+    const first = await build(id.run);
+    expect(first.proposed.newTopics).toBe(2);
+    const stored = await runHistoryDatabase(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        return yield* db.query((d) => d.select().from(topicProposals));
+      }),
+    );
+    expect(new Set(stored.map((row) => row.documentId))).toEqual(
+      new Set([documents[0]?.id, documents[1]?.id]),
     );
   });
 
