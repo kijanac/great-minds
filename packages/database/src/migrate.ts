@@ -1,140 +1,154 @@
+import * as fs from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-import { sql } from "drizzle-orm";
-import { migrate } from "drizzle-orm/effect-postgres/migrator";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { Effect } from "effect";
+import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
+import { Context, Data, Effect, Layer } from "effect";
+import * as Reactivity from "effect/reactivity/Reactivity";
+import * as SqlClient from "effect/sql/SqlClient";
 
-import { Database } from "./client.ts";
+import { drizzleOn } from "./client.ts";
+import { makeSqliteClients } from "./sqlite-client.ts";
 
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
-const migrationConfig = { migrationsFolder } as const;
-const expectedAlembicRevision = "0007";
-const advisoryLockId = "7414217876221336179";
 
-type QueryRows<T> = { readonly rows: readonly T[] };
+const { getExtensionPath } = createRequire(import.meta.url)("@sqliteai/sqlite-vector") as {
+  readonly getExtensionPath: () => string;
+};
 
-const rows = <T>(result: unknown) => (result as QueryRows<T>).rows;
-
-export const alembicHeadMismatchMessage = (actual: string | null) =>
-  `Database schema revision mismatch: expected alembic head ${expectedAlembicRevision}, found ${actual ?? "<missing>"}`;
+export const vectorInit =
+  "select vector_init('search_index', 'embedding', 'type=FLOAT16,dimension=1024,distance=COSINE')";
 
 export type MigrationResult = {
-  readonly adoption: null | {
-    readonly alembicRevision: string;
-    readonly baseline: string;
-  };
   readonly applied: readonly string[];
 };
 
-export const migrateDatabase = Effect.gen(function* () {
-  const db = yield* Database;
-  const localMigrations = yield* Effect.sync(() => readMigrationFiles(migrationConfig));
-  const baseline = localMigrations.find((migration) => migration.name.endsWith("_baseline"));
-  if (baseline === undefined) {
-    return yield* Effect.die(new Error("Drizzle baseline migration is missing"));
+export class VaultFileBusy extends Data.TaggedError("VaultFileBusy")<{ readonly file: string }> {
+  override get message() {
+    return `another process is serving ${this.file}`;
   }
+}
 
-  return yield* db.transaction((tx) =>
-    Effect.gen(function* () {
-      yield* tx.execute(sql`select pg_advisory_xact_lock(${advisoryLockId}::bigint)`);
+export class ForeignKeyViolations extends Data.TaggedError("ForeignKeyViolations")<{
+  readonly rows: readonly unknown[];
+}> {
+  override get message() {
+    return `migration left ${this.rows.length} foreign key violation(s)`;
+  }
+}
 
-      const journalLookup = yield* tx.execute(
-        sql<{ journal: string | null }>`
-          select to_regclass('drizzle.__drizzle_migrations')::text as journal
-        `,
-      );
-      let journalExists = rows<{ journal: string | null }>(journalLookup)[0]?.journal !== null;
-      let adoption: MigrationResult["adoption"] = null;
+const heldLocks = new Map<string, { readonly handle: Promise<fs.promises.FileHandle>; users: number }>();
 
-      if (!journalExists) {
-        const alembicLookup = yield* tx.execute(
-          sql<{ table_name: string | null }>`
-            select to_regclass('public.alembic_version')::text as table_name
-          `,
-        );
-        const alembicExists =
-          rows<{ table_name: string | null }>(alembicLookup)[0]?.table_name !== null;
+const acquireLock = (file: string) => {
+  const held = heldLocks.get(file);
+  if (held !== undefined) {
+    held.users += 1;
+    return held.handle;
+  }
+  const handle = (async () => {
+    const { tryLock } = await import("fs-native-extensions");
+    const opened = await fs.promises.open(
+      `${file}.lock`,
+      fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
+      0o600,
+    );
+    if (!tryLock(opened.fd)) {
+      await opened.close();
+      throw new VaultFileBusy({ file });
+    }
+    return opened;
+  })();
+  heldLocks.set(file, { handle, users: 1 });
+  handle.catch(() => heldLocks.delete(file));
+  return handle;
+};
 
-        if (alembicExists) {
-          const revisionResult = yield* tx.execute(
-            sql<{ version_num: string }>`select version_num from alembic_version`,
-          );
-          const actual = rows<{ version_num: string }>(revisionResult)[0]?.version_num ?? null;
-          if (actual !== expectedAlembicRevision) {
-            return yield* Effect.die(new Error(alembicHeadMismatchMessage(actual)));
-          }
+const releaseLock = async (file: string) => {
+  const held = heldLocks.get(file);
+  if (held === undefined) return;
+  held.users -= 1;
+  if (held.users > 0) return;
+  heldLocks.delete(file);
+  await (await held.handle).close();
+};
 
-          yield* tx.execute(sql`create schema if not exists drizzle`);
-          yield* tx.execute(sql`
-            create table drizzle.__drizzle_migrations (
-              id serial primary key,
-              hash text not null,
-              created_at bigint,
-              name text,
-              applied_at timestamp with time zone default now()
-            )
-          `);
-          yield* tx.execute(sql`
-            insert into drizzle.__drizzle_migrations (hash, created_at, name)
-            values (${baseline.hash}, ${baseline.folderMillis}, ${baseline.name})
-          `);
-          journalExists = true;
-          adoption = {
-            alembicRevision: expectedAlembicRevision,
-            baseline: baseline.name,
-          };
-        }
-      }
-
-      const appliedBefore = journalExists
-        ? rows<{ name: string | null }>(
-            yield* tx.execute(
-              sql<{ name: string | null }>`
-                select name from drizzle.__drizzle_migrations order by id
-              `,
-            ),
-          )
-            .map((entry) => entry.name)
-            .filter((name): name is string => name !== null)
-        : [];
-
-      yield* migrate(tx, migrationConfig);
-
-      const appliedBeforeSet = new Set(appliedBefore);
-      const applied = rows<{ name: string | null }>(
-        yield* tx.execute(
-          sql<{ name: string | null }>`
-            select name from drizzle.__drizzle_migrations order by id
-          `,
-        ),
-      )
-        .map((entry) => entry.name)
-        .filter((name): name is string => name !== null && !appliedBeforeSet.has(name));
-
-      return { adoption, applied } satisfies MigrationResult;
+const lockVaultFile = (file: string) =>
+  Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => acquireLock(file),
+      catch: (error) => (error instanceof VaultFileBusy ? error : new Error(String(error))),
     }),
+    () => Effect.promise(() => releaseLock(file)),
   );
+
+const appliedMigrations = (writer: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const journal = yield* writer.unsafe<{ readonly n: number }>(
+      "select count(*) as n from sqlite_master where type = 'table' and name = '__drizzle_migrations'",
+    );
+    if (Number(journal[0]?.n ?? 0) === 0) return [] as string[];
+    const rows = yield* writer.unsafe<{ readonly name: string }>(
+      "select name from __drizzle_migrations order by id",
+    );
+    return rows.map((row) => row.name);
+  });
+
+const withForeignKeysOff = <A, E, R>(writer: SqlClient.SqlClient, run: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    writer.unsafe("pragma foreign_keys = off"),
+    () =>
+      writer.withTransaction(
+        Effect.gen(function* () {
+          const result = yield* run;
+          const violations = yield* writer.unsafe("pragma foreign_key_check");
+          if (violations.length > 0) return yield* new ForeignKeyViolations({ rows: violations });
+          return result;
+        }),
+      ),
+    () => Effect.orDie(writer.unsafe("pragma foreign_keys = on")),
+  );
+
+export const migrateDatabase = Effect.gen(function* () {
+  const writer = yield* SqlClient.SqlClient;
+  const before = yield* appliedMigrations(writer);
+  const drizzle = yield* drizzleOn(writer);
+  yield* withForeignKeysOff(writer, migrate(drizzle, { migrationsFolder }));
+  const after = yield* appliedMigrations(writer);
+  yield* writer.unsafe(vectorInit);
+  if (before.length === 0) yield* writer.unsafe("select vector_quantize('search_index', 'embedding')");
+  return { applied: after.filter((name) => !before.includes(name)) } satisfies MigrationResult;
 }).pipe(Effect.orDie);
 
 export const logMigrationResult = (result: MigrationResult) => {
-  if (result.adoption !== null) {
-    console.log(
-      JSON.stringify({
-        event: "database_migration_adopted",
-        alembic_revision: result.adoption.alembicRevision,
-        migration: result.adoption.baseline,
-      }),
-    );
-  }
-  if (result.applied.length > 0) {
-    console.log(
-      JSON.stringify({
-        event: "database_migrations_applied",
-        migrations: result.applied,
-      }),
-    );
-  } else {
-    console.log(JSON.stringify({ event: "database_migrations_current" }));
-  }
+  console.log(
+    JSON.stringify(
+      result.applied.length > 0
+        ? { event: "database_migrations_applied", migrations: result.applied }
+        : { event: "database_migrations_current" },
+    ),
+  );
 };
+
+export class VaultReader extends Context.Service<VaultReader, SqlClient.SqlClient>()(
+  "@great-minds/database/VaultReader",
+) {}
+
+export const vaultFilePath = (url: string) => url.replace(/^sqlite:/, "");
+
+export const layerVaultFile = (options: {
+  readonly file: string;
+  readonly readers: number;
+  readonly extensions: ReadonlyArray<string>;
+}) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      yield* lockVaultFile(options.file);
+      const { writer, reader } = yield* makeSqliteClients({
+        filename: options.file,
+        readers: options.readers,
+        extensions: [getExtensionPath(), ...options.extensions],
+        readerSetup: ["PRAGMA mmap_size = 4294967296", vectorInit],
+      });
+      return Context.make(SqlClient.SqlClient, writer).pipe(Context.add(VaultReader, reader));
+    }),
+  ).pipe(Layer.provide(Reactivity.layer));

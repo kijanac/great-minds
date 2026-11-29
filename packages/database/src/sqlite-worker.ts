@@ -1,0 +1,110 @@
+import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { parentPort, workerData } from "node:worker_threads";
+
+type Options = {
+  readonly file: string;
+  readonly readonly: boolean;
+  readonly extensions: readonly string[];
+  readonly setup: readonly string[];
+};
+
+type Request = {
+  readonly id: number;
+  readonly sql: string;
+  readonly params: readonly unknown[];
+  readonly mode: "all" | "raw" | "values";
+  readonly prepared: boolean;
+};
+
+const options = workerData as Options;
+const port = parentPort!;
+
+const describe = (error: unknown) => {
+  const value = error as { message?: unknown; code?: unknown; errcode?: unknown; errstr?: unknown };
+  return {
+    message: String(value?.message ?? error),
+    code: value?.code,
+    errcode: value?.errcode,
+    errstr: value?.errstr,
+  };
+};
+
+const pendingKeys = new Set<string>();
+let db: DatabaseSync;
+
+const flushKeys = (sql: string) => {
+  if (pendingKeys.size === 0 || db.isTransaction) return;
+  if (!/^\s*rollback\s*(;|$)/i.test(sql)) port.postMessage({ notify: [...pendingKeys] });
+  pendingKeys.clear();
+};
+
+try {
+  db = new DatabaseSync(options.file, { readOnly: options.readonly, allowExtension: true });
+  for (const extension of options.extensions) db.loadExtension(extension);
+  db.enableLoadExtension(false);
+  db.function("now", () => new Date().toISOString());
+  db.function("notify_progress", (key) => {
+    pendingKeys.add(String(key));
+    return null;
+  });
+  db.function("lower", { deterministic: true }, (value) =>
+    value === null || value instanceof Uint8Array ? value : String(value).toLowerCase(),
+  );
+  db.exec("PRAGMA busy_timeout = 5000");
+  if (!options.readonly) {
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("PRAGMA synchronous = FULL");
+  }
+  for (const statement of options.setup) db.exec(statement);
+  port.postMessage({ ready: true });
+} catch (error) {
+  port.postMessage({ ready: false, error: describe(error) });
+}
+
+const cache = new Map<string, StatementSync>();
+const cached = (sql: string) => {
+  const found = cache.get(sql);
+  if (found !== undefined) return found;
+  const statement = db.prepare(sql);
+  if (cache.size >= 200) cache.delete(cache.keys().next().value!);
+  cache.set(sql, statement);
+  return statement;
+};
+
+const execute = ({ sql, params, mode, prepared }: Request) => {
+  const statement = prepared ? cached(sql) : db.prepare(sql);
+  const values = params as never[];
+  if (mode === "values") {
+    statement.setReturnArrays(true);
+    try {
+      return statement.all(...values);
+    } finally {
+      statement.setReturnArrays(false);
+    }
+  }
+  if (mode === "raw" && statement.columns().length === 0) {
+    statement.setReadBigInts(true);
+    try {
+      const outcome = statement.run(...values);
+      const rowid = Number(outcome.lastInsertRowid);
+      return {
+        changes: Number(outcome.changes),
+        lastInsertRowid: Number.isSafeInteger(rowid) ? rowid : String(outcome.lastInsertRowid),
+      };
+    } finally {
+      statement.setReadBigInts(false);
+    }
+  }
+  return statement.all(...values);
+};
+
+port.on("message", (request: Request) => {
+  try {
+    const result = execute(request);
+    flushKeys(request.sql);
+    port.postMessage({ id: request.id, ok: true, result });
+  } catch (error) {
+    flushKeys(request.sql);
+    port.postMessage({ id: request.id, ok: false, error: describe(error) });
+  }
+});
