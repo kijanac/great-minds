@@ -3,9 +3,7 @@ import { homedir } from "node:os";
 import { Uuid } from "@great-minds/domain";
 import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 
-import { CredentialsUnreadable, InsecureApiUrl, NotSignedIn } from "./errors.ts";
-
-export const DEFAULT_API_URL = "https://greatmind.dev/v1";
+import { CredentialsUnreadable, InsecureApiUrl, NotSignedIn, ServerNeeded } from "./errors.ts";
 
 export const SavedCredentials = Schema.Struct({
   api_url: Schema.String,
@@ -31,8 +29,11 @@ export interface CredentialsShape {
   readonly apiUrl: (
     flag: Option.Option<string>,
     saved: Option.Option<SavedCredentials>,
-  ) => Effect.Effect<string, InsecureApiUrl>;
-  readonly signedIn: Effect.Effect<SignedIn, NotSignedIn | CredentialsUnreadable | InsecureApiUrl>;
+  ) => Effect.Effect<string, InsecureApiUrl | ServerNeeded>;
+  readonly signedIn: Effect.Effect<
+    SignedIn,
+    NotSignedIn | CredentialsUnreadable | InsecureApiUrl | ServerNeeded
+  >;
 }
 
 export class Credentials extends Context.Service<Credentials, CredentialsShape>()(
@@ -89,18 +90,19 @@ const makeCredentials = Effect.gen(function* () {
   const clear = fs.remove(file, { force: true }).pipe(Effect.orDie);
 
   const apiUrl = (flag: Option.Option<string>, saved: Option.Option<SavedCredentials>) => {
-    const url = Option.getOrElse(
-      Option.orElse(
-        Option.orElse(flag, () => envUrl),
-        () => Option.map(saved, (found) => found.api_url),
-      ),
-      () => DEFAULT_API_URL,
+    const url = Option.orElse(
+      Option.orElse(flag, () => envUrl),
+      () => Option.map(saved, (found) => found.api_url),
     );
-    return isAllowedUrl(url) ? Effect.succeed(url) : Effect.fail(new InsecureApiUrl({ url }));
+    if (Option.isNone(url)) return Effect.fail(new ServerNeeded());
+    return isAllowedUrl(url.value)
+      ? Effect.succeed(url.value)
+      : Effect.fail(new InsecureApiUrl({ url: url.value }));
   };
 
   const signedIn = Effect.gen(function* () {
     const saved = yield* load;
+    if (Option.isNone(envKey) && Option.isNone(saved)) return yield* new NotSignedIn();
     const url = yield* apiUrl(Option.none(), saved);
     const sameServer = Option.filter(saved, (found) => found.api_url === url);
     const apiKey = Option.orElse(envKey, () => Option.map(sameServer, (found) => found.api_key));

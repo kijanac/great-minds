@@ -4,7 +4,13 @@ const detail = (error: string | null) => (error === null ? "" : `: ${error}`);
 
 export class NotSignedIn extends Data.TaggedError("NotSignedIn")<{}> {
   override get message() {
-    return "not signed in: run gm login, or set GM_API_KEY";
+    return "not signed in: run gm login --url <server API URL>, or set GM_API_KEY and GM_API_URL";
+  }
+}
+
+export class ServerNeeded extends Data.TaggedError("ServerNeeded")<{}> {
+  override get message() {
+    return "which server? pass --url <server API URL> (such as https://example.com/v1) or set GM_API_URL";
   }
 }
 

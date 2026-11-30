@@ -211,6 +211,15 @@ beforeEach(async () => {
 afterEach(() => rm(directory, { recursive: true, force: true }));
 
 describe("gm login", () => {
+  it("needs a server the first time, then remembers it", async () => {
+    expect(await failureTag(login({ url: Option.none() }))).toBe("ServerNeeded");
+    expect(requests).toEqual([]);
+    route = signInRoutes(noContent);
+    await run(signIn(apiUrl));
+    await run(login({ url: Option.none() }));
+    expect(await savedFile()).toMatchObject({ api_url: apiUrl });
+  });
+
   it("saves only its own key, owner-readable, keeps the vault and revokes the key it replaces", async () => {
     await saveCredentials({
       api_url: apiUrl,
@@ -755,6 +764,8 @@ describe("the gm command", { timeout: 30_000 }, () => {
     expect(gm(["nonsense"]).status).toBe(1);
     const failed = gm(["runs"]);
     expect(failed.status).toBe(1);
-    expect(failed.stderr.trim()).toBe("gm: not signed in: run gm login, or set GM_API_KEY");
+    expect(failed.stderr.trim()).toBe(
+      "gm: not signed in: run gm login --url <server API URL>, or set GM_API_KEY and GM_API_URL",
+    );
   });
 });
