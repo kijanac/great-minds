@@ -76,8 +76,8 @@ RUN rm -rf /usr/local/lib/node_modules/npm \
     /usr/local/bin/npm /usr/local/bin/npx \
     /usr/local/bin/yarn /usr/local/bin/yarnpkg /usr/local/bin/pnpm /usr/local/bin/pnpx
 
-RUN groupadd --system --gid 999 app
-RUN useradd --system --gid 999 --uid 999 --create-home app
+RUN groupadd --gid 10001 app
+RUN useradd --gid 10001 --uid 10001 --create-home app
 RUN mkdir -p /data
 RUN chown app:app /data
 

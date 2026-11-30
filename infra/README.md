@@ -89,7 +89,7 @@ missing check raises the ops box's alert. Restore by hand:
 systemctl stop great-minds litestream
 set -a; . /etc/great-minds/litestream.env; set +a
 litestream restore -config /etc/litestream.yml -o /var/lib/great-minds/restored.sqlite /var/lib/great-minds/vault.sqlite
-# check it, then move it into place with -wal/-shm removed, chown 999:999, start both again
+# check it, then move it into place with -wal/-shm removed, chown great-minds:great-minds, start both again
 ```
 
 Only one server may replicate to `vault/` (litestream.io/tips: concurrent replicators corrupt it).

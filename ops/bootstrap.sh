@@ -21,9 +21,13 @@ if [ "$(dpkg-query -W -f '${Version}' litestream 2>/dev/null || true)" != 0.5.18
   rm -rf "$tmp"
 fi
 
-# The container runs as uid/gid 999 (Dockerfile.ts); the vault file and its WAL live here.
+# The container runs as uid/gid 10001 (Dockerfile.ts). A host account with that id keeps any
+# package's system user (Caddy's took 999) from ever owning the vault file and its WAL.
+getent group great-minds >/dev/null || groupadd --gid 10001 great-minds
+getent passwd great-minds >/dev/null ||
+  useradd --uid 10001 --gid 10001 --no-create-home --home-dir /var/lib/great-minds --shell /usr/sbin/nologin great-minds
 install -d -m 700 /etc/great-minds
-install -d -m 700 -o 999 -g 999 /var/lib/great-minds
+install -d -m 700 -o great-minds -g great-minds /var/lib/great-minds
 install -d -m 755 /var/lib/great-minds-web
 [ -f /etc/great-minds/env.secrets ] || (umask 077 && : >/etc/great-minds/env.secrets)
 
