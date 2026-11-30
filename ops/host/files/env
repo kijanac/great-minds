@@ -13,3 +13,5 @@ WEBAUTHN_RP_NAME=Great Minds
 WEBAUTHN_ORIGINS=https://greatmind.dev,https://www.greatmind.dev
 CLIENT_IP_HEADER=x-forwarded-for
 OPENROUTER_API_URL=https://openrouter.ai/api/v1
+COMPILE_ENRICH_CONCURRENCY=30
+COMPILE_WRITE_CONCURRENCY=10
