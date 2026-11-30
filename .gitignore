@@ -22,6 +22,7 @@ test_data_old_3/
 marxism_corpus/
 .compile/
 .local-backups/
+/.local/
 
 # Local tool caches
 .pnpm-store/

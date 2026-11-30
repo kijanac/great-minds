@@ -50,8 +50,7 @@ export const lockReplyOperation = (
       .select()
       .from(sessions)
       .where(and(eq(sessions.id, identity.sessionId), eq(sessions.vaultId, identity.vaultId)))
-      .limit(1)
-      .for("update");
+      .limit(1);
     if (session === undefined) return null;
     const [reply] = yield* tx
       .select()
@@ -63,7 +62,6 @@ export const lockReplyOperation = (
           eq(replies.vaultId, identity.vaultId),
         ),
       )
-      .limit(1)
-      .for("update");
+      .limit(1);
     return reply === undefined ? null : { session, reply };
   });

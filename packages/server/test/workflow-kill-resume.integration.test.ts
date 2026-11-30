@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import * as PgClient from "@effect/sql-pg/PgClient";
-import { Effect, Redacted } from "effect";
+import { Effect } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import { beforeAll, describe, expect, it } from "vitest";
+
+import { TestSqliteLive } from "./fixtures/reply-history-database.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/workflow-kill-runner.ts", import.meta.url));
 
@@ -18,10 +20,13 @@ const databaseUrl = () => {
   return value;
 };
 
-const SqlLive = PgClient.layer({ url: Redacted.make(databaseUrl()) });
+const runSql = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
+  Effect.runPromise(effect.pipe(Effect.provide(TestSqliteLive)));
 
-const runSql = <A>(effect: Effect.Effect<A, unknown, PgClient.PgClient>) =>
-  Effect.runPromise(effect.pipe(Effect.provide(SqlLive)));
+const dropEngineTables = (sql: SqlClient.SqlClient) =>
+  Effect.forEach(["cluster_messages", "cluster_replies", "cluster_migrations"], (table) =>
+    sql.unsafe(`drop table if exists ${table}`),
+  );
 
 const startRunner = (runId: string, mode: "pause" | "complete", sideEffectDir: string) =>
   spawn(process.execPath, ["--experimental-strip-types", runnerPath, runId, mode, sideEffectDir], {
@@ -79,9 +84,9 @@ describe("Effect workflow kernel", () => {
   beforeAll(async () => {
     await runSql(
       Effect.gen(function* () {
-        const sql = yield* PgClient.PgClient;
+        const sql = yield* SqlClient.SqlClient;
         yield* sql`DROP TABLE IF EXISTS workflow_kernel_side_effects`;
-        yield* sql`DROP TABLE IF EXISTS cluster_messages, cluster_replies, cluster_migrations CASCADE`;
+        yield* dropEngineTables(sql);
       }),
     );
   });
@@ -112,12 +117,12 @@ describe("Effect workflow kernel", () => {
 
     const result = await runSql(
       Effect.gen(function* () {
-        const sql = yield* PgClient.PgClient;
+        const sql = yield* SqlClient.SqlClient;
         const engineTables = yield* sql<{ table_name: string }>`
-          SELECT table_name
-          FROM information_schema.tables
-          WHERE table_schema = 'public' AND table_name LIKE 'cluster_%'
-          ORDER BY table_name
+          SELECT name AS table_name
+          FROM sqlite_master
+          WHERE type = 'table' AND name LIKE 'cluster_%'
+          ORDER BY name
         `;
         return engineTables;
       }),
@@ -133,8 +138,8 @@ describe("Effect workflow kernel", () => {
   it("restart backlog: a fresh workflow runs after repeated SIGKILL accumulation", async () => {
     await runSql(
       Effect.gen(function* () {
-        const sql = yield* PgClient.PgClient;
-        yield* sql`DROP TABLE IF EXISTS cluster_messages, cluster_replies, cluster_migrations CASCADE`;
+        const sql = yield* SqlClient.SqlClient;
+        yield* dropEngineTables(sql);
       }),
     );
     const sideEffectDir = await mkdtemp(join(tmpdir(), "gm-workflow-backlog-"));
@@ -165,13 +170,14 @@ describe("Effect workflow kernel", () => {
 
       const journal = await runSql(
         Effect.gen(function* () {
-          const sql = yield* PgClient.PgClient;
-          return yield* sql<{ processed: boolean; count: number }>`
-            SELECT processed, count(*)::int AS count
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ processed: number; count: number }>`
+            SELECT processed, count(*) AS count
             FROM cluster_messages
             GROUP BY processed
             ORDER BY processed
           `;
+          return rows.map((row) => ({ processed: row.processed === 1, count: row.count }));
         }),
       );
       expect(journal).toEqual([{ processed: true, count: 18 }]);

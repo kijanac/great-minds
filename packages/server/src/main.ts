@@ -5,9 +5,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   Database,
   DatabaseLive,
-  layerPgClient,
   logMigrationResult,
-  migrateDatabase,
+  VaultMigration,
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
@@ -20,7 +19,7 @@ import { makeAppLayers } from "./app-layer.ts";
 import { AuthService, AuthServiceLive } from "./auth.ts";
 import { ClockLive, ClockService } from "./clock.ts";
 import { AppConfig, AppConfigLive } from "./config.ts";
-import { PgClientLive } from "./db.ts";
+import { SqliteConnectionLive, vaultFileLayer } from "./db.ts";
 import { errorDetails } from "./error-details.ts";
 import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
@@ -44,10 +43,9 @@ const logEvent = (body: Record<string, unknown>) =>
   Effect.sync(() => console.log(JSON.stringify(body)));
 
 const migrate = (databaseUrl: Redacted.Redacted<string>) =>
-  migrateDatabase.pipe(
-    Effect.provide(DatabaseLive.pipe(Layer.provide(layerPgClient({ url: databaseUrl })))),
-    Effect.tap((result) => Effect.sync(() => logMigrationResult(result))),
-  );
+  Effect.gen(function* () {
+    logMigrationResult(yield* VaultMigration);
+  }).pipe(Effect.provide(vaultFileLayer(databaseUrl)));
 
 const serve = Effect.gen(function* () {
   const config = yield* AppConfig;
@@ -73,7 +71,7 @@ const serve = Effect.gen(function* () {
 );
 
 const AdminBase = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provide(PgClientLive)),
+  DatabaseLive.pipe(Layer.provide(SqliteConnectionLive)),
   ClockLive,
   StructuredLoggerLive,
 ).pipe(Layer.provideMerge(AppConfigLive));

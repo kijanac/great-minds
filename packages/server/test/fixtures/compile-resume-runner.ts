@@ -14,7 +14,7 @@ import {
 } from "../../src/compile-intents.ts";
 import { CompilePhaseFailed, EXTRACT_STEP_LABELS } from "../../src/compile-contract.ts";
 import { CompilePhases } from "../../src/compile-phases.ts";
-import { PgClientLive } from "../../src/db.ts";
+import { SqliteConnectionLive } from "../../src/db.ts";
 import { StructuredLoggerLive } from "../../src/logging.ts";
 import {
   PipelineRunsService,
@@ -90,7 +90,7 @@ const PhasesLive = Layer.effect(
 );
 
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(PgClientLive), Layer.provideMerge(AppConfigLive)),
+  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(AppConfigLive)),
   ClockLive,
   StructuredLoggerLive,
 );

@@ -179,11 +179,6 @@ const admissionFields = {
   filePath: sourceIncarnations.filePath,
 };
 
-const lockSourceIdentity = (tx: TransactionClient, sourceId: Uuid) =>
-  tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`source-lifetime:${sourceId}`}, 0))`,
-  );
-
 export const admitSource = (
   tx: TransactionClient,
   vaultId: Uuid,
@@ -191,7 +186,6 @@ export const admitSource = (
   filePath: string,
 ) =>
   Effect.gen(function* () {
-    yield* lockSourceIdentity(tx, sourceId);
     const rows = yield* tx
       .insert(sourceIncarnations)
       .values({ sourceId, vaultId, filePath: posix.normalize(filePath) })
@@ -244,11 +238,7 @@ export const retireSource = (
       (incarnationId !== undefined && source.incarnationId !== incarnationId)
     )
       return null;
-    const live = yield* tx
-      .select()
-      .from(sourceIncarnations)
-      .where(currentWhere(source))
-      .for("update");
+    const live = yield* tx.select().from(sourceIncarnations).where(currentWhere(source));
     const current = live[0];
     if (current === undefined) return null;
     const rows = yield* tx
@@ -281,8 +271,7 @@ export const retainSource = (tx: TransactionClient, vaultId: Uuid, incarnationId
           eq(sourceIncarnations.vaultId, vaultId),
           isNull(sourceIncarnations.deletedAt),
         ),
-      )
-      .for("update");
+      );
     const source = rows[0];
     if (source === undefined) return yield* sourceChanged();
     return source;
@@ -308,7 +297,7 @@ const ingestSet = {
   provenanceAnchoredSection: sql`excluded.provenance_anchored_section`,
   provenanceIntent: sql`excluded.provenance_intent`,
   title: sql`excluded.title`,
-  updatedAt: sql`case when ${sourceDocuments.fileHash} is distinct from excluded.file_hash or ${sourceDocuments.filePath} is distinct from excluded.file_path or ${sourceDocuments.incarnationId} is distinct from excluded.incarnation_id then now() else ${sourceDocuments.updatedAt} end`,
+  updatedAt: sql`case when ${sourceDocuments.fileHash} is not excluded.file_hash or ${sourceDocuments.filePath} is not excluded.file_path or ${sourceDocuments.incarnationId} is not excluded.incarnation_id then now() else ${sourceDocuments.updatedAt} end`,
 };
 
 const makeSourceDocuments = Effect.gen(function* () {
@@ -333,8 +322,7 @@ const makeSourceDocuments = Effect.gen(function* () {
         const live = yield* tx
           .select({ id: sourceIncarnations.id })
           .from(sourceIncarnations)
-          .where(currentWhere(source))
-          .for("update");
+          .where(currentWhere(source));
         if (live.length === 0) return false;
         const rows = yield* tx
           .select({ id: sourceDocuments.id })
@@ -347,8 +335,7 @@ const makeSourceDocuments = Effect.gen(function* () {
               eq(sourceDocuments.bodyHash, source.bodyHash),
               eq(sourceDocuments.fileHash, source.fileHash),
             ),
-          )
-          .for("update");
+          );
         if (rows.length === 0) return false;
         yield* project(tx);
         return true;
@@ -429,14 +416,12 @@ const makeSourceDocuments = Effect.gen(function* () {
           const live = yield* tx
             .select({ id: sourceIncarnations.id })
             .from(sourceIncarnations)
-            .where(currentWhere(source))
-            .for("update");
+            .where(currentWhere(source));
           if (live.length === 0) return yield* sourceChanged();
           const registered = yield* tx
             .select()
             .from(sourceDocuments)
-            .where(eq(sourceDocuments.id, source.id))
-            .for("update");
+            .where(eq(sourceDocuments.id, source.id));
           const current = registered[0];
           if (
             current?.fileHash !== before?.fileHash ||
@@ -525,12 +510,10 @@ const makeSourceDocuments = Effect.gen(function* () {
   const refresh = (candidate: ParsedSourceDocument, expected: SourceDocumentRow | undefined) =>
     db.transaction((tx) =>
       Effect.gen(function* () {
-        yield* lockSourceIdentity(tx, candidate.id);
         const history = yield* tx
           .select()
           .from(sourceIncarnations)
-          .where(eq(sourceIncarnations.sourceId, candidate.id))
-          .for("update");
+          .where(eq(sourceIncarnations.sourceId, candidate.id));
         const live = history.find((row) => row.deletedAt === null);
         if (history.some((row) => row.vaultId !== candidate.vaultId))
           return yield* new SourceRegistryConflict({
@@ -540,8 +523,7 @@ const makeSourceDocuments = Effect.gen(function* () {
         const existing = yield* tx
           .select()
           .from(sourceDocuments)
-          .where(eq(sourceDocuments.id, candidate.id))
-          .for("update");
+          .where(eq(sourceDocuments.id, candidate.id));
         const current = existing[0];
         if (
           current?.fileHash !== expected?.fileHash ||
@@ -761,7 +743,7 @@ const makeSourceDocuments = Effect.gen(function* () {
         });
       }
       const completed = Exit.isSuccess(result) && result.value;
-      yield* db.query((tx) =>
+      yield* db.write((tx) =>
         tx
           .update(sourceIncarnations)
           .set({

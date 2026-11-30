@@ -112,10 +112,11 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -181,7 +182,7 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -198,7 +199,7 @@ const seedBase = async (): Promise<Fixture> => {
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values([
             { id: id.alice, email: "alice@example.com", createdAt: initialTime },
             { id: id.bob, email: "bob@example.com", createdAt: initialTime },
@@ -539,7 +540,7 @@ describe("share links", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d.insert(sessions).values({
                   id: decodeSessionId("00000000-0000-4000-8000-00000000d001"),
                   vaultId: id.vault,

@@ -59,9 +59,13 @@ test-clients:
     cd packages/client && pnpm exec vitest run
     cd packages/cli && pnpm exec vitest run
 
-# Run TypeScript package integration tests against scratch Postgres
-test-packages:
-    pnpm test:history-settlement --all
+# Build usearch's SQLite extension into .local/ if it is not there yet
+usearch-extension:
+    test -f .local/usearch_sqlite.so || packages/database/scripts/build-usearch-sqlite.sh .local/usearch_sqlite.so
+
+# Run TypeScript package integration tests against scratch SQLite vault files
+test-packages: usearch-extension
+    USEARCH_SQLITE_EXT="$PWD/.local/usearch_sqlite.so" pnpm test:history-settlement --all
 
 # ---------------------------------------------------------------------------
 # Compound checks

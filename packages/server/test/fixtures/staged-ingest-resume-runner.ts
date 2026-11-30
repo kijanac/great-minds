@@ -5,7 +5,7 @@ import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 
 import { AppConfig, type AppConfigShape } from "../../src/config.ts";
-import { PgClientLive } from "../../src/db.ts";
+import { SqliteConnectionLive } from "../../src/db.ts";
 import { StructuredLogger } from "../../src/logging.ts";
 import { PipelineRunsServiceLive } from "../../src/pipeline-runs.ts";
 import { identifySourceMarkdown } from "../../src/source-identity.ts";
@@ -53,11 +53,12 @@ const config: AppConfigShape = {
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir: "/tmp/gm-staged-resume-test",
-  storageBackend: "r2",
-  r2AccountId: Option.some("test"),
-  r2AccessKeyId: Option.some(Redacted.make("test")),
-  r2SecretAccessKey: Option.some(Redacted.make("test")),
-  r2BucketName: Option.none(),
+  storageBackend: "s3",
+  s3Endpoint: Option.some("http://fake-s3.invalid"),
+  s3Region: Option.some("auto"),
+  s3AccessKeyId: Option.some(Redacted.make("test")),
+  s3SecretAccessKey: Option.some(Redacted.make("test")),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -119,7 +120,7 @@ const StagedStorageLive = Layer.succeed(StagedStorage, {
   clearStagedVault: () => Effect.void,
 });
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(PgClientLive), Layer.provideMerge(ConfigLive)),
+  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
   LoggerLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));

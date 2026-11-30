@@ -14,7 +14,7 @@ import {
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
-import type { PgInsertValue } from "drizzle-orm/pg-core";
+import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
 
 import { ClockService } from "./clock.ts";
@@ -30,7 +30,7 @@ import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, contentHash, fileContentHash } from "./crypto.ts";
-import { EmbeddingsService, isTimeoutError, vectorLiteral } from "./embeddings.ts";
+import { EmbeddingsService, isTimeoutError } from "./embeddings.ts";
 import { errorDetails } from "./error-details.ts";
 import { LanguageModel } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -341,7 +341,7 @@ export const CompilePhasesLive = Layer.effect(
               unindexed.add(piece.document);
               if (!recordedFailures.has(piece.document)) {
                 recordedFailures.add(piece.document);
-                yield* db.query((d) =>
+                yield* db.write((d) =>
                   recordFailure(d, vaultId, "embed:search", failureKey(piece.document), {
                     reason: "timeout",
                     message: details.message,
@@ -365,8 +365,8 @@ export const CompilePhasesLive = Layer.effect(
                   heading: chunk.heading,
                   body: chunk.body,
                   contentHash: chunk.contentHash,
-                  tsv: sql`to_tsvector('english', ${chunk.body})`,
-                  embedding: sql`${vectorLiteral(embedding)}::vector`,
+
+                  embedding,
                   updatedAt: sql`now()`,
                 });
               }
@@ -404,7 +404,7 @@ export const CompilePhasesLive = Layer.effect(
                         heading: sql`excluded.heading`,
                         body: sql`excluded.body`,
                         contentHash: sql`excluded.content_hash`,
-                        tsv: sql`excluded.tsv`,
+
                         embedding: sql`excluded.embedding`,
                         updatedAt: sql`excluded.updated_at`,
                       },
@@ -433,7 +433,7 @@ export const CompilePhasesLive = Layer.effect(
         }
 
         if (scope === "wiki") {
-          yield* db.query((tx) =>
+          yield* db.write((tx) =>
             tx
               .delete(searchIndex)
               .where(
@@ -462,6 +462,7 @@ export const CompilePhasesLive = Layer.effect(
             count: setAsideSearch.length,
             items: setAsideSearch.toSorted(),
           });
+        yield* db.quantizeSearchIndex;
         return indexedChunks;
       });
 
@@ -503,7 +504,7 @@ export const CompilePhasesLive = Layer.effect(
         const fileHash = fileContentHash(content);
         const rewritten = added || previousPath !== path || previous.fileHash !== fileHash;
         if (rewritten) yield* storage.writeText(vaultOwner(vaultId), path, content);
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .insert(wikiArticles)
             .values({
@@ -545,7 +546,7 @@ export const CompilePhasesLive = Layer.effect(
         ) {
           yield* storage.deletePath(vaultOwner(vaultId), previousPath);
         }
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(topics)
             .set({
@@ -564,7 +565,7 @@ export const CompilePhasesLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         for (const transition of transitions) {
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .update(topics)
               .set({
@@ -592,7 +593,7 @@ export const CompilePhasesLive = Layer.effect(
             serializeFrontmatter(frontmatter, parsed.body),
           );
           yield* storage.deletePath(vaultOwner(vaultId), wikiPath);
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .update(wikiArticles)
               .set({
@@ -700,8 +701,7 @@ export const CompilePhasesLive = Layer.effect(
                           ),
                         ),
                       )
-                      .orderBy(asc(sourceDocuments.id))
-                      .for("key share");
+                      .orderBy(asc(sourceDocuments.id));
               const live =
                 sources.length === 0
                   ? []
@@ -768,7 +768,7 @@ export const CompilePhasesLive = Layer.effect(
               )
               .slice(0, config.compileDeriveRelatedLimit);
           });
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d.delete(topicRelated).where(
               inUuidArray(
                 topicRelated.topicId,
@@ -777,7 +777,7 @@ export const CompilePhasesLive = Layer.effect(
             ),
           );
           for (let offset = 0; offset < relatedRows.length; offset += SEARCH_WRITE_BATCH)
-            yield* db.query((d) =>
+            yield* db.write((d) =>
               d.insert(topicRelated).values(relatedRows.slice(offset, offset + SEARCH_WRITE_BATCH)),
             );
           yield* pipeline.updateProgress(

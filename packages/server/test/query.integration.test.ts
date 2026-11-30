@@ -157,10 +157,11 @@ const testConfig = (
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: overrides.openRouterApiKey ?? Option.some(Redacted.make("test-openrouter-key")),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -208,9 +209,9 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -239,7 +240,7 @@ const insertUser = (userId: Uuid, email: string) =>
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values({ id: userId, email, createdAt: initialTime, sponsored: true }),
         )
         .pipe(Effect.orDie);
@@ -321,7 +322,7 @@ const seedFixtures = async (webSearch: boolean) => {
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values({
             id: id.alice,
             email: "alice-query@example.com",
@@ -347,7 +348,7 @@ const seedFixtures = async (webSearch: boolean) => {
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topics).values([
             {
               topicId: id.topicAlpha,
@@ -369,7 +370,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(wikiArticles).values([
             {
               id: id.articleAlpha,
@@ -397,7 +398,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(backlinks).values([
             { sourceArticleId: id.articleAlpha, targetArticleId: id.articleBeta },
             { sourceArticleId: id.articleBeta, targetArticleId: id.articleAlpha },
@@ -422,7 +423,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(searchIndex).values([
             {
               vaultId: id.vault,
@@ -431,7 +432,6 @@ const seedFixtures = async (webSearch: boolean) => {
               heading: "Alpha heading",
               body: "Capital appears in the alpha article.",
               contentHash: "alpha-0",
-              tsv: sql`to_tsvector('english', 'Capital appears in the alpha article.')`,
             },
             {
               vaultId: id.vault,
@@ -440,7 +440,6 @@ const seedFixtures = async (webSearch: boolean) => {
               heading: "Raw heading",
               body: "Value appears in the raw source.",
               contentHash: "raw-0",
-              tsv: sql`to_tsvector('english', 'Value appears in the raw source.')`,
             },
             {
               vaultId: id.vault,
@@ -449,7 +448,6 @@ const seedFixtures = async (webSearch: boolean) => {
               heading: "Raw heading",
               body: "More value context appears here.",
               contentHash: "raw-1",
-              tsv: sql`to_tsvector('english', 'More value context appears here.')`,
             },
           ]),
         )
@@ -966,7 +964,7 @@ describe("query stream", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         const service = yield* RepliesService;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({ status: "running", stopRequested: true })
@@ -983,7 +981,7 @@ describe("query stream", () => {
     await insertUser(id.bob, "stop-bob@example.com");
     await runDb(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
             vaultId: id.vault,
@@ -1016,7 +1014,7 @@ describe("query stream", () => {
         const admission = yield* ReplyAdmission;
         const service = yield* RepliesService;
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
             vaultId: id.vault,
@@ -1034,7 +1032,7 @@ describe("query stream", () => {
             session: { kind: "new", idempotency_key: "revoke-private-stream" },
           }),
         );
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({ answer: "Progress must stay private" })
@@ -1045,7 +1043,7 @@ describe("query stream", () => {
           stream.pipe(
             Stream.tap((event) =>
               event.event === "connected"
-                ? db.query((d) =>
+                ? db.write((d) =>
                     d
                       .delete(vaultMemberships)
                       .where(
@@ -1146,7 +1144,7 @@ describe("query stream", () => {
         const admission = yield* ReplyAdmission;
         const db = yield* Database;
         const result = yield* admission.accept(id.alice, id.vault, input);
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({ dispatchedAt: initialTime })
@@ -1838,7 +1836,7 @@ describe("query stream", () => {
           title: "Raw Source",
           round: 1,
           results: 2,
-          hits: [{ path: "raw/texts/source.md", title: "Raw Source", chunks: [0, 1] }],
+          hits: [{ path: "raw/texts/source.md", title: "Raw Source", chunks: [1, 0] }],
         },
         // Links resolves into its pending slot in place; article/raw
         // resolutions re-push at the end (read+expand collapse to one card).
@@ -2180,9 +2178,9 @@ describe("query stream", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) => d.delete(searchIndex)).pipe(Effect.orDie);
+        yield* db.write((d) => d.delete(searchIndex)).pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(searchIndex).values([
               {
                 vaultId: id.vault,
@@ -2191,7 +2189,6 @@ describe("query stream", () => {
                 heading: "Semantic",
                 body: "Assemblies coordinate strike committees through recallable delegates.",
                 contentHash: "semantic-0",
-                tsv: sql`to_tsvector('english', 'Assemblies coordinate strike committees through recallable delegates.')`,
                 embedding: vector1024([1, 0, 0]),
               },
               {
@@ -2201,7 +2198,6 @@ describe("query stream", () => {
                 heading: "Lexical",
                 body: "dual power dual power dual power",
                 contentHash: "bm25-0",
-                tsv: sql`to_tsvector('english', 'dual power dual power dual power')`,
               },
               {
                 vaultId: id.vault,
@@ -2210,11 +2206,11 @@ describe("query stream", () => {
                 heading: "Lexical",
                 body: "dual power",
                 contentHash: "bm25-1",
-                tsv: sql`to_tsvector('english', 'dual power')`,
               },
             ]),
           )
           .pipe(Effect.orDie);
+        yield* db.quantizeSearchIndex;
       }),
     );
 
@@ -2248,6 +2244,52 @@ describe("query stream", () => {
       content.indexOf("raw/texts/bm25-second.md"),
     );
     expect(content).not.toContain("Assemblies coordinate strike committees dual power");
+  });
+
+  it("reads the search index with the writer's quantization after a re-quantize", async () => {
+    await startHarness({ language: makeScriptedLanguageModel({ streams: [] }) });
+    let seed = 7;
+    const unit = () => {
+      const values = Array.from({ length: 1024 }, () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed / 2147483648 - 0.5;
+      });
+      const norm = Math.hypot(...values);
+      return values.map((value) => value / norm);
+    };
+    const row = (chunkIndex: number, embedding: number[]) => ({
+      vaultId: id.vault,
+      path: "raw/texts/scale.md",
+      chunkIndex,
+      heading: "Scale",
+      body: `chunk ${chunkIndex}`,
+      contentHash: `scale-${chunkIndex}`,
+      embedding,
+    });
+    const probe = new Uint8Array(new Float16Array(unit()).buffer);
+    const scan = sql<{
+      rowid: number;
+      distance: number;
+    }>`select rowid, distance from vector_quantize_scan('search_index', 'embedding', ${probe}, 10) order by distance, rowid`;
+    const [before, fromReaders, fromWriter] = await runDb(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        yield* db.write((d) => d.delete(searchIndex));
+        yield* db.write((d) =>
+          d
+            .insert(searchIndex)
+            .values(Array.from({ length: 200 }, (_, index) => row(index, unit()))),
+        );
+        yield* db.quantizeSearchIndex;
+        const before = yield* db.query((d) => d.all(scan));
+        yield* db.write((d) => d.insert(searchIndex).values(row(200, vector1024([1]))));
+        yield* db.quantizeSearchIndex;
+        return [before, yield* db.query((d) => d.all(scan)), yield* db.write((d) => d.all(scan))];
+      }),
+    );
+
+    expect(before).toHaveLength(10);
+    expect(fromReaders).toEqual(fromWriter);
   });
 
   it("gates web_search off and on, using Parallel facts extraction when enabled", async () => {

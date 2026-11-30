@@ -23,7 +23,7 @@ import type {
   Permission,
   TokenPair,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, gt, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
@@ -186,9 +186,6 @@ const sendRefusal = (
   });
 };
 
-const lockSignInCodes = (tx: TransactionClient, key: string) =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`sign-in-codes:${key}`}, 0))`);
-
 const recentSends = (tx: TransactionClient, scope: SQL, since: Date) =>
   tx
     .select({ createdAt: authCodes.createdAt })
@@ -202,8 +199,7 @@ const requireActiveUser = (tx: TransactionClient, userId: Uuid) =>
     const rows = yield* tx
       .select({ deletedAt: users.deletedAt })
       .from(users)
-      .where(eq(users.id, userId))
-      .for("share");
+      .where(eq(users.id, userId));
     const user = rows[0];
     if (user === undefined) return yield* new Unauthorized({ detail: "Invalid credentials" });
     if (user.deletedAt !== null) {
@@ -265,7 +261,7 @@ export const AuthServiceLive = Layer.effect(
       Effect.gen(function* () {
         const rawKey = yield* generateApiKey;
         const rows = yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .insert(apiKeys)
               .values({
@@ -384,8 +380,6 @@ export const AuthServiceLive = Layer.effect(
           const now = yield* clock.now;
           yield* db.transaction((tx) =>
             Effect.gen(function* () {
-              if (clientAddress !== null) yield* lockSignInCodes(tx, `client:${clientAddress}`);
-              yield* lockSignInCodes(tx, `email:${email}`);
               const emailSends = yield* recentSends(
                 tx,
                 eq(authCodes.email, email),
@@ -427,8 +421,7 @@ export const AuthServiceLive = Layer.effect(
                   ),
                 )
                 .orderBy(desc(authCodes.createdAt))
-                .limit(1)
-                .for("update");
+                .limit(1);
               const current = active[0];
               if (current === undefined) {
                 return Result.fail("Invalid or expired code");
@@ -532,7 +525,7 @@ export const AuthServiceLive = Layer.effect(
               now.getTime() - apiKeyUser.lastUsedAt.getTime() > LAST_USED_RESOLUTION_MS
             )
               yield* db
-                .query((d) =>
+                .write((d) =>
                   d
                     .update(apiKeys)
                     .set({ lastUsedAt: now })
@@ -558,7 +551,7 @@ export const AuthServiceLive = Layer.effect(
       ensureUser,
       setSponsored: (userId, sponsored) =>
         db
-          .query((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))
+          .write((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))
           .pipe(Effect.asVoid, Effect.orDie),
       listUsers: () =>
         db
@@ -591,7 +584,7 @@ export const AuthServiceLive = Layer.effect(
       revokeApiKey: (userId, keyId) =>
         Effect.gen(function* () {
           const rows = yield* db
-            .query((d) =>
+            .write((d) =>
               d
                 .update(apiKeys)
                 .set({ revoked: true })
@@ -606,7 +599,7 @@ export const AuthServiceLive = Layer.effect(
       purgeSignInCodesOnce: () =>
         Effect.gen(function* () {
           const now = yield* clock.now;
-          const purged = yield* db.query((d) =>
+          const purged = yield* db.write((d) =>
             d
               .delete(authCodes)
               .where(

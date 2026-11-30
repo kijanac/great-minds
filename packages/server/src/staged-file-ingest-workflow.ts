@@ -236,7 +236,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         .filter((file) => !failedHashes.has(file.hash))
         .map((file) => file.hash);
       if (completedHashes.length > 0) {
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(fileIngestFiles)
             .set({ status: "completed", completedAt: sql`now()`, updatedAt: sql`now()` })
@@ -252,7 +252,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       yield* Effect.forEach(
         failures,
         (failure) =>
-          db.query((d) =>
+          db.write((d) =>
             d
               .update(fileIngestFiles)
               .set({
@@ -356,7 +356,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           );
           if (ingested === 0) yield* pipeline.complete(runId);
         }
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(fileIngestBatches)
             .set({
@@ -397,7 +397,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         }),
         formatted,
       );
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d
           .update(fileIngestBatches)
           .set({
@@ -413,7 +413,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
             ),
           ),
       );
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d
           .update(fileIngestFiles)
           .set({

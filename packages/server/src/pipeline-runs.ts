@@ -167,7 +167,7 @@ export const PipelineRunsServiceLive = Layer.effect(
           )
           .orderBy(asc(sql`lower(${wikiArticles.title})`));
         const [sources] = yield* database
-          .select({ count: sql<number>`count(*)::int` })
+          .select({ count: sql<number>`count(*)` })
           .from(compileCacheEntries)
           .where(
             and(
@@ -249,17 +249,13 @@ export const PipelineRunsServiceLive = Layer.effect(
       error,
     ) =>
       db
-        .query((d) =>
+        .write((d) =>
           d
             .update(pipelineRuns)
             .set({
               currentPhase: phase,
               phaseStatus,
-              stages: sql`(
-            select coalesce(jsonb_agg(stage order by position), '[]'::jsonb)
-            from jsonb_array_elements(${pipelineRuns.stages}) with ordinality as listed(stage, position)
-            where stage ->> 'phase' <> ${phase}
-          ) || jsonb_build_array(${JSON.stringify({ phase, steps })}::jsonb)`,
+              stages: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.stages}) where value ->> 'phase' <> ${phase} order by key)), '$[#]', json(${JSON.stringify({ phase, steps })}))`,
               status: phaseStatus === "failed" ? "failed" : "running",
               error,
               completedAt: phaseStatus === "failed" ? sql`now()` : undefined,
@@ -308,15 +304,11 @@ export const PipelineRunsServiceLive = Layer.effect(
       updateProgress,
       recordWarning: (runId, warning) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
-                warnings: sql`(
-              select coalesce(jsonb_agg(listed order by position), '[]'::jsonb)
-              from jsonb_array_elements(${pipelineRuns.warnings}) with ordinality as kept(listed, position)
-              where (listed ->> 'phase', listed ->> 'message') <> (${warning.phase}, ${warning.message})
-            ) || jsonb_build_array(${JSON.stringify(warning)}::jsonb)`,
+                warnings: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.warnings}) where (value ->> 'phase', value ->> 'message') <> (${warning.phase}, ${warning.message}) order by key)), '$[#]', json(${JSON.stringify(warning)}))`,
                 updatedAt: sql`now()`,
               })
               .where(and(runOrCompileGroup(runId), isActiveRun)),
@@ -326,7 +318,7 @@ export const PipelineRunsServiceLive = Layer.effect(
         endWithOutcome(runId, runOrCompileGroup(runId), "failed", error),
       complete: (runId) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({ status: "completed", completedAt: sql`now()`, updatedAt: sql`now()` })
@@ -344,7 +336,7 @@ export const PipelineRunsServiceLive = Layer.effect(
               .limit(1),
           )
           .pipe(Effect.map((rows) => rows[0])),
-      recordOutcome: (runId) => db.query((d) => recordOutcome(d, runId, isActiveRun)),
+      recordOutcome: (runId) => db.write((d) => recordOutcome(d, runId, isActiveRun)),
     } satisfies PipelineRunsServiceShape;
   }),
 );

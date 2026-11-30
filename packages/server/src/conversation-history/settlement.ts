@@ -151,7 +151,7 @@ export const makeReplySettlement = (
           updatedAt:
             payload.settled_at === null
               ? sql`${sessions.updatedAt}`
-              : sql`greatest(${sessions.updatedAt}, ${new Date(payload.settled_at)})`,
+              : sql`max(${sessions.updatedAt}, ${new Date(payload.settled_at)})`,
         })
         .where(and(eq(sessions.id, row.sessionId), eq(sessions.vaultId, row.vaultId)));
       yield* tx

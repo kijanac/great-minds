@@ -31,12 +31,7 @@ import { AppConfig, missingModelKey, notConfiguredDetail } from "./config.ts";
 import { existingUser } from "./cost-ledger.ts";
 import { defaultVaultConfigFile, readVaultConfig, type VaultConfigFile } from "./vault-config.ts";
 import { promptContentHash } from "./crypto.ts";
-import {
-  type EmbeddingBatchFailed,
-  EmbeddingsService,
-  searchQueryInput,
-  vectorLiteral,
-} from "./embeddings.ts";
+import { type EmbeddingBatchFailed, EmbeddingsService, searchQueryInput } from "./embeddings.ts";
 import { CostLookupService, recordPrompt } from "./llm-costs.ts";
 import {
   LanguageModel,
@@ -317,7 +312,6 @@ const rrfK = 60;
 const maxSearchResults = 20;
 const maxSourceHits = 8;
 const searchArmMultiplier = 2;
-const vectorEfSearch = 200;
 
 const fetchRange = (rawStart: number, rawEnd: number) => {
   const start = Math.max(0, Math.min(rawStart, rawEnd));
@@ -529,13 +523,13 @@ export const QueryServiceLive = Layer.effect(
           [
             db.query((d) =>
               d
-                .select({ count: sql<number>`count(*)::int` })
+                .select({ count: sql<number>`count(*)` })
                 .from(wikiArticles)
                 .where(and(...liveArticleConditions(vaultId))),
             ),
             db.query((d) =>
               d
-                .select({ count: sql<number>`count(*)::int` })
+                .select({ count: sql<number>`count(*)` })
                 .from(sourceDocuments)
                 .where(eq(sourceDocuments.vaultId, vaultId)),
             ),
@@ -557,8 +551,9 @@ export const QueryServiceLive = Layer.effect(
       db
         .query((d) =>
           d
-            .selectDistinct({ tag: sql<string>`unnest(${sourceDocuments.tags})`.as("tag") })
+            .selectDistinct({ tag: sql<string>`tag_values.value`.as("tag") })
             .from(sourceDocuments)
+            .innerJoin(sql`json_each(${sourceDocuments.tags}) as tag_values`, sql`true`)
             .where(eq(sourceDocuments.vaultId, vaultId))
             .orderBy(asc(sql`tag`)),
         )
@@ -628,7 +623,7 @@ export const QueryServiceLive = Layer.effect(
       db
         .query((d) =>
           d
-            .select({ count: sql<number>`count(*)::int` })
+            .select({ count: sql<number>`count(*)` })
             .from(searchIndex)
             .where(
               and(
@@ -754,17 +749,13 @@ export const QueryServiceLive = Layer.effect(
         }
         const armLimit = maxSearchResults * searchArmMultiplier;
         const words = searchWords(query);
-        const orJoined = words
-          .slice(1)
-          .reduce(
-            (acc, word) => sql`${acc} || plainto_tsquery('english', ${word})`,
-            sql`plainto_tsquery('english', ${words[0]})`,
-          );
-        const tsquery =
-          words.length === 0 ? sql`plainto_tsquery('english', ${query})` : sql`(${orJoined})`;
+        const ftsQuery =
+          words.length === 0
+            ? `"${query.replaceAll('"', '""')}"`
+            : words.map((word) => `"${word}"`).join(" OR ");
         const bm25Conditions: SQL[] = [
           eq(searchIndex.vaultId, vaultId),
-          sql`${searchIndex.tsv} @@ ${tsquery}`,
+          sql`${searchIndex}.rowid = matched.rowid`,
         ];
         const vectorConditions: SQL[] = [
           eq(searchIndex.vaultId, vaultId),
@@ -774,7 +765,7 @@ export const QueryServiceLive = Layer.effect(
           bm25Conditions.push(eq(searchIndex.path, path));
           vectorConditions.push(eq(searchIndex.path, path));
         }
-        const rank = sql<number>`ts_rank(${searchIndex.tsv}, ${tsquery})`;
+        const rank = sql<number>`-matched.rank`;
         const embedded = yield* embeddings.embed([searchQueryInput(query)], {
           vaultId,
           userId: context.userId,
@@ -786,7 +777,19 @@ export const QueryServiceLive = Layer.effect(
         if (queryEmbedding === undefined) {
           return [];
         }
-        const distance = sql<number>`${searchIndex.embedding}::halfvec(1024) <=> ${vectorLiteral(queryEmbedding)}::halfvec(1024)`;
+        const queryVector = new Uint8Array(new Float16Array(queryEmbedding).buffer);
+        const limit = sql.raw(String(armLimit));
+        const documentKey = sql`(select id from search_documents where vault_id = ${vaultId} and path = ${path})`;
+        const match =
+          path === undefined
+            ? sql`${`body : (${ftsQuery})`}`
+            : sql`'doc : d' || ${documentKey} || ${` AND body : (${ftsQuery})`}`;
+        const matched = sql`(select f.rowid as rowid, f.rank as rank from search_fts f cross join search_index v where f.search_fts match ${match} and v.rowid = f.rowid and v.vault_id = ${vaultId} order by f.rank limit ${limit}) as matched`;
+        const nearest =
+          path === undefined
+            ? sql`vector_quantize_scan('search_index', 'embedding', ${queryVector}, ${limit}) as nearest`
+            : sql`(select rowid, distance_cosine_f16(embedding, ${queryVector}) as distance from search_index where vault_id = ${vaultId} and path = ${path} and embedding is not null order by distance limit ${limit}) as nearest`;
+        const distance = sql<number>`nearest.distance`;
         const [bm25Rows, vectorRows] = yield* Effect.all(
           [
             db.query((d) =>
@@ -799,31 +802,27 @@ export const QueryServiceLive = Layer.effect(
                   body: searchIndex.body,
                   score: rank,
                 })
-                .from(searchIndex)
+                .from(matched)
+                .crossJoin(searchIndex)
                 .where(and(...bm25Conditions))
                 .orderBy(desc(rank), searchIndex.path, searchIndex.chunkIndex)
                 .limit(armLimit),
             ),
-            db.transaction((tx) =>
-              Effect.gen(function* () {
-                yield* tx.execute(
-                  sql`set local hnsw.ef_search = ${sql.raw(String(vectorEfSearch))}`,
-                );
-                yield* tx.execute(sql`set local hnsw.iterative_scan = strict_order`);
-                return yield* tx
-                  .select({
-                    vaultId: searchIndex.vaultId,
-                    path: searchIndex.path,
-                    chunkIndex: searchIndex.chunkIndex,
-                    heading: searchIndex.heading,
-                    body: searchIndex.body,
-                    score: sql<number>`1 - (${distance})`,
-                  })
-                  .from(searchIndex)
-                  .where(and(...vectorConditions))
-                  .orderBy(distance, searchIndex.path, searchIndex.chunkIndex)
-                  .limit(armLimit);
-              }),
+            db.query((d) =>
+              d
+                .select({
+                  vaultId: searchIndex.vaultId,
+                  path: searchIndex.path,
+                  chunkIndex: searchIndex.chunkIndex,
+                  heading: searchIndex.heading,
+                  body: searchIndex.body,
+                  score: sql<number>`1 - (${distance})`,
+                })
+                .from(nearest)
+                .crossJoin(searchIndex)
+                .where(and(sql`${searchIndex}.rowid = nearest.rowid`, ...vectorConditions))
+                .orderBy(distance, searchIndex.path, searchIndex.chunkIndex)
+                .limit(armLimit),
             ),
           ],
           { concurrency: "unbounded" },
@@ -1541,7 +1540,7 @@ export const QueryServiceLive = Layer.effect(
       Effect.gen(function* () {
         if (context.costUsd > 0) {
           yield* db
-            .query((d) =>
+            .write((d) =>
               d
                 .insert(llmCostEvents)
                 .values({

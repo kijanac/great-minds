@@ -12,7 +12,7 @@ import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 
 import { ClockLive } from "../src/clock.ts";
 import { AppConfigLive } from "../src/config.ts";
-import { PgClientLive } from "../src/db.ts";
+import { SqliteConnectionLive } from "../src/db.ts";
 import { StructuredLoggerLive } from "../src/logging.ts";
 import { RandomBytesLive } from "../src/random.ts";
 import { sourceIdForKey } from "../src/source-identity.ts";
@@ -64,7 +64,7 @@ if (outputPath === undefined)
   throw new Error("usage: seed-verification-sessions.ts <output-json-path> < spec.json");
 const spec = Schema.decodeUnknownSync(SeedSpec)(JSON.parse(await readStdin()));
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provide(PgClientLive), Layer.provideMerge(AppConfigLive)),
+  DatabaseLive.pipe(Layer.provide(SqliteConnectionLive), Layer.provideMerge(AppConfigLive)),
   ClockLive,
   RandomBytesLive,
   StructuredLoggerLive,

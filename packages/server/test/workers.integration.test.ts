@@ -13,12 +13,14 @@ import {
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import * as PgClient from "@effect/sql-pg/PgClient";
 import { Uuid, type FileFingerprint } from "@great-minds/domain";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { beforeEach, describe, expect, it } from "vitest";
+
+import { TestSqliteLive } from "./fixtures/reply-history-database.ts";
 
 import {
   CompileIntentReconciler,
@@ -32,7 +34,7 @@ import { AppConfig, type AppConfigShape } from "../src/config.ts";
 import { ClockLive } from "../src/clock.ts";
 import { stagedFileToMarkdown } from "../src/conversion.ts";
 import { rawFileHash } from "../src/crypto.ts";
-import { PgClientLive } from "../src/db.ts";
+import { SqliteConnectionLive } from "../src/db.ts";
 import { FileIngestBatches, FileIngestBatchesLive } from "../src/file-ingest-batches.ts";
 import { EmbeddingsService } from "../src/embeddings.ts";
 import { JobsService, JobsServiceLive } from "../src/jobs.ts";
@@ -107,14 +109,14 @@ const databaseUrl = () => {
   return value;
 };
 
-const JournalSqlLive = PgClient.layer({ url: Redacted.make(databaseUrl()) });
-
 const resetJournal = () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const sql = yield* PgClient.PgClient;
-      yield* sql`DROP TABLE IF EXISTS cluster_messages, cluster_replies, cluster_migrations CASCADE`;
-    }).pipe(Effect.provide(JournalSqlLive)),
+      const sql = yield* SqlClient.SqlClient;
+      for (const table of ["cluster_messages", "cluster_replies", "cluster_migrations"]) {
+        yield* sql.unsafe(`drop table if exists ${table}`);
+      }
+    }).pipe(Effect.provide(TestSqliteLive)),
   );
 
 const config: AppConfigShape = {
@@ -129,11 +131,12 @@ const config: AppConfigShape = {
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir: "/tmp/gm-worker-test",
-  storageBackend: "r2",
-  r2AccountId: Option.some("test"),
-  r2AccessKeyId: Option.some(Redacted.make("test")),
-  r2SecretAccessKey: Option.some(Redacted.make("test")),
-  r2BucketName: Option.none(),
+  storageBackend: "s3",
+  s3Endpoint: Option.some("http://fake-s3.invalid"),
+  s3Region: Option.some("auto"),
+  s3AccessKeyId: Option.some(Redacted.make("test")),
+  s3SecretAccessKey: Option.some(Redacted.make("test")),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -226,7 +229,7 @@ const TestLoggerLive = Layer.succeed(StructuredLogger, {
 });
 
 const writeSourceFile = (path: string, content: string) => {
-  if (writeDefects.has(path)) throw { _tag: "R2WriteDefect", detail: `write rejected for ${path}` };
+  if (writeDefects.has(path)) throw { _tag: "S3WriteDefect", detail: `write rejected for ${path}` };
   written.set(path, content);
 };
 
@@ -288,7 +291,7 @@ const StagedUploadGatewayLive = Layer.succeed(StagedUploadGateway, {
 
 const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(PgClientLive), Layer.provideMerge(ConfigLive)),
+  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
   TestLoggerLive,
   ClockLive,
   RandomBytesLive,
@@ -539,9 +542,9 @@ const seed = () =>
   run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
       yield* db
-        .query((d) => d.insert(users).values({ id: id.user, email: "worker@example.com" }))
+        .write((d) => d.insert(users).values({ id: id.user, email: "worker@example.com" }))
         .pipe(Effect.orDie);
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
@@ -559,7 +562,7 @@ const seed = () =>
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.ingestRun,
             vaultId: id.vault,
@@ -613,12 +616,12 @@ describe("M4.2 durable workers", () => {
     }
     expect(
       phaseFailure("ingest", {
-        _tag: "R2ListDefect",
+        _tag: "S3ListDefect",
         message: undefined,
         detail: "list request stalled",
       }),
     ).toMatchObject({
-      errorType: "R2ListDefect",
+      errorType: "S3ListDefect",
       message: "list request stalled",
     });
   });
@@ -631,7 +634,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -646,7 +649,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(fileIngestBatches).values({
               id: id.ingestRun,
               createdBy: id.user,
@@ -720,9 +723,9 @@ describe("M4.2 durable workers", () => {
           pipelineRunId: id.ingestRun,
           files: [file],
         });
-        yield* db.query((d) => d.delete(compileIntents)).pipe(Effect.orDie);
+        yield* db.write((d) => d.delete(compileIntents)).pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.replayDecisionRun,
               vaultId: id.vault,
@@ -833,7 +836,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
               vaultId: id.vault,
@@ -908,7 +911,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -921,7 +924,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
               vaultId: id.vault,
@@ -934,7 +937,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileIntents).values({
               id: id.queuedIntent,
               vaultId: id.vault,
@@ -981,7 +984,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.cancelIngestRun,
               vaultId: id.vault,
@@ -1071,7 +1074,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.cancelIngestRun,
               vaultId: id.vault,
@@ -1085,7 +1088,7 @@ describe("M4.2 durable workers", () => {
         yield* executeStaged(payload, { discard: true });
         yield* Effect.promise(() => pause.started);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({ status: "cancelled" })
@@ -1181,7 +1184,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
               vaultId: id.vault,
@@ -1250,7 +1253,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.isolationRun,
               vaultId: id.vault,
@@ -1348,7 +1351,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.stagedFailureRun,
               vaultId: id.vault,
@@ -1383,7 +1386,7 @@ describe("M4.2 durable workers", () => {
       fields: expect.objectContaining({
         pipeline_run_id: id.stagedFailureRun,
         step: "persist",
-        error_type: "R2WriteDefect",
+        error_type: "S3WriteDefect",
         error_message: `write rejected for ${path}`,
       }),
     });
@@ -1402,7 +1405,7 @@ describe("M4.2 durable workers", () => {
       status: "failed",
       currentPhase: "source_ingest",
       phaseStatus: "failed",
-      error: `R2WriteDefect: write rejected for ${path}`,
+      error: `S3WriteDefect: write rejected for ${path}`,
     });
     expect(state[0]?.error).not.toBe("undefined");
   }, 30_000);
@@ -1413,7 +1416,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.resumeRun,
               vaultId: id.vault,
@@ -1443,7 +1446,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -1494,7 +1497,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileIntents).values({ id: id.compileIntent, vaultId: id.vault }),
           )
           .pipe(Effect.orDie);
@@ -1545,7 +1548,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.renderFailureRun,
               vaultId: id.vault,
@@ -1636,7 +1639,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.queuedRun,
               vaultId: id.vault,
@@ -1649,7 +1652,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .insert(compileIntents)
               .values({ id: id.queuedIntent, vaultId: id.vault, pipelineRunId: id.queuedRun }),
@@ -1676,7 +1679,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.zombieRun,
               vaultId: id.vault,
@@ -1708,7 +1711,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.queuedUrlRun,
               vaultId: id.vault,
@@ -1724,7 +1727,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileIntents).values({
               id: id.queuedUrlIntent,
               vaultId: id.vault,
@@ -1751,7 +1754,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.maskedCompileRun,
               vaultId: id.vault,
@@ -1766,7 +1769,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileIntents).values({
               id: id.maskedCompileIntent,
               vaultId: id.vault,
@@ -1797,7 +1800,7 @@ describe("M4.2 durable workers", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.deadCompileRun,
               vaultId: id.vault,
@@ -1823,7 +1826,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -1857,7 +1860,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.terminalRun,
               vaultId: id.vault,
@@ -1870,7 +1873,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileIntents).values({
               id: id.terminalIntent,
               vaultId: id.vault,
@@ -1891,7 +1894,7 @@ describe("M4.2 durable workers", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.terminalRun,
               vaultId: id.vault,

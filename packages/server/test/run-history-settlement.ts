@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ const workers = Math.min(4, availableParallelism());
 let active: ChildProcess | undefined;
 let interrupted: NodeJS.Signals | undefined;
 let compilerDirectory: string | undefined;
+let vaultDirectory: string | undefined;
 const interrupt = (signal: NodeJS.Signals) => {
   interrupted = signal;
   active?.kill(signal);
@@ -62,18 +63,19 @@ try {
       await run("docker", [...compose, "cp", "typst:/bin/typst", binary]);
     }
   }
-  await run("docker", [...compose, "up", "--detach", "--wait", "db"]);
-  const { stdout } = await output("docker", [...compose, "port", "db", "5432"], { cwd: root });
-  const databaseUrl = `postgresql://postgres:disposable-history-test@${stdout.trim()}/gm_reply_history_test`;
+  if (process.env.USEARCH_SQLITE_EXT === undefined)
+    throw new Error("Set USEARCH_SQLITE_EXT to usearch's SQLite extension");
+  vaultDirectory = await mkdtemp(join(tmpdir(), "great-minds-test-"));
+  const template = join(vaultDirectory, "template.sqlite");
   const env = {
     ...process.env,
-    DATABASE_URL: databaseUrl,
-    REPLY_HISTORY_TEST_DATABASE_URL: databaseUrl,
+    DATABASE_URL: `sqlite:${template}`,
+    REPLY_HISTORY_TEST_DATABASE_URL: "",
+    GREAT_MINDS_TEST_VAULT_DIR: vaultDirectory,
     OPENROUTER_API_KEY: "",
     PARALLEL_API_KEY: "",
     RUN_LIVE_LLM_SMOKE: "0",
     NODE_COMPILE_CACHE: join(tmpdir(), "great-minds-test-compile-cache"),
-    REPLY_HISTORY_TEST_WORKERS: String(workers),
     ...(binary === undefined ? {} : { TYPST_BINARY: binary }),
   };
   await run(
@@ -81,19 +83,9 @@ try {
     ["--experimental-strip-types", "packages/server/src/main.ts", "migrate"],
     env,
   );
-  await run("docker", [
-    ...compose,
-    "exec",
-    "-T",
-    "db",
-    "psql",
-    "--username=postgres",
-    "--set=ON_ERROR_STOP=1",
-    ...Array.from({ length: workers }, (_, index) => [
-      "--command",
-      `create database gm_reply_history_test_${index + 1} template gm_reply_history_test`,
-    ]).flat(),
-  ]);
+  for (let index = 1; index <= workers; index += 1) {
+    await copyFile(template, join(vaultDirectory, `worker-${index}.sqlite`));
+  }
   await run(
     "pnpm",
     [
@@ -131,6 +123,7 @@ try {
   }
   if (compilerDirectory !== undefined)
     await rm(compilerDirectory, { recursive: true, force: true });
+  if (vaultDirectory !== undefined) await rm(vaultDirectory, { recursive: true, force: true });
   process.off("SIGINT", onSigint);
   process.off("SIGTERM", onSigterm);
 }

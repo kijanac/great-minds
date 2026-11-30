@@ -1,0 +1,11 @@
+[Unit]
+Description=Great Minds: restore the newest backup into a scratch file and check it
+ConditionPathExists=/etc/great-minds/litestream.env
+ConditionPathExists=/var/lib/great-minds/vault.sqlite
+
+[Service]
+Type=oneshot
+Nice=10
+TimeoutStartSec=3600
+ExecStart=/usr/local/bin/great-minds-restore-check
+ExecStopPost=-/usr/local/bin/job-report great-minds-restore-check 93600

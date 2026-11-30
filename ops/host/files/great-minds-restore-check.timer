@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily restore check of the Great Minds backup
+
+[Timer]
+OnCalendar=*-*-* 07:50:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

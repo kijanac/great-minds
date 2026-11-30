@@ -1,0 +1,8 @@
+[Unit]
+Description=Great Minds: run the release the bucket names
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+ExecStart=/usr/local/bin/great-minds-deploy

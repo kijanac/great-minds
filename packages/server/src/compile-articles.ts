@@ -113,30 +113,12 @@ export const buildArticles = (
         ? { rows: [] }
         : yield* db
             .query((d) =>
-              d.execute(sql`
-                with big as (
-                  select id, embedding from ${topicProposals} where id = any(${sql.param(bigIds)}::uuid[])
+              Effect.map(
+                d.all(
+                  sql`with big as (select id, embedding from ${topicProposals} where id in (select value from json_each(${JSON.stringify(bigIds)}))), within as (select a.id as a, b.id as b, distance_cosine_f16(a.embedding, b.embedding) as distance from big a join big b on b.id > a.id where distance_cosine_f16(a.embedding, b.embedding) <= ${MERGE_MAX_DISTANCE}), ranked as (select s.id as s, n.id as n, distance_cosine_f16(n.embedding, s.embedding) as distance, row_number() over (partition by s.id order by distance_cosine_f16(n.embedding, s.embedding), n.id) as position from big s join big n on n.id <> s.id), nearest as (select min(s, n) as a, max(s, n) as b, distance from ranked where position <= ${MERGE_NEAREST}) select a, b from (select * from within union all select * from nearest) pairs group by a, b order by min(distance), a, b`,
                 ),
-                within as (
-                  select a.id as a, b.id as b, a.embedding <=> b.embedding as distance
-                  from big a join big b on b.id > a.id
-                  where (a.embedding <=> b.embedding) <= ${MERGE_MAX_DISTANCE}
-                ),
-                nearest as (
-                  select least(s.id, c.id) as a, greatest(s.id, c.id) as b, c.distance
-                  from big s
-                  cross join lateral (
-                    select n.id, n.embedding <=> s.embedding as distance
-                    from big n
-                    where n.id <> s.id
-                    order by n.embedding <=> s.embedding, n.id
-                    limit ${MERGE_NEAREST}
-                  ) c
-                )
-                select a, b
-                from (select * from within union all select * from nearest) pairs
-                group by a, b
-                order by min(distance), a, b`),
+                (rows) => ({ rows }),
+              ),
             )
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(PairRows)), Effect.orDie);
     const neighbours = new Map<Uuid, Uuid[]>();
@@ -242,19 +224,12 @@ export const buildArticles = (
         ? { rows: [] }
         : yield* db
             .query((d) =>
-              d.execute(sql`
-                select s.id as a, c.id as b
-                from ${topicProposals} s
-                cross join lateral (
-                  select b.id, b.embedding <=> s.embedding as distance
-                  from ${topicProposals} b
-                  where b.id = any(${sql.param(bigIds)}::uuid[])
-                    and (b.embedding <=> s.embedding) <= ${PLACE_MAX_DISTANCE}
-                  order by b.embedding <=> s.embedding, b.id
-                  limit ${PLACE_NEAREST_THEMES}
-                ) c
-                where s.id = any(${sql.param(smallIds)}::uuid[])
-                order by s.id, c.distance, c.id`),
+              Effect.map(
+                d.all(
+                  sql`select a, b from (select s.id as a, b.id as b, distance_cosine_f16(b.embedding, s.embedding) as distance, row_number() over (partition by s.id order by distance_cosine_f16(b.embedding, s.embedding), b.id) as position from ${topicProposals} s join ${topicProposals} b on b.id in (select value from json_each(${JSON.stringify(bigIds)})) where s.id in (select value from json_each(${JSON.stringify(smallIds)})) and distance_cosine_f16(b.embedding, s.embedding) <= ${PLACE_MAX_DISTANCE}) where position <= ${PLACE_NEAREST_THEMES} order by a, distance, b`,
+                ),
+                (rows) => ({ rows }),
+              ),
             )
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(PairRows)), Effect.orDie);
     const candidateArticles = new Map<Uuid, Uuid[]>();

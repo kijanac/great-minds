@@ -93,8 +93,8 @@ beforeEach(async () => {
   await runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(users));
-      yield* db.query((d) => d.insert(users).values({ id: id.user, email: "write@example.com" }));
+      yield* db.write((d) => d.delete(users));
+      yield* db.write((d) => d.insert(users).values({ id: id.user, email: "write@example.com" }));
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Write", ownerId: id.user });
@@ -182,7 +182,7 @@ describe("writing articles", () => {
     await runHistoryDatabase(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(sourceDocuments)
             .set({ filePath: "raw/moved/liquidators.md" })

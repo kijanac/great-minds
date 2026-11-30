@@ -303,7 +303,7 @@ export const ProposalsServiceLive = Layer.effect(
       });
 
     const markCompleted = (proposalId: Uuid, outcome: DbOutcome | null) =>
-      db.query((d) =>
+      db.write((d) =>
         d
           .update(sourceProposals)
           .set({ completedAt: sql`now()`, outcome })
@@ -480,7 +480,7 @@ export const ProposalsServiceLive = Layer.effect(
                 );
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(sourceProposals)
               .where(where),
           );

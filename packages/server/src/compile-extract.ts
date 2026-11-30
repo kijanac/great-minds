@@ -9,14 +9,14 @@ import {
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
-import type { PgInsertValue } from "drizzle-orm/pg-core";
+import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
 
 import type { ClockService } from "./clock.ts";
 import { EXTRACT_STEP_LABELS } from "./compile-contract.ts";
 import type { AppConfigShape } from "./config.ts";
 import { contentHash, promptContentHash } from "./crypto.ts";
-import { type EmbeddingsService, isTimeoutError, vectorLiteral } from "./embeddings.ts";
+import { type EmbeddingsService, isTimeoutError } from "./embeddings.ts";
 import { errorDetails as describeError } from "./error-details.ts";
 import { type LanguageModel, stripJsonFence } from "./llm.ts";
 import { recordPrompt } from "./llm-costs.ts";
@@ -371,7 +371,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
               );
               return yield* answer.failure;
             }
-            yield* db.query((d) => d.insert(llmCostEvents).values(cost));
+            yield* db.write((d) => d.insert(llmCostEvents).values(cost));
             const details = errorDetails(answer.failure);
             yield* logger.warn("json_llm_parse_retry", {
               run_id: runId,
@@ -518,7 +518,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
             kind: idea.kind,
             label: idea.label,
             description: idea.description,
-            embedding: sql`${vectorLiteral(embedding)}::vector`,
+            embedding,
             embeddingModel: config.embeddingModel,
           });
           byDocument.set(document, rows);
@@ -673,12 +673,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
                   .where(
                     and(
                       eq(sourceDocuments.id, document.id),
-                      sql`(${sourceDocuments.title}, ${sourceDocuments.precis}, ${sourceDocuments.author},
-                        ${sourceDocuments.publishedDate}, ${sourceDocuments.genre},
-                        to_jsonb(${sourceDocuments.tags}), ${sourceDocuments.derivedExtras})
-                        is distinct from (${card.title}::text, ${card.precis}::text, ${card.author}::text,
-                        ${card.publishedDate}::text, ${card.genre}::text,
-                        ${JSON.stringify(card.tags)}::jsonb, ${JSON.stringify(card.derivedExtras)}::jsonb)`,
+                      sql`(${sourceDocuments.title}, ${sourceDocuments.precis}, ${sourceDocuments.author}, ${sourceDocuments.publishedDate}, ${sourceDocuments.genre}, ${sourceDocuments.tags}, ${sourceDocuments.derivedExtras}) is not (${card.title}, ${card.precis}, ${card.author}, ${card.publishedDate}, ${card.genre}, ${JSON.stringify(card.tags)}, ${JSON.stringify(card.derivedExtras)})`,
                     ),
                   );
               }),

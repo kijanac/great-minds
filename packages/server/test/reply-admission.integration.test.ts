@@ -220,7 +220,7 @@ describe("durable admission", () => {
   );
 
   it.each(["admitting", "running", "settling"] as const)(
-    "enforces the live slot in coordinator and PostgreSQL while %s",
+    "enforces the live slot in coordinator and the database while %s",
     (status) =>
       withAdmission((f) =>
         Effect.gen(function* () {
@@ -237,7 +237,7 @@ describe("durable admission", () => {
             "Conflict",
           );
           const direct = yield* Effect.exit(
-            f.db.query((db) =>
+            f.db.write((db) =>
               db.insert(replies).values({
                 id: nextId(),
                 vaultId: f.vaultId,
@@ -250,7 +250,9 @@ describe("durable admission", () => {
           );
           expect(Exit.isFailure(direct)).toBe(true);
           if (Exit.isFailure(direct))
-            expect(Cause.pretty(direct.cause)).toContain("uq_replies_live_session");
+            expect(Cause.pretty(direct.cause)).toContain(
+              "UNIQUE constraint failed: replies.vault_id, replies.session_id",
+            );
           expect(yield* f.allReplies()).toHaveLength(1);
         }),
       ),
@@ -572,7 +574,7 @@ describe("durable admission", () => {
           if (state === "missing")
             yield* Effect.promise(() => unlink(join(f.directory, f.key(response.session_id))));
           if (state === "orphan")
-            yield* f.db.query((db) => db.delete(replies).where(eq(replies.id, input.reply_id)));
+            yield* f.db.write((db) => db.delete(replies).where(eq(replies.id, input.reply_id)));
           if (state === "suffix")
             yield* f.histories.commit(f.address(response.session_id), [
               attempt({
@@ -648,7 +650,7 @@ describe("durable admission", () => {
           transaction: (run) =>
             Effect.gen(function* () {
               const result = yield* f.db.transaction(run);
-              yield* f.db.query((client) =>
+              yield* f.db.write((client) =>
                 client.delete(replies).where(eq(replies.id, input.reply_id)),
               );
               return result;

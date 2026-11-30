@@ -15,8 +15,8 @@ import {
   webauthnCredentials,
 } from "@great-minds/database";
 import { Email, type TokenPair, Uuid } from "@great-minds/domain";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { AuthService } from "../src/auth.ts";
@@ -72,10 +72,11 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -143,10 +144,10 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(webauthnChallenges)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(webauthnCredentials)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(webauthnChallenges)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(webauthnCredentials)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -173,52 +174,7 @@ const api = async (
   return { status: response.status, body: parsed, text };
 };
 
-const raceCredential = async (
-  table: typeof authCodes | typeof refreshTokens,
-  request: () => Promise<ApiResponse>,
-) => {
-  const locked = Deferred.makeUnsafe<void>();
-  const release = Deferred.makeUnsafe<void>();
-  const holder = runDb(
-    Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.transaction((tx) =>
-        Effect.gen(function* () {
-          yield* tx.execute(sql`select id from ${table} for update`);
-          yield* Deferred.succeed(locked, undefined);
-          yield* Deferred.await(release);
-        }),
-      );
-    }),
-  );
-  await Promise.race([Effect.runPromise(Deferred.await(locked)), holder]);
-  const responses = [request(), request()];
-  try {
-    await expect
-      .poll(
-        () =>
-          runDb(
-            Effect.gen(function* () {
-              const db = yield* Database;
-              const rows = yield* db.query((d) =>
-                d
-                  .select({ total: sql<number>`count(*)::int` })
-                  .from(sql`pg_stat_activity`)
-                  .where(sql`datname = current_database() and wait_event_type = 'Lock'`),
-              );
-              return rows[0]?.total;
-            }),
-          ),
-        { timeout: 5_000 },
-      )
-      .toBe(2);
-  } finally {
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await holder;
-    await Promise.allSettled(responses);
-  }
-  return Promise.all(responses);
-};
+const raceCredential = (request: () => Promise<ApiResponse>) => Promise.all([request(), request()]);
 
 const rawApi = async (method: string, path: string, body?: unknown): Promise<ApiResponse> => {
   const headers = new Headers();
@@ -613,7 +569,7 @@ describe("auth HTTP integration", () => {
     const user = await userByEmail("leaving@example.com");
     await runDb(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.update(users).set({ deletedAt: initialTime }).where(eq(users.id, user.id)),
         ),
       ),
@@ -685,12 +641,10 @@ describe("auth HTTP integration", () => {
       if (kind === "code") {
         await api("POST", "/auth/request-code", { email });
         const code = latestCode();
-        responses = await raceCredential(authCodes, () =>
-          api("POST", "/auth/verify-code", { email, code }),
-        );
+        responses = await raceCredential(() => api("POST", "/auth/verify-code", { email, code }));
       } else {
         const pair = await signIn(email);
-        responses = await raceCredential(refreshTokens, () =>
+        responses = await raceCredential(() =>
           api("POST", "/auth/refresh", { refresh_token: pair.refresh_token }),
         );
       }
@@ -801,7 +755,7 @@ describe("auth HTTP integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(webauthnChallenges).values({
               challenge: "expired-challenge",
               kind: "authentication",
@@ -990,7 +944,7 @@ describe("auth HTTP integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(webauthnCredentials).values([
               {
                 id: ownerCredentialId,
@@ -1076,7 +1030,7 @@ describe("auth HTTP integration", () => {
     const user = await userByEmail("headless@example.com");
     await runDb(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.update(users).set({ deletedAt: initialTime }).where(eq(users.id, user.id)),
         ),
       ),
@@ -1580,7 +1534,7 @@ describe("auth HTTP integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(vaultMemberships).values({
               id: uuid(randomUUID()),
               vaultId: survivorVault.id,

@@ -124,7 +124,7 @@ export const PasskeysServiceLive = Layer.effect(
         .pipe(Effect.andThen(Effect.fail(authenticationFailure())));
 
     const deleteExpiredChallenges = (now: Date) =>
-      db.query((d) => d.delete(webauthnChallenges).where(lte(webauthnChallenges.expiresAt, now)));
+      db.write((d) => d.delete(webauthnChallenges).where(lte(webauthnChallenges.expiresAt, now)));
 
     const persistChallenge = (
       challenge: string,
@@ -132,7 +132,7 @@ export const PasskeysServiceLive = Layer.effect(
       userId: Uuid | null,
       now: Date,
     ) =>
-      db.query((d) =>
+      db.write((d) =>
         d.insert(webauthnChallenges).values({
           challenge,
           kind,
@@ -153,7 +153,7 @@ export const PasskeysServiceLive = Layer.effect(
           try: () => decodeClientDataJSON(clientDataJSON as Base64URLString).challenge,
           catch: (error) => error,
         }).pipe(Effect.catch((error) => onFailure(errorMessage(error))));
-        const rows = yield* db.query((d) =>
+        const rows = yield* db.write((d) =>
           d
             .delete(webauthnChallenges)
             .where(
@@ -243,7 +243,7 @@ export const PasskeysServiceLive = Layer.effect(
             return yield* failRegistration("Verification returned false", userId);
           }
           const credential = verification.registrationInfo.credential;
-          const rows = yield* db.query((d) =>
+          const rows = yield* db.write((d) =>
             d
               .insert(webauthnCredentials)
               .values({
@@ -326,7 +326,7 @@ export const PasskeysServiceLive = Layer.effect(
           if (!verification.verified) {
             return yield* failAuthentication("Verification returned false", credential.userId);
           }
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .update(webauthnCredentials)
               .set({
@@ -349,7 +349,7 @@ export const PasskeysServiceLive = Layer.effect(
           .pipe(Effect.flatMap((rows) => Effect.forEach(rows, readPasskey))),
       delete: (userId, credentialId) =>
         Effect.gen(function* () {
-          const rows = yield* db.query((d) =>
+          const rows = yield* db.write((d) =>
             d
               .delete(webauthnCredentials)
               .where(

@@ -19,7 +19,7 @@ import { CostsService, CostsServiceLive } from "./costs.ts";
 import { ReplyAdmission, ReplyAdmissionLive } from "./conversation-history/admission.ts";
 import { ReplySettlement, ReplySettlementLive } from "./conversation-history/settlement.ts";
 import { HistoryStore, type HistoryStoreShape } from "./conversation-history/store.ts";
-import { PgClientLive } from "./db.ts";
+import { SqliteClientLive } from "./db.ts";
 import { DocumentsService, DocumentsServiceLive } from "./documents.ts";
 import { CostLedgerLive } from "./cost-ledger.ts";
 import { EmbeddingsLive, EmbeddingsService } from "./embeddings.ts";
@@ -153,13 +153,13 @@ export type AppLayerOverrides = {
 };
 
 export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
-  const PostgresLive = Layer.mergeAll(
+  const DatabaseLayers = Layer.mergeAll(
     DatabaseLive,
     ProgressChangesLive,
     overrides.workflowEngine ?? WorkflowEngineLive,
-  ).pipe(Layer.provide(PgClientLive));
+  ).pipe(Layer.provide(SqliteClientLive));
   const InfrastructureLive = Layer.mergeAll(
-    PostgresLive,
+    DatabaseLayers,
     overrides.clock ?? ClockLive,
     overrides.randomBytes ?? RandomBytesLive,
   ).pipe(

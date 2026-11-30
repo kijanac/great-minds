@@ -4,9 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import * as PgClient from "@effect/sql-pg/PgClient";
-import { Effect, Redacted } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import { beforeEach, describe, expect, it } from "vitest";
+
+import { TestSqliteLive } from "./fixtures/reply-history-database.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/compile-resume-runner.ts", import.meta.url));
 const ids = {
@@ -23,16 +27,15 @@ const databaseUrl = () => {
   if (value === undefined || value.length === 0) throw new Error("DATABASE_URL is required");
   return value;
 };
-const SqlLive = PgClient.layer({ url: Redacted.make(databaseUrl()) });
-const runSql = <A>(effect: Effect.Effect<A, unknown, PgClient.PgClient>) =>
-  Effect.runPromise(effect.pipe(Effect.provide(SqlLive)));
+const runSql = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
+  Effect.runPromise(effect.pipe(Effect.provide(TestSqliteLive)));
 
 const seedRun = (runId: string, intentId: string) =>
   runSql(
     Effect.gen(function* () {
-      const sql = yield* PgClient.PgClient;
-      yield* sql`insert into pipeline_runs(id,vault_id,trigger,status,current_phase,phase_status,compile_intent_id) values (${runId}::uuid,${ids.vault}::uuid,'manual','pending','','',${intentId}::uuid)`;
-      yield* sql`insert into compile_intents(id,vault_id,pipeline_run_id) values (${intentId}::uuid,${ids.vault}::uuid,${runId}::uuid)`;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`insert into pipeline_runs(id,vault_id,trigger,status,current_phase,phase_status,compile_intent_id) values (${runId},${ids.vault},'manual','pending','','',${intentId})`;
+      yield* sql`insert into compile_intents(id,vault_id,pipeline_run_id) values (${intentId},${ids.vault},${runId})`;
     }),
   );
 
@@ -98,14 +101,16 @@ describe("M4.3a compile workflow durability", () => {
   beforeEach(async () => {
     await runSql(
       Effect.gen(function* () {
-        const sql = yield* PgClient.PgClient;
-        yield* sql`drop table if exists cluster_messages, cluster_replies, cluster_migrations cascade`;
+        const sql = yield* SqlClient.SqlClient;
+        for (const table of ["cluster_messages", "cluster_replies", "cluster_migrations"]) {
+          yield* sql.unsafe(`drop table if exists ${table}`);
+        }
         yield* sql`delete from users`;
-        yield* sql`insert into users(id,email) values (${ids.user}::uuid,'compile-resume@example.com')`;
+        yield* sql`insert into users(id,email) values (${ids.user},'compile-resume@example.com')`;
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`insert into vaults(id,name,owner_id) values (${ids.vault}::uuid,'Compile Resume',${ids.user}::uuid)`;
-            yield* sql`insert into vault_memberships(id,vault_id,user_id,role) values (gen_random_uuid(),${ids.vault}::uuid,${ids.user}::uuid,'EDITOR')`;
+            yield* sql`insert into vaults(id,name,owner_id) values (${ids.vault},'Compile Resume',${ids.user})`;
+            yield* sql`insert into vault_memberships(id,vault_id,user_id,role) values (${randomUUID()},${ids.vault},${ids.user},'EDITOR')`;
           }),
         );
       }),
@@ -138,11 +143,11 @@ describe("M4.3a compile workflow durability", () => {
       });
       const rows = await runSql(
         Effect.gen(function* () {
-          const sql = yield* PgClient.PgClient;
+          const sql = yield* SqlClient.SqlClient;
           return yield* sql<{
             current_phase: string;
             error: string | null;
-          }>`select current_phase,error from pipeline_runs where id=${ids.resumeRun}::uuid`;
+          }>`select current_phase,error from pipeline_runs where id=${ids.resumeRun}`;
         }),
       );
       expect(rows[0]).toEqual({ current_phase: "extract", error: "resume seam" });
@@ -162,11 +167,11 @@ describe("M4.3a compile workflow durability", () => {
       expect(result.output).toContain("COMPILE cancelled execution=");
       const rows = await runSql(
         Effect.gen(function* () {
-          const sql = yield* PgClient.PgClient;
+          const sql = yield* SqlClient.SqlClient;
           return yield* sql<{
             status: string;
             phase_status: string;
-          }>`select status,phase_status from pipeline_runs where id=${ids.cancelRun}::uuid`;
+          }>`select status,phase_status from pipeline_runs where id=${ids.cancelRun}`;
         }),
       );
       expect(rows[0]).toEqual({ status: "cancelled", phase_status: "failed" });

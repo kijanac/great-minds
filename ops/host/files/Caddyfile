@@ -1,0 +1,32 @@
+{
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+
+# Great Minds: TLS here; the API on localhost; the web app from the running release.
+# Caddy replaces X-Forwarded-For from untrusted clients, so the API reads the client from it.
+greatmind.dev {
+	encode zstd gzip
+
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8787 {
+			flush_interval -1
+		}
+	}
+
+	handle /health {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle {
+		root * /var/lib/great-minds-web/current
+		@immutable path /_app/immutable/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		header !@immutable Cache-Control "public, max-age=0, must-revalidate"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+www.greatmind.dev {
+	redir https://greatmind.dev{uri} permanent
+}

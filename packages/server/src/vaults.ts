@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import {
   Database,
-  type DrizzleClient,
   pipelineRuns,
   sessions,
   shares,
+  type ReadClient,
   type TransactionClient,
   users,
   vaultMemberships,
@@ -226,7 +226,7 @@ export const ensureDefaultVault = (db: Database["Service"], userId: Uuid, email:
   Effect.gen(function* () {
     const membershipCounts = yield* db.query((d) =>
       d
-        .select({ total: sql<number>`count(*)::int` })
+        .select({ total: sql<number>`count(*)` })
         .from(vaultMemberships)
         .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
         .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt))),
@@ -273,8 +273,7 @@ const lockOwnedVault = (tx: TransactionClient, userId: Uuid, vaultId: Uuid) =>
     const [vault] = yield* tx
       .select({ ownerId: vaults.ownerId, deletedAt: vaults.deletedAt })
       .from(vaults)
-      .where(eq(vaults.id, vaultId))
-      .for("no key update");
+      .where(eq(vaults.id, vaultId));
     if (vault?.ownerId !== userId) return yield* ownerOnly();
     if (vault.deletedAt !== null) return yield* vaultBeingDeleted();
     return vault;
@@ -288,8 +287,7 @@ const lockTransferTarget = (tx: TransactionClient, vaultId: Uuid, userId: Uuid) 
       .select({ deletedAt: users.deletedAt })
       .from(vaultMemberships)
       .innerJoin(users, eq(users.id, vaultMemberships.userId))
-      .where(and(eq(vaultMemberships.vaultId, vaultId), eq(vaultMemberships.userId, userId)))
-      .for("share", { of: users });
+      .where(and(eq(vaultMemberships.vaultId, vaultId), eq(vaultMemberships.userId, userId)));
     if (target === undefined) {
       return yield* new BadRequest({
         detail: `User ${userId} is not a member of vault ${vaultId}`,
@@ -304,7 +302,12 @@ const keyVaultIds = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
     : null,
 );
 
-const vaultMember = (db: DrizzleClient, userId: Uuid, vaultId: Uuid, guard?: SQL) =>
+const vaultMember = (
+  db: ReadClient | TransactionClient,
+  userId: Uuid,
+  vaultId: Uuid,
+  guard?: SQL,
+) =>
   db
     .select({ role: vaultMemberships.role, ownerId: vaults.ownerId, deletedAt: vaults.deletedAt })
     .from(vaultMemberships)
@@ -312,7 +315,7 @@ const vaultMember = (db: DrizzleClient, userId: Uuid, vaultId: Uuid, guard?: SQL
     .where(and(eq(vaultMemberships.userId, userId), eq(vaultMemberships.vaultId, vaultId), guard))
     .limit(1);
 
-export const liveVaultMember = (db: DrizzleClient, userId: Uuid, vaultId: Uuid) =>
+export const liveVaultMember = (db: ReadClient | TransactionClient, userId: Uuid, vaultId: Uuid) =>
   exists(vaultMember(db, userId, vaultId, isNull(vaults.deletedAt)));
 
 export const VaultAccessServiceLive = Layer.effect(
@@ -444,7 +447,7 @@ export const VaultsServiceLive = Layer.effect(
         );
         yield* Effect.forEach(owned, (vault) => finishVaultDeletion(vault.id), { discard: true });
         yield* storage.clear(userOwner(userId));
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .delete(users)
             .where(
@@ -493,7 +496,7 @@ export const VaultsServiceLive = Layer.effect(
     const ensureUser = (emailInput: Email) =>
       Effect.gen(function* () {
         const email = normalizeEmail(emailInput);
-        const inserted = yield* db.query((d) =>
+        const inserted = yield* db.write((d) =>
           d
             .insert(users)
             .values({ id: Uuid.make(randomUUID(), { disableChecks: true }), email })
@@ -634,7 +637,7 @@ export const VaultsServiceLive = Layer.effect(
           );
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(vaultMemberships)
               .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
               .where(visible),
@@ -679,13 +682,13 @@ export const VaultsServiceLive = Layer.effect(
           }
           const memberCounts = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(vaultMemberships)
               .where(eq(vaultMemberships.vaultId, vaultId)),
           );
           const articleCounts = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(wikiArticles)
               .where(and(...liveArticleConditions(vaultId))),
           );
@@ -719,7 +722,7 @@ export const VaultsServiceLive = Layer.effect(
           yield* access.requireOwner(userId, vaultId);
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(vaultMemberships)
               .where(eq(vaultMemberships.vaultId, vaultId)),
           );
@@ -755,7 +758,7 @@ export const VaultsServiceLive = Layer.effect(
           const role = input.role ?? "editor";
           const target = yield* ensureUser(input.email);
           if (target.deletedAt !== null) return yield* accountBeingDeleted();
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .insert(vaultMemberships)
               .values({
@@ -889,8 +892,7 @@ export const VaultsServiceLive = Layer.effect(
               const [vault] = yield* tx
                 .select({ ownerId: vaults.ownerId })
                 .from(vaults)
-                .where(eq(vaults.id, vaultId))
-                .for("no key update");
+                .where(eq(vaults.id, vaultId));
               if (vault === undefined) return yield* new NotFound({ detail: "Vault not found" });
               if (vault.ownerId !== userId) return yield* ownerOnly();
               yield* tx

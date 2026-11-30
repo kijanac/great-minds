@@ -179,10 +179,11 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -283,7 +284,7 @@ const updateReadReply = (replyId: Uuid, values: Partial<typeof replies.$inferIns
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.update(replies).set(values).where(eq(replies.id, replyId)));
+      yield* db.write((d) => d.update(replies).set(values).where(eq(replies.id, replyId)));
     }),
   );
 
@@ -291,8 +292,8 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -364,7 +365,7 @@ const seedFixtures = async (): Promise<Fixture> => {
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values([
             {
               id: id.alice,
@@ -429,7 +430,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(apiKeys).values({
             id: id.apiKeyAlice,
             userId: id.alice,
@@ -441,7 +442,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.runAlpha,
             vaultId: id.vaultAlpha,
@@ -455,7 +456,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topics).values([
             {
               topicId: id.topicAlpha,
@@ -505,7 +506,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(wikiArticles).values([
             {
               id: id.articleAlpha,
@@ -663,7 +664,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topicRelated).values([
             {
               topicId: id.topicAlpha,
@@ -687,7 +688,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(backlinks).values([
             {
               sourceArticleId: id.articleAlpha,
@@ -709,7 +710,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(searchIndex).values(
             Array.from({ length: 106 }, (_, offset) => {
               const index = offset - 1;
@@ -720,14 +721,13 @@ const seedFixtures = async (): Promise<Fixture> => {
                 heading: index === -1 ? "Metadata" : index < 2 ? "Opening" : "Later",
                 body: index === -1 ? "Synthetic metadata row" : `Capital chunk ${index}`,
                 contentHash: `chunk-hash-${index}`,
-                tsv: sql`to_tsvector('english', ${index === -1 ? "Synthetic metadata row" : `Capital chunk ${index}`})`,
               };
             }),
           ),
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(sessions).values([
             {
               id: id.sessionAliceOlder,
@@ -1651,7 +1651,7 @@ describe("read-only HTTP integration", () => {
     );
     await runDb(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.insert(searchIndex).values(
             ["Alpha grew[^1].", "Then it spread[^2][^1]."].map((body, chunkIndex) => ({
               vaultId: id.vaultAlpha,
@@ -1660,7 +1660,6 @@ describe("read-only HTTP integration", () => {
               heading: "Alpha Practice",
               body,
               contentHash: `alpha-${chunkIndex}`,
-              tsv: sql`to_tsvector('english', ${body})`,
             })),
           ),
         ),
@@ -1845,7 +1844,7 @@ describe("read-only HTTP integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(sessions).values([
               {
                 id: sessionId("00000000-0000-4000-8000-00000000b007"),
@@ -2167,9 +2166,9 @@ describe("read-only HTTP integration", () => {
         Effect.gen(function* () {
           const db = yield* Database;
           if (condition === "missing")
-            yield* db.query((d) => d.delete(replies).where(eq(replies.id, accepted.reply_id)));
+            yield* db.write((d) => d.delete(replies).where(eq(replies.id, accepted.reply_id)));
           else
-            yield* db.query((d) =>
+            yield* db.write((d) =>
               d
                 .update(replies)
                 .set({ status: "completed", answer: "Not in history" })
@@ -2217,7 +2216,7 @@ describe("read-only HTTP integration", () => {
       afterHistoryRead = () => {
         afterHistoryRead = undefined;
         return db
-          .query((d) =>
+          .write((d) =>
             d
               .update(vaults)
               .set({ deletedAt: sql`now()` })
@@ -2244,7 +2243,7 @@ describe("read-only HTTP integration", () => {
       if (address.session_id !== id.sessionAliceBtw) return Effect.void;
       afterHistoryRead = undefined;
       return db
-        .query((d) =>
+        .write((d) =>
           d.update(sessions).set({ userId: id.bob }).where(eq(sessions.id, id.sessionAliceMain)),
         )
         .pipe(Effect.asVoid);
@@ -2550,7 +2549,7 @@ describe("read-only HTTP integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.delete(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vaultAlpha)),
         );
         yield* db.transaction((tx) => seedSources(tx, [...sources].reverse()));

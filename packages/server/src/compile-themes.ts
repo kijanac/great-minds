@@ -12,6 +12,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Queue, Schema, Semaphore } from "effect";
 
 import { append } from "./collections.ts";
+import { facesByCentroid } from "./vector-faces.ts";
 import type { ReasoningEffort } from "./config.ts";
 import { askKey, type AskRunner, orNoted, type Progress } from "./compile-asks.ts";
 import { contentHash } from "./crypto.ts";
@@ -320,14 +321,14 @@ export const proposeTopics = (
       documents.map((document) => [document.id, document.title ?? document.id]),
     );
     const keys = answered.map((answer) => answer.key);
-    yield* db.query((d) =>
+    yield* db.write((d) =>
       d
         .delete(topicProposals)
         .where(
           and(
             eq(topicProposals.vaultId, vaultId),
-            sql`${topicProposals.askKey} not in (select unnest(${sql.param(keys)}::text[]))`,
-            sql`${topicProposals.documentId} not in (select unnest(${sql.param(failedDocuments)}::uuid[]))`,
+            sql`${topicProposals.askKey} not in (select value from json_each(${JSON.stringify(keys)}))`,
+            sql`${topicProposals.documentId} not in (select value from json_each(${JSON.stringify(failedDocuments)}))`,
           ),
         ),
     );
@@ -366,8 +367,7 @@ export const proposeTopics = (
                   eq(sourceDocuments.vaultId, vaultId),
                   inUuidArray(sourceDocuments.id, [...new Set(batch.map((row) => row.documentId))]),
                 ),
-              )
-              .for("key share")).map((row) => row.id),
+              )).map((row) => row.id),
           );
           const rows = batch.flatMap(({ documentId, askKey, position, topic }, index) =>
             live.has(documentId)
@@ -381,7 +381,7 @@ export const proposeTopics = (
                     description: topic.description.trim(),
                     inclusionTest: topic.inclusionTest.trim(),
                     ideaIds: [...topic.ideaIds],
-                    embedding: [...(vectors[index] ?? [])],
+                    embedding: vectors[index] ?? [],
                   },
                 ]
               : [],
@@ -422,17 +422,9 @@ export const pairCandidates = (db: Database["Service"], vaultId: Uuid) =>
       const batch = unpaired.slice(offset, offset + PAIRING_BATCH);
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
-          yield* tx.execute(sql`
-            insert into ${topicCandidates} (vault_id, lower_id, higher_id, similarity)
-            select ${vaultId}::uuid, least(n.id, o.id), greatest(n.id, o.id), 1 - (n.embedding <=> o.embedding)
-            from ${topicProposals} n
-            join ${topicProposals} o
-              on o.vault_id = n.vault_id
-             and o.document_id <> n.document_id
-             and (o.paired or o.id > n.id)
-            where n.id = any(${sql.param(batch)}::uuid[])
-              and (n.embedding <=> o.embedding) <= ${1 - SAME_TOPIC_SIMILARITY}
-            on conflict do nothing`);
+          yield* tx.run(
+            sql`insert into ${topicCandidates} (vault_id, lower_id, higher_id, similarity) select ${vaultId}, min(n.id, o.id), max(n.id, o.id), 1 - distance_cosine_f16(n.embedding, o.embedding) from ${topicProposals} n join ${topicProposals} o on o.vault_id = n.vault_id and o.document_id <> n.document_id and (o.paired or o.id > n.id) where n.id in (select value from json_each(${JSON.stringify(batch)})) and distance_cosine_f16(n.embedding, o.embedding) <= ${1 - SAME_TOPIC_SIMILARITY} on conflict do nothing`,
+          );
           yield* tx
             .update(topicProposals)
             .set({ paired: true })
@@ -577,12 +569,12 @@ export const groupThemes = (
     );
     const leaders = order.map((id) => leader.get(id) ?? id);
     const faceResult = yield* db.query((d) =>
-      d.execute(sql`
-        with g as (select * from unnest(${sql.param(order)}::uuid[], ${sql.param(leaders)}::uuid[]) as g(id, leader)),
-        c as (select g.leader, avg(p.embedding) as centroid from g join ${topicProposals} p on p.id = g.id group by g.leader)
-        select distinct on (g.leader) g.leader as leader, g.id as face
-        from g join ${topicProposals} p on p.id = g.id join c on c.leader = g.leader
-        order by g.leader, p.embedding <=> c.centroid, g.id`),
+      Effect.map(
+        d.all<{ id: string; embedding: Uint8Array }>(
+          sql`select id, embedding from ${topicProposals} where id in (select value from json_each(${JSON.stringify(order)}))`,
+        ),
+        (found) => ({ rows: facesByCentroid(order, leaders, found) }),
+      ),
     );
     const faces = yield* Schema.decodeUnknownEffect(FaceRows)(faceResult).pipe(Effect.orDie);
     const proposalById = new Map(proposals.map((proposal) => [proposal.id, proposal]));
