@@ -37,6 +37,14 @@
     mode: "0644"
   notify: restart litestream
 
+- name: Litestream's unit settings directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/litestream.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Litestream's unit settings
   ansible.builtin.copy:
     src: litestream.conf
