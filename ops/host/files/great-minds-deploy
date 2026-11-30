@@ -58,6 +58,7 @@ if up; then
   docker image prune -f >/dev/null 2>&1 || true
   for dir in /var/lib/great-minds-web/*/; do
     dir=${dir%/}
+    [ -L "$dir" ] && continue
     [ "$dir" = "$web" ] || [ "$dir" = "$previous_web" ] || rm -rf "$dir"
   done
 else
