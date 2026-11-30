@@ -9,10 +9,10 @@ import { parseHistory } from "../../src/conversation-history/history.ts";
 import type { HistoryAddress } from "../../src/conversation-history/store.ts";
 import { openLocalConditionalObjectStore } from "../../src/storage/local-conditional-object-store.ts";
 import type { ConditionalObjectStore } from "../../src/storage/object-store.ts";
-import { makeObjectStore } from "../../src/storage/r2-object-store.ts";
-import { makeFakeBucket } from "./fake-r2-bucket.ts";
+import { makeObjectStore } from "../../src/storage/s3-object-store.ts";
+import { makeFakeBucket } from "./fake-s3-bucket.ts";
 
-export const backends = ["local", "r2"] as const;
+export const backends = ["local", "s3"] as const;
 
 export const expectBytes = (actual: Uint8Array, expected: Uint8Array) =>
   expect([...actual]).toEqual([...expected]);

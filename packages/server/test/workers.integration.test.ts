@@ -131,11 +131,12 @@ const config: AppConfigShape = {
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir: "/tmp/gm-worker-test",
-  storageBackend: "r2",
-  r2AccountId: Option.some("test"),
-  r2AccessKeyId: Option.some(Redacted.make("test")),
-  r2SecretAccessKey: Option.some(Redacted.make("test")),
-  r2BucketName: Option.none(),
+  storageBackend: "s3",
+  s3Endpoint: Option.some("http://fake-s3.invalid"),
+  s3Region: Option.some("auto"),
+  s3AccessKeyId: Option.some(Redacted.make("test")),
+  s3SecretAccessKey: Option.some(Redacted.make("test")),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -228,7 +229,7 @@ const TestLoggerLive = Layer.succeed(StructuredLogger, {
 });
 
 const writeSourceFile = (path: string, content: string) => {
-  if (writeDefects.has(path)) throw { _tag: "R2WriteDefect", detail: `write rejected for ${path}` };
+  if (writeDefects.has(path)) throw { _tag: "S3WriteDefect", detail: `write rejected for ${path}` };
   written.set(path, content);
 };
 
@@ -615,12 +616,12 @@ describe("M4.2 durable workers", () => {
     }
     expect(
       phaseFailure("ingest", {
-        _tag: "R2ListDefect",
+        _tag: "S3ListDefect",
         message: undefined,
         detail: "list request stalled",
       }),
     ).toMatchObject({
-      errorType: "R2ListDefect",
+      errorType: "S3ListDefect",
       message: "list request stalled",
     });
   });
@@ -1385,7 +1386,7 @@ describe("M4.2 durable workers", () => {
       fields: expect.objectContaining({
         pipeline_run_id: id.stagedFailureRun,
         step: "persist",
-        error_type: "R2WriteDefect",
+        error_type: "S3WriteDefect",
         error_message: `write rejected for ${path}`,
       }),
     });
@@ -1404,7 +1405,7 @@ describe("M4.2 durable workers", () => {
       status: "failed",
       currentPhase: "source_ingest",
       phaseStatus: "failed",
-      error: `R2WriteDefect: write rejected for ${path}`,
+      error: `S3WriteDefect: write rejected for ${path}`,
     });
     expect(state[0]?.error).not.toBe("undefined");
   }, 30_000);

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeHistoryStore } from "../src/conversation-history/store.ts";
 import type { HistoryWrite } from "../src/conversation-history/schema.ts";
-import { makeObjectStore } from "../src/storage/r2-object-store.ts";
+import { makeObjectStore } from "../src/storage/s3-object-store.ts";
 import {
   attempt,
   header,
@@ -14,7 +14,7 @@ import {
   uuid,
   vaultId,
 } from "./fixtures/conversation-history.ts";
-import { makeFakeBucket } from "./fixtures/fake-r2-bucket.ts";
+import { makeFakeBucket } from "./fixtures/fake-s3-bucket.ts";
 import {
   backends,
   expectFailure,

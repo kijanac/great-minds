@@ -1,8 +1,8 @@
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeObjectStore } from "../src/storage/r2-object-store.ts";
-import { makeFakeBucket } from "./fixtures/fake-r2-bucket.ts";
+import { makeObjectStore } from "../src/storage/s3-object-store.ts";
+import { makeFakeBucket } from "./fixtures/fake-s3-bucket.ts";
 import { backends, expectBytes, failure, withObjects } from "./fixtures/history-storage.ts";
 
 const key = "vaults/test/sessions/conversation.jsonl";
@@ -64,7 +64,7 @@ for (const backend of backends)
     );
   });
 
-describe("R2 conditional request boundary", () => {
+describe("S3 conditional request boundary", () => {
   it("preserves quoted ETags and distinguishes precondition, missing-version and service failures", async () => {
     const bucket = makeFakeBucket();
     const objects = makeObjectStore(bucket.client, "bucket");

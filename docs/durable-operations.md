@@ -44,7 +44,7 @@ Discovery rejects retired content and preflights duplicate identities across bot
 
 Cleanup atomically replaces an owned body with an ID-only `deleted` control. This is **body erasure, not physical object removal**. The `great-minds-source-state-v1` control format contains only the public source ID, incarnation ID and `reserved`/`deleted` state. Ordinary raw reads and existence checks hide controls; lifecycle reads retain them for fencing. A listing alone does not establish a readable source.
 
-Conditional PUT is the documented R2 capability used here; conditional DELETE is not assumed. A competing update makes cleanup remain pending, while bytes proven to belong to another incarnation are left intact. Each retired incarnation retains its own attempt count, last attempt and completion; a re-import never resets an older obligation. Before legacy cleanup, any live replacement must pass the current-source ownership check; unversioned content is stamped with its active incarnation. Missing or stale live evidence—including a managed source that has lost its incarnation header—defers cleanup instead of guessing.
+Conditional PUT (`If-Match` on the ETag, `If-None-Match: *`) is the documented object-store capability used here (Cloudflare R2 and Exoscale SOS both document it); conditional DELETE is not assumed. A competing update makes cleanup remain pending, while bytes proven to belong to another incarnation are left intact. Each retired incarnation retains its own attempt count, last attempt and completion; a re-import never resets an older obligation. Before legacy cleanup, any live replacement must pass the current-source ownership check; unversioned content is stamped with its active incarnation. Missing or stale live evidence—including a managed source that has lost its incarnation header—defers cleanup instead of guessing.
 
 Local content and conversation histories share one scoped conditional backend. The process owns a stable exclusive lock inode and completes started filesystem I/O before releasing it. Test history hooks decorate that existing store instead of opening a second writer on the same root.
 
@@ -81,7 +81,7 @@ Admission and frozen settlement obligations are reconciled independently of work
 
 ## Work that remains outside workflows
 
-Ordinary reads and single-database CRUD do not need workflow overhead. Local/R2 lifecycle cleanup—including retired source incarnations—remains an idempotent maintenance loop. Browser-only review, hashing, and exact-byte reselection remain client/transport concerns.
+Ordinary reads and single-database CRUD do not need workflow overhead. Local/S3 lifecycle cleanup—including retired source incarnations—remains an idempotent maintenance loop. Browser-only review, hashing, and exact-byte reselection remain client/transport concerns.
 
 Cross-system mutations should be promoted to workflows only when partial completion is not safely convergent through a small persisted outbox and idempotent side effect. Proposal approval and reference promotion use stable source IDs and captured incarnations for publication ownership. Reevaluate workflow ownership if these product contracts become asynchronous or cancellable.
 

@@ -4,13 +4,13 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeObjectStore } from "../src/storage/r2-object-store.ts";
-import { makeFakeBucket } from "./fixtures/fake-r2-bucket.ts";
+import { makeObjectStore } from "../src/storage/s3-object-store.ts";
+import { makeFakeBucket } from "./fixtures/fake-s3-bucket.ts";
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const encode = (text: string) => new TextEncoder().encode(text);
 
-describe("R2 whole-object storage", () => {
+describe("S3 whole-object storage", () => {
   it("creates and replaces an object without conditional write headers", async () => {
     const bucket = makeFakeBucket();
     const store = makeObjectStore(bucket.client, "bucket");
@@ -35,7 +35,7 @@ describe("R2 whole-object storage", () => {
     let deny = true;
     const client = new S3Client({
       region: "auto",
-      endpoint: "http://fake-r2.invalid",
+      endpoint: "http://fake-s3.invalid",
       credentials: { accessKeyId: "test", secretAccessKey: "test" },
       forcePathStyle: true,
       requestHandler: {
@@ -92,7 +92,7 @@ describe("R2 whole-object storage", () => {
     const body = new Readable({ read: () => reading() });
     const client = new S3Client({
       region: "auto",
-      endpoint: "http://fake-r2.invalid",
+      endpoint: "http://fake-s3.invalid",
       credentials: { accessKeyId: "test", secretAccessKey: "test" },
       forcePathStyle: true,
       requestHandler: {

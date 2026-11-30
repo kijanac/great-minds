@@ -37,7 +37,7 @@ const UPLOAD_EXPIRES_SECONDS = 3600;
 const redactedOption = (value: Option.Option<Redacted.Redacted<string>>, label: string) =>
   Option.match(value, {
     onNone: () => {
-      throw new Error(`R2 storage missing ${label}`);
+      throw new Error(`S3 storage missing ${label}`);
     },
     onSome: Redacted.value,
   });
@@ -45,7 +45,7 @@ const redactedOption = (value: Option.Option<Redacted.Redacted<string>>, label: 
 const stringOption = (value: Option.Option<string>, label: string) =>
   Option.match(value, {
     onNone: () => {
-      throw new Error(`R2 storage missing ${label}`);
+      throw new Error(`S3 storage missing ${label}`);
     },
     onSome: (raw) => raw,
   });
@@ -80,20 +80,20 @@ const objectRequest = <A>(
   run: (signal: AbortSignal) => Promise<A>,
 ) => request(timeout, run).pipe(Effect.mapError((error) => storeFailure(operation, key, error)));
 
-const bucketName = (config: AppConfig["Service"]) =>
-  stringOption(config.r2BucketName, "R2_BUCKET_NAME");
+const bucketName = (config: AppConfig["Service"]) => stringOption(config.s3Bucket, "S3_BUCKET");
 
-const makeClient = (config: AppConfig["Service"]) => {
-  const accountId = stringOption(config.r2AccountId, "R2_ACCOUNT_ID");
-  return new S3Client({
-    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
-    region: "auto",
+const makeClient = (config: AppConfig["Service"]) =>
+  new S3Client({
+    endpoint: stringOption(config.s3Endpoint, "S3_ENDPOINT"),
+    region: stringOption(config.s3Region, "S3_REGION"),
+    forcePathStyle: true,
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     credentials: {
-      accessKeyId: redactedOption(config.r2AccessKeyId, "R2_ACCESS_KEY_ID"),
-      secretAccessKey: redactedOption(config.r2SecretAccessKey, "R2_SECRET_ACCESS_KEY"),
+      accessKeyId: redactedOption(config.s3AccessKeyId, "S3_ACCESS_KEY_ID"),
+      secretAccessKey: redactedOption(config.s3SecretAccessKey, "S3_SECRET_ACCESS_KEY"),
     },
   });
-};
 
 const deletePrefix = (client: S3Client, bucket: string, prefix: string) =>
   Effect.gen(function* () {
@@ -127,7 +127,7 @@ const deletePrefix = (client: S3Client, bucket: string, prefix: string) =>
             operation: "delete",
             key: prefix,
             errorType: "PartialDelete",
-            message: `R2 failed to delete ${deleted.Errors.length} objects`,
+            message: `Failed to delete ${deleted.Errors.length} objects`,
           });
         }
       }
@@ -158,7 +158,7 @@ export const makeObjectStore = (
           operation: "read",
           key,
           errorType: "MissingBody",
-          message: `R2 object ${key} returned no body`,
+          message: `Object ${key} returned no body`,
         });
       }
       const bytes = yield* Effect.tryPromise({
@@ -283,7 +283,7 @@ export const makeObjectStore = (
   };
 };
 
-export type R2ObjectStoreBackend = {
+export type S3ObjectStoreBackend = {
   readonly objects: ObjectStore & ConditionalObjectStore;
   readonly prepareUpload: (
     key: string,
@@ -292,7 +292,7 @@ export type R2ObjectStoreBackend = {
   ) => Effect.Effect<string, StorageBackendError>;
 };
 
-export const makeR2ObjectStoreBackend = (config: AppConfig["Service"]): R2ObjectStoreBackend => {
+export const makeS3ObjectStoreBackend = (config: AppConfig["Service"]): S3ObjectStoreBackend => {
   const client = makeClient(config);
   const bucket = bucketName(config);
   return {
@@ -315,7 +315,7 @@ export const makeR2ObjectStoreBackend = (config: AppConfig["Service"]): R2Object
   };
 };
 
-export const ensureR2Bucket = (config: AppConfig["Service"]) =>
+export const ensureS3Bucket = (config: AppConfig["Service"]) =>
   Effect.gen(function* () {
     const client = makeClient(config);
     const bucket = bucketName(config);

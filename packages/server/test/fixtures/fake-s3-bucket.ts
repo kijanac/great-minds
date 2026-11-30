@@ -31,7 +31,7 @@ export const makeFakeBucket = (
     });
   const client = new S3Client({
     region: "auto",
-    endpoint: "http://fake-r2.invalid",
+    endpoint: "http://fake-s3.invalid",
     credentials: { accessKeyId: "test", secretAccessKey: "test" },
     forcePathStyle: true,
     maxAttempts: hooks.maxAttempts ?? 1,
