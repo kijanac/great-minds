@@ -95,7 +95,15 @@
     enabled: true
     state: started
 
+# greatmind.dev points here only from the cutover on; until then Caddy would fail every ACME
+# validation. An operator places /etc/great-minds/serve-domain after moving the DNS records.
+- name: Whether this server serves greatmind.dev yet
+  ansible.builtin.stat:
+    path: /etc/great-minds/serve-domain
+  register: serve_domain
+
 - name: Caddy (TLS, the API and the web app)
+  when: serve_domain.stat.exists
   ansible.builtin.copy:
     src: Caddyfile
     dest: /etc/caddy/Caddyfile

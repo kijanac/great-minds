@@ -57,9 +57,14 @@ release job) and `HOST_ROLE_KEY`/`_SECRET` (host role workflow).
 3. Create a key on `great-minds-server`. On the VM, put it in `/etc/great-minds/env.secrets`
    (0600) as `S3_ACCESS_KEY_ID=` / `S3_SECRET_ACCESS_KEY=`, with `JWT_SECRET=`,
    `OPENROUTER_API_KEY=`, `RESEND_API_KEY=`, `RESEND_FROM_EMAIL=` and `PARALLEL_API_KEY=` if used.
-   The next pull derives the shipper's and Litestream's credentials from it
-   (`great-minds-keys`), fetches the server role, and the deploy timer starts the first release.
-4. Moving the live vault in is a separate, attended step (the cutover runbook).
+   Then run `sudo sh /opt/great-minds/ops/bootstrap.sh` again: it writes the server's read key
+   (`/etc/ship/artifacts.conf`), which starts the log shipper and the first `base-pull`. That
+   fetches the server role (published on merges to `main`), which derives Litestream's and the
+   deploy timer's credentials (`great-minds-keys`); the deploy timer starts the first release.
+   The shipper's first install prints a line to add to `ops/ingest-users` in kijanac/monitoring.
+4. Moving the live vault in is a separate, attended step (the cutover runbook). After the DNS
+   records point here, `sudo touch /etc/great-minds/serve-domain`: the next pull installs Caddy's
+   config, which would otherwise fail every certificate check while the domain points elsewhere.
 
 `host_vars/great-minds.yml` for exoscale-base:
 
