@@ -305,6 +305,8 @@ export const makeReplyAdmission = (
             )
             .limit(1),
         );
+        if (live?.id === command.reply_id)
+          return yield* replay(live, userId, vaultId, command, previousReplyId);
         if (live !== undefined)
           return yield* new Conflict({ detail: "Conversation already has a live reply" });
         const history = yield* readHistory(existingSession);
