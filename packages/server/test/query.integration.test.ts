@@ -24,7 +24,7 @@ import {
   ShareOverview,
   Uuid,
 } from "@great-minds/domain";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Deferred, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -2243,6 +2243,52 @@ describe("query stream", () => {
       content.indexOf("raw/texts/bm25-second.md"),
     );
     expect(content).not.toContain("Assemblies coordinate strike committees dual power");
+  });
+
+  it("reads the search index with the writer's quantization after a re-quantize", async () => {
+    await startHarness({ language: makeScriptedLanguageModel({ streams: [] }) });
+    let seed = 7;
+    const unit = () => {
+      const values = Array.from({ length: 1024 }, () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed / 2147483648 - 0.5;
+      });
+      const norm = Math.hypot(...values);
+      return values.map((value) => value / norm);
+    };
+    const row = (chunkIndex: number, embedding: number[]) => ({
+      vaultId: id.vault,
+      path: "raw/texts/scale.md",
+      chunkIndex,
+      heading: "Scale",
+      body: `chunk ${chunkIndex}`,
+      contentHash: `scale-${chunkIndex}`,
+      embedding,
+    });
+    const probe = new Uint8Array(new Float16Array(unit()).buffer);
+    const scan = sql<{
+      rowid: number;
+      distance: number;
+    }>`select rowid, distance from vector_quantize_scan('search_index', 'embedding', ${probe}, 10) order by distance, rowid`;
+    const [before, fromReaders, fromWriter] = await runDb(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        yield* db.write((d) => d.delete(searchIndex));
+        yield* db.write((d) =>
+          d
+            .insert(searchIndex)
+            .values(Array.from({ length: 200 }, (_, index) => row(index, unit()))),
+        );
+        yield* db.quantizeSearchIndex;
+        const before = yield* db.query((d) => d.all(scan));
+        yield* db.write((d) => d.insert(searchIndex).values(row(200, vector1024([1]))));
+        yield* db.quantizeSearchIndex;
+        return [before, yield* db.query((d) => d.all(scan)), yield* db.write((d) => d.all(scan))];
+      }),
+    );
+
+    expect(before).toHaveLength(10);
+    expect(fromReaders).toEqual(fromWriter);
   });
 
   it("gates web_search off and on, using Parallel facts extraction when enabled", async () => {
