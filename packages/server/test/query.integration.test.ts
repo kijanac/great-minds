@@ -431,7 +431,6 @@ const seedFixtures = async (webSearch: boolean) => {
               heading: "Alpha heading",
               body: "Capital appears in the alpha article.",
               contentHash: "alpha-0",
-              tsv: sql`to_tsvector('english', 'Capital appears in the alpha article.')`,
             },
             {
               vaultId: id.vault,
@@ -440,7 +439,6 @@ const seedFixtures = async (webSearch: boolean) => {
               heading: "Raw heading",
               body: "Value appears in the raw source.",
               contentHash: "raw-0",
-              tsv: sql`to_tsvector('english', 'Value appears in the raw source.')`,
             },
             {
               vaultId: id.vault,
@@ -449,7 +447,6 @@ const seedFixtures = async (webSearch: boolean) => {
               heading: "Raw heading",
               body: "More value context appears here.",
               contentHash: "raw-1",
-              tsv: sql`to_tsvector('english', 'More value context appears here.')`,
             },
           ]),
         )
@@ -1838,7 +1835,7 @@ describe("query stream", () => {
           title: "Raw Source",
           round: 1,
           results: 2,
-          hits: [{ path: "raw/texts/source.md", title: "Raw Source", chunks: [0, 1] }],
+          hits: [{ path: "raw/texts/source.md", title: "Raw Source", chunks: [1, 0] }],
         },
         // Links resolves into its pending slot in place; article/raw
         // resolutions re-push at the end (read+expand collapse to one card).
@@ -2191,7 +2188,6 @@ describe("query stream", () => {
                 heading: "Semantic",
                 body: "Assemblies coordinate strike committees through recallable delegates.",
                 contentHash: "semantic-0",
-                tsv: sql`to_tsvector('english', 'Assemblies coordinate strike committees through recallable delegates.')`,
                 embedding: vector1024([1, 0, 0]),
               },
               {
@@ -2201,7 +2197,6 @@ describe("query stream", () => {
                 heading: "Lexical",
                 body: "dual power dual power dual power",
                 contentHash: "bm25-0",
-                tsv: sql`to_tsvector('english', 'dual power dual power dual power')`,
               },
               {
                 vaultId: id.vault,
@@ -2210,10 +2205,12 @@ describe("query stream", () => {
                 heading: "Lexical",
                 body: "dual power",
                 contentHash: "bm25-1",
-                tsv: sql`to_tsvector('english', 'dual power')`,
               },
             ]),
           )
+          .pipe(Effect.orDie);
+        yield* db
+          .query((d) => d.all(sql`select vector_quantize('search_index', 'embedding')`))
           .pipe(Effect.orDie);
       }),
     );

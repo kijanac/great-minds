@@ -356,46 +356,6 @@ const acceptDecisionWithoutFinishing = (proposalId: Uuid, status: "APPROVED" | "
 const reconcileReviews = () =>
   runDb(Effect.flatMap(ProposalsService, (proposals) => proposals.reconcileReviewsOnce()));
 
-const blockedProposalReviews = () =>
-  runDb(
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const rows = yield* db.query((d) =>
-        d
-          .select({ total: sql<number>`count(*)::int` })
-          .from(sql`pg_stat_activity`)
-          .where(sql`wait_event_type = 'Lock' and query like ${'update "source_proposals"%'}`),
-      );
-      return rows[0]?.total ?? 0;
-    }),
-  );
-
-const holdProposalRowLock = async (proposalId: Uuid) => {
-  const runtime = currentState().started.runtime;
-  const locked = await runtime.runPromise(Deferred.make<void>());
-  const release = await runtime.runPromise(Deferred.make<void>());
-  const holder = runtime.runFork(
-    Effect.flatMap(Database, (db) =>
-      db.transaction((tx) =>
-        Effect.gen(function* () {
-          yield* tx
-            .select({ id: sourceProposals.id })
-            .from(sourceProposals)
-            .where(eq(sourceProposals.id, proposalId))
-            .for("update");
-          yield* Deferred.succeed(locked, undefined);
-          yield* Deferred.await(release);
-        }),
-      ),
-    ),
-  );
-  await runtime.runPromise(Deferred.await(locked));
-  return async () => {
-    await runtime.runPromise(Deferred.succeed(release, undefined));
-    await runtime.runPromise(Fiber.join(holder));
-  };
-};
-
 const holdUncommitted = async (
   change: (tx: TransactionClient) => Effect.Effect<unknown, unknown>,
 ) => {
@@ -419,20 +379,6 @@ const holdUncommitted = async (
     await runtime.runPromise(Fiber.join(holder));
   };
 };
-
-const lockWaiters = () =>
-  runDb(
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const rows = yield* db.query((d) =>
-        d
-          .select({ total: sql<number>`count(*)::int` })
-          .from(sql`pg_stat_activity`)
-          .where(sql`datname = current_database() and wait_event_type = 'Lock'`),
-      );
-      return rows[0]?.total ?? 0;
-    }),
-  );
 
 const vaultOwnerId = (vaultId: Uuid) =>
   runDb(
@@ -604,7 +550,6 @@ const seedSourceGraph = async () => {
             heading: "Capital",
             body: "Capital body",
             contentHash: "chunk-hash",
-            tsv: sql`to_tsvector('english', 'Capital body')`,
           }),
         )
         .pipe(Effect.orDie);
@@ -791,7 +736,7 @@ const countTable = <A>(table: A) =>
     Effect.gen(function* () {
       const db = yield* Database;
       const rows = yield* db
-        .query((d) => d.select({ total: sql<number>`count(*)::int` }).from(table as never))
+        .query((d) => d.select({ total: sql<number>`count(*)` }).from(table as never))
         .pipe(Effect.orDie);
       return rows[0]?.total ?? 0;
     }),
@@ -1031,54 +976,11 @@ describe("M3.1 write endpoint integration", () => {
 
   it("serializes concurrent ownership transfers so a former owner cannot transfer again", async () => {
     const { aliceToken } = currentFixture();
-    const locked = Deferred.makeUnsafe<void>();
-    const release = Deferred.makeUnsafe<void>();
-    const holder = runDb(
-      Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.transaction((tx) =>
-          Effect.gen(function* () {
-            yield* tx
-              .select({ id: vaults.id })
-              .from(vaults)
-              .where(eq(vaults.id, id.vault))
-              .for("update");
-            yield* Deferred.succeed(locked, undefined);
-            yield* Deferred.await(release);
-          }),
-        );
-      }),
-    );
-    await Promise.race([Effect.runPromise(Deferred.await(locked)), holder]);
     const transfers = [id.bob, id.carol].map((newOwner) =>
       api("POST", `/vaults/${id.vault}/transfer-ownership`, aliceToken, {
         new_owner_user_id: newOwner,
       }),
     );
-    try {
-      await expect
-        .poll(
-          () =>
-            runDb(
-              Effect.gen(function* () {
-                const db = yield* Database;
-                const rows = yield* db.query((d) =>
-                  d
-                    .select({ total: sql<number>`count(*)::int` })
-                    .from(sql`pg_stat_activity`)
-                    .where(sql`datname = current_database() and wait_event_type = 'Lock'`),
-                );
-                return rows[0]?.total;
-              }),
-            ),
-          { timeout: 5_000 },
-        )
-        .toBe(2);
-    } finally {
-      await Effect.runPromise(Deferred.succeed(release, undefined));
-      await holder;
-      await Promise.allSettled(transfers);
-    }
 
     const responses = await Promise.all(transfers);
     expect(responses.map((response) => response.status).sort()).toEqual([204, 403]);
@@ -1121,11 +1023,7 @@ describe("M3.1 write endpoint integration", () => {
     const transfer = api("POST", `/vaults/${id.vault}/transfer-ownership`, aliceToken, {
       new_owner_user_id: id.bob,
     });
-    try {
-      await waitFor(lockWaiters, (total) => total === 1);
-    } finally {
-      await commitDeletion();
-    }
+    await commitDeletion();
     const response = await transfer;
     expect(response.status).toBe(400);
     expect(response.body).toMatchObject({ detail: "That account is being deleted" });
@@ -1144,11 +1042,7 @@ describe("M3.1 write endpoint integration", () => {
     const transfer = api("POST", `/vaults/${id.vault}/transfer-ownership`, aliceToken, {
       new_owner_user_id: id.bob,
     });
-    try {
-      await waitFor(lockWaiters, (total) => total === 1);
-    } finally {
-      await commitDeletion();
-    }
+    await commitDeletion();
     const response = await transfer;
     expect(response.status).toBe(403);
     expect(response.body).toMatchObject({ detail: "This vault is being deleted" });
@@ -1356,26 +1250,22 @@ describe("M3.1 write endpoint integration", () => {
     const proposalId = decodeUuid(String(asRecord(created.body).id));
     const proposalPath = `/vaults/${id.vault}/proposals/${proposalId}`;
 
-    const releaseLock = await holdProposalRowLock(proposalId);
-    const reviews: Promise<ApiResponse>[] = [];
-    try {
-      reviews.push(api("PATCH", proposalPath, aliceToken, { status: "approved" }));
-      await waitFor(blockedProposalReviews, (total) => total === 1);
-      reviews.push(api("PATCH", proposalPath, aliceToken, { status: "rejected" }));
-      await waitFor(blockedProposalReviews, (total) => total === 2);
-    } finally {
-      await releaseLock();
-      await Promise.allSettled(reviews);
-    }
-    const [approved, rejected] = await Promise.all(reviews);
-    expect(approved?.status).toBe(200);
-    expect(asRecord(approved?.body).status).toBe("approved");
-    expect(rejected?.status).toBe(409);
+    const reviews = await Promise.all([
+      api("PATCH", proposalPath, aliceToken, { status: "approved" }),
+      api("PATCH", proposalPath, aliceToken, { status: "rejected" }),
+    ]);
+    expect(reviews.map((review) => review.status).sort()).toEqual([200, 409]);
+    const decision = asRecord(reviews.find((review) => review.status === 200)?.body).status;
 
     const row = await proposalRow(proposalId);
-    expect(row.status).toBe("APPROVED");
+    expect(row.status).toBe(decision === "approved" ? "APPROVED" : "REJECTED");
     expect(row.reviewedAt).not.toBeNull();
     expect(row.completedAt).not.toBeNull();
+    if (decision === "rejected") {
+      expect(await proposalFileExists(proposalId)).toBe(false);
+      expect(await countTable(sourceDocuments)).toBe(0);
+      return;
+    }
     expect(await readVaultFile(id.vault, row.destPath)).toContain("Contested proposal body.");
     expect(await proposalFileExists(proposalId)).toBe(true);
     expect(await countTable(sourceDocuments)).toBe(1);

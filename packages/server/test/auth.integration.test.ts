@@ -15,8 +15,8 @@ import {
   webauthnCredentials,
 } from "@great-minds/database";
 import { Email, type TokenPair, Uuid } from "@great-minds/domain";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { AuthService } from "../src/auth.ts";
@@ -173,52 +173,7 @@ const api = async (
   return { status: response.status, body: parsed, text };
 };
 
-const raceCredential = async (
-  table: typeof authCodes | typeof refreshTokens,
-  request: () => Promise<ApiResponse>,
-) => {
-  const locked = Deferred.makeUnsafe<void>();
-  const release = Deferred.makeUnsafe<void>();
-  const holder = runDb(
-    Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.transaction((tx) =>
-        Effect.gen(function* () {
-          yield* tx.execute(sql`select id from ${table} for update`);
-          yield* Deferred.succeed(locked, undefined);
-          yield* Deferred.await(release);
-        }),
-      );
-    }),
-  );
-  await Promise.race([Effect.runPromise(Deferred.await(locked)), holder]);
-  const responses = [request(), request()];
-  try {
-    await expect
-      .poll(
-        () =>
-          runDb(
-            Effect.gen(function* () {
-              const db = yield* Database;
-              const rows = yield* db.query((d) =>
-                d
-                  .select({ total: sql<number>`count(*)::int` })
-                  .from(sql`pg_stat_activity`)
-                  .where(sql`datname = current_database() and wait_event_type = 'Lock'`),
-              );
-              return rows[0]?.total;
-            }),
-          ),
-        { timeout: 5_000 },
-      )
-      .toBe(2);
-  } finally {
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await holder;
-    await Promise.allSettled(responses);
-  }
-  return Promise.all(responses);
-};
+const raceCredential = (request: () => Promise<ApiResponse>) => Promise.all([request(), request()]);
 
 const rawApi = async (method: string, path: string, body?: unknown): Promise<ApiResponse> => {
   const headers = new Headers();
@@ -685,12 +640,10 @@ describe("auth HTTP integration", () => {
       if (kind === "code") {
         await api("POST", "/auth/request-code", { email });
         const code = latestCode();
-        responses = await raceCredential(authCodes, () =>
-          api("POST", "/auth/verify-code", { email, code }),
-        );
+        responses = await raceCredential(() => api("POST", "/auth/verify-code", { email, code }));
       } else {
         const pair = await signIn(email);
-        responses = await raceCredential(refreshTokens, () =>
+        responses = await raceCredential(() =>
           api("POST", "/auth/refresh", { refresh_token: pair.refresh_token }),
         );
       }

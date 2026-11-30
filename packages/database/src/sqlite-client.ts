@@ -136,7 +136,14 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
         });
       },
     ),
-    ({ worker }) => Effect.promise(() => worker.terminate()),
+    ({ worker }) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            worker.once("exit", () => resolve());
+            worker.postMessage({ close: true });
+          }),
+      ),
   ).pipe(Effect.map(({ connection }) => connection));
 
 const compiler = Statement.makeCompilerSqlite();
@@ -146,11 +153,12 @@ const spanAttributes: ReadonlyArray<readonly [string, unknown]> = [["db.system.n
 export const makeWriter = (options: {
   readonly filename: string;
   readonly extensions: ReadonlyArray<string>;
+  readonly setup?: ReadonlyArray<string>;
 }): Effect.Effect<Client.SqlClient, SqlError, Scope.Scope | Reactivity.Reactivity> =>
   Effect.gen(function* () {
     const connection = yield* connect(options.filename, false, {
       extensions: options.extensions,
-      setup: [],
+      setup: options.setup ?? [],
     });
     return yield* Client.make({
       driver: "sqlite-node-worker",

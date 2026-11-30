@@ -720,7 +720,6 @@ const seedFixtures = async (): Promise<Fixture> => {
                 heading: index === -1 ? "Metadata" : index < 2 ? "Opening" : "Later",
                 body: index === -1 ? "Synthetic metadata row" : `Capital chunk ${index}`,
                 contentHash: `chunk-hash-${index}`,
-                tsv: sql`to_tsvector('english', ${index === -1 ? "Synthetic metadata row" : `Capital chunk ${index}`})`,
               };
             }),
           ),
@@ -1660,7 +1659,6 @@ describe("read-only HTTP integration", () => {
               heading: "Alpha Practice",
               body,
               contentHash: `alpha-${chunkIndex}`,
-              tsv: sql`to_tsvector('english', ${body})`,
             })),
           ),
         ),

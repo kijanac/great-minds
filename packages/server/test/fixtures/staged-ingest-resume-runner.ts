@@ -5,7 +5,7 @@ import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 
 import { AppConfig, type AppConfigShape } from "../../src/config.ts";
-import { PgClientLive } from "../../src/db.ts";
+import { SqliteConnectionLive } from "../../src/db.ts";
 import { StructuredLogger } from "../../src/logging.ts";
 import { PipelineRunsServiceLive } from "../../src/pipeline-runs.ts";
 import { identifySourceMarkdown } from "../../src/source-identity.ts";
@@ -119,7 +119,7 @@ const StagedStorageLive = Layer.succeed(StagedStorage, {
   clearStagedVault: () => Effect.void,
 });
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(PgClientLive), Layer.provideMerge(ConfigLive)),
+  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
   LoggerLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));

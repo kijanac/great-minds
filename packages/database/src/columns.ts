@@ -1,7 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
-  blob,
   check,
   customType,
   integer,
@@ -34,13 +33,23 @@ export const boolean = (name: string) => integer(name, { mode: "boolean" });
 export const bigint = (name: string, _config: { readonly mode: "number" }) => integer(name);
 export const doublePrecision = (name: string) => real(name);
 export const jsonb = (name: string) => text(name, { mode: "json" });
-export const halfvec = (name: string, _config: { readonly dimensions: number }) =>
-  blob(name, { mode: "buffer" });
+const halfPrecision = customType<{ data: readonly number[]; driverData: Uint8Array }>({
+  dataType: () => "blob",
+  toDriver: (value) => new Uint8Array(new Float16Array(value).buffer),
+  fromDriver: (bytes) =>
+    Array.from(new Float16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)),
+});
+
+export const halfvec = (name: string, config: { readonly dimensions: number }) =>
+  withRule(halfPrecision(name), (column) => `length(${column}) = ${config.dimensions * 2}`);
 
 export const varchar = (name: string, config: { readonly length: number }) =>
   withRule(text(name), (column) => `length(${column}) <= ${config.length}`);
 
-export const numeric = (name: string, config: { readonly precision: number; readonly scale: number }) =>
+export const numeric = (
+  name: string,
+  config: { readonly precision: number; readonly scale: number },
+) =>
   withRule(text(name), (column) => {
     const digits = `ltrim(${column}, '-')`;
     return `${digits} GLOB '[0-9]*.${"[0-9]".repeat(config.scale)}' AND ${digits} NOT GLOB '*[^0-9.]*' AND length(${digits}) <= ${config.precision + 1} AND length(${column}) - length(${digits}) <= 1`;
@@ -68,7 +77,9 @@ const typeRules = (column: BuiltColumn, builder: object | undefined, name: strin
     ? [`${name} IN (${column.enumValues.map((value) => `'${value}'`).join(", ")})`]
     : []),
   ...(column.columnType === "SQLiteTextJson" ? [`json_valid(${name})`] : []),
-  ...(builder === undefined ? [] : [rules.get(builder)?.(name)].filter((rule) => rule !== undefined)),
+  ...(builder === undefined
+    ? []
+    : [rules.get(builder)?.(name)].filter((rule) => rule !== undefined)),
 ];
 
 const derivedChecks = (

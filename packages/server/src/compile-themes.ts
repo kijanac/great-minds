@@ -381,7 +381,7 @@ export const proposeTopics = (
                     description: topic.description.trim(),
                     inclusionTest: topic.inclusionTest.trim(),
                     ideaIds: [...topic.ideaIds],
-                    embedding: Buffer.from(new Float16Array(vectors[index] ?? []).buffer),
+                    embedding: vectors[index] ?? [],
                   },
                 ]
               : [],

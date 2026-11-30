@@ -366,7 +366,7 @@ export const CompilePhasesLive = Layer.effect(
                   body: chunk.body,
                   contentHash: chunk.contentHash,
 
-                  embedding: Buffer.from(new Float16Array(embedding).buffer),
+                  embedding,
                   updatedAt: sql`now()`,
                 });
               }

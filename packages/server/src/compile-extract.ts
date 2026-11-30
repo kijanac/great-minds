@@ -518,7 +518,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
             kind: idea.kind,
             label: idea.label,
             description: idea.description,
-            embedding: Buffer.from(new Float16Array(embedding).buffer),
+            embedding,
             embeddingModel: config.embeddingModel,
           });
           byDocument.set(document, rows);

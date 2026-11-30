@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import * as PgClient from "@effect/sql-pg/PgClient";
 import { Database } from "@great-minds/database";
 import { CreateReplyRequest, Uuid } from "@great-minds/domain";
 import { Effect, Result, Schema } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 
 import { makeReplyAdmission } from "../src/conversation-history/admission.ts";
@@ -22,7 +22,7 @@ import {
 } from "./fixtures/reply-history-database.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/reply-resume-runner.ts", import.meta.url));
-const runSql = <A>(effect: Effect.Effect<A, unknown, PgClient.PgClient>) =>
+const runSql = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
   runHistoryDatabase(effect);
 type Mode =
   | "pause"
@@ -122,12 +122,12 @@ const withReply = async (
     await writeFile(markerPath, "");
     const response = await runHistoryDatabase(
       Effect.gen(function* () {
-        const sql = yield* PgClient.PgClient;
-        yield* sql`INSERT INTO users (id, email) VALUES (${userId}::uuid, ${`${userId}@reply-history.test`})`;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO users (id, email) VALUES (${userId}, ${`${userId}@reply-history.test`})`;
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`INSERT INTO vaults (id, name, owner_id) VALUES (${vaultId}::uuid, 'Reply resume', ${userId}::uuid)`;
-            yield* sql`INSERT INTO vault_memberships (id, vault_id, user_id, role) VALUES (${randomUUID()}::uuid, ${vaultId}::uuid, ${userId}::uuid, 'EDITOR')`;
+            yield* sql`INSERT INTO vaults (id, name, owner_id) VALUES (${vaultId}, 'Reply resume', ${userId})`;
+            yield* sql`INSERT INTO vault_memberships (id, vault_id, user_id, role) VALUES (${randomUUID()}, ${vaultId}, ${userId}, 'EDITOR')`;
           }),
         );
         const db = yield* Database;
@@ -169,8 +169,8 @@ const withReply = async (
       stop: () =>
         runSql(
           Effect.gen(function* () {
-            const sql = yield* PgClient.PgClient;
-            yield* sql`UPDATE replies SET stop_requested = true WHERE id = ${replyId}::uuid`;
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`UPDATE replies SET stop_requested = true WHERE id = ${replyId}`;
           }),
         ),
     });
@@ -178,8 +178,8 @@ const withReply = async (
     await Promise.all(children.map(killRunner));
     await runSql(
       Effect.gen(function* () {
-        const sql = yield* PgClient.PgClient;
-        yield* sql`DELETE FROM users WHERE id = ${userId}::uuid`;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DELETE FROM users WHERE id = ${userId}`;
       }),
     );
     await rm(storageRoot, { recursive: true, force: true });
@@ -194,7 +194,7 @@ const historyOf = (parsed: ReturnType<typeof parseHistory>) => {
 const operation = (replyId: Uuid) =>
   runSql(
     Effect.gen(function* () {
-      const sql = yield* PgClient.PgClient;
+      const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{
         status: string;
         answer: string;
@@ -202,8 +202,15 @@ const operation = (replyId: Uuid) =>
         generation_cursor: number;
         active_generation_step: number | null;
         settlement: unknown;
-      }>`SELECT status, answer, error, generation_cursor, active_generation_step, settlement FROM replies WHERE id = ${replyId}::uuid`;
-      return rows[0];
+      }>`SELECT status, answer, error, generation_cursor, active_generation_step, settlement FROM replies WHERE id = ${replyId}`;
+      const row = rows[0];
+      return row === undefined
+        ? undefined
+        : {
+            ...row,
+            settlement:
+              typeof row.settlement === "string" ? JSON.parse(row.settlement) : row.settlement,
+          };
     }),
   );
 

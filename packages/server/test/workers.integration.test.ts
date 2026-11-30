@@ -13,12 +13,14 @@ import {
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import * as PgClient from "@effect/sql-pg/PgClient";
 import { Uuid, type FileFingerprint } from "@great-minds/domain";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { beforeEach, describe, expect, it } from "vitest";
+
+import { TestSqliteLive } from "./fixtures/reply-history-database.ts";
 
 import {
   CompileIntentReconciler,
@@ -32,7 +34,7 @@ import { AppConfig, type AppConfigShape } from "../src/config.ts";
 import { ClockLive } from "../src/clock.ts";
 import { stagedFileToMarkdown } from "../src/conversion.ts";
 import { rawFileHash } from "../src/crypto.ts";
-import { PgClientLive } from "../src/db.ts";
+import { SqliteConnectionLive } from "../src/db.ts";
 import { FileIngestBatches, FileIngestBatchesLive } from "../src/file-ingest-batches.ts";
 import { EmbeddingsService } from "../src/embeddings.ts";
 import { JobsService, JobsServiceLive } from "../src/jobs.ts";
@@ -107,14 +109,14 @@ const databaseUrl = () => {
   return value;
 };
 
-const JournalSqlLive = PgClient.layer({ url: Redacted.make(databaseUrl()) });
-
 const resetJournal = () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const sql = yield* PgClient.PgClient;
-      yield* sql`DROP TABLE IF EXISTS cluster_messages, cluster_replies, cluster_migrations CASCADE`;
-    }).pipe(Effect.provide(JournalSqlLive)),
+      const sql = yield* SqlClient.SqlClient;
+      for (const table of ["cluster_messages", "cluster_replies", "cluster_migrations"]) {
+        yield* sql.unsafe(`drop table if exists ${table}`);
+      }
+    }).pipe(Effect.provide(TestSqliteLive)),
   );
 
 const config: AppConfigShape = {
@@ -288,7 +290,7 @@ const StagedUploadGatewayLive = Layer.succeed(StagedUploadGateway, {
 
 const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(PgClientLive), Layer.provideMerge(ConfigLive)),
+  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
   TestLoggerLive,
   ClockLive,
   RandomBytesLive,

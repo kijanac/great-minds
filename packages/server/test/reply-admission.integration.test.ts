@@ -220,7 +220,7 @@ describe("durable admission", () => {
   );
 
   it.each(["admitting", "running", "settling"] as const)(
-    "enforces the live slot in coordinator and PostgreSQL while %s",
+    "enforces the live slot in coordinator and the database while %s",
     (status) =>
       withAdmission((f) =>
         Effect.gen(function* () {
@@ -250,7 +250,9 @@ describe("durable admission", () => {
           );
           expect(Exit.isFailure(direct)).toBe(true);
           if (Exit.isFailure(direct))
-            expect(Cause.pretty(direct.cause)).toContain("uq_replies_live_session");
+            expect(Cause.pretty(direct.cause)).toContain(
+              "UNIQUE constraint failed: replies.vault_id, replies.session_id",
+            );
           expect(yield* f.allReplies()).toHaveLength(1);
         }),
       ),

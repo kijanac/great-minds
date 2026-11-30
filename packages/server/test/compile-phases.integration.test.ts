@@ -33,7 +33,7 @@ import { AppConfig, type AppConfigShape } from "../src/config.ts";
 import { DEFAULT_RENDER_MODEL } from "../src/config.ts";
 import { ClockLive } from "../src/clock.ts";
 import { bodyContentHash, contentHash, fileContentHash, promptContentHash } from "../src/crypto.ts";
-import { PgClientLive } from "../src/db.ts";
+import { SqliteConnectionLive } from "../src/db.ts";
 import { EmbeddingBatchFailed, EmbeddingsService } from "../src/embeddings.ts";
 import {
   LanguageModel,
@@ -179,7 +179,7 @@ const StorageLive = Layer.succeed(ContentStorage, {
 
 const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provide(PgClientLive), Layer.provideMerge(ConfigLive)),
+  DatabaseLive.pipe(Layer.provide(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
   ClockLive,
   RandomBytesLive,
 );
@@ -1000,13 +1000,15 @@ describe("M4.3a deterministic compile phases", () => {
         return yield* db
           .query((d) =>
             d
-              .select({
-                chunkIndex: searchIndex.chunkIndex,
-                marker: sql<number>`(${searchIndex.embedding}::real[])[2]`,
-              })
+              .select({ chunkIndex: searchIndex.chunkIndex, embedding: searchIndex.embedding })
               .from(searchIndex),
           )
-          .pipe(Effect.orDie);
+          .pipe(
+            Effect.orDie,
+            Effect.map((rows) =>
+              rows.map((row) => ({ chunkIndex: row.chunkIndex, marker: row.embedding?.[1] })),
+            ),
+          );
       }),
     );
     expect(indexed.map((row) => row.chunkIndex).toSorted((left, right) => left - right)).toEqual([
@@ -1072,29 +1074,66 @@ describe("M4.3a deterministic compile phases", () => {
     expect(files.get(path)).toBe(rewritten);
     const settled = await registry();
     expect(settled).toEqual([{ etag: "etag-two", updatedAt: expect.any(Date) }]);
-    const anchorVersions = () =>
+    await run(
+      Effect.flatMap(Database, (db) =>
+        db
+          .query((d) =>
+            Effect.forEach(
+              [
+                sql`create table anchor_writes (n integer)`,
+                sql`create trigger anchor_inserted after insert on anchors begin insert into anchor_writes values (1); end`,
+                sql`create trigger anchor_updated after update on anchors begin insert into anchor_writes values (1); end`,
+                sql`create trigger anchor_deleted after delete on anchors begin insert into anchor_writes values (1); end`,
+              ],
+              (statement) => d.run(statement),
+            ),
+          )
+          .pipe(Effect.orDie),
+      ),
+    );
+    const anchorState = () =>
       run(
         Effect.flatMap(Database, (db) =>
-          db
-            .query((d) => d.select({ version: sql<string>`xmin::text` }).from(anchors))
-            .pipe(Effect.orDie),
+          Effect.all([
+            db.query((d) => d.select().from(anchors)),
+            db.query((d) =>
+              d.all<{ writes: number }>(sql`select count(*) as writes from anchor_writes`),
+            ),
+          ]).pipe(Effect.orDie),
         ),
       );
-    const versions = await anchorVersions();
-    expect(versions).toHaveLength(1);
+    const before = await anchorState();
+    expect(before[0]).toHaveLength(1);
 
     storageReads.length = 0;
     await run(ingest);
     expect(storageReads).toEqual([]);
     await run(extract);
     expect(await registry()).toEqual(settled);
-    expect(await anchorVersions()).toEqual(versions);
+    expect(await anchorState()).toEqual(before);
     storageReads.length = 0;
     embeddingRequests.length = 0;
     await run(ingest);
     expect(storageReads).toEqual([]);
     expect(embeddingRequests).toEqual([]);
     expect(await registry()).toEqual(settled);
+    await run(
+      Effect.flatMap(Database, (db) =>
+        db
+          .query((d) =>
+            Effect.forEach(
+              [
+                sql`drop trigger anchor_inserted`,
+                sql`drop trigger anchor_updated`,
+                sql`drop trigger anchor_deleted`,
+                sql`drop table anchor_writes`,
+              ],
+              (statement) => d.run(statement),
+            ),
+          )
+          .pipe(Effect.orDie),
+      ),
+    );
   });
 
   it("ingest withholds the ETag for a timed-out embedding batch so the next run re-indexes it", async () => {
@@ -1402,7 +1441,6 @@ describe("M4.3a deterministic compile phases", () => {
               heading: "Original",
               body: "Old indexed body",
               contentHash: "old-chunk-hash",
-              tsv: sql`to_tsvector('english', 'Old indexed body')`,
             }),
           )
           .pipe(Effect.orDie);

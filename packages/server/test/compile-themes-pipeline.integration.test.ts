@@ -25,7 +25,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ClockLive } from "../src/clock.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { PgClientLive } from "../src/db.ts";
+import { SqliteConnectionLive } from "../src/db.ts";
 import { EmbeddingsService } from "../src/embeddings.ts";
 import { LanguageModel, type CompleteInput, type ModelCompletion } from "../src/llm.ts";
 import { StructuredLogger } from "../src/logging.ts";
@@ -210,7 +210,7 @@ const LoggerLive = Layer.succeed(StructuredLogger, {
 });
 const BaseLive = Layer.mergeAll(
   DatabaseLive.pipe(
-    Layer.provide(PgClientLive),
+    Layer.provide(SqliteConnectionLive),
     Layer.provideMerge(Layer.succeed(AppConfig, config)),
   ),
   ClockLive,

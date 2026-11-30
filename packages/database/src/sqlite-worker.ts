@@ -98,7 +98,12 @@ const execute = ({ sql, params, mode, prepared }: Request) => {
   return statement.all(...values);
 };
 
-port.on("message", (request: Request) => {
+port.on("message", (request: Request | { readonly close: true }) => {
+  if ("close" in request) {
+    db.close();
+    port.close();
+    return;
+  }
   try {
     const result = execute(request);
     flushKeys(request.sql);

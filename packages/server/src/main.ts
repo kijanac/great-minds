@@ -19,7 +19,7 @@ import { makeAppLayers } from "./app-layer.ts";
 import { AuthService, AuthServiceLive } from "./auth.ts";
 import { ClockLive, ClockService } from "./clock.ts";
 import { AppConfig, AppConfigLive } from "./config.ts";
-import { SqliteClientLive, vaultFileLayer } from "./db.ts";
+import { SqliteConnectionLive, vaultFileLayer } from "./db.ts";
 import { errorDetails } from "./error-details.ts";
 import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
@@ -71,7 +71,7 @@ const serve = Effect.gen(function* () {
 );
 
 const AdminBase = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provide(SqliteClientLive)),
+  DatabaseLive.pipe(Layer.provide(SqliteConnectionLive)),
   ClockLive,
   StructuredLoggerLive,
 ).pipe(Layer.provideMerge(AppConfigLive));

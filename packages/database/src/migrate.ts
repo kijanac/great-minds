@@ -143,6 +143,19 @@ export class VaultMigration extends Context.Service<VaultMigration, MigrationRes
 
 export const vaultFilePath = (url: string) => url.replace(/^sqlite:/, "");
 
+export const layerVaultConnection = (options: {
+  readonly file: string;
+  readonly extensions: ReadonlyArray<string>;
+}) =>
+  Layer.effect(
+    SqlClient.SqlClient,
+    makeWriter({
+      filename: options.file,
+      extensions: [getExtensionPath(), ...options.extensions],
+      setup: [vectorInit],
+    }),
+  ).pipe(Layer.provide(Reactivity.layer));
+
 export const layerVaultFile = (options: {
   readonly file: string;
   readonly readers: number;
