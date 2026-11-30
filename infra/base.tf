@@ -6,7 +6,8 @@ module "base" {
 
   # Settings (reboot time, swap, what the shipper sends) are in exoscale-base's
   # ansible/inventory/host_vars/great-minds.yml.
-  name = "great-minds"
+  name            = "great-minds"
+  authorized_keys = [var.gate_public_key]
   files = {
     "/opt/great-minds/ops/bootstrap.sh" = file("${path.module}/../ops/bootstrap.sh")
   }
