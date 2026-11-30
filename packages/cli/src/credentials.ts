@@ -5,7 +5,7 @@ import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema } from
 
 import { CredentialsUnreadable, InsecureApiUrl, NotSignedIn } from "./errors.ts";
 
-export const DEFAULT_API_URL = "https://great-minds-api.onrender.com/v1";
+export const DEFAULT_API_URL = "https://greatmind.dev/v1";
 
 export const SavedCredentials = Schema.Struct({
   api_url: Schema.String,

@@ -1,0 +1,35 @@
+name: Host role
+
+# Publishes the Great Minds VM's server role (ops/host) for the VM to pull: it applies it within about
+# 15 minutes (infra/README.md). Merges only: the check runs before publishing, so a broken role is
+# never published and the VM keeps the one it has. A few seconds of Linux time.
+on:
+  push:
+    branches: [main]
+    paths: ['ops/host/**', '.github/workflows/host-role.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-role
+  cancel-in-progress: false
+
+jobs:
+  role:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: The role and the scripts it installs parse
+        run: |
+          set -eu
+          printf -- '- hosts: localhost\n  gather_facts: false\n  roles: [{role: "%s"}]\n' "$PWD/ops/host" > "$RUNNER_TEMP/site.yml"
+          pipx run --spec 'ansible-core>=2.16,<2.17' ansible-playbook -i localhost, --syntax-check "$RUNNER_TEMP/site.yml"
+          sh -n ops/host/files/great-minds-deploy ops/host/files/great-minds-restore-check
+      - name: Publish it for the VM
+        env:
+          # A key on great-minds-host-role-publish (infra/host-role.tf).
+          ARTIFACTS_KEY: ${{ secrets.HOST_ROLE_KEY }}
+          ARTIFACTS_SECRET: ${{ secrets.HOST_ROLE_SECRET }}
+        run: sh ops/host/publish.sh | tee -a "$GITHUB_STEP_SUMMARY"

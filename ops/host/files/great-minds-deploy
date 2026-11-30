@@ -1,0 +1,71 @@
+#!/bin/sh
+# On the server, every two minutes (great-minds-deploy.timer): make the release the bucket names the
+# one running. CI publishes each green main build as <commit>.tar.zst and names it, with its SHA-256,
+# in "current" (.github/workflows/ci.yml, release). Nothing connects in to deploy. The image carries
+# the API and the built web app; the web files are copied out for Caddy. A release that does not
+# come up is rolled back and not tried again.
+set -eu
+exec 9>/run/great-minds-deploy.lock
+flock -n 9 || exit 0
+conf=/etc/great-minds/pull.conf
+[ -s "$conf" ] || exit 0
+bucket=https://sos-ch-dk-2.exo.io/soclib-great-minds-releases
+state=/var/lib/great-minds-web/release
+get() { curl -fsS -m 600 -K "$conf" --aws-sigv4 aws:amz:ch-dk-2:s3 "$@"; }
+want=$(get "$bucket/current" 2>/dev/null | head -n 1) || exit 0
+id=${want%% *}
+sum=${want##* }
+case "$id$sum" in "" | *[!0-9a-f]*) exit 0 ;; esac
+[ ${#id} = 40 ] && [ ${#sum} = 64 ] || exit 0
+[ "$id" != "$(cat "$state" 2>/dev/null)" ] || exit 0
+[ "$id" != "$(cat "$state.failed" 2>/dev/null)" ] || exit 0
+echo "release $id: loading"
+tmp=$(mktemp -d /var/tmp/great-minds-release.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+get -o "$tmp/image.tar.zst" "$bucket/$id.tar.zst"
+echo "$sum  $tmp/image.tar.zst" | sha256sum -c - >/dev/null
+zstd -dc "$tmp/image.tar.zst" | docker load >/dev/null
+docker image inspect "great-minds:$id" >/dev/null
+
+web=/var/lib/great-minds-web/$id
+if [ ! -f "$web/index.html" ]; then
+  rm -rf "$web.part"
+  container=$(docker create "great-minds:$id")
+  docker cp "$container:/app/web" "$web.part"
+  docker rm "$container" >/dev/null
+  chmod -R a+rX "$web.part"
+  mv "$web.part" "$web"
+fi
+
+if docker image inspect great-minds:current >/dev/null 2>&1; then docker tag great-minds:current great-minds:previous; fi
+docker tag "great-minds:$id" great-minds:current
+previous_web=$(readlink /var/lib/great-minds-web/current 2>/dev/null || true)
+up() {
+  systemctl restart great-minds || return 1
+  for _ in $(seq 1 45); do
+    sleep 4
+    [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/health)" = 200 ] && return 0
+  done
+  return 1
+}
+if up; then
+  ln -sfn "$web" /var/lib/great-minds-web/current.next
+  mv -T /var/lib/great-minds-web/current.next /var/lib/great-minds-web/current
+  echo "$id" >"$state"
+  systemctl enable great-minds >/dev/null 2>&1 || true
+  echo "release $id: live"
+  docker images great-minds --format '{{.Tag}}' | grep -E '^[0-9a-f]{40}$' | grep -v "^$id$" | xargs -r -I{} docker rmi "great-minds:{}" >/dev/null 2>&1 || true
+  docker image prune -f >/dev/null 2>&1 || true
+  for dir in /var/lib/great-minds-web/*/; do
+    dir=${dir%/}
+    [ "$dir" = "$web" ] || [ "$dir" = "$previous_web" ] || rm -rf "$dir"
+  done
+else
+  echo "release $id: did not come up; going back"
+  echo "$id" >"$state.failed"
+  if docker image inspect great-minds:previous >/dev/null 2>&1; then
+    docker tag great-minds:previous great-minds:current
+    systemctl restart great-minds
+  fi
+  exit 1
+fi

@@ -3,8 +3,9 @@
 node_modules/
 .pnpm-store/
 packages/server/assets/publication-fonts/
-web/*
-!web/package.json
+web/node_modules/
+web/dist/
+web/.svelte-kit/
 corpus/
 marxism_corpus/
 test_data*/

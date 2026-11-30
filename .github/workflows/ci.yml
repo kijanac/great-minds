@@ -65,3 +65,39 @@ jobs:
     uses: ./.github/workflows/image-audit.yml
     permissions:
       contents: read
+
+  # Each green build of main becomes the release: its image (API plus the built web app) goes to
+  # the releases bucket under the commit, and "current" names it with its SHA-256. The server pulls
+  # it (ops/host/files/great-minds-deploy); nothing connects in to deploy.
+  release:
+    name: Publish release
+    needs: [checks, server-tests, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, publish and name current
+        env:
+          # A key on great-minds-release (infra/main.tf).
+          RELEASE_KEY: ${{ secrets.EXOSCALE_RELEASE_KEY }}
+          RELEASE_SECRET: ${{ secrets.EXOSCALE_RELEASE_SECRET }}
+        run: |
+          set -euo pipefail
+          bucket=https://sos-ch-dk-2.exo.io/soclib-great-minds-releases
+          id=$GITHUB_SHA
+          (umask 077; printf 'user = "%s:%s"\n' "$RELEASE_KEY" "$RELEASE_SECRET" > "$RUNNER_TEMP/auth")
+          s3() { curl -fsS -m 900 -K "$RUNNER_TEMP/auth" --aws-sigv4 aws:amz:ch-dk-2:s3 "$@"; }
+          docker build --file Dockerfile.ts --tag "great-minds:$id" .
+          docker save "great-minds:$id" | zstd -T0 -6 > "$RUNNER_TEMP/image.tar.zst"
+          sum=$(sha256sum "$RUNNER_TEMP/image.tar.zst" | cut -d' ' -f1)
+          s3 -T "$RUNNER_TEMP/image.tar.zst" "$bucket/$id.tar.zst"
+          printf '%s %s\n' "$id" "$sum" > "$RUNNER_TEMP/current"
+          s3 -T "$RUNNER_TEMP/current" "$bucket/current"
+          echo "published $id (sha256 $sum)" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/auth"

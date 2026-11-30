@@ -1,0 +1,20 @@
+#!/bin/sh
+# Daily: restore the newest backup from the Litestream replica into a scratch file and check it,
+# so a backup that cannot be restored is noticed the next morning, not on the day it is needed.
+# Prints DONE on success. Reports through job-report (great-minds-restore-check.service).
+set -eu
+scratch=$(mktemp -d /var/tmp/great-minds-restore.XXXXXX)
+trap 'rm -rf "$scratch"' EXIT
+echo "start $(date -u +%H:%M:%S)"
+set -a
+. /etc/great-minds/litestream.env
+set +a
+litestream restore -config /etc/litestream.yml -o "$scratch/vault.sqlite" /var/lib/great-minds/vault.sqlite
+echo "restored $(date -u +%H:%M:%S) $(du -h "$scratch/vault.sqlite" | cut -f1)"
+result=$(sqlite3 "$scratch/vault.sqlite" 'pragma integrity_check')
+[ "$result" = ok ] || { echo "integrity_check: $result"; exit 1; }
+violations=$(sqlite3 "$scratch/vault.sqlite" 'pragma foreign_key_check' | wc -l)
+[ "$violations" = 0 ] || { echo "foreign_key_check: $violations rows"; exit 1; }
+migrations=$(sqlite3 "$scratch/vault.sqlite" 'select count(*) from __drizzle_migrations')
+echo "checked $(date -u +%H:%M:%S) integrity ok, $migrations migrations"
+echo DONE

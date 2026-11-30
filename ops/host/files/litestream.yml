@@ -1,0 +1,17 @@
+# Continuous backup of the vault file to the backups bucket (litestream.io/reference/config).
+# Credentials come from /etc/great-minds/litestream.env (great-minds-keys), never this file.
+# One replicator per replica path: never point a second server at vault/.
+logging:
+  level: info
+snapshot:
+  interval: 12h
+  retention: 72h
+dbs:
+  - path: /var/lib/great-minds/vault.sqlite
+    replica:
+      type: s3
+      bucket: soclib-great-minds-backups
+      path: vault
+      endpoint: https://sos-ch-dk-2.exo.io
+      region: ch-dk-2
+      force-path-style: true

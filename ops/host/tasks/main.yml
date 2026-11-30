@@ -1,0 +1,112 @@
+# Great Minds' server: everything on the host around the release image. Applied by the server to
+# itself every 15 minutes after the shared setup (soclib-io-team/exoscale-base, base-pull). The image
+# is moved by the deploy timer (great-minds-deploy), which also enables the app once a release is live.
+# Packages and directories are made once at first boot (../bootstrap.sh); the storage key in
+# /etc/great-minds/env.secrets is placed by hand.
+
+- name: Scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0700"
+  loop: [great-minds-keys, great-minds-deploy, great-minds-restore-check]
+
+- name: Credential files from the storage key
+  ansible.builtin.command: /usr/local/bin/great-minds-keys
+  register: keys
+  changed_when: keys.stdout | length > 0
+  notify: restart litestream
+
+- name: The app's settings
+  ansible.builtin.copy:
+    src: env
+    dest: /etc/great-minds/env
+    owner: root
+    group: root
+    mode: "0600"
+  notify: restart app
+
+- name: Litestream's config
+  ansible.builtin.copy:
+    src: litestream.yml
+    dest: /etc/litestream.yml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart litestream
+
+- name: Litestream's unit settings
+  ansible.builtin.copy:
+    src: litestream.conf
+    dest: /etc/systemd/system/litestream.service.d/great-minds.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart litestream
+
+- name: Scheduled jobs' units and timers
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - great-minds-deploy.service
+    - great-minds-deploy.timer
+    - great-minds-restore-check.service
+    - great-minds-restore-check.timer
+  register: job_units
+  notify: reload systemd
+
+- name: The app's unit
+  ansible.builtin.copy:
+    src: great-minds.service
+    dest: /etc/systemd/system/great-minds.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart app
+
+- name: Apply unit changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: A changed timer takes its new schedule
+  ansible.builtin.systemd_service:
+    name: "{{ item.item }}"
+    state: restarted
+  loop: "{{ job_units.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.changed and item.item.endswith('.timer')
+
+- name: The scheduled jobs run
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [great-minds-deploy.timer, great-minds-restore-check.timer]
+
+- name: Litestream runs once there is a vault file and a key
+  ansible.builtin.systemd_service:
+    name: litestream
+    enabled: true
+    state: started
+
+- name: Caddy (TLS, the API and the web app)
+  ansible.builtin.copy:
+    src: Caddyfile
+    dest: /etc/caddy/Caddyfile
+    owner: root
+    group: root
+    mode: "0644"
+    validate: caddy validate --adapter caddyfile --config %s
+  notify: reload caddy
+
+- name: Caddy runs
+  ansible.builtin.systemd_service:
+    name: caddy
+    enabled: true
+    state: started
