@@ -92,7 +92,12 @@ const gm = Command.make("gm").pipe(
     Command.make(
       "login",
       {
-        url: Flag.String("url").pipe(Flag.withDescription("API base URL"), Flag.optional),
+        url: Flag.String("url").pipe(
+          Flag.withDescription(
+            "Server API URL, such as https://example.com/v1; needed the first time, then remembered",
+          ),
+          Flag.optional,
+        ),
       },
       login,
     ).pipe(
