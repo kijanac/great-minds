@@ -5,11 +5,16 @@
 
 locals {
   zone = "ch-dk-2"
-  # Ubuntu 24.04 LTS, the template the other servers were created from; ignored after creation.
-  ubuntu_template_id = "21180320-08b4-439e-aa2e-c817ab76ae1f"
   content_bucket     = "soclib-great-minds-content"
   backups_bucket     = "soclib-great-minds-backups"
   releases_bucket    = "soclib-great-minds-releases"
+}
+
+# Exoscale replaces its public templates by ID; look the current one up by name.
+# Only read at creation: template_id is ignored afterwards.
+data "exoscale_template" "ubuntu" {
+  zone = local.zone
+  name = "Linux Ubuntu 24.04 LTS 64-bit"
 }
 
 # --- Firewall ------------------------------------------------------------------
@@ -60,7 +65,7 @@ resource "exoscale_compute_instance" "great_minds" {
   name        = "great-minds"
   type        = "standard.medium" # 2 cores, 4 GB: the API, Update and the vault's reader connections
   disk_size   = 50
-  template_id = local.ubuntu_template_id
+  template_id = data.exoscale_template.ubuntu.id
   ssh_keys    = [var.ssh_key]
   ipv6        = true
   labels      = { app = "great-minds" }
