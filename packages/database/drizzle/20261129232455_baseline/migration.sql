@@ -520,6 +520,7 @@ CREATE TABLE `vaults` (
 	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	`deleted_at` text,
 	CONSTRAINT `vaults_owner_id_fkey` FOREIGN KEY (`owner_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `vaults_owner_membership_fkey` FOREIGN KEY (`id`, `owner_id`) REFERENCES `vault_memberships`(`vault_id`, `user_id`) DEFERRABLE INITIALLY DEFERRED,
 	CONSTRAINT "ck_vaults_id_present" CHECK("id" IS NOT NULL),
 	CONSTRAINT "ck_vaults_name_type" CHECK(length("name") <= 255)
 );
