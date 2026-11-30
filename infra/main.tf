@@ -4,10 +4,10 @@
 # (../ops: Caddy, Litestream, the units and timers, /etc/great-minds).
 
 locals {
-  zone = "ch-dk-2"
-  content_bucket     = "soclib-great-minds-content"
-  backups_bucket     = "soclib-great-minds-backups"
-  releases_bucket    = "soclib-great-minds-releases"
+  zone            = "ch-dk-2"
+  content_bucket  = "soclib-great-minds-content"
+  backups_bucket  = "soclib-great-minds-backups"
+  releases_bucket = "soclib-great-minds-releases"
 }
 
 # Exoscale replaces its public templates by ID; look the current one up by name.
@@ -60,6 +60,12 @@ resource "exoscale_security_group_rule" "web" {
 
 # --- Server --------------------------------------------------------------------
 
+# Shared with every server that ships logs and metrics: the ops box admits this group on its
+# ingest port (soclib-io-team/exoscale-base infra/, kijanac/monitoring ops/infra).
+data "exoscale_security_group" "telemetry_client" {
+  name = "telemetry-client"
+}
+
 resource "exoscale_compute_instance" "great_minds" {
   zone        = local.zone
   name        = "great-minds"
@@ -70,7 +76,10 @@ resource "exoscale_compute_instance" "great_minds" {
   ipv6        = true
   labels      = { app = "great-minds" }
 
-  security_group_ids = [exoscale_security_group.great_minds.id]
+  security_group_ids = [
+    exoscale_security_group.great_minds.id,
+    data.exoscale_security_group.telemetry_client.id,
+  ]
 
   # First boot only: shared host setup, then Great Minds' bootstrap.
   user_data = module.base.user_data
