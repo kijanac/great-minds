@@ -283,6 +283,34 @@ describe("durable admission", () => {
       ),
   );
 
+  it("replays a duplicate new-session request admitted between its reply and session lookups", () =>
+    withAdmission((f) =>
+      Effect.gen(function* () {
+        const input = command();
+        let lookups = 0;
+        const late = f.coordinator({
+          db: {
+            ...f.db,
+            query: (build) =>
+              f.db
+                .query(build)
+                .pipe(
+                  Effect.tap(() =>
+                    lookups++ === 0
+                      ? Effect.orDie(f.admission.reserve(f.userId, f.vaultId, input))
+                      : Effect.void,
+                  ),
+                ),
+          },
+        });
+        const replayed = yield* late.reserve(f.userId, f.vaultId, input);
+        const [session] = yield* f.allSessions();
+        expect(replayed.session_id).toBe(session?.id);
+        expect(yield* f.allSessions()).toHaveLength(1);
+        expect(yield* f.allReplies()).toHaveLength(1);
+      }),
+    ));
+
   it("reserves only one simultaneous follow-up in an existing conversation", () =>
     withAdmission((f) =>
       Effect.gen(function* () {
