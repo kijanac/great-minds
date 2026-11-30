@@ -10,4 +10,4 @@ export const liveArticleConditions = (vaultId: Uuid) => [
   ne(wikiArticles.filePath, WIKI_INDEX_PATH),
 ];
 
-export const liveInboundLinks = sql<number>`(select count(*)::int from ${backlinks} join ${wikiArticles} as linking on linking.id = ${backlinks.sourceArticleId} where ${backlinks.targetArticleId} = ${wikiArticles.id} and not linking.archived)`;
+export const liveInboundLinks = sql<number>`(select count(*) from ${backlinks} join ${wikiArticles} as linking on linking.id = ${backlinks.sourceArticleId} where ${backlinks.targetArticleId} = ${wikiArticles.id} and not linking.archived)`;

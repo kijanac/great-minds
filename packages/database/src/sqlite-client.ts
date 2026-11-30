@@ -38,7 +38,13 @@ const sqlError = (error: WorkerError, message: string, operation: string) =>
   });
 
 const bindable = (value: unknown) =>
-  value instanceof Date ? value.toISOString() : typeof value === "boolean" ? (value ? 1 : 0) : value;
+  value instanceof Date
+    ? value.toISOString()
+    : typeof value === "boolean"
+      ? value
+        ? 1
+        : 0
+      : value;
 
 type ConnectionOptions = {
   readonly extensions: ReadonlyArray<string>;
@@ -58,7 +64,11 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
         const send = (sql: string, params: ReadonlyArray<unknown>, mode: Mode, prepared: boolean) =>
           Effect.callback<never, SqlError>((done) => {
             if (stopped !== undefined) {
-              done(Effect.fail(sqlError({ message: stopped }, "Failed to execute statement", "execute")));
+              done(
+                Effect.fail(
+                  sqlError({ message: stopped }, "Failed to execute statement", "execute"),
+                ),
+              );
               return;
             }
             const id = next++;
@@ -87,23 +97,36 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
         };
         const stop = (message: string) => {
           stopped ??= message;
-          for (const settle of pending.values()) settle({ id: -1, ok: false, error: { message: stopped } });
+          for (const settle of pending.values())
+            settle({ id: -1, ok: false, error: { message: stopped } });
           pending.clear();
         };
-        worker.on("error", (cause) => stop(`the database connection's worker failed: ${String(cause)}`));
-        worker.on("exit", (code) => stop(`the database connection's worker stopped (exit code ${code})`));
+        worker.on("error", (cause) =>
+          stop(`the database connection's worker failed: ${String(cause)}`),
+        );
+        worker.on("exit", (code) =>
+          stop(`the database connection's worker stopped (exit code ${code})`),
+        );
         worker.on("message", (message: WorkerMessage) => {
           if ("notify" in message) {
             for (const listener of listeners) listener(message.notify);
             return;
           }
           if ("ready" in message) {
+            if (message.ready) {
+              resume(Effect.succeed({ worker, connection }));
+              return;
+            }
+            const failure = sqlError(
+              message.error ?? { message: "unknown" },
+              "Failed to open database",
+              "connect",
+            );
             resume(
-              message.ready
-                ? Effect.succeed({ worker, connection })
-                : Effect.fail(
-                    sqlError(message.error ?? { message: "unknown" }, "Failed to open database", "connect"),
-                  ),
+              Effect.andThen(
+                Effect.promise(() => worker.terminate()),
+                Effect.fail(failure),
+              ),
             );
             return;
           }
@@ -116,54 +139,51 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
     ({ worker }) => Effect.promise(() => worker.terminate()),
   ).pipe(Effect.map(({ connection }) => connection));
 
-export type SqliteClients = {
-  readonly writer: Client.SqlClient;
-  readonly reader: Client.SqlClient;
-};
+const compiler = Statement.makeCompilerSqlite();
+const releaseSavepoint = (name: string) => `RELEASE SAVEPOINT ${name}`;
+const spanAttributes: ReadonlyArray<readonly [string, unknown]> = [["db.system.name", "sqlite"]];
 
-export const makeSqliteClients = (options: {
+export const makeWriter = (options: {
   readonly filename: string;
-  readonly readers: number;
   readonly extensions: ReadonlyArray<string>;
-  readonly setup?: ReadonlyArray<string>;
-  readonly readerSetup?: ReadonlyArray<string>;
-}): Effect.Effect<SqliteClients, SqlError, Scope.Scope | Reactivity.Reactivity> =>
+}): Effect.Effect<Client.SqlClient, SqlError, Scope.Scope | Reactivity.Reactivity> =>
   Effect.gen(function* () {
-    const connection: ConnectionOptions = {
+    const connection = yield* connect(options.filename, false, {
       extensions: options.extensions,
-      setup: options.setup ?? [],
-    };
-    const compiler = Statement.makeCompilerSqlite();
-    const releaseSavepoint = (name: string) => `RELEASE SAVEPOINT ${name}`;
-
-    const writerConnection = yield* connect(options.filename, false, connection);
-    const writer = yield* Client.make({
+      setup: [],
+    });
+    return yield* Client.make({
       driver: "sqlite-node-worker",
       ...Client.makeSqliteAcquirers({
-        connection: Effect.succeed(writerConnection),
+        connection: Effect.succeed(connection),
         semaphore: yield* Semaphore.make(1),
       }),
       compiler,
       beginTransaction: "BEGIN IMMEDIATE",
       releaseSavepoint,
-      spanAttributes: [["db.system.name", "sqlite"]],
+      spanAttributes,
     });
+  });
 
+export const makeReaders = (options: {
+  readonly filename: string;
+  readonly readers: number;
+  readonly extensions: ReadonlyArray<string>;
+  readonly setup: ReadonlyArray<string>;
+}): Effect.Effect<Client.SqlClient, SqlError, Scope.Scope | Reactivity.Reactivity> =>
+  Effect.gen(function* () {
     const idle = yield* Queue.bounded<Connection>(options.readers);
     yield* Effect.forEach(
       Array.from({ length: options.readers }),
       () =>
         Effect.flatMap(
-          connect(options.filename, true, {
-            ...connection,
-            setup: [...connection.setup, ...(options.readerSetup ?? [])],
-          }),
+          connect(options.filename, true, { extensions: options.extensions, setup: options.setup }),
           (reader) => Queue.offer(idle, reader),
         ),
       { discard: true },
     );
     const lease = Effect.acquireRelease(Queue.take(idle), (reader) => Queue.offer(idle, reader));
-    const reader = yield* Client.make({
+    return yield* Client.make({
       driver: "sqlite-node-worker",
       acquirer: lease,
       transactionAcquirer: lease,
@@ -172,7 +192,6 @@ export const makeSqliteClients = (options: {
       compiler,
       beginTransaction: "BEGIN",
       releaseSavepoint,
-      spanAttributes: [["db.system.name", "sqlite"]],
+      spanAttributes,
     });
-    return { writer, reader };
   });

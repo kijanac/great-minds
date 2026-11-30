@@ -240,7 +240,7 @@ export const makeThemesPipeline = (options: {
         yield* db.query((d) =>
           d
             .update(topics)
-            .set({ slug: sql`'~' || ${topics.topicId}::text` })
+            .set({ slug: sql`'~' || ${topics.topicId}` })
             .where(inArray(topics.topicId, vacated)),
         );
       if (validated.length > 0)

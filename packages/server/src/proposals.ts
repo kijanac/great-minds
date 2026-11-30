@@ -480,7 +480,7 @@ export const ProposalsServiceLive = Layer.effect(
                 );
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(sourceProposals)
               .where(where),
           );

@@ -484,11 +484,7 @@ export const FileIngestBatchesLive = Layer.effect(
             ),
             isNull(sourceIncarnations.deletedAt),
           );
-          yield* tx
-            .select({ id: sourceIncarnations.id })
-            .from(sourceIncarnations)
-            .where(held)
-            .for("update");
+          yield* tx.select({ id: sourceIncarnations.id }).from(sourceIncarnations).where(held);
           yield* tx
             .update(sourceIncarnations)
             .set({ deletedAt: sql`now()`, completedAt: sql`now()`, updatedAt: sql`now()` })

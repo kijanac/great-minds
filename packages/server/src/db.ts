@@ -1,8 +1,19 @@
-import { layerPgClient } from "@great-minds/database";
-import { Effect, Layer } from "effect";
+import { layerVaultFile, vaultFilePath } from "@great-minds/database";
+import { Config, Effect, Layer, Redacted } from "effect";
 
 import { AppConfig } from "./config.ts";
 
-export const PgClientLive = Layer.unwrap(
-  Effect.map(AppConfig, (config) => layerPgClient({ url: config.databaseUrl })),
+export const vaultFileLayer = (databaseUrl: Redacted.Redacted<string>) =>
+  Layer.unwrap(
+    Effect.map(Config.String("USEARCH_SQLITE_EXT"), (usearch) =>
+      layerVaultFile({
+        file: vaultFilePath(Redacted.value(databaseUrl)),
+        readers: 4,
+        extensions: [usearch],
+      }),
+    ),
+  );
+
+export const SqliteClientLive = Layer.unwrap(
+  Effect.map(AppConfig, (config) => vaultFileLayer(config.databaseUrl)),
 );

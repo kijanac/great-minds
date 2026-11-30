@@ -80,11 +80,7 @@ export const recordFailure = (
         compileCacheEntries.cacheKey,
       ],
       set: {
-        value: sql`jsonb_build_object(
-          'attempts', coalesce((${compileCacheEntries.value} ->> 'attempts')::int, 0) + 1,
-          'reason', ${failure.reason}::text,
-          'message', ${failure.message}::text
-        )`,
+        value: sql`json_object('attempts', coalesce(${compileCacheEntries.value} ->> 'attempts', 0) + 1, 'reason', ${failure.reason}, 'message', ${failure.message})`,
       },
     })
     .pipe(Effect.asVoid);

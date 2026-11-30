@@ -11,7 +11,7 @@ import {
   type SourceQueryPage,
   type Uuid,
 } from "@great-minds/domain";
-import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { sourceSummary } from "./document-metadata.ts";
@@ -58,8 +58,8 @@ const sourceConditions = (vaultId: Uuid, query: SourceListQuery) => {
   if (query.search !== undefined && query.search !== "") {
     const pattern = `%${query.search}%`;
     const searchCondition = or(
-      ilike(sourceDocuments.title, pattern),
-      ilike(sourceDocuments.author, pattern),
+      sql`lower(${sourceDocuments.title}) like lower(${pattern}) escape '\\'`,
+      sql`lower(${sourceDocuments.author}) like lower(${pattern}) escape '\\'`,
     );
     if (searchCondition !== undefined) {
       conditions.push(searchCondition);
@@ -87,7 +87,7 @@ export const SourcesServiceLive = Layer.effect(
           const where = and(...sourceConditions(vaultId, query));
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(sourceDocuments)
               .where(where),
           );
@@ -108,7 +108,7 @@ export const SourcesServiceLive = Layer.effect(
             d
               .select({
                 value: sourceDocuments.sourceType,
-                count: sql<number>`count(*)::int`,
+                count: sql<number>`count(*)`,
               })
               .from(sourceDocuments)
               .where(facetWhere)

@@ -14,7 +14,7 @@ import {
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
-import type { PgInsertValue } from "drizzle-orm/pg-core";
+import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
 
 import { ClockService } from "./clock.ts";
@@ -30,7 +30,7 @@ import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, contentHash, fileContentHash } from "./crypto.ts";
-import { EmbeddingsService, isTimeoutError, vectorLiteral } from "./embeddings.ts";
+import { EmbeddingsService, isTimeoutError } from "./embeddings.ts";
 import { errorDetails } from "./error-details.ts";
 import { LanguageModel } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -365,8 +365,8 @@ export const CompilePhasesLive = Layer.effect(
                   heading: chunk.heading,
                   body: chunk.body,
                   contentHash: chunk.contentHash,
-                  tsv: sql`to_tsvector('english', ${chunk.body})`,
-                  embedding: sql`${vectorLiteral(embedding)}::vector`,
+
+                  embedding: Buffer.from(new Float16Array(embedding).buffer),
                   updatedAt: sql`now()`,
                 });
               }
@@ -404,7 +404,7 @@ export const CompilePhasesLive = Layer.effect(
                         heading: sql`excluded.heading`,
                         body: sql`excluded.body`,
                         contentHash: sql`excluded.content_hash`,
-                        tsv: sql`excluded.tsv`,
+
                         embedding: sql`excluded.embedding`,
                         updatedAt: sql`excluded.updated_at`,
                       },
@@ -462,6 +462,7 @@ export const CompilePhasesLive = Layer.effect(
             count: setAsideSearch.length,
             items: setAsideSearch.toSorted(),
           });
+        yield* db.query((d) => d.run(sql`select vector_quantize('search_index', 'embedding')`));
         return indexedChunks;
       });
 
@@ -700,8 +701,7 @@ export const CompilePhasesLive = Layer.effect(
                           ),
                         ),
                       )
-                      .orderBy(asc(sourceDocuments.id))
-                      .for("key share");
+                      .orderBy(asc(sourceDocuments.id));
               const live =
                 sources.length === 0
                   ? []

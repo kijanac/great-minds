@@ -33,8 +33,8 @@ export const CostsServiceLive = Layer.effect(
         const totals = yield* db.query((d) =>
           d
             .select({
-              totalUsd: sql<string>`coalesce(sum(${llmCostEvents.costUsd}), 0)::numeric(12, 6)`,
-              eventCount: sql<number>`count(${llmCostEvents.id})::int`,
+              totalUsd: sql<string>`printf('%.6f', coalesce(sum(${llmCostEvents.costUsd}), 0))`,
+              eventCount: sql<number>`count(${llmCostEvents.id})`,
             })
             .from(llmCostEvents)
             .where(where),
@@ -42,9 +42,9 @@ export const CostsServiceLive = Layer.effect(
         const byVault = yield* db.query((d) =>
           d
             .select({
-              key: sql<string>`coalesce(${llmCostEvents.vaultId}::text, '(no-vault)')`,
-              totalUsd: sql<string>`coalesce(sum(${llmCostEvents.costUsd}), 0)::numeric(12, 6)`,
-              eventCount: sql<number>`count(${llmCostEvents.id})::int`,
+              key: sql<string>`coalesce(${llmCostEvents.vaultId}, '(no-vault)')`,
+              totalUsd: sql<string>`printf('%.6f', coalesce(sum(${llmCostEvents.costUsd}), 0))`,
+              eventCount: sql<number>`count(${llmCostEvents.id})`,
             })
             .from(llmCostEvents)
             .where(where)
@@ -55,8 +55,8 @@ export const CostsServiceLive = Layer.effect(
           d
             .select({
               key: llmCostEvents.eventType,
-              totalUsd: sql<string>`coalesce(sum(${llmCostEvents.costUsd}), 0)::numeric(12, 6)`,
-              eventCount: sql<number>`count(${llmCostEvents.id})::int`,
+              totalUsd: sql<string>`printf('%.6f', coalesce(sum(${llmCostEvents.costUsd}), 0))`,
+              eventCount: sql<number>`count(${llmCostEvents.id})`,
             })
             .from(llmCostEvents)
             .where(where)

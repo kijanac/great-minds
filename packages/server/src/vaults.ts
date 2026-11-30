@@ -226,7 +226,7 @@ export const ensureDefaultVault = (db: Database["Service"], userId: Uuid, email:
   Effect.gen(function* () {
     const membershipCounts = yield* db.query((d) =>
       d
-        .select({ total: sql<number>`count(*)::int` })
+        .select({ total: sql<number>`count(*)` })
         .from(vaultMemberships)
         .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
         .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt))),
@@ -273,8 +273,7 @@ const lockOwnedVault = (tx: TransactionClient, userId: Uuid, vaultId: Uuid) =>
     const [vault] = yield* tx
       .select({ ownerId: vaults.ownerId, deletedAt: vaults.deletedAt })
       .from(vaults)
-      .where(eq(vaults.id, vaultId))
-      .for("no key update");
+      .where(eq(vaults.id, vaultId));
     if (vault?.ownerId !== userId) return yield* ownerOnly();
     if (vault.deletedAt !== null) return yield* vaultBeingDeleted();
     return vault;
@@ -288,8 +287,7 @@ const lockTransferTarget = (tx: TransactionClient, vaultId: Uuid, userId: Uuid) 
       .select({ deletedAt: users.deletedAt })
       .from(vaultMemberships)
       .innerJoin(users, eq(users.id, vaultMemberships.userId))
-      .where(and(eq(vaultMemberships.vaultId, vaultId), eq(vaultMemberships.userId, userId)))
-      .for("share", { of: users });
+      .where(and(eq(vaultMemberships.vaultId, vaultId), eq(vaultMemberships.userId, userId)));
     if (target === undefined) {
       return yield* new BadRequest({
         detail: `User ${userId} is not a member of vault ${vaultId}`,
@@ -634,7 +632,7 @@ export const VaultsServiceLive = Layer.effect(
           );
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(vaultMemberships)
               .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
               .where(visible),
@@ -679,13 +677,13 @@ export const VaultsServiceLive = Layer.effect(
           }
           const memberCounts = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(vaultMemberships)
               .where(eq(vaultMemberships.vaultId, vaultId)),
           );
           const articleCounts = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(wikiArticles)
               .where(and(...liveArticleConditions(vaultId))),
           );
@@ -719,7 +717,7 @@ export const VaultsServiceLive = Layer.effect(
           yield* access.requireOwner(userId, vaultId);
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(vaultMemberships)
               .where(eq(vaultMemberships.vaultId, vaultId)),
           );
@@ -889,8 +887,7 @@ export const VaultsServiceLive = Layer.effect(
               const [vault] = yield* tx
                 .select({ ownerId: vaults.ownerId })
                 .from(vaults)
-                .where(eq(vaults.id, vaultId))
-                .for("no key update");
+                .where(eq(vaults.id, vaultId));
               if (vault === undefined) return yield* new NotFound({ detail: "Vault not found" });
               if (vault.ownerId !== userId) return yield* ownerOnly();
               yield* tx

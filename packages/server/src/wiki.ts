@@ -6,7 +6,7 @@ import {
   type WikiArticlePage,
   type WikiListQuery,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { pageEnvelope, oneTotal } from "./pagination.ts";
@@ -42,8 +42,8 @@ export const listedArticleConditions = (
   if (query.contains !== undefined && query.contains !== "") {
     const pattern = `%${query.contains}%`;
     const containsCondition = or(
-      ilike(wikiArticles.title, pattern),
-      ilike(wikiArticles.precis, pattern),
+      sql`lower(${wikiArticles.title}) like lower(${pattern}) escape '\\'`,
+      sql`lower(${wikiArticles.precis}) like lower(${pattern}) escape '\\'`,
     );
     if (containsCondition !== undefined) {
       conditions.push(containsCondition);
@@ -51,7 +51,7 @@ export const listedArticleConditions = (
   }
   if (query.tag !== undefined && query.tag !== "") {
     conditions.push(
-      sql`exists (select 1 from unnest(${wikiArticles.tags}) as tag_value where lower(tag_value) = lower(${query.tag}))`,
+      sql`exists (select 1 from json_each(${wikiArticles.tags}) as tag_value where lower(tag_value.value) = lower(${query.tag}))`,
     );
   }
   return conditions;
@@ -73,7 +73,7 @@ export const listArticlePage = (
     const where = and(...conditions);
     const countRows = yield* db.query((d) =>
       d
-        .select({ total: sql<number>`count(*)::int` })
+        .select({ total: sql<number>`count(*)` })
         .from(wikiArticles)
         .where(where),
     );

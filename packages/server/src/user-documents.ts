@@ -178,9 +178,6 @@ export const UserDocumentsServiceLive = Layer.effect(
           yield* storage.writeText(userOwner(userId), filePath, content);
           const accepted = yield* db.transaction((tx) =>
             Effect.gen(function* () {
-              yield* tx.execute(
-                sql`select pg_advisory_xact_lock(hashtextextended(${`reference-url:${userId}:${canonicalUrl}`}, 0))`,
-              );
               const existing = yield* tx
                 .select()
                 .from(userDocuments)
@@ -216,7 +213,7 @@ export const UserDocumentsServiceLive = Layer.effect(
         Effect.gen(function* () {
           const countRows = yield* db.query((d) =>
             d
-              .select({ total: sql<number>`count(*)::int` })
+              .select({ total: sql<number>`count(*)` })
               .from(userDocuments)
               .where(eq(userDocuments.userId, userId)),
           );

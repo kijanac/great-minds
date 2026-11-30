@@ -1,20 +1,20 @@
 import { Database, sourceDocuments } from "@great-minds/database";
 import { BadRequest, type SourceQuery, type Uuid } from "@great-minds/domain";
-import { and, asc, eq, ilike, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 
 import type { VaultConfigFile } from "./vault-config.ts";
 
 export const tagCondition = (tag: string) =>
-  sql`exists (select 1 from unnest(${sourceDocuments.tags}) as tag_value where lower(tag_value) = lower(${tag}))`;
+  sql`exists (select 1 from json_each(${sourceDocuments.tags}) as tag_value where lower(tag_value.value) = lower(${tag}))`;
 
 const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
-const datePrefix = sql`substring(${sourceDocuments.publishedDate} from '^[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?)?')`;
+const datePrefix = sql`case when ${sourceDocuments.publishedDate} glob '[0-9][0-9][0-9][0-9]*' then case when substr(${sourceDocuments.publishedDate}, 5, 3) glob '-0[1-9]' or substr(${sourceDocuments.publishedDate}, 5, 3) glob '-1[0-2]' then case when substr(${sourceDocuments.publishedDate}, 8, 3) glob '-0[1-9]' or substr(${sourceDocuments.publishedDate}, 8, 3) glob '-[12][0-9]' or substr(${sourceDocuments.publishedDate}, 8, 3) glob '-3[01]' then substr(${sourceDocuments.publishedDate}, 1, 10) else substr(${sourceDocuments.publishedDate}, 1, 7) end else substr(${sourceDocuments.publishedDate}, 1, 4) end end`;
 
 const dateBound = (bound: string, direction: ">=" | "<=") => {
-  const width = sql`least(length(${datePrefix}), ${sql.raw(String(bound.length))})`;
-  return sql`left(${datePrefix}, ${width}) ${sql.raw(direction)} left(${bound}, ${width})`;
+  const width = sql`min(length(${datePrefix}), ${sql.raw(String(bound.length))})`;
+  return sql`substr(${datePrefix}, 1, ${width}) ${sql.raw(direction)} substr(${bound}, 1, ${width})`;
 };
 
 const fieldCondition = (
@@ -37,7 +37,7 @@ const fieldCondition = (
   const stored = sql`${sourceDocuments.derivedExtras} -> ${name}`;
   return Effect.succeed(
     field.type === "list"
-      ? sql`exists (select 1 from jsonb_array_elements_text(case when jsonb_typeof(${stored}) = 'array' then ${stored} else '[]'::jsonb end) as field_value where lower(field_value) = lower(${value}))`
+      ? sql`exists (select 1 from json_each(case when json_type(${stored}) = 'array' then ${stored} else '[]' end) as field_value where lower(field_value.value) = lower(${value}))`
       : sql`lower(${sourceDocuments.derivedExtras} ->> ${name}) = lower(${value})`,
   );
 };
@@ -65,7 +65,9 @@ export const querySourceRows = (
     const conditions: SQL[] = [eq(sourceDocuments.vaultId, vaultId)];
     for (const tag of query.tags ?? []) conditions.push(tagCondition(tag));
     if (query.author !== undefined && query.author !== "")
-      conditions.push(ilike(sourceDocuments.author, likePattern(query.author)));
+      conditions.push(
+        sql`lower(${sourceDocuments.author}) like lower(${likePattern(query.author)}) escape '\\'`,
+      );
     if (query.genre !== undefined && query.genre !== "")
       conditions.push(sql`lower(${sourceDocuments.genre}) = lower(${query.genre})`);
     if (query.date_from !== undefined) conditions.push(dateBound(query.date_from, ">="));
@@ -77,7 +79,7 @@ export const querySourceRows = (
     const offset = query.offset ?? 0;
     const [counted] = yield* db.query((d) =>
       d
-        .select({ total: sql<number>`count(*)::int` })
+        .select({ total: sql<number>`count(*)` })
         .from(sourceDocuments)
         .where(where),
     );

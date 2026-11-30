@@ -238,8 +238,7 @@ const makeSessions = Effect.gen(function* () {
                 eq(sessions.vaultId, row.vaultId),
                 eq(sessions.userId, row.userId),
               ),
-            )
-            .for("share");
+            );
           if (current === undefined) return yield* new NotFound({ detail: "Session not found" });
           yield* confirmReceipt(current, history);
           const live = yield* tx
@@ -522,7 +521,7 @@ const makeSessions = Effect.gen(function* () {
         const where = and(eq(sessions.vaultId, vaultId), eq(sessions.userId, userId));
         const counts = yield* db.query((d) =>
           d
-            .select({ total: sql<number>`count(*)::int` })
+            .select({ total: sql<number>`count(*)` })
             .from(sessions)
             .where(where),
         );

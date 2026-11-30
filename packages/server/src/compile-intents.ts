@@ -238,8 +238,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
             ),
           )
           .orderBy(asc(compileIntents.createdAt))
-          .limit(100)
-          .for("update", { skipLocked: true });
+          .limit(100);
         const dispatches: Dispatch[] = [];
         for (const intent of pending) {
           const active = yield* tx
