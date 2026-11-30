@@ -26,4 +26,16 @@ install -d -m 700 /etc/great-minds
 install -d -m 700 -o 999 -g 999 /var/lib/great-minds
 install -d -m 755 /var/lib/great-minds-web
 [ -f /etc/great-minds/env.secrets ] || (umask 077 && : >/etc/great-minds/env.secrets)
+
+# The server's read key for the artifacts bucket, from its storage key in env.secrets: the log
+# shipper and the server role are fetched with it, and writing it starts both (their path units
+# watch it). Run this again once the key is in env.secrets; the role keeps it in step afterwards.
+key=$(sed -n 's/^S3_ACCESS_KEY_ID=//p' /etc/great-minds/env.secrets)
+secret=$(sed -n 's/^S3_SECRET_ACCESS_KEY=//p' /etc/great-minds/env.secrets)
+if [ -n "$key" ] && [ -n "$secret" ]; then
+  install -d -m 700 /etc/ship
+  (umask 077 && printf 'user = "%s:%s"\n' "$key" "$secret" >/etc/ship/.artifacts.conf.part)
+  mv /etc/ship/.artifacts.conf.part /etc/ship/artifacts.conf
+  systemctl start ship-install || true
+fi
 echo "bootstrap done"
