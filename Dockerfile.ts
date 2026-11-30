@@ -2,6 +2,14 @@
 
 FROM ghcr.io/typst/typst:0.15.1@sha256:032e292249bcd378480cc7c142cfa324b63ef8aadeb88d7e7230320c4c9c422f AS typst
 
+FROM node:26-slim AS usearch
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends g++ curl unzip ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY packages/database/scripts/build-usearch-sqlite.sh /build-usearch-sqlite.sh
+RUN sh /build-usearch-sqlite.sh /usr/local/lib/usearch_sqlite.so
+
 FROM node:26-slim AS workspace
 
 ENV CI=true
@@ -52,10 +60,12 @@ RUN chown app:app /data
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
-    PORT=8787
+    PORT=8787 \
+    USEARCH_SQLITE_EXT=/usr/local/lib/usearch_sqlite.so
 
 WORKDIR /app
 COPY --from=typst /bin/typst /usr/local/bin/typst
+COPY --from=usearch /usr/local/lib/usearch_sqlite.so /usr/local/lib/usearch_sqlite.so
 COPY --from=deploy --chown=app:app /workspace/ ./
 
 USER app

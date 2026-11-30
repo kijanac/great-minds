@@ -98,9 +98,6 @@ importers:
       '@effect/platform-node':
         specifier: 4.1.2
         version: 4.1.2(effect@4.1.2)(redis@6.2.1)
-      '@effect/sql-pg':
-        specifier: 4.1.2
-        version: 4.1.2(effect@4.1.2)
       '@great-minds/database':
         specifier: workspace:*
         version: link:../database
@@ -3545,6 +3542,7 @@ snapshots:
   '@effect/sql-pg@4.1.2(effect@4.1.2)':
     dependencies:
       effect: 4.1.2
+    optional: true
 
   '@effect/sql-sqlite-node@4.1.2(effect@4.1.2)':
     dependencies:
