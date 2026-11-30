@@ -241,7 +241,7 @@ export const UserDocumentsServiceLive = Layer.effect(
         }),
       delete: (userId, referenceId) =>
         Effect.gen(function* () {
-          const rows = yield* db.query((d) =>
+          const rows = yield* db.write((d) =>
             d
               .delete(userDocuments)
               .where(and(eq(userDocuments.userId, userId), eq(userDocuments.id, referenceId)))
@@ -260,7 +260,7 @@ export const UserDocumentsServiceLive = Layer.effect(
           // user_documents row is touched.
           const trimmed = input.title?.trim() ?? null;
           const title = trimmed === "" ? null : trimmed;
-          const rows = yield* db.query((d) =>
+          const rows = yield* db.write((d) =>
             d
               .update(userDocuments)
               .set({ title, updatedAt: sql`now()` })

@@ -15,6 +15,7 @@ export const replyHistoryTestDatabaseUrl = databaseUrl;
 
 export const TestSqliteLive = layerVaultConnection({
   file: vaultFilePath(databaseUrl),
+  readers: 2,
   extensions: [usearch],
 });
 

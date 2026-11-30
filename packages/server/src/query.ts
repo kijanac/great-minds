@@ -1540,7 +1540,7 @@ export const QueryServiceLive = Layer.effect(
       Effect.gen(function* () {
         if (context.costUsd > 0) {
           yield* db
-            .query((d) =>
+            .write((d) =>
               d
                 .insert(llmCostEvents)
                 .values({

@@ -133,8 +133,8 @@ beforeEach(async () => {
   await runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(users));
-      yield* db.query((d) => d.insert(users).values({ id: id.user, email: "themes@example.com" }));
+      yield* db.write((d) => d.delete(users));
+      yield* db.write((d) => d.insert(users).values({ id: id.user, email: "themes@example.com" }));
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Themes", ownerId: id.user });
@@ -214,7 +214,7 @@ describe("themes from per-document topics", () => {
         ? Effect.promise(() =>
             runHistoryDatabase(
               Effect.flatMap(Database, (db) =>
-                db.query((d) =>
+                db.write((d) =>
                   d.delete(sourceDocuments).where(eq(sourceDocuments.id, deleted.id)),
                 ),
               ),
@@ -239,7 +239,7 @@ describe("themes from per-document topics", () => {
     await runHistoryDatabase(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.insert(anchors).values({
             ideaId: documents[2]?.idea ?? id.run,
             position: 1,

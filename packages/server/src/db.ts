@@ -23,6 +23,7 @@ export const vaultConnectionLayer = (databaseUrl: Redacted.Redacted<string>) =>
     Effect.map(Config.String("USEARCH_SQLITE_EXT"), (usearch) =>
       layerVaultConnection({
         file: vaultFilePath(Redacted.value(databaseUrl)),
+        readers: 2,
         extensions: [usearch],
       }),
     ),

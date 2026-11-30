@@ -341,7 +341,7 @@ export const CompilePhasesLive = Layer.effect(
               unindexed.add(piece.document);
               if (!recordedFailures.has(piece.document)) {
                 recordedFailures.add(piece.document);
-                yield* db.query((d) =>
+                yield* db.write((d) =>
                   recordFailure(d, vaultId, "embed:search", failureKey(piece.document), {
                     reason: "timeout",
                     message: details.message,
@@ -433,7 +433,7 @@ export const CompilePhasesLive = Layer.effect(
         }
 
         if (scope === "wiki") {
-          yield* db.query((tx) =>
+          yield* db.write((tx) =>
             tx
               .delete(searchIndex)
               .where(
@@ -462,7 +462,7 @@ export const CompilePhasesLive = Layer.effect(
             count: setAsideSearch.length,
             items: setAsideSearch.toSorted(),
           });
-        yield* db.query((d) => d.run(sql`select vector_quantize('search_index', 'embedding')`));
+        yield* db.quantizeSearchIndex;
         return indexedChunks;
       });
 
@@ -504,7 +504,7 @@ export const CompilePhasesLive = Layer.effect(
         const fileHash = fileContentHash(content);
         const rewritten = added || previousPath !== path || previous.fileHash !== fileHash;
         if (rewritten) yield* storage.writeText(vaultOwner(vaultId), path, content);
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .insert(wikiArticles)
             .values({
@@ -546,7 +546,7 @@ export const CompilePhasesLive = Layer.effect(
         ) {
           yield* storage.deletePath(vaultOwner(vaultId), previousPath);
         }
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(topics)
             .set({
@@ -565,7 +565,7 @@ export const CompilePhasesLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         for (const transition of transitions) {
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .update(topics)
               .set({
@@ -593,7 +593,7 @@ export const CompilePhasesLive = Layer.effect(
             serializeFrontmatter(frontmatter, parsed.body),
           );
           yield* storage.deletePath(vaultOwner(vaultId), wikiPath);
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .update(wikiArticles)
               .set({
@@ -768,7 +768,7 @@ export const CompilePhasesLive = Layer.effect(
               )
               .slice(0, config.compileDeriveRelatedLimit);
           });
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d.delete(topicRelated).where(
               inUuidArray(
                 topicRelated.topicId,
@@ -777,7 +777,7 @@ export const CompilePhasesLive = Layer.effect(
             ),
           );
           for (let offset = 0; offset < relatedRows.length; offset += SEARCH_WRITE_BATCH)
-            yield* db.query((d) =>
+            yield* db.write((d) =>
               d.insert(topicRelated).values(relatedRows.slice(offset, offset + SEARCH_WRITE_BATCH)),
             );
           yield* pipeline.updateProgress(

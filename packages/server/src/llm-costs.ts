@@ -5,7 +5,7 @@ import { AppConfig, optionalRedactedValue } from "./config.ts";
 import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 
 export const recordPrompt = (db: Database["Service"], hash: string, content: string) =>
-  db.query((d) => d.insert(prompts).values({ hash, content }).onConflictDoNothing());
+  db.write((d) => d.insert(prompts).values({ hash, content }).onConflictDoNothing());
 
 type CostLookupShape = {
   readonly lookupGenerationCost: (generationId: string) => Effect.Effect<number | null, unknown>;

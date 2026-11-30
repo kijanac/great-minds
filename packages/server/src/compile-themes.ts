@@ -321,7 +321,7 @@ export const proposeTopics = (
       documents.map((document) => [document.id, document.title ?? document.id]),
     );
     const keys = answered.map((answer) => answer.key);
-    yield* db.query((d) =>
+    yield* db.write((d) =>
       d
         .delete(topicProposals)
         .where(

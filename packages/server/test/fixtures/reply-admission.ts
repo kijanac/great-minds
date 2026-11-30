@@ -111,9 +111,9 @@ const setup = Effect.gen(function* () {
     key,
     finalize,
     updateReply: (replyId: Uuid, values: Partial<typeof replies.$inferInsert>) =>
-      db.query((client) => client.update(replies).set(values).where(eq(replies.id, replyId))),
+      db.write((client) => client.update(replies).set(values).where(eq(replies.id, replyId))),
     updateSession: (sessionId: SessionId, values: Partial<typeof sessions.$inferInsert>) =>
-      db.query((client) =>
+      db.write((client) =>
         client
           .update(sessions)
           .set(values)

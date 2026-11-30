@@ -123,8 +123,8 @@ beforeEach(async () => {
   await runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(users));
-      yield* db.query((d) =>
+      yield* db.write((d) => d.delete(users));
+      yield* db.write((d) =>
         d.insert(users).values({ id: id.user, email: "articles@example.com" }),
       );
       yield* db.transaction((tx) =>

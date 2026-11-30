@@ -207,7 +207,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
         if (Option.isSome(result) && result.value._tag === "Complete") finished.push(row.intentId);
       }
       if (finished.length > 0) {
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(compileIntents)
             .set({ satisfiedAt: sql`now()` })
@@ -294,13 +294,13 @@ export const CompileIntentReconcilerLive = Layer.effect(
           },
           { discard: true },
         );
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(compileIntents)
             .set({ dispatchedAt: sql`now()` })
             .where(eq(compileIntents.id, item.intentId)),
         );
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(pipelineRuns)
             .set({

@@ -119,7 +119,7 @@ export const makeAskRunner = (
               cache_key: key,
               error: error.message,
             });
-            yield* db.query((d) =>
+            yield* db.write((d) =>
               d
                 .delete(compileCacheEntries)
                 .where(
@@ -170,7 +170,7 @@ export const makeAskRunner = (
     const keep = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>
       Effect.gen(function* () {
         const row = yield* answerRow(kind, key, codec, value);
-        yield* db.query((d) => d.insert(compileCacheEntries).values(row).onConflictDoNothing());
+        yield* db.write((d) => d.insert(compileCacheEntries).values(row).onConflictDoNothing());
       });
 
     const ask = <A, I>(request: AskRequest<A, I>) =>

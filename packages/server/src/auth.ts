@@ -261,7 +261,7 @@ export const AuthServiceLive = Layer.effect(
       Effect.gen(function* () {
         const rawKey = yield* generateApiKey;
         const rows = yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .insert(apiKeys)
               .values({
@@ -525,7 +525,7 @@ export const AuthServiceLive = Layer.effect(
               now.getTime() - apiKeyUser.lastUsedAt.getTime() > LAST_USED_RESOLUTION_MS
             )
               yield* db
-                .query((d) =>
+                .write((d) =>
                   d
                     .update(apiKeys)
                     .set({ lastUsedAt: now })
@@ -551,7 +551,7 @@ export const AuthServiceLive = Layer.effect(
       ensureUser,
       setSponsored: (userId, sponsored) =>
         db
-          .query((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))
+          .write((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))
           .pipe(Effect.asVoid, Effect.orDie),
       listUsers: () =>
         db
@@ -584,7 +584,7 @@ export const AuthServiceLive = Layer.effect(
       revokeApiKey: (userId, keyId) =>
         Effect.gen(function* () {
           const rows = yield* db
-            .query((d) =>
+            .write((d) =>
               d
                 .update(apiKeys)
                 .set({ revoked: true })
@@ -599,7 +599,7 @@ export const AuthServiceLive = Layer.effect(
       purgeSignInCodesOnce: () =>
         Effect.gen(function* () {
           const now = yield* clock.now;
-          const purged = yield* db.query((d) =>
+          const purged = yield* db.write((d) =>
             d
               .delete(authCodes)
               .where(

@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import {
   Database,
-  type DrizzleClient,
   pipelineRuns,
   sessions,
   shares,
+  type ReadClient,
   type TransactionClient,
   users,
   vaultMemberships,
@@ -302,7 +302,12 @@ const keyVaultIds = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
     : null,
 );
 
-const vaultMember = (db: DrizzleClient, userId: Uuid, vaultId: Uuid, guard?: SQL) =>
+const vaultMember = (
+  db: ReadClient | TransactionClient,
+  userId: Uuid,
+  vaultId: Uuid,
+  guard?: SQL,
+) =>
   db
     .select({ role: vaultMemberships.role, ownerId: vaults.ownerId, deletedAt: vaults.deletedAt })
     .from(vaultMemberships)
@@ -310,7 +315,7 @@ const vaultMember = (db: DrizzleClient, userId: Uuid, vaultId: Uuid, guard?: SQL
     .where(and(eq(vaultMemberships.userId, userId), eq(vaultMemberships.vaultId, vaultId), guard))
     .limit(1);
 
-export const liveVaultMember = (db: DrizzleClient, userId: Uuid, vaultId: Uuid) =>
+export const liveVaultMember = (db: ReadClient | TransactionClient, userId: Uuid, vaultId: Uuid) =>
   exists(vaultMember(db, userId, vaultId, isNull(vaults.deletedAt)));
 
 export const VaultAccessServiceLive = Layer.effect(
@@ -442,7 +447,7 @@ export const VaultsServiceLive = Layer.effect(
         );
         yield* Effect.forEach(owned, (vault) => finishVaultDeletion(vault.id), { discard: true });
         yield* storage.clear(userOwner(userId));
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .delete(users)
             .where(
@@ -491,7 +496,7 @@ export const VaultsServiceLive = Layer.effect(
     const ensureUser = (emailInput: Email) =>
       Effect.gen(function* () {
         const email = normalizeEmail(emailInput);
-        const inserted = yield* db.query((d) =>
+        const inserted = yield* db.write((d) =>
           d
             .insert(users)
             .values({ id: Uuid.make(randomUUID(), { disableChecks: true }), email })
@@ -753,7 +758,7 @@ export const VaultsServiceLive = Layer.effect(
           const role = input.role ?? "editor";
           const target = yield* ensureUser(input.email);
           if (target.deletedAt !== null) return yield* accountBeingDeleted();
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .insert(vaultMemberships)
               .values({

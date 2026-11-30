@@ -1,8 +1,7 @@
 import { Worker } from "node:worker_threads";
 
-import { Effect, Queue, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Queue, Ref, Scope, Stream } from "effect";
 import type * as Reactivity from "effect/reactivity/Reactivity";
-import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Client from "effect/sql/SqlClient";
 import type { Connection } from "effect/sql/SqlConnection";
@@ -173,33 +172,87 @@ export const makeWriter = (options: {
     });
   });
 
-export const makeReaders = (options: {
+type Generation = {
+  readonly idle: Queue.Queue<Connection, Cause.Done>;
+  readonly scope: Scope.Closeable;
+};
+
+export type ReaderPool = {
+  readonly client: Client.SqlClient;
+  readonly renew: Effect.Effect<void, SqlError>;
+};
+
+export class VaultReader extends Context.Service<VaultReader, ReaderPool>()(
+  "@great-minds/database/VaultReader",
+) {}
+
+export const makeReaderPool = (options: {
   readonly filename: string;
   readonly readers: number;
   readonly extensions: ReadonlyArray<string>;
   readonly setup: ReadonlyArray<string>;
-}): Effect.Effect<Client.SqlClient, SqlError, Scope.Scope | Reactivity.Reactivity> =>
+}): Effect.Effect<ReaderPool, SqlError, Scope.Scope | Reactivity.Reactivity> =>
   Effect.gen(function* () {
-    const idle = yield* Queue.bounded<Connection>(options.readers);
-    yield* Effect.forEach(
-      Array.from({ length: options.readers }),
-      () =>
-        Effect.flatMap(
-          connect(options.filename, true, { extensions: options.extensions, setup: options.setup }),
-          (reader) => Queue.offer(idle, reader),
-        ),
-      { discard: true },
+    const slots = Array.from({ length: options.readers });
+    const open = Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const idle = yield* Queue.bounded<Connection, Cause.Done>(options.readers);
+      yield* Effect.forEach(
+        slots,
+        () =>
+          Effect.flatMap(
+            connect(options.filename, true, {
+              extensions: options.extensions,
+              setup: options.setup,
+            }),
+            (reader) => Queue.offer(idle, reader),
+          ),
+        { concurrency: "unbounded", discard: true },
+      ).pipe(
+        Scope.provide(scope),
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+      );
+      return { idle, scope } satisfies Generation;
+    });
+    const retire = (generation: Generation) =>
+      Effect.andThen(
+        Effect.forEach(slots, () => Queue.take(generation.idle), { discard: true }),
+        Effect.andThen(Queue.end(generation.idle), Scope.close(generation.scope, Exit.void)),
+      ).pipe(Effect.catchIf(Cause.isDone, () => Effect.void));
+    const current = yield* Ref.make(yield* open);
+    yield* Effect.addFinalizer(() =>
+      Effect.flatMap(Ref.get(current), (generation) => Scope.close(generation.scope, Exit.void)),
     );
-    const lease = Effect.acquireRelease(Queue.take(idle), (reader) => Queue.offer(idle, reader));
-    return yield* Client.make({
+    const take: Effect.Effect<readonly [Generation, Connection]> = Effect.flatMap(
+      Ref.get(current),
+      (generation) =>
+        Queue.take(generation.idle).pipe(
+          Effect.map((reader) => [generation, reader] as const),
+          Effect.catchIf(Cause.isDone, () => take),
+        ),
+    );
+    const lease = Effect.acquireRelease(take, ([generation, reader]) =>
+      Queue.offer(generation.idle, reader),
+    ).pipe(Effect.map(([, reader]) => reader));
+    const renewing = yield* Semaphore.make(1);
+    const client = yield* Client.make({
       driver: "sqlite-node-worker",
       acquirer: lease,
       transactionAcquirer: lease,
-      borrower: (f) =>
-        Effect.acquireUseRelease(Queue.take(idle), f, (reader) => Queue.offer(idle, reader)),
+      borrower: (f) => Effect.scoped(Effect.flatMap(lease, f)),
       compiler,
       beginTransaction: "BEGIN",
       releaseSavepoint,
       spanAttributes,
     });
+    return {
+      client,
+      renew: Semaphore.withPermit(
+        renewing,
+        Effect.gen(function* () {
+          const next = yield* open;
+          yield* retire(yield* Ref.getAndSet(current, next));
+        }),
+      ),
+    };
   });

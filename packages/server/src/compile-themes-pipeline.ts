@@ -237,14 +237,14 @@ export const makeThemesPipeline = (options: {
         .filter((topic) => !kept.has(topic.topicId) && taken.has(topic.slug))
         .map((topic) => topic.topicId);
       if (vacated.length > 0)
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(topics)
             .set({ slug: sql`'~' || ${topics.topicId}` })
             .where(inArray(topics.topicId, vacated)),
         );
       if (validated.length > 0)
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .insert(topics)
             .values(
@@ -348,7 +348,7 @@ export const makeThemesPipeline = (options: {
       }
       const ids = validated.map((topic) => topic.topicId);
       if (ids.length > 0)
-        yield* db.query((d) => d.delete(topicLinks).where(inArray(topicLinks.sourceTopicId, ids)));
+        yield* db.write((d) => d.delete(topicLinks).where(inArray(topicLinks.sourceTopicId, ids)));
       const edges = new Map<string, { sourceTopicId: Uuid; targetTopicId: Uuid }>();
       for (const [source, links] of linked.linksOf)
         for (const link of links)
@@ -357,7 +357,7 @@ export const makeThemesPipeline = (options: {
               sourceTopicId: source,
               targetTopicId: link.target,
             });
-      if (edges.size > 0) yield* db.query((d) => d.insert(topicLinks).values([...edges.values()]));
+      if (edges.size > 0) yield* db.write((d) => d.insert(topicLinks).values([...edges.values()]));
       const pages =
         ids.length === 0
           ? []
@@ -370,7 +370,7 @@ export const makeThemesPipeline = (options: {
       const pageOf = new Map(pages.map((page) => [page.topicId, page.id]));
       const rewritten = pages.filter((page) => live.has(page.topicId)).map((page) => page.id);
       if (rewritten.length > 0)
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.delete(backlinks).where(inArray(backlinks.sourceArticleId, rewritten)),
         );
       const pageEdges = placed.flatMap((edge) => {
@@ -380,7 +380,7 @@ export const makeThemesPipeline = (options: {
           ? []
           : [{ sourceArticleId, targetArticleId }];
       });
-      if (pageEdges.length > 0) yield* db.query((d) => d.insert(backlinks).values(pageEdges));
+      if (pageEdges.length > 0) yield* db.write((d) => d.insert(backlinks).values(pageEdges));
       yield* warn(
         runId,
         "write_articles",

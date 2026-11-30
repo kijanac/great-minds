@@ -70,7 +70,7 @@ export const CliLoginsLive = Layer.effect(
     const decide = (userCode: string, set: { status: "approved" | "denied"; userId?: Uuid }) =>
       Effect.gen(function* () {
         const now = yield* clock.now;
-        const rows = yield* db.query((d) =>
+        const rows = yield* db.write((d) =>
           d
             .update(cliLogins)
             .set(set)
@@ -106,7 +106,7 @@ export const CliLoginsLive = Layer.effect(
         const insert = Effect.suspend(() => {
           const userCode = newUserCode();
           return db
-            .query((d) =>
+            .write((d) =>
               d
                 .insert(cliLogins)
                 .values({
@@ -165,7 +165,7 @@ export const CliLoginsLive = Layer.effect(
           return row.expiresAt.getTime() <= now.getTime()
             ? { status: "expired" as const }
             : { status: "pending" as const };
-        const claimed = yield* db.query((d) =>
+        const claimed = yield* db.write((d) =>
           d
             .update(cliLogins)
             .set({ status: "claimed" })
@@ -205,7 +205,7 @@ export const CliLoginsLive = Layer.effect(
       Effect.gen(function* () {
         const now = yield* clock.now;
         const cutoff = new Date(now.getTime() - RETENTION_MS);
-        const purged = yield* db.query((d) =>
+        const purged = yield* db.write((d) =>
           d
             .delete(cliLogins)
             .where(or(lt(cliLogins.expiresAt, cutoff), eq(cliLogins.status, "claimed")))

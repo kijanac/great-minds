@@ -147,11 +147,11 @@ const seed = () =>
   run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values([
             { id: ids.alice, email: "jobs-alice@example.test", createdAt: now, sponsored: true },
             { id: ids.bob, email: "jobs-bob@example.test", createdAt: now, sponsored: true },
@@ -183,7 +183,7 @@ const seed = () =>
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topics).values([
             {
               topicId: ids.topicAlpha,
@@ -209,7 +209,7 @@ const seed = () =>
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(wikiArticles).values([
             {
               id: ids.articleAlpha,
@@ -239,21 +239,21 @@ const seed = () =>
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d
             .insert(backlinks)
             .values({ sourceArticleId: ids.articleAlpha, targetArticleId: ids.articleBeta }),
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d
             .insert(topicLinks)
             .values({ sourceTopicId: ids.topicBeta, targetTopicId: ids.topicAlpha }),
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(llmCostEvents).values([
             {
               userId: ids.alice,
@@ -396,7 +396,7 @@ describe("compile and job HTTP routes", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -550,7 +550,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -577,7 +577,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -596,7 +596,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -632,7 +632,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -665,7 +665,7 @@ describe("job progress SSE", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(vaultMemberships).values({
               id: bobMembership,
               vaultId: ids.vault,
@@ -676,7 +676,7 @@ describe("job progress SSE", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -701,7 +701,7 @@ describe("job progress SSE", () => {
     await wait(180);
     await run(
       Effect.flatMap(Database, (db) =>
-        db.query((d) => d.delete(vaultMemberships).where(eq(vaultMemberships.id, bobMembership))),
+        db.write((d) => d.delete(vaultMemberships).where(eq(vaultMemberships.id, bobMembership))),
       ),
     );
     expect(parseSse(await body).map((event) => event.event)).toEqual(["connected", "message"]);

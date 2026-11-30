@@ -65,7 +65,7 @@ export const UrlIngestServiceLive = Layer.effect(
         yield* UrlIngestWorkflow.execute({ pipelineRunId: request.id }, { discard: true }).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine),
         );
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(urlIngestRequests)
             .set({

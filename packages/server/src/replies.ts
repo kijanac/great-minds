@@ -277,7 +277,7 @@ const dispatchReply = (replyId: Uuid, db: Database["Service"]) =>
     );
     if (rows[0]?.status !== "running") return;
     yield* ReplyWorkflow.execute({ replyId }, { discard: true });
-    yield* db.query((d) =>
+    yield* db.write((d) =>
       d
         .update(replies)
         .set({
@@ -374,7 +374,7 @@ export const RepliesServiceLive = Layer.effect(
 
     const updateSnapshot = (replyId: Uuid, answer: string, sources: readonly ReplySource[]) =>
       db
-        .query((d) =>
+        .write((d) =>
           d
             .update(replies)
             .set({ answer, sources, version: sql`${replies.version} + 1`, updatedAt: sql`now()` })
@@ -510,7 +510,7 @@ export const RepliesServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         if (checkpoint.cursor <= expectedCursor) return undefined;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({
@@ -538,7 +538,7 @@ export const RepliesServiceLive = Layer.effect(
           );
         }
         if (row.activeGenerationStep !== null) return failedControl(expectedCursor, outcomeUnknown);
-        const claimed = yield* db.query((d) =>
+        const claimed = yield* db.write((d) =>
           d
             .update(replies)
             .set({
@@ -567,7 +567,7 @@ export const RepliesServiceLive = Layer.effect(
     const commitExternalStep = (row: ReplyRow, checkpoint: ReplyCheckpoint) =>
       Effect.gen(function* () {
         yield* writeCheckpoint(row, checkpoint);
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({
@@ -852,7 +852,7 @@ export const RepliesServiceLive = Layer.effect(
           yield* access.requireMember(userId, vaultId);
           if ((yield* readReply(userId, vaultId, replyId)) === undefined)
             return yield* replyNotFound();
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .update(replies)
               .set({ stopRequested: true, updatedAt: sql`now()` })

@@ -8,7 +8,7 @@ import * as Reactivity from "effect/reactivity/Reactivity";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { drizzleOn } from "./client.ts";
-import { makeReaders, makeWriter } from "./sqlite-client.ts";
+import { makeReaderPool, makeWriter, VaultReader } from "./sqlite-client.ts";
 
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 
@@ -133,26 +133,38 @@ export const logMigrationResult = (result: MigrationResult) => {
   );
 };
 
-export class VaultReader extends Context.Service<VaultReader, SqlClient.SqlClient>()(
-  "@great-minds/database/VaultReader",
-) {}
-
 export class VaultMigration extends Context.Service<VaultMigration, MigrationResult>()(
   "@great-minds/database/VaultMigration",
 ) {}
 
 export const vaultFilePath = (url: string) => url.replace(/^sqlite:/, "");
 
+const readerSetup = [
+  "PRAGMA mmap_size = 4294967296",
+  vectorInit,
+  "select sum(length(data)) from vector0_search_index_embedding",
+];
+
 export const layerVaultConnection = (options: {
   readonly file: string;
+  readonly readers: number;
   readonly extensions: ReadonlyArray<string>;
 }) =>
-  Layer.effect(
-    SqlClient.SqlClient,
-    makeWriter({
-      filename: options.file,
-      extensions: [getExtensionPath(), ...options.extensions],
-      setup: [vectorInit],
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const extensions = [getExtensionPath(), ...options.extensions];
+      const writer = yield* makeWriter({
+        filename: options.file,
+        extensions,
+        setup: [vectorInit],
+      });
+      const readers = yield* makeReaderPool({
+        filename: options.file,
+        readers: options.readers,
+        extensions,
+        setup: readerSetup,
+      });
+      return Context.make(SqlClient.SqlClient, writer).pipe(Context.add(VaultReader, readers));
     }),
   ).pipe(Layer.provide(Reactivity.layer));
 
@@ -169,14 +181,14 @@ export const layerVaultFile = (options: {
       const migration = yield* migrateDatabase.pipe(
         Effect.provideService(SqlClient.SqlClient, writer),
       );
-      const reader = yield* makeReaders({
+      const readers = yield* makeReaderPool({
         filename: options.file,
         readers: options.readers,
         extensions,
-        setup: ["PRAGMA mmap_size = 4294967296", vectorInit],
+        setup: readerSetup,
       });
       return Context.make(SqlClient.SqlClient, writer).pipe(
-        Context.add(VaultReader, reader),
+        Context.add(VaultReader, readers),
         Context.add(VaultMigration, migration),
       );
     }),

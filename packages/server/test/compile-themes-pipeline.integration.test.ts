@@ -236,7 +236,7 @@ const compile = (runId: Uuid) =>
   run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d.insert(pipelineRuns).values({
           id: runId,
           vaultId: id.vault,
@@ -312,8 +312,8 @@ describe("the themes Update pipeline", () => {
     await run(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) => d.delete(users));
-        yield* db.query((d) =>
+        yield* db.write((d) => d.delete(users));
+        yield* db.write((d) =>
           d.insert(users).values({ id: id.user, email: "themes@example.com" }),
         );
         yield* db.transaction((tx) =>
@@ -471,7 +471,7 @@ describe("the themes Update pipeline", () => {
     await run(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.insert(pipelineRuns).values({
             id: id.run,
             vaultId: id.vault,

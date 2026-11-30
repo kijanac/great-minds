@@ -249,7 +249,7 @@ export const PipelineRunsServiceLive = Layer.effect(
       error,
     ) =>
       db
-        .query((d) =>
+        .write((d) =>
           d
             .update(pipelineRuns)
             .set({
@@ -304,7 +304,7 @@ export const PipelineRunsServiceLive = Layer.effect(
       updateProgress,
       recordWarning: (runId, warning) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -318,7 +318,7 @@ export const PipelineRunsServiceLive = Layer.effect(
         endWithOutcome(runId, runOrCompileGroup(runId), "failed", error),
       complete: (runId) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({ status: "completed", completedAt: sql`now()`, updatedAt: sql`now()` })
@@ -336,7 +336,7 @@ export const PipelineRunsServiceLive = Layer.effect(
               .limit(1),
           )
           .pipe(Effect.map((rows) => rows[0])),
-      recordOutcome: (runId) => db.query((d) => recordOutcome(d, runId, isActiveRun)),
+      recordOutcome: (runId) => db.write((d) => recordOutcome(d, runId, isActiveRun)),
     } satisfies PipelineRunsServiceShape;
   }),
 );

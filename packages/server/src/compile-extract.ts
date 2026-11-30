@@ -371,7 +371,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
               );
               return yield* answer.failure;
             }
-            yield* db.query((d) => d.insert(llmCostEvents).values(cost));
+            yield* db.write((d) => d.insert(llmCostEvents).values(cost));
             const details = errorDetails(answer.failure);
             yield* logger.warn("json_llm_parse_retry", {
               run_id: runId,

@@ -477,7 +477,7 @@ describe("durable settlement", () => {
           [2, "z".repeat(64)],
         ] as const) {
           const result = yield* Effect.exit(
-            f.db.query((db) =>
+            f.db.write((db) =>
               db.run(
                 sql`UPDATE sessions SET history_seq = ${seq}, history_sha256 = ${hash} WHERE vault_id = ${f.vaultId}`,
               ),

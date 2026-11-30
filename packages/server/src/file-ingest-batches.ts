@@ -299,7 +299,7 @@ export const FileIngestBatchesLive = Layer.effect(
 
     const markUploaded = (batch: BatchRecord, hash: FileFingerprint) =>
       Effect.gen(function* () {
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(fileIngestFiles)
             .set({ status: "uploaded", uploadedAt: sql`now()`, updatedAt: sql`now()` })
@@ -334,7 +334,7 @@ export const FileIngestBatchesLive = Layer.effect(
           .filter((result) => result.exists)
           .map((result) => result.file.hash);
         if (arrived.length === 0) return files;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(fileIngestFiles)
             .set({ status: "uploaded", uploadedAt: sql`now()`, updatedAt: sql`now()` })
@@ -520,7 +520,7 @@ export const FileIngestBatchesLive = Layer.effect(
         const batch = yield* loadBatch(batchId);
         if (batch === undefined) return;
         const cancelBatch = (status: "uploading" | "processing") =>
-          db.query((d) =>
+          db.write((d) =>
             d
               .update(fileIngestBatches)
               .set({
@@ -535,7 +535,7 @@ export const FileIngestBatchesLive = Layer.effect(
         const neverCommitted = (yield* cancelBatch("uploading")).length > 0;
         if (neverCommitted) yield* releaseAdmissions(batchId);
         else yield* cancelBatch("processing");
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(fileIngestFiles)
             .set({
@@ -577,7 +577,7 @@ export const FileIngestBatchesLive = Layer.effect(
       );
       let countExpired = 0;
       for (const row of expired) {
-        const changed = yield* db.query((d) =>
+        const changed = yield* db.write((d) =>
           d
             .update(fileIngestBatches)
             .set({
@@ -591,7 +591,7 @@ export const FileIngestBatchesLive = Layer.effect(
         );
         if (changed.length === 0) continue;
         countExpired += 1;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(fileIngestFiles)
             .set({

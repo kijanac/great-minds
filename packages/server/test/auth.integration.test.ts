@@ -143,10 +143,10 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(webauthnChallenges)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(webauthnCredentials)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(webauthnChallenges)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(webauthnCredentials)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -568,7 +568,7 @@ describe("auth HTTP integration", () => {
     const user = await userByEmail("leaving@example.com");
     await runDb(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.update(users).set({ deletedAt: initialTime }).where(eq(users.id, user.id)),
         ),
       ),
@@ -754,7 +754,7 @@ describe("auth HTTP integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(webauthnChallenges).values({
               challenge: "expired-challenge",
               kind: "authentication",
@@ -943,7 +943,7 @@ describe("auth HTTP integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(webauthnCredentials).values([
               {
                 id: ownerCredentialId,
@@ -1029,7 +1029,7 @@ describe("auth HTTP integration", () => {
     const user = await userByEmail("headless@example.com");
     await runDb(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.update(users).set({ deletedAt: initialTime }).where(eq(users.id, user.id)),
         ),
       ),
@@ -1533,7 +1533,7 @@ describe("auth HTTP integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(vaultMemberships).values({
               id: uuid(randomUUID()),
               vaultId: survivorVault.id,

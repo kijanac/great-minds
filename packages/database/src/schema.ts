@@ -11,7 +11,16 @@ import type {
   ShareSubjectKind,
   Uuid,
 } from "@great-minds/domain";
-import { foreignKey, index, integer, primaryKey, text, unique, uniqueIndex, check } from "drizzle-orm/sqlite-core";
+import {
+  foreignKey,
+  index,
+  integer,
+  primaryKey,
+  text,
+  unique,
+  uniqueIndex,
+  check,
+} from "drizzle-orm/sqlite-core";
 
 import {
   type AnyColumn,
@@ -174,7 +183,8 @@ export const webauthnCredentials = defineTable(
     credentialId: text("credential_id").notNull(),
     publicKey: text("public_key").notNull(),
     signCount: bigint("sign_count", { mode: "number" }).default(0).notNull(),
-    transports: jsonArray("transports").$type<string[]>()
+    transports: jsonArray("transports")
+      .$type<string[]>()
       .default(sql`'[]'`)
       .notNull(),
     name: text("name").notNull(),
@@ -373,7 +383,10 @@ export const fileIngestFiles = defineTable(
     check("ck_file_ingest_files_position_nonnegative", sql`${table.position} >= 0`),
     check("ck_file_ingest_files_name_nonempty", sql`length(${table.name}) > 0`),
     check("ck_file_ingest_files_size_nonnegative", sql`${table.size} >= 0`),
-    check("ck_file_ingest_files_hash_sha256", sql`(length(${table.hash}) = 64 AND ${table.hash} NOT GLOB '*[^0-9a-f]*')`),
+    check(
+      "ck_file_ingest_files_hash_sha256",
+      sql`(length(${table.hash}) = 64 AND ${table.hash} NOT GLOB '*[^0-9a-f]*')`,
+    ),
   ],
 );
 
@@ -610,7 +623,8 @@ export const sourceDocuments = defineTable(
     author: text("author"),
     publishedDate: text("published_date"),
     genre: text("genre"),
-    tags: jsonArray("tags").$type<string[]>()
+    tags: jsonArray("tags")
+      .$type<string[]>()
       .default(sql`'[]'`)
       .notNull(),
     derivedExtras: jsonb("derived_extras")
@@ -905,7 +919,8 @@ export const wikiArticles = defineTable(
     changedRunId: uuidColumn("changed_run_id"),
     archivedRunId: uuidColumn("archived_run_id"),
     archived: boolean("archived").default(false).notNull(),
-    tags: jsonArray("tags").$type<string[]>()
+    tags: jsonArray("tags")
+      .$type<string[]>()
       .default(sql`'[]'`)
       .notNull(),
   },

@@ -283,9 +283,9 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -344,7 +344,7 @@ const acceptDecisionWithoutFinishing = (proposalId: Uuid, status: "APPROVED" | "
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d
           .update(sourceProposals)
           .set({ status, reviewedAt: sql`now()` })
@@ -422,7 +422,7 @@ const seedBase = async (): Promise<Fixture> => {
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values([
             { id: id.alice, email: "alice@example.com", createdAt: initialTime, sponsored: true },
             { id: id.bob, email: "bob@example.com", createdAt: initialTime, sponsored: true },
@@ -501,7 +501,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topics).values({
             topicId: id.topic,
             vaultId: id.vault,
@@ -512,7 +512,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(ideas).values([
             {
               ideaId: id.ideaOne,
@@ -534,7 +534,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topicMembership).values([
             { topicId: id.topic, ideaId: id.ideaOne },
             { topicId: id.topic, ideaId: id.ideaTwo },
@@ -542,7 +542,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(searchIndex).values({
             vaultId: id.vault,
             path: "raw/books/capital.md",
@@ -857,7 +857,7 @@ describe("M3.1 write endpoint integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.update(vaults).set({ deletedAt: initialTime }).where(eq(vaults.id, id.vault)),
         );
       }),
@@ -1333,7 +1333,7 @@ describe("M3.1 write endpoint integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(sourceIncarnations)
             .set({ deletedAt: sql`now()` })
@@ -1418,7 +1418,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(sourceProposals).values({
               id: id.conflictingProposal,
               sourceIncarnationId: sql`(SELECT incarnation_id FROM source_documents WHERE id = ${id.source})`,
@@ -1447,7 +1447,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.delete(sourceProposals).where(eq(sourceProposals.id, id.conflictingProposal)),
           )
           .pipe(Effect.orDie);
@@ -2118,7 +2118,7 @@ describe("M3.1 write endpoint integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) => d.delete(sourceDocuments)).pipe(Effect.orDie);
+        yield* db.write((d) => d.delete(sourceDocuments)).pipe(Effect.orDie);
       }),
     );
     const manifest = [{ name: "a.md", size: 10, hash: hashA, mimetype: "text/markdown" }];
@@ -2595,7 +2595,7 @@ describe("M3.1 write endpoint integration", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d.insert(sessions).values({
                   id: decodeSessionId("00000000-0000-4000-8000-00000000d002"),
                   vaultId: id.vault,
@@ -2832,7 +2832,7 @@ describe("M3.1 write endpoint integration", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d
                   .update(compileIntents)
                   .set({ dispatchedAt: sql`now()`, satisfiedAt: sql`now()` })
@@ -3085,7 +3085,7 @@ describe("M3.1 write endpoint integration", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d.insert(pipelineRuns).values({
                   id: id.m32UrlReconcileRun,
                   vaultId: id.vault,
@@ -3351,7 +3351,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.run,
               vaultId: id.vault,
@@ -3363,12 +3363,12 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileIntents).values({ vaultId: id.vault, pipelineRunId: id.run }),
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values([
               {
                 id: id.deleteUploadRun,
@@ -3429,7 +3429,7 @@ describe("M3.1 write endpoint integration", () => {
           }),
         );
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileCacheEntries).values({
               id: id.cache,
               vaultId: id.vault,
@@ -3440,7 +3440,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(llmCostEvents).values({
               id: id.cost,
               userId: id.alice,
@@ -3451,7 +3451,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(sessions).values({
               id: id.session,
               vaultId: id.vault,
@@ -3463,7 +3463,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(userDocuments).values({
               id: id.reference,
               userId: id.alice,
@@ -3475,7 +3475,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(shares).values([
               {
                 id: id.sessionShare,
@@ -3535,7 +3535,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(llmCostEvents).values({
               userId: id.alice,
               vaultId: id.vault,

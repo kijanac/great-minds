@@ -235,10 +235,10 @@ const seedBase = () =>
   run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
       yield* db
-        .query((d) => d.insert(users).values({ id: id.user, email: "phases@example.com" }))
+        .write((d) => d.insert(users).values({ id: id.user, email: "phases@example.com" }))
         .pipe(Effect.orDie);
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
@@ -251,7 +251,7 @@ const seedBase = () =>
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.run,
             vaultId: id.vault,
@@ -305,7 +305,7 @@ const seedSourceAndIdeas = async () => {
   await run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d.insert(ideas).values(
           [id.ideaA, id.ideaB, id.ideaC].map((ideaId, index) => ({
             ideaId,
@@ -683,7 +683,7 @@ describe("M4.3a deterministic compile phases", () => {
       .replace("{vault_enriched_fields}", "");
     await run(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.insert(compileCacheEntries).values({
             vaultId: id.vault,
             phase: "extract",
@@ -1077,7 +1077,7 @@ describe("M4.3a deterministic compile phases", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             Effect.forEach(
               [
                 sql`create table anchor_writes (n integer)`,
@@ -1120,7 +1120,7 @@ describe("M4.3a deterministic compile phases", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             Effect.forEach(
               [
                 sql`drop trigger anchor_inserted`,
@@ -1421,7 +1421,7 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(ideas).values({
               ideaId: id.ideaA,
               vaultId: id.vault,
@@ -1433,7 +1433,7 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(searchIndex).values({
               vaultId: id.vault,
               path: oldPath,
@@ -1531,7 +1531,7 @@ describe("M4.3a deterministic compile phases", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(topics).values(
               validated.map((topic) => ({
                 topicId: topic.topicId,
@@ -1583,7 +1583,7 @@ describe("M4.3a deterministic compile phases", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(topics).values([
               {
                 topicId: id.topicA,
@@ -1611,7 +1611,7 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(wikiArticles).values({
               id: id.articleA,
               vaultId: id.vault,
@@ -1625,10 +1625,10 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) => d.insert(topicMembership).values({ topicId: id.topicA, ideaId: id.ideaA }))
+          .write((d) => d.insert(topicMembership).values({ topicId: id.topicA, ideaId: id.ideaA }))
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(topicLinks).values({ sourceTopicId: id.topicB, targetTopicId: id.topicA }),
           )
           .pipe(Effect.orDie);

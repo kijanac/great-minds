@@ -743,7 +743,7 @@ const makeSourceDocuments = Effect.gen(function* () {
         });
       }
       const completed = Exit.isSuccess(result) && result.value;
-      yield* db.query((tx) =>
+      yield* db.write((tx) =>
         tx
           .update(sourceIncarnations)
           .set({

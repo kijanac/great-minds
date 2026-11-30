@@ -24,7 +24,7 @@ import {
   ShareOverview,
   Uuid,
 } from "@great-minds/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Deferred, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -208,9 +208,9 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -239,7 +239,7 @@ const insertUser = (userId: Uuid, email: string) =>
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values({ id: userId, email, createdAt: initialTime, sponsored: true }),
         )
         .pipe(Effect.orDie);
@@ -321,7 +321,7 @@ const seedFixtures = async (webSearch: boolean) => {
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values({
             id: id.alice,
             email: "alice-query@example.com",
@@ -347,7 +347,7 @@ const seedFixtures = async (webSearch: boolean) => {
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topics).values([
             {
               topicId: id.topicAlpha,
@@ -369,7 +369,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(wikiArticles).values([
             {
               id: id.articleAlpha,
@@ -397,7 +397,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(backlinks).values([
             { sourceArticleId: id.articleAlpha, targetArticleId: id.articleBeta },
             { sourceArticleId: id.articleBeta, targetArticleId: id.articleAlpha },
@@ -422,7 +422,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(searchIndex).values([
             {
               vaultId: id.vault,
@@ -963,7 +963,7 @@ describe("query stream", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         const service = yield* RepliesService;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({ status: "running", stopRequested: true })
@@ -980,7 +980,7 @@ describe("query stream", () => {
     await insertUser(id.bob, "stop-bob@example.com");
     await runDb(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
             vaultId: id.vault,
@@ -1013,7 +1013,7 @@ describe("query stream", () => {
         const admission = yield* ReplyAdmission;
         const service = yield* RepliesService;
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
             vaultId: id.vault,
@@ -1031,7 +1031,7 @@ describe("query stream", () => {
             session: { kind: "new", idempotency_key: "revoke-private-stream" },
           }),
         );
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({ answer: "Progress must stay private" })
@@ -1042,7 +1042,7 @@ describe("query stream", () => {
           stream.pipe(
             Stream.tap((event) =>
               event.event === "connected"
-                ? db.query((d) =>
+                ? db.write((d) =>
                     d
                       .delete(vaultMemberships)
                       .where(
@@ -1143,7 +1143,7 @@ describe("query stream", () => {
         const admission = yield* ReplyAdmission;
         const db = yield* Database;
         const result = yield* admission.accept(id.alice, id.vault, input);
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(replies)
             .set({ dispatchedAt: initialTime })
@@ -2177,9 +2177,9 @@ describe("query stream", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) => d.delete(searchIndex)).pipe(Effect.orDie);
+        yield* db.write((d) => d.delete(searchIndex)).pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(searchIndex).values([
               {
                 vaultId: id.vault,
@@ -2209,9 +2209,7 @@ describe("query stream", () => {
             ]),
           )
           .pipe(Effect.orDie);
-        yield* db
-          .query((d) => d.all(sql`select vector_quantize('search_index', 'embedding')`))
-          .pipe(Effect.orDie);
+        yield* db.quantizeSearchIndex;
       }),
     );
 
