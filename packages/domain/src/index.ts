@@ -309,7 +309,11 @@ export type CliLoginPoll = typeof CliLoginPoll.Type;
 
 export const CliLoginPollResult = Schema.Union([
   Schema.Struct({ status: Schema.Literals(["pending", "denied", "expired"] as const) }),
-  Schema.Struct({ status: Schema.Literal("approved"), email: Email, api_key: ApiKeyWithSecret }),
+  Schema.Struct({
+    status: Schema.Literal("approved"),
+    email: Schema.NullOr(Email),
+    api_key: ApiKeyWithSecret,
+  }),
 ]);
 export type CliLoginPollResult = typeof CliLoginPollResult.Type;
 
@@ -321,7 +325,7 @@ export type CliLoginCode = typeof CliLoginCode.Type;
 export const CliLoginRequest = Schema.Struct({
   user_code: Schema.String,
   computer: Schema.String,
-  email: Email,
+  email: Schema.NullOr(Email),
   expires_at: IsoDateTime,
 });
 export type CliLoginRequest = typeof CliLoginRequest.Type;
@@ -336,7 +340,7 @@ export type CredentialKind = typeof CredentialKind.Type;
 
 export const AuthContext = Schema.Struct({
   user_id: Uuid,
-  email: Email,
+  email: Schema.NullOr(Email),
   credential_kind: CredentialKind,
   sponsored: Schema.Boolean,
   key_scope: Schema.NullOr(Schema.Struct({ key_id: Uuid, ...KeyScope.fields })),
@@ -345,7 +349,7 @@ export type AuthContext = typeof AuthContext.Type;
 
 export const Me = Schema.Struct({
   user_id: Uuid,
-  email: Email,
+  email: Schema.NullOr(Email),
   can_use_models: Schema.Boolean,
   key: Schema.NullOr(Schema.Struct({ key_id: Uuid, ...KeyScope.fields })),
 });
@@ -435,7 +439,7 @@ export type VaultConfigUpdate = typeof VaultConfigUpdate.Type;
 
 export const MemberWithEmail = Schema.Struct({
   user_id: Uuid,
-  email: Email,
+  email: Schema.NullOr(Email),
   role: MemberRole,
 });
 export type MemberWithEmail = typeof MemberWithEmail.Type;

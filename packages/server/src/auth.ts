@@ -55,11 +55,17 @@ type AuthServiceShape = {
   ) => Effect.Effect<ApiKeyWithSecret>;
   readonly ensureUser: (email: Email) => Effect.Effect<Uuid, Unauthorized>;
   readonly localOwner: Effect.Effect<AuthContext, Unauthorized>;
-  readonly setLocalOwner: (email: Email) => Effect.Effect<Option.Option<string>, Unauthorized>;
+  readonly setLocalOwner: (
+    email: Option.Option<Email>,
+  ) => Effect.Effect<LocalOwnerChange, Unauthorized>;
   readonly findUser: (email: Email) => Effect.Effect<Option.Option<Uuid>>;
   readonly setSponsored: (userId: Uuid, sponsored: boolean) => Effect.Effect<void>;
   readonly listUsers: () => Effect.Effect<
-    ReadonlyArray<{ readonly email: string; readonly sponsored: boolean; readonly createdAt: Date }>
+    ReadonlyArray<{
+      readonly email: string | null;
+      readonly sponsored: boolean;
+      readonly createdAt: Date;
+    }>
   >;
   readonly listApiKeys: (userId: Uuid) => Effect.Effect<readonly ApiKey[]>;
   readonly revokeApiKey: (userId: Uuid, keyId: Uuid) => Effect.Effect<void, NotFound>;
@@ -77,7 +83,12 @@ export const LocalConnection = Context.Reference<boolean>("@great-minds/server/L
 const normalizeEmail = (email: Email): Email =>
   Schema.decodeUnknownSync(Email)(email.trim().toLowerCase());
 
-const asEmail = (value: string): Email => value as Email;
+const asEmail = (value: string | null): Email | null => value as Email | null;
+
+type LocalOwnerChange = {
+  readonly userId: Uuid;
+  readonly replaced: Option.Option<{ readonly email: string | null }>;
+};
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60 * 1000);
 
@@ -311,6 +322,15 @@ export const AuthServiceLive = Layer.effect(
         yield* ensureDefaultVault(db, userId, email);
         return userId;
       });
+
+    const createUserWithoutEmail = Effect.gen(function* () {
+      const userId = Uuid.make(randomUUID(), { disableChecks: true });
+      yield* db
+        .write((d) => d.insert(users).values({ id: userId, email: null }))
+        .pipe(Effect.orDie);
+      yield* ensureDefaultVault(db, userId, null);
+      return userId;
+    });
 
     const findUser = (emailInput: Email) =>
       db
@@ -569,8 +589,7 @@ export const AuthServiceLive = Layer.effect(
         const owner = rows[0];
         if (owner === undefined)
           return yield* new Unauthorized({
-            detail:
-              "This server has no local owner. Run great-minds init --email <you> on this computer.",
+            detail: "This server has no local owner. Run great-minds init on this computer.",
           });
         return {
           user_id: owner.id,
@@ -582,7 +601,18 @@ export const AuthServiceLive = Layer.effect(
       }),
       setLocalOwner: (email) =>
         Effect.gen(function* () {
-          const userId = yield* ensureUser(email);
+          const [current] = yield* db
+            .query((d) =>
+              d
+                .select({ userId: localOwnerRow.userId })
+                .from(localOwnerRow)
+                .innerJoin(users, eq(users.id, localOwnerRow.userId))
+                .where(isNull(users.deletedAt)),
+            )
+            .pipe(Effect.orDie);
+          const userId = Option.isSome(email)
+            ? yield* ensureUser(email.value)
+            : (current?.userId ?? (yield* createUserWithoutEmail));
           const replaced = yield* db.transaction((tx) =>
             Effect.gen(function* () {
               const previous = yield* tx
@@ -597,7 +627,7 @@ export const AuthServiceLive = Layer.effect(
               return previous;
             }),
           );
-          return Option.fromNullishOr(replaced[0]?.email);
+          return { userId, replaced: Option.fromNullishOr(replaced[0]) };
         }),
       setSponsored: (userId, sponsored) =>
         db

@@ -80,12 +80,16 @@
         aria-label="New owner"
         class="w-full min-w-0 font-mono text-[length:var(--text-small)] text-warm-dim"
       >
-        <span class="truncate">{selected?.email ?? "choose a member"}</span>
+        <span class="truncate"
+          >{selected ? (selected.email ?? "local account") : "choose a member"}</span
+        >
       </Select.Trigger>
       <Select.Content class={SELECT_CONTENT_CLASS}>
         {#each candidates as member (member.user_id)}
-          <Select.Item value={member.user_id} label={member.email} class={SELECT_ITEM_CLASS}
-            >{member.email}</Select.Item
+          <Select.Item
+            value={member.user_id}
+            label={member.email ?? "local account"}
+            class={SELECT_ITEM_CLASS}>{member.email ?? "local account"}</Select.Item
           >
         {/each}
       </Select.Content>

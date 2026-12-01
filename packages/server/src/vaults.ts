@@ -177,6 +177,8 @@ const uuidOf = Schema.decodeSync(Uuid);
 
 const asEmail = (value: string): Email => value as Email;
 
+const optionalEmail = (value: string | null): Email | null => value as Email | null;
+
 const normalizeEmail = (email: Email) => asEmail(email.trim().toLowerCase());
 
 const roleFromDb = (role: DbMemberRole): AssignableMemberRole => {
@@ -222,7 +224,7 @@ const insertVault = (
     return row;
   });
 
-export const ensureDefaultVault = (db: Database["Service"], userId: Uuid, email: Email) =>
+export const ensureDefaultVault = (db: Database["Service"], userId: Uuid, email: Email | null) =>
   Effect.gen(function* () {
     const membershipCounts = yield* db.query((d) =>
       d
@@ -235,7 +237,7 @@ export const ensureDefaultVault = (db: Database["Service"], userId: Uuid, email:
     yield* db.transaction((tx) =>
       insertVault(tx, {
         vaultId: Uuid.make(randomUUID(), { disableChecks: true }),
-        name: `${email}'s vault`,
+        name: email === null ? "My vault" : `${email}'s vault`,
         ownerId: userId,
       }),
     );
@@ -255,12 +257,12 @@ const vaultResponse = (row: {
 
 const memberResponse = (row: {
   readonly userId: Uuid;
-  readonly email: string;
+  readonly email: string | null;
   readonly role: DbMemberRole;
   readonly ownerId: Uuid;
 }): MemberWithEmail => ({
   user_id: row.userId,
-  email: asEmail(row.email),
+  email: optionalEmail(row.email),
   role: memberRole(row.ownerId, row.userId, row.role),
 });
 
@@ -754,9 +756,10 @@ export const VaultsServiceLive = Layer.effect(
           const inviterRows = yield* db.query((d) =>
             d.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1),
           );
-          const inviterEmail = inviterRows[0]?.email ?? "";
+          const inviter = inviterRows[0]?.email ?? "A Great Minds user";
           const role = input.role ?? "editor";
-          const target = yield* ensureUser(input.email);
+          const invitee = normalizeEmail(input.email);
+          const target = yield* ensureUser(invitee);
           if (target.deletedAt !== null) return yield* accountBeingDeleted();
           yield* db.write((d) =>
             d
@@ -773,10 +776,10 @@ export const VaultsServiceLive = Layer.effect(
           );
           yield* mailer
             .send({
-              to: target.email,
+              to: invitee,
               subject: `You've been invited to ${vault.name}`,
               body:
-                `${inviterEmail} invited you to the project "${vault.name}" ` +
+                `${inviter} invited you to the project "${vault.name}" ` +
                 `on Great Minds as ${role}.\n\n` +
                 `Sign in at ${config.publicWebUrl.origin} to access it.`,
             })
@@ -785,7 +788,7 @@ export const VaultsServiceLive = Layer.effect(
                 logger
                   .error("vault_member_invite_email_failed", {
                     vault_id: vaultId,
-                    email: target.email,
+                    email: invitee,
                     role,
                     error_message: Cause.pretty(cause),
                   })
@@ -794,7 +797,7 @@ export const VaultsServiceLive = Layer.effect(
             );
           return {
             user_id: target.id,
-            email: asEmail(target.email),
+            email: invitee,
             role,
           };
         }),
@@ -832,7 +835,7 @@ export const VaultsServiceLive = Layer.effect(
             }
             return {
               user_id: target.id,
-              email: asEmail(target.email),
+              email: optionalEmail(target.email),
               role: roleFromDb(row.role),
             };
           }),

@@ -44,7 +44,7 @@ type ChallengeKind = "registration" | "authentication";
 type PasskeysServiceShape = {
   readonly registrationOptions: (
     userId: Uuid,
-    email: Email,
+    email: Email | null,
   ) => Effect.Effect<PasskeyRegistrationOptions>;
   readonly register: (
     userId: Uuid,
@@ -202,8 +202,8 @@ export const PasskeysServiceLive = Layer.effect(
               rpName: config.webauthnRpName,
               rpID: config.webauthnRpId,
               userID: isoUint8Array.fromUTF8String(userId),
-              userName: email,
-              userDisplayName: email,
+              userName: email ?? config.webauthnRpName,
+              userDisplayName: email ?? config.webauthnRpName,
               attestationType: "none",
               excludeCredentials,
               authenticatorSelection: {
