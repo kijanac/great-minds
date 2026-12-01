@@ -203,6 +203,36 @@ export const signInLinks = defineTable(
   ],
 );
 
+export const oauthRecords = defineTable(
+  "oauth_records",
+  {
+    model: text("model").notNull(),
+    id: text("id").notNull(),
+    payload: text("payload").notNull(),
+    grantId: text("grant_id"),
+    userCode: text("user_code"),
+    uid: text("uid"),
+    expiresAt: timestamptz("expires_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.model, table.id] }),
+    index("ix_oauth_records_grant_id").on(table.grantId),
+    index("ix_oauth_records_user_code").on(table.model, table.userCode),
+    index("ix_oauth_records_uid").on(table.model, table.uid),
+    index("ix_oauth_records_expires_at").on(table.expiresAt),
+  ],
+);
+
+export const oauthSigningKeys = defineTable(
+  "oauth_signing_keys",
+  {
+    kid: text("kid").primaryKey(),
+    sealedKey: text("sealed_key").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+  },
+  () => [],
+);
+
 export const webauthnCredentials = defineTable(
   "webauthn_credentials",
   {

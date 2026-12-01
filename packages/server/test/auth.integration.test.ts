@@ -1143,6 +1143,120 @@ describe("auth HTTP integration", () => {
     expect((await api("POST", "/auth/links/redeem", { code: lateCode })).status).toBe(401);
   });
 
+  it("signs an MCP client in with OAuth, approved in the browser that started it", async () => {
+    const base = currentState().started.url;
+    const pair = await signIn("agent-owner@example.com");
+    const unsigned = await fetch(`${base}/v1/mcp`, { method: "POST" });
+    expect(unsigned.status).toBe(401);
+    expect(unsigned.headers.get("www-authenticate")).toContain(
+      'resource_metadata="http://localhost:5173/.well-known/oauth-protected-resource/v1/mcp"',
+    );
+    const resource = asRecord(
+      await (await fetch(`${base}/.well-known/oauth-protected-resource/v1/mcp`)).json(),
+    );
+    expect(resource).toMatchObject({
+      resource: "http://localhost:5173/v1/mcp",
+      authorization_servers: ["http://localhost:5173/v1/oauth"],
+    });
+    const metadata = asRecord(
+      await (await fetch(`${base}/.well-known/oauth-authorization-server/v1/oauth`)).json(),
+    );
+    expect(metadata.issuer).toBe("http://localhost:5173/v1/oauth");
+    expect(metadata.code_challenge_methods_supported).toContain("S256");
+
+    const callback = "http://127.0.0.1:18999/callback";
+    const registered = asRecord(
+      await (
+        await fetch(String(metadata.registration_endpoint), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            client_name: "Test agent",
+            redirect_uris: [callback],
+            grant_types: ["authorization_code", "refresh_token"],
+            token_endpoint_auth_method: "none",
+          }),
+        })
+      ).json(),
+    );
+    const clientId = String(registered.client_id);
+
+    const jar = new Map<string, string>();
+    const go = async (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      headers.set("cookie", [...jar].map(([name, value]) => `${name}=${value}`).join("; "));
+      const response = await fetch(url, { ...init, headers, redirect: "manual" });
+      for (const line of response.headers.getSetCookie()) {
+        const [cookie = ""] = line.split(";");
+        const at = cookie.indexOf("=");
+        jar.set(cookie.slice(0, at), cookie.slice(at + 1));
+      }
+      return response;
+    };
+    const verifier = randomUUID() + randomUUID();
+    const challenge = Buffer.from(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
+    ).toString("base64url");
+    const authorize = new URL(String(metadata.authorization_endpoint));
+    for (const [name, value] of Object.entries({
+      client_id: clientId,
+      response_type: "code",
+      redirect_uri: callback,
+      scope: "mcp",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: "http://localhost:5173/v1/mcp",
+      state: "s1",
+    }))
+      authorize.searchParams.set(name, value);
+    const started = await go(authorize.href);
+    const uid =
+      /\/v1\/auth\/oauth\/([^/?]+)/.exec(started.headers.get("location") ?? "")?.[1] ?? "";
+    const page = await go(`${base}/v1/auth/oauth/${uid}`);
+    expect(page.headers.get("location")).toBe(`http://localhost:5173/oauth?uid=${uid}`);
+
+    const asUser = { authorization: `Bearer ${pair.access_token}` };
+    const elsewhere = await fetch(`${base}/v1/auth/oauth/${uid}/request`, { headers: asUser });
+    expect(elsewhere.status).toBe(404);
+    const described = await go(`${base}/v1/auth/oauth/${uid}/request`, { headers: asUser });
+    expect(await described.json()).toEqual({
+      client_name: "Test agent",
+      redirect_host: "127.0.0.1:18999",
+    });
+    const decided = await go(`${base}/v1/auth/oauth/${uid}/decision`, {
+      method: "POST",
+      headers: { ...asUser, "content-type": "application/json" },
+      body: JSON.stringify({ approve: true }),
+    });
+    const resumed = await go(String(asRecord(await decided.json()).redirect_to));
+    const returned = new URL(resumed.headers.get("location") ?? "");
+    expect(`${returned.origin}${returned.pathname}`).toBe(callback);
+    expect(returned.searchParams.get("state")).toBe("s1");
+
+    const tokens = asRecord(
+      await (
+        await fetch(String(metadata.token_endpoint), {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "authorization_code",
+            client_id: clientId,
+            code: returned.searchParams.get("code") ?? "",
+            redirect_uri: callback,
+            code_verifier: verifier,
+          }),
+        })
+      ).json(),
+    );
+    const accessToken = String(tokens.access_token);
+    expect(typeof tokens.refresh_token).toBe("string");
+    const mcp = await openMcp(base, accessToken);
+    const vaults = await mcp.call("list_vaults", {});
+    expect(asRecord(vaults.result).isError).toBeFalsy();
+    expect(JSON.stringify(vaults.result)).toContain("agent-owner@example.com");
+    expect((await api("GET", "/vaults", undefined, accessToken)).status).toBe(401);
+  });
+
   it("lets only sponsored accounts use the server's models", async () => {
     const pair = await signIn("unsponsored@example.com");
     const vaultList = asRecord((await api("GET", "/vaults", undefined, pair.access_token)).body);

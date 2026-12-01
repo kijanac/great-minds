@@ -4,6 +4,7 @@ import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { AttentionService, AttentionServiceLive } from "./attention.ts";
 import { AuthService, AuthServiceLive, SignInCodeRetentionLoopLive } from "./auth.ts";
+import { OAuth, OAuthLive, OAuthRetentionLoopLive } from "./oauth.ts";
 import { CliLoginRetentionLoopLive, CliLogins, CliLoginsLive } from "./cli-logins.ts";
 import { RunSettlementLoopLive } from "./run-settlement.ts";
 import {
@@ -135,7 +136,8 @@ export type AppLayerServices =
   | RandomBytesService
   | AuthService
   | CliLogins
-  | PasskeysService;
+  | PasskeysService
+  | OAuth;
 
 export type AppLayerOverrides = {
   readonly config?: Layer.Layer<AppConfig>;
@@ -220,6 +222,7 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
         SourceDocumentsServiceLive,
         UserDocumentsServiceLive,
         TokenServiceLive,
+        OAuthLive,
         QueryServiceLive,
         ReplySettlementLive,
       ),
@@ -245,6 +248,7 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
     DeletionReconcilerLoopLive,
     SignInCodeRetentionLoopLive,
     CliLoginRetentionLoopLive,
+    OAuthRetentionLoopLive,
     StorageMaintenanceLoopLive,
   ).pipe(
     Layer.provide(CompileIntentReconcilerLive),

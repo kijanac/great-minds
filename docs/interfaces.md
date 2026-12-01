@@ -12,7 +12,7 @@ With `WEB_DIR` set to a built web app (`web/dist` after `pnpm --filter web run b
 
 `gm open` opens the web app in a browser. Connected to this computer's server, or with a browser session, it opens a single-use link that signs the browser in as the same account; signed in with an API key, it opens the web app without signing in, because a key cannot grant a full browser session. It prints the link too, for machines without a browser.
 
-MCP clients can connect to `/v1/mcp` over HTTP with an API key, or run `gm mcp`, which relays MCP over standard input and output to whichever server `gm` is connected to.
+MCP clients can connect to `/v1/mcp` over HTTP and sign in with OAuth: an unsigned request gets a `401` naming the protected-resource metadata (`/.well-known/oauth-protected-resource/v1/mcp`, RFC 9728), which points to the authorization server at `/v1/oauth` (dynamic client registration, authorization code with PKCE, refresh and revocation). The person approves the request on the web app's `/oauth` page, in the browser that started it. A client can also send an API key, or run `gm mcp`, which relays MCP over standard input and output to whichever server `gm` is connected to.
 
 ## Reading
 

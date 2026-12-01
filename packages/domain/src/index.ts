@@ -297,6 +297,18 @@ export const SignInLinkCode = Schema.Struct({
 });
 export type SignInLinkCode = typeof SignInLinkCode.Type;
 
+export const OAuthRequest = Schema.Struct({
+  client_name: Schema.NullOr(Schema.String),
+  redirect_host: Schema.String,
+});
+export type OAuthRequest = typeof OAuthRequest.Type;
+
+export const OAuthDecision = Schema.Struct({ approve: Schema.Boolean });
+export type OAuthDecision = typeof OAuthDecision.Type;
+
+export const OAuthDecided = Schema.Struct({ redirect_to: Schema.String });
+export type OAuthDecided = typeof OAuthDecided.Type;
+
 export const CliLoginStart = Schema.Struct({
   computer: Schema.String.pipe(Schema.check(Schema.isMaxLength(100))),
 });
@@ -343,7 +355,7 @@ export const AccountDeleteRequest = Schema.Struct({
 });
 export type AccountDeleteRequest = typeof AccountDeleteRequest.Type;
 
-export const CredentialKind = Schema.Literals(["jwt", "api_key", "local"] as const);
+export const CredentialKind = Schema.Literals(["jwt", "api_key", "local", "oauth"] as const);
 export type CredentialKind = typeof CredentialKind.Type;
 
 export const AuthContext = Schema.Struct({
@@ -1738,6 +1750,17 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
     success: SignInLink.pipe(HttpApiSchema.status("Created")),
     error: ForbiddenResponse,
   }).middleware(AuthMiddleware),
+  HttpApiEndpoint.get("getOAuthRequest", "/auth/oauth/:uid/request", {
+    params: { uid: Schema.String },
+    success: OAuthRequest,
+    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.post("decideOAuthRequest", "/auth/oauth/:uid/decision", {
+    params: { uid: Schema.String },
+    payload: OAuthDecision,
+    success: OAuthDecided,
+    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.post("redeemSignInLink", "/auth/links/redeem", {
     payload: SignInLinkCode,
     success: TokenPair,
@@ -2351,6 +2374,8 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   deletePasskey: "account",
   createApiKey: "account",
   createSignInLink: "account",
+  getOAuthRequest: "account",
+  decideOAuthRequest: "account",
   listApiKeys: "account",
   deleteApiKey: "read",
   getCliLogin: "account",
