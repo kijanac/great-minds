@@ -8,6 +8,8 @@ The HTTP API is defined in `packages/domain`. The CLI uses its generated client;
 
 `great-minds serve` also listens on `server.sock` in the Great Minds config directory (`GM_CONFIG_DIR`, default `~/.config/great-minds`), which only the operating-system user who runs it can open. A request through that socket without credentials acts as the server's local owner, set with `great-minds init` (optionally `--email <you>`, to use an existing account or create one with that address); a request carrying a key is checked as usual. A server with no local owner refuses such requests. Network requests always need credentials.
 
+With `WEB_DIR` set to a built web app (`web/dist` after `pnpm --filter web run build`; the Docker image sets `/app/web`), `great-minds serve` also serves the web app beside the API, so a local install needs no separate web server; set `PUBLIC_WEB_URL` (and `WEBAUTHN_ORIGINS` for passkeys) to the address it is reached at.
+
 `gm open` opens the web app in a browser. Connected to this computer's server, or with a browser session, it opens a single-use link that signs the browser in as the same account; signed in with an API key, it opens the web app without signing in, because a key cannot grant a full browser session. It prints the link too, for machines without a browser.
 
 MCP clients can connect to `/v1/mcp` over HTTP with an API key, or run `gm mcp`, which relays MCP over standard input and output to whichever server `gm` is connected to.

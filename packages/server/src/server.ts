@@ -37,6 +37,7 @@ import {
   HttpServer,
   HttpServerRequest,
   HttpServerResponse,
+  HttpStaticServer,
 } from "effect/http";
 import { NetAddress } from "effect/net";
 import * as Multipart from "effect/http/Multipart";
@@ -837,13 +838,27 @@ const ApiGroupsLive = Layer.mergeAll(
 
 const ApiLive = HttpApiBuilder.layer(MountedGreatMindsApi).pipe(Layer.provide(ApiGroupsLive));
 
-const AppRoutesLive = Layer.mergeAll(
-  StreamHeadersLive,
-  HttpRouter.add("GET", "/health", healthResponse),
-  HttpRouter.add("GET", "/", healthResponse),
-  ApiLive,
-  McpRoutesLive,
-);
+const webAppRoutes = (root: string) =>
+  Layer.mergeAll(
+    HttpStaticServer.layer({ root, spa: true, cacheControl: "no-cache" }),
+    HttpStaticServer.layer({
+      root: `${root}/_app/immutable`,
+      prefix: "/_app/immutable",
+      cacheControl: "public, max-age=31536000, immutable",
+    }),
+  );
+
+const appRoutes = (webDir: Option.Option<string>) =>
+  Layer.mergeAll(
+    StreamHeadersLive,
+    HttpRouter.add("GET", "/health", healthResponse),
+    Option.match(webDir, {
+      onNone: () => HttpRouter.add("GET", "/", healthResponse),
+      onSome: webAppRoutes,
+    }),
+    ApiLive,
+    McpRoutesLive,
+  );
 
 const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
   const appLayer = options.layer ?? AppLayerLive;
@@ -858,7 +873,7 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
   const serveLayer = Layer.unwrap(
     Effect.gen(function* () {
       const config = yield* AppConfig;
-      const httpEffect = yield* HttpRouter.toHttpEffect(AppRoutesLive);
+      const httpEffect = yield* HttpRouter.toHttpEffect(appRoutes(config.webDir));
       // The browser talks to this API cross-origin from the static frontend, so it
       // needs CORS preflight handling and Allow-Origin headers. Mirrors the Python
       // config: credentialed, all methods, the headers the client actually sends.

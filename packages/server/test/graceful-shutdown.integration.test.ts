@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,11 +74,15 @@ const runAdmin = (dataDir: string, port: number, args: readonly string[]) =>
     },
   );
 
-const startMain = (dataDir: string, port: number) => {
+const startMain = (dataDir: string, port: number, env: Record<string, string> = {}) => {
   const child = spawn(
     process.execPath,
     ["--experimental-strip-types", "packages/server/src/main.ts", "serve"],
-    { cwd: repoRoot, env: mainEnv(dataDir, port), stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: repoRoot,
+      env: { ...mainEnv(dataDir, port), ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
   );
   let output = "";
   let pendingLine = "";
@@ -303,6 +307,39 @@ describe("production process lifetime", () => {
       expect(await signedIn.json()).toMatchObject({ email: "owner@example.com" });
     } finally {
       await dispatcher.close();
+      await main.stop();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves the built web app from WEB_DIR beside the API", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "gm-web-"));
+    const web = join(dataDir, "web");
+    await mkdir(join(web, "_app", "immutable"), { recursive: true });
+    await writeFile(join(web, "index.html"), "<!doctype html><title>Great Minds</title>");
+    await writeFile(join(web, "_app", "immutable", "start.js"), "export {};");
+    const main = startMain(dataDir, await availablePort(), { WEB_DIR: web });
+    try {
+      const url = await main.listening;
+      const html = { accept: "text/html" };
+      for (const path of ["/", "/library", "/login"]) {
+        const page = await fetch(`${url}${path}`, { headers: html });
+        expect(page.status).toBe(200);
+        expect(await page.text()).toContain("<title>Great Minds</title>");
+        expect(page.headers.get("cache-control")).toBe("no-cache");
+      }
+      const asset = await fetch(`${url}/_app/immutable/start.js`);
+      expect(asset.headers.get("content-type")).toContain("javascript");
+      expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(await (await fetch(`${url}/health`)).json()).toEqual({ status: "ok" });
+      expect(await (await fetch(`${url}/v1/health`)).json()).toEqual({ status: "ok" });
+      expect((await fetch(`${url}/v1/auth/me`, { headers: html })).status).toBe(401);
+      expect((await fetch(`${url}/v1/missing`)).status).toBe(404);
+      expect((await fetch(`${url}/missing.js`)).status).toBe(404);
+      expect((await fetch(`${url}/..%2f..%2fetc%2fpasswd`, { headers: html })).status).not.toBe(
+        500,
+      );
+    } finally {
       await main.stop();
       await rm(dataDir, { recursive: true, force: true });
     }

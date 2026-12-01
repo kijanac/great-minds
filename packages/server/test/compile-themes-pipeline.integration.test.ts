@@ -109,6 +109,7 @@ const config: AppConfigShape = {
   embeddingTimeoutSeconds: 300,
   corsOrigins: [],
   publicWebUrl: new URL("http://localhost:5173"),
+  webDir: Option.none(),
   typstBinary: "typst",
   clientIpHeader: Option.none(),
   allowPrivateUrlFetch: false,
