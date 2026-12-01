@@ -218,7 +218,7 @@ export const login = (input: { readonly url: Option.Option<string> }) =>
       })
       .pipe(Effect.onError(() => revokeKey(session, key.id)));
     yield* Console.log(
-      `Signed in as ${approved.email}. Saved key "${key.label}" to ${credentials.path}.`,
+      `Signed in as ${approved.email ?? "this server's local account"}. Saved key "${key.label}" to ${credentials.path}.`,
     );
     if (credentials.keyFromEnvironment)
       yield* Console.error(
@@ -261,7 +261,9 @@ export const loginWithToken = (input: { readonly url: Option.Option<string> }) =
         Option.flatMap(sameServer, (found) => Option.fromNullishOr(found.vault_id)),
       ),
     });
-    yield* Console.log(`Signed in as ${me.email}. Saved the key to ${credentials.path}.`);
+    yield* Console.log(
+      `Signed in as ${me.email ?? "this server's local account"}. Saved the key to ${credentials.path}.`,
+    );
     const previous = Option.flatMap(sameServer, (found) => Option.fromNullishOr(found.api_key_id));
     if (Option.isSome(previous) && previous.value !== me.key.key_id)
       yield* Console.error(

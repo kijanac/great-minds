@@ -96,7 +96,7 @@ export const users = defineTable(
   "users",
   {
     id: uuidColumn("id").primaryKey(),
-    email: varchar("email", { length: 320 }).notNull(),
+    email: varchar("email", { length: 320 }),
     sponsored: boolean("sponsored").notNull().default(false),
     createdAt: timestamptz("created_at").default(NOW).notNull(),
     deletedAt: timestamptz("deleted_at"),

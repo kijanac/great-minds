@@ -811,7 +811,7 @@ describe("the gm command", { timeout: 30_000 }, () => {
     const failed = gm(["runs"]);
     expect(failed.status).toBe(1);
     expect(failed.stderr.trim()).toBe(
-      "gm: not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init --email <you>, then great-minds serve)",
+      "gm: not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init, then great-minds serve)",
     );
   });
 });

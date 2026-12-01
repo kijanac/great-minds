@@ -193,21 +193,32 @@ const usersCreateCommand = Command.make(
 
 const initCommand = Command.make(
   "init",
-  { email: emailFlag, sponsored: sponsoredFlag },
+  {
+    email: emailFlag.pipe(
+      Flag.withDescription(
+        "Make the user with this email (created if new) the local owner; without it, an account with no email",
+      ),
+      Flag.optional,
+    ),
+    sponsored: sponsoredFlag,
+  },
   ({ email, sponsored }) =>
     Effect.gen(function* () {
       const auth = yield* AuthService;
-      const replaced = yield* auth.setLocalOwner(email);
-      if (sponsored) yield* auth.setSponsored(yield* existingUser(email), true);
-      if (Option.isSome(replaced) && replaced.value !== email)
-        yield* Console.error(`${replaced.value} is no longer this server's local owner.`);
+      const change = yield* auth.setLocalOwner(email);
+      if (sponsored) yield* auth.setSponsored(change.userId, true);
+      const owner = Option.getOrElse(email, () => "this server's local account");
+      if (Option.isSome(change.replaced))
+        yield* Console.error(
+          `${change.replaced.value.email ?? "The previous account"} is no longer this server's local owner.`,
+        );
       yield* Console.log(
-        `${email} owns this server locally: gm on this computer acts as ${email} without signing in.`,
+        `${owner} owns this server locally: gm on this computer uses it without signing in.`,
       );
     }).pipe(Effect.provide(AdminLive)),
 ).pipe(
   Command.withDescription(
-    "Make a user (created if new) this server's local owner, used by gm on the same computer",
+    "Set this server's local owner, used by gm on the same computer without signing in",
   ),
 );
 
@@ -244,7 +255,7 @@ const usersListCommand = Command.make("list", { json: jsonFlag }, ({ json }) =>
       );
     for (const user of users)
       yield* Console.log(
-        `${user.sponsored ? "sponsored  " : "-          "}${day(user.createdAt)}  ${user.email}`,
+        `${user.sponsored ? "sponsored  " : "-          "}${day(user.createdAt)}  ${user.email ?? "(no email)"}`,
       );
   }).pipe(Effect.provide(AdminLive)),
 ).pipe(Command.withDescription("List users and whether each is sponsored"));

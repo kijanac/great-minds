@@ -168,8 +168,22 @@ describe("production process lifetime", () => {
       expect((await stat(join(dataDir, "config"))).mode & 0o777).toBe(0o700);
       expect((await local("/auth/me")).status).toBe(401);
 
+      const bare = await runAdmin(dataDir, port, ["init"]);
+      expect(bare.code).toBe(0);
+      const anonymous = (await (await local("/auth/me")).json()) as { readonly user_id: string };
+      expect(anonymous).toMatchObject({ email: null, key: null });
+      expect((await runAdmin(dataDir, port, ["init"])).code).toBe(0);
+      expect(await (await local("/auth/me")).json()).toMatchObject({
+        user_id: anonymous.user_id,
+      });
+      const ownVaults = (await (await local("/vaults")).json()) as {
+        readonly items: readonly { readonly name: string }[];
+      };
+      expect(ownVaults.items.map((vault) => vault.name)).toEqual(["My vault"]);
+
       const init = await runAdmin(dataDir, port, ["init", "--email", "Owner@Example.com"]);
       expect(init.code).toBe(0);
+      expect(init.stderr).toContain("The previous account is no longer this server's local owner");
       const me = await local("/auth/me");
       expect(me.status).toBe(200);
       expect(await me.json()).toMatchObject({ email: "owner@example.com", key: null });

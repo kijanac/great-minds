@@ -4,7 +4,7 @@ const detail = (error: string | null) => (error === null ? "" : `: ${error}`);
 
 export class NotSignedIn extends Data.TaggedError("NotSignedIn")<{}> {
   override get message() {
-    return "not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init --email <you>, then great-minds serve)";
+    return "not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init, then great-minds serve)";
   }
 }
 

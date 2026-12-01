@@ -42,7 +42,10 @@ type CliLoginsShape = {
     clientAddress: string | null,
   ) => Effect.Effect<CliLoginStarted, TooManyRequests>;
   readonly poll: (deviceCode: string) => Effect.Effect<CliLoginPollResult, NotFound>;
-  readonly describe: (email: Email, userCode: string) => Effect.Effect<CliLoginRequest, NotFound>;
+  readonly describe: (
+    email: Email | null,
+    userCode: string,
+  ) => Effect.Effect<CliLoginRequest, NotFound>;
   readonly approve: (userId: Uuid, userCode: string) => Effect.Effect<void, NotFound>;
   readonly deny: (userCode: string) => Effect.Effect<void, NotFound>;
   readonly purgeOnce: () => Effect.Effect<number>;
@@ -172,13 +175,16 @@ export const CliLoginsLive = Layer.effect(
             .where(and(eq(cliLogins.id, row.id), eq(cliLogins.status, "approved")))
             .returning({ id: cliLogins.id }),
         );
-        if (claimed.length === 0 || row.userId === null || row.email === null)
-          return yield* notFound();
+        if (claimed.length === 0 || row.userId === null) return yield* notFound();
         const apiKey = yield* auth.createApiKey(row.userId, `gm CLI (${row.computer})`);
-        return { status: "approved" as const, email: row.email as Email, api_key: apiKey };
+        return {
+          status: "approved" as const,
+          email: row.email === null ? null : (row.email as Email),
+          api_key: apiKey,
+        };
       });
 
-    const describe = (email: Email, userCode: string) =>
+    const describe = (email: Email | null, userCode: string) =>
       Effect.gen(function* () {
         const now = yield* clock.now;
         const [row] = yield* db.query((d) =>

@@ -172,7 +172,7 @@
       </div>
       <dl class="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-small">
         <dt class="font-mono text-caption text-warm-ghost">Signed in as</dt>
-        <dd class="text-warm-dim">{view.request.email}</dd>
+        <dd class="text-warm-dim">{view.request.email ?? "local account"}</dd>
         <dt class="font-mono text-caption text-warm-ghost">Computer</dt>
         <dd class="text-warm-dim">{view.request.computer}</dd>
         <dt class="font-mono text-caption text-warm-ghost">Access</dt>
