@@ -188,6 +188,21 @@ export const refreshTokens = defineTable(
   ],
 );
 
+export const signInLinks = defineTable(
+  "sign_in_links",
+  {
+    id: uuidColumn("id").primaryKey(),
+    userId: uuidColumn("user_id").notNull(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+  },
+  (table) => [
+    references(table.userId, users.id, "sign_in_links_user_id_fkey", "cascade"),
+    uniqueIndex("ix_sign_in_links_code_hash").on(table.codeHash),
+  ],
+);
+
 export const webauthnCredentials = defineTable(
   "webauthn_credentials",
   {

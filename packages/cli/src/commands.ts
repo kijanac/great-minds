@@ -57,6 +57,7 @@ import {
   Stream,
 } from "effect";
 import * as Sse from "effect/encoding/Sse";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { CliFetch, connect, throughSocket, type Connection } from "./connection.ts";
 import { Credentials } from "./credentials.ts";
@@ -411,6 +412,27 @@ export const mcp = () =>
     const { id } = yield* Ref.get(session);
     if (id !== null)
       yield* Effect.ignore(send({ method: "DELETE", headers: headers(yield* Ref.get(session)) }));
+  });
+
+const launchBrowser = (url: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const program = process.platform === "darwin" ? "open" : "xdg-open";
+    const code = yield* spawner.exitCode(
+      ChildProcess.make(program, [url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+    );
+    return code === 0;
+  }).pipe(Effect.catch(() => Effect.succeed(false)));
+
+export const open = () =>
+  Effect.gen(function* () {
+    const { connection, signedIn } = yield* signedInConnection;
+    const url = yield* connection.use(connection.api.auth.createSignInLink()).pipe(
+      Effect.map((link) => link.url),
+      Effect.catchTag("Forbidden", () => Effect.succeed(new URL(signedIn.apiUrl).origin)),
+    );
+    const opened = yield* launchBrowser(url);
+    yield* Console.error(opened ? `Opened ${url}` : `Open this in your browser:\n  ${url}`);
   });
 
 export const logout = () =>

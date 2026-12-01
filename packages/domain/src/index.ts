@@ -289,6 +289,14 @@ export type ApiKeyWithSecret = typeof ApiKeyWithSecret.Type;
 export const SignInMethods = Schema.Struct({ email: Schema.Boolean });
 export type SignInMethods = typeof SignInMethods.Type;
 
+export const SignInLink = Schema.Struct({ url: Schema.String, expires_at: IsoDateTime });
+export type SignInLink = typeof SignInLink.Type;
+
+export const SignInLinkCode = Schema.Struct({
+  code: Schema.String.pipe(Schema.check(Schema.isMaxLength(100))),
+});
+export type SignInLinkCode = typeof SignInLinkCode.Type;
+
 export const CliLoginStart = Schema.Struct({
   computer: Schema.String.pipe(Schema.check(Schema.isMaxLength(100))),
 });
@@ -1726,6 +1734,15 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
   HttpApiEndpoint.get("signInMethods", "/auth/methods", {
     success: SignInMethods,
   }),
+  HttpApiEndpoint.post("createSignInLink", "/auth/links", {
+    success: SignInLink.pipe(HttpApiSchema.status("Created")),
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.post("redeemSignInLink", "/auth/links/redeem", {
+    payload: SignInLinkCode,
+    success: TokenPair,
+    error: UnauthorizedValidationErrors,
+  }),
   HttpApiEndpoint.post("startCliLogin", "/auth/cli/start", {
     payload: CliLoginStart,
     success: CliLoginStarted,
@@ -2325,6 +2342,7 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   verifyPasskey: "public",
   startCliLogin: "public",
   signInMethods: "public",
+  redeemSignInLink: "public",
   pollCliLogin: "public",
   resolveShare: "public",
   passkeyRegisterOptions: "account",
@@ -2332,6 +2350,7 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   listPasskeys: "account",
   deletePasskey: "account",
   createApiKey: "account",
+  createSignInLink: "account",
   listApiKeys: "account",
   deleteApiKey: "read",
   getCliLogin: "account",

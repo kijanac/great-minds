@@ -26,6 +26,10 @@ export function loginWithCode(address: string, code: string): Promise<void> {
   );
 }
 
+export function loginWithLink(code: string): Promise<void> {
+  return run(Effect.flatMap(api.auth.redeemSignInLink({ payload: { code } }), storeSession));
+}
+
 export function loginWithTokenPair(tokens: TokenPair): Promise<void> {
   return run(storeSession(tokens));
 }

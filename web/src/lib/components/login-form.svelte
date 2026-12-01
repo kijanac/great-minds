@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
+  import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import {
     browserSupportsWebAuthn,
@@ -10,7 +10,7 @@
   import { onMount } from "svelte";
 
   import { api, run } from "#lib/api/app.ts";
-  import { loginWithCode, loginWithTokenPair, requestCode } from "#lib/api/auth.ts";
+  import { loginWithCode, loginWithLink, loginWithTokenPair, requestCode } from "#lib/api/auth.ts";
   import { domainErrorDetail } from "@great-minds/client";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
@@ -54,6 +54,19 @@
 
   onMount(() => {
     let active = true;
+    const link = new URLSearchParams(page.url.hash.slice(1)).get("link");
+    if (link !== null) {
+      replaceState(`${page.url.pathname}${page.url.search}`, {});
+      loading = true;
+      void loginWithLink(link)
+        .then(() => goto(next))
+        .catch((reason: unknown) => {
+          if (active) error = domainErrorDetail(reason) ?? "This sign-in link didn't work.";
+        })
+        .finally(() => {
+          if (active) loading = false;
+        });
+    }
     void run(api.auth.signInMethods())
       .then((methods) => {
         if (active) emailSignIn = methods.email;

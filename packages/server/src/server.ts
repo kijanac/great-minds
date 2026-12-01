@@ -291,6 +291,12 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
     .handle("deletePasskey", ({ params }) =>
       asUser(PasskeysService, (passkeys, userId) => passkeys.delete(userId, params.id)),
     )
+    .handle("createSignInLink", () =>
+      asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
+    )
+    .handle("redeemSignInLink", ({ payload }) =>
+      Effect.flatMap(AuthService, (auth) => auth.redeemSignInLink(payload.code)),
+    )
     .handle("createApiKey", ({ payload }) =>
       asUser(AuthService, (auth, userId) =>
         auth.createApiKey(userId, payload.label, {

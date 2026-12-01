@@ -1117,6 +1117,31 @@ describe("auth HTTP integration", () => {
     expect(asRecord(expired.body).status).toBe("expired");
   });
 
+  it("signs a browser in once through a short-lived link, never from an API key", async () => {
+    const pair = await signIn("link@example.com");
+    const key = await api("POST", "/auth/api-keys", { label: "script" }, pair.access_token);
+    const byKey = await api("POST", "/auth/links", undefined, String(asRecord(key.body).raw_key));
+    expect(byKey.status).toBe(403);
+
+    const created = await api("POST", "/auth/links", undefined, pair.access_token);
+    expect(created.status).toBe(201);
+    const url = new URL(String(asRecord(created.body).url));
+    expect(`${url.origin}${url.pathname}`).toBe("http://localhost:5173/login");
+    const code = new URLSearchParams(url.hash.slice(1)).get("link") ?? "";
+    expect(code.length).toBeGreaterThan(40);
+
+    const redeemed = await api("POST", "/auth/links/redeem", { code });
+    expect(redeemed.status).toBe(200);
+    const me = await api("GET", "/auth/me", undefined, tokenPairFrom(redeemed.body).access_token);
+    expect(asRecord(me.body).email).toBe("link@example.com");
+    expect((await api("POST", "/auth/links/redeem", { code })).status).toBe(401);
+
+    const late = asRecord((await api("POST", "/auth/links", undefined, pair.access_token)).body);
+    currentState().clock.set(new Date(initialTime.getTime() + 3 * 60 * 1000));
+    const lateCode = new URLSearchParams(new URL(String(late.url)).hash.slice(1)).get("link");
+    expect((await api("POST", "/auth/links/redeem", { code: lateCode })).status).toBe(401);
+  });
+
   it("lets only sponsored accounts use the server's models", async () => {
     const pair = await signIn("unsponsored@example.com");
     const vaultList = asRecord((await api("GET", "/vaults", undefined, pair.access_token)).body);
