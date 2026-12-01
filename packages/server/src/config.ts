@@ -65,6 +65,7 @@ export type AppConfigShape = {
   readonly embeddingTimeoutSeconds: number;
   readonly corsOrigins: readonly string[];
   readonly publicWebUrl: URL;
+  readonly webDir: Option.Option<string>;
   readonly typstBinary: string;
   readonly clientIpHeader: Option.Option<string>;
   readonly allowPrivateUrlFetch: boolean;
@@ -244,6 +245,7 @@ const appConfig = Config.all({
   publicWebUrl: Config.URL("PUBLIC_WEB_URL").pipe(
     Config.withDefault(new URL("http://localhost:5173")),
   ),
+  webDir: Config.option(nonEmptyString("WEB_DIR")),
   typstBinary: nonEmptyString("TYPST_BINARY").pipe(Config.withDefault("typst")),
   clientIpHeader: Config.option(
     nonEmptyString("CLIENT_IP_HEADER").pipe(Config.map((name) => name.trim().toLowerCase())),

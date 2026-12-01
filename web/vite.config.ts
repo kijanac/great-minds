@@ -42,9 +42,8 @@ export default defineConfig({
   server: {
     proxy: {
       // Match vault-scoped reply tails before the general API proxy.
-      "^/api/vaults/[^/]+/replies/[^/]+/stream": {
+      "^/v1/vaults/[^/]+/replies/[^/]+/stream": {
         target: "http://localhost:8000",
-        rewrite: (path) => path.replace(/^\/api/, "/v1"),
         configure: (proxy) => {
           proxy.on("proxyRes", (proxyRes) => {
             // Disable buffering for SSE
@@ -53,9 +52,8 @@ export default defineConfig({
           });
         },
       },
-      "/api": {
+      "/v1": {
         target: "http://localhost:8000",
-        rewrite: (path) => path.replace(/^\/api/, "/v1"),
       },
     },
   },

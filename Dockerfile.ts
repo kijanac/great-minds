@@ -36,8 +36,7 @@ RUN node --experimental-strip-types packages/server/scripts/install-publication-
 
 FROM node:26-slim AS web
 
-ENV CI=true \
-    VITE_API_BASE=/v1
+ENV CI=true
 WORKDIR /workspace
 
 RUN npm install --global pnpm@11.7.0
@@ -84,7 +83,8 @@ RUN chown app:app /data
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8787 \
-    USEARCH_SQLITE_EXT=/usr/local/lib/usearch_sqlite.so
+    USEARCH_SQLITE_EXT=/usr/local/lib/usearch_sqlite.so \
+    WEB_DIR=/app/web
 
 WORKDIR /app
 COPY --from=typst /bin/typst /usr/local/bin/typst
