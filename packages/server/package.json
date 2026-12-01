@@ -26,6 +26,7 @@
     "jsdom": "29.1.1",
     "mdast-util-to-string": "4.0.0",
     "officeparser": "8.7.0",
+    "oidc-provider": "9.15.1",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "remark-stringify": "11.0.0",
@@ -36,6 +37,7 @@
   },
   "devDependencies": {
     "@types/jsdom": "28.0.3",
-    "@types/mdast": "4.0.4"
+    "@types/mdast": "4.0.4",
+    "@types/oidc-provider": "9.15.0"
   }
 }

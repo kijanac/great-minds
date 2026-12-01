@@ -406,6 +406,47 @@ Response: `204 No Content`.
 
 Errors: `404 NotFound`, `422 Validation`.
 
+### OAuth for MCP clients
+
+`/v1/mcp` accepts OAuth access tokens issued by the server's own authorization
+server (oidc-provider), alongside API keys and sessions. These tokens are
+accepted only by `/v1/mcp`, not by the rest of the API.
+
+- `GET /.well-known/oauth-protected-resource/v1/mcp` (RFC 9728): the resource
+  and its authorization server. An unsigned `/v1/mcp` request returns `401` with
+  `WWW-Authenticate: Bearer realm="great-minds", resource_metadata="…"`.
+- `GET /.well-known/oauth-authorization-server/v1/oauth` (RFC 8414) and
+  `/v1/oauth/.well-known/openid-configuration`: endpoints for registration
+  (RFC 7591), authorization (code + PKCE S256), token, revocation and JWKS.
+- Authorization redirects the browser to the web app's `/oauth` page, which
+  shows the client and its return address. The page calls:
+
+#### GET /v1/auth/oauth/:uid/request
+
+Auth: session. Requires the interaction cookie set by the authorization request
+in the same browser.
+
+Response: `200` with `{ "client_name": string | null, "redirect_host": string }`.
+
+Errors: `403 Forbidden` (API key), `404 NotFound` (expired, or started in another browser).
+
+#### POST /v1/auth/oauth/:uid/decision
+
+Auth: session, with the same interaction cookie.
+
+Request: `{ "approve": boolean }`.
+
+Response: `200` with `{ "redirect_to": "<authorization server resume URL>" }`;
+the browser follows it back to the client with a code, or with
+`access_denied`.
+
+Errors: `403 Forbidden` (API key, or the request belongs to another account),
+`404 NotFound`.
+
+Signing keys are generated on first start and stored in the vault database,
+encrypted with a key derived from `JWT_SECRET`; cookie keys are derived from it
+too.
+
 ### Sign-in links
 
 A signed-in session can create a single-use link that signs a browser in

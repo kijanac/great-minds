@@ -17,6 +17,10 @@ greatmind.dev {
 		reverse_proxy 127.0.0.1:8787
 	}
 
+	handle /.well-known/oauth-* {
+		reverse_proxy 127.0.0.1:8787
+	}
+
 	handle {
 		root * /var/lib/great-minds-web/current
 		@immutable path /_app/immutable/*

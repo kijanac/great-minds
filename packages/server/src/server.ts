@@ -59,6 +59,7 @@ import { IngestService } from "./ingest.ts";
 import { JobsService } from "./jobs.ts";
 import { StructuredLogger } from "./logging.ts";
 import { McpRoutesLive } from "./mcp.ts";
+import { OAuth } from "./oauth.ts";
 import { PasskeysService } from "./passkeys.ts";
 import { ProposalsService } from "./proposals.ts";
 import { QueryService } from "./query.ts";
@@ -294,6 +295,26 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
     )
     .handle("createSignInLink", () =>
       asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
+    )
+    .handle("getOAuthRequest", ({ params }) =>
+      Effect.gen(function* () {
+        const oauth = yield* OAuth;
+        return yield* oauth.describe(params.uid, yield* HttpServerRequest.HttpServerRequest);
+      }),
+    )
+    .handle("decideOAuthRequest", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const oauth = yield* OAuth;
+        const current = yield* CurrentAuth;
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const redirectTo = yield* oauth.decide(
+          params.uid,
+          request,
+          current.user_id,
+          payload.approve,
+        );
+        return { redirect_to: redirectTo };
+      }),
     )
     .handle("redeemSignInLink", ({ payload }) =>
       Effect.flatMap(AuthService, (auth) => auth.redeemSignInLink(payload.code)),
@@ -858,6 +879,7 @@ const appRoutes = (webDir: Option.Option<string>) =>
     }),
     ApiLive,
     McpRoutesLive,
+    Layer.unwrap(Effect.map(OAuth, (oauth) => oauth.routes)),
   );
 
 const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
