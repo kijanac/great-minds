@@ -2,6 +2,14 @@
 
 The HTTP API is defined in `packages/domain`. The CLI uses its generated client; the server-hosted MCP adapter calls the same authorized application services. Neither owns a separate search, document reader or publication implementation.
 
+## Connecting
+
+`gm` connects to the first of: `--url`/`GM_API_URL` (with `GM_API_KEY` or the key saved for that server), the server saved by `gm login`, then a Great Minds server running on this computer. `gm login` signs in through the browser; `gm login --with-token` reads an API key from standard input instead.
+
+`great-minds serve` also listens on `server.sock` in the Great Minds config directory (`GM_CONFIG_DIR`, default `~/.config/great-minds`), which only the operating-system user who runs it can open. A request through that socket without credentials acts as the server's local owner, set with `great-minds init --email <you>`; a request carrying a key is checked as usual. A server with no local owner refuses such requests. Network requests always need credentials.
+
+MCP clients can connect to `/v1/mcp` over HTTP with an API key, or run `gm mcp`, which relays MCP over standard input and output to whichever server `gm` is connected to.
+
 ## Reading
 
 | Capability | CLI | MCP |

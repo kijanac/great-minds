@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -53,7 +55,15 @@ const serve = Effect.gen(function* () {
   yield* ensureStorageReady(config);
   yield* logEvent({ event: "storage_ready", backend: config.storageBackend });
   const layers = makeAppLayers({ config: Layer.succeed(AppConfig, config) });
-  const url = yield* openServer({ layer: Layer.mergeAll(layers.app, layers.reconcilerLoop) });
+  const configDir = yield* Config.option(Config.NonEmptyString("GM_CONFIG_DIR"));
+  const localSocket = join(
+    Option.getOrElse(configDir, () => join(homedir(), ".config", "great-minds")),
+    "server.sock",
+  );
+  const url = yield* openServer({
+    layer: Layer.mergeAll(layers.app, layers.reconcilerLoop),
+    localSocket,
+  });
   yield* logEvent({ event: "server_listening", url });
   yield* Effect.never;
 }).pipe(
@@ -180,6 +190,26 @@ const usersCreateCommand = Command.make(
       yield* Console.log(`${email} ${userId}`);
     }).pipe(Effect.provide(AdminLive)),
 ).pipe(Command.withDescription("Create a user (if new) with their default vault"));
+
+const initCommand = Command.make(
+  "init",
+  { email: emailFlag, sponsored: sponsoredFlag },
+  ({ email, sponsored }) =>
+    Effect.gen(function* () {
+      const auth = yield* AuthService;
+      const replaced = yield* auth.setLocalOwner(email);
+      if (sponsored) yield* auth.setSponsored(yield* existingUser(email), true);
+      if (Option.isSome(replaced) && replaced.value !== email)
+        yield* Console.error(`${replaced.value} is no longer this server's local owner.`);
+      yield* Console.log(
+        `${email} owns this server locally: gm on this computer acts as ${email} without signing in.`,
+      );
+    }).pipe(Effect.provide(AdminLive)),
+).pipe(
+  Command.withDescription(
+    "Make a user (created if new) this server's local owner, used by gm on the same computer",
+  ),
+);
 
 const sponsorCommand = (sponsored: boolean) =>
   Command.make(sponsored ? "sponsor" : "unsponsor", { email: emailFlag }, ({ email }) =>
@@ -339,6 +369,7 @@ const greatMinds = Command.make("great-minds").pipe(
   Command.withSubcommands([
     serveCommand,
     migrateCommand,
+    initCommand,
     Command.make("users").pipe(
       Command.withDescription("Manage users"),
       Command.withSubcommands([

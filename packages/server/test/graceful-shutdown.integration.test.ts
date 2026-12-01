@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Effect, Option, Schema } from "effect";
+import { Agent, fetch as socketFetch } from "undici";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { openLocalConditionalObjectStore } from "../src/storage/local-conditional-object-store.ts";
@@ -49,6 +50,7 @@ const mainEnv = (dataDir: string, port: number) => ({
   JWT_SECRET: "graceful-shutdown-test-secret",
   STORAGE_BACKEND: "local",
   DATA_DIR: dataDir,
+  GM_CONFIG_DIR: join(dataDir, "config"),
   HOST: "127.0.0.1",
   PORT: String(port),
 });
@@ -145,6 +147,132 @@ describe("production process lifetime", () => {
       expect(code.code).toBe(0);
       expect(code.stdout.trim()).not.toBe("");
     } finally {
+      await main.stop();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves the local owner over the per-user socket without credentials", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "gm-local-"));
+    const port = await availablePort();
+    const main = startMain(dataDir, port);
+    const socketPath = join(dataDir, "config", "server.sock");
+    const dispatcher = new Agent({ connect: { socketPath } });
+    const local = (
+      path: string,
+      init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+    ) => socketFetch(`http://localhost/v1${path}`, { ...init, dispatcher });
+    try {
+      const url = await main.listening;
+      expect((await stat(socketPath)).mode & 0o777).toBe(0o600);
+      expect((await stat(join(dataDir, "config"))).mode & 0o777).toBe(0o700);
+      expect((await local("/auth/me")).status).toBe(401);
+
+      const init = await runAdmin(dataDir, port, ["init", "--email", "Owner@Example.com"]);
+      expect(init.code).toBe(0);
+      const me = await local("/auth/me");
+      expect(me.status).toBe(200);
+      expect(await me.json()).toMatchObject({ email: "owner@example.com", key: null });
+      expect((await fetch(`${url}/v1/auth/me`)).status).toBe(401);
+
+      const key = (
+        await runAdmin(dataDir, port, [
+          "keys",
+          "create",
+          "--email",
+          "owner@example.com",
+          "--no-change",
+        ])
+      ).stdout.trim();
+      const keyed = await local("/auth/me", { headers: { authorization: `Bearer ${key}` } });
+      expect(await keyed.json()).toMatchObject({ key: { can_change: false } });
+      expect(
+        (await local("/auth/me", { headers: { authorization: "Bearer gm_wrong" } })).status,
+      ).toBe(401);
+
+      const mcp = await local("/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "t", version: "1" },
+          },
+        }),
+      });
+      expect(mcp.status).toBe(200);
+      expect(await mcp.text()).toContain("great-minds");
+
+      const gm = (args: readonly string[], input = "") =>
+        new Promise<{
+          readonly code: number | null;
+          readonly stdout: string;
+          readonly stderr: string;
+        }>((resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            ["--experimental-strip-types", "packages/cli/src/main.ts", ...args],
+            {
+              cwd: repoRoot,
+              env: { PATH: process.env.PATH ?? "", GM_CONFIG_DIR: join(dataDir, "config") },
+              stdio: ["pipe", "pipe", "pipe"],
+            },
+          );
+          let stdout = "";
+          let stderr = "";
+          child.stdout.setEncoding("utf8");
+          child.stderr.setEncoding("utf8");
+          child.stdout.on("data", (chunk: string) => (stdout += chunk));
+          child.stderr.on("data", (chunk: string) => (stderr += chunk));
+          child.once("error", reject);
+          child.once("exit", (code) => resolve({ code, stdout, stderr }));
+          child.stdin.end(input);
+        });
+      const vaults = await gm(["vaults", "--json"]);
+      expect(vaults.stderr).toBe("");
+      expect(JSON.parse(vaults.stdout)).toHaveLength(1);
+
+      const bridged = await gm(
+        ["mcp"],
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              clientInfo: { name: "agent", version: "1" },
+            },
+          },
+          { jsonrpc: "2.0", method: "notifications/initialized" },
+          {
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: { name: "list_vaults", arguments: {} },
+          },
+        ]
+          .map((message) => JSON.stringify(message))
+          .join("\n") + "\n",
+      );
+      expect(bridged.code).toBe(0);
+      const answers = bridged.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(answers.map((answer) => answer.id)).toEqual([1, 2]);
+      expect(answers[1].result.isError).toBeFalsy();
+      expect(JSON.stringify(answers[1].result)).toContain("owner@example.com");
+    } finally {
+      await dispatcher.close();
       await main.stop();
       await rm(dataDir, { recursive: true, force: true });
     }

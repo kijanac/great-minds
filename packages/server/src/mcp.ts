@@ -55,7 +55,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { AuthService, keyRefusal, modelRefusal } from "./auth.ts";
+import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "./auth.ts";
 import { AppConfig } from "./config.ts";
 import { DocumentsService } from "./documents.ts";
 import { JobsService } from "./jobs.ts";
@@ -590,8 +590,11 @@ const BearerAuth = HttpRouter.middleware<{ provides: CurrentAuth }>()(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const header = request.headers["authorization"] ?? "";
         const token = /^Bearer\s+(.+)$/i.exec(header)?.[1];
-        if (token === undefined) return unauthorized;
-        const current = yield* Effect.result(auth.authenticateBearer(token.trim()));
+        const local = header === "" && (yield* LocalConnection);
+        if (token === undefined && !local) return unauthorized;
+        const current = yield* Effect.result(
+          token === undefined ? auth.localOwner : auth.authenticateBearer(token.trim()),
+        );
         if (current._tag === "Failure") return unauthorized;
         return yield* Effect.provideService(effect, CurrentAuth, current.success);
       });

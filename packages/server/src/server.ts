@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { connect } from "node:net";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
@@ -17,7 +18,19 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 import ipaddr from "ipaddr.js";
-import { Cause, Context, Effect, Layer, ManagedRuntime, Option, Redacted, Stream } from "effect";
+import {
+  Cause,
+  Context,
+  Data,
+  Effect,
+  FileSystem,
+  Layer,
+  ManagedRuntime,
+  Option,
+  Path,
+  Redacted,
+  Stream,
+} from "effect";
 import {
   HttpMiddleware,
   HttpRouter,
@@ -33,7 +46,7 @@ import { HttpApiSchemaError } from "effect/http-api/HttpApiError";
 
 import { AppLayerLive, type AppLayerServices } from "./app-layer.ts";
 import { AttentionService } from "./attention.ts";
-import { AuthService, keyRefusal, modelRefusal } from "./auth.ts";
+import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "./auth.ts";
 import { CliLogins } from "./cli-logins.ts";
 import { Mailer } from "./mailer.ts";
 import { AppConfig } from "./config.ts";
@@ -65,7 +78,14 @@ type StartServerOptions = {
   readonly layer?: Layer.Layer<AppLayerServices, unknown, never>;
   readonly host?: string;
   readonly port?: number;
+  readonly localSocket?: string;
 };
+
+class LocalSocketInUse extends Data.TaggedError("LocalSocketInUse")<{ readonly path: string }> {
+  override get message() {
+    return `${this.path} is in use by another server, or is not a socket`;
+  }
+}
 
 type StartedServer = {
   readonly server: Server;
@@ -180,7 +200,11 @@ const AuthMiddlewareLive = Layer.effect(
   Effect.map(AuthService, (auth) => ({
     bearer: (httpEffect, { credential, endpoint }) =>
       Effect.gen(function* () {
-        const current = yield* auth.authenticateBearer(Redacted.value(credential));
+        const token = Redacted.value(credential);
+        const current =
+          token === "" && (yield* LocalConnection)
+            ? yield* auth.localOwner
+            : yield* auth.authenticateBearer(token);
         const refusal =
           keyRefusal(current, permissions.get(endpoint.identifier) ?? "account") ??
           (modelEndpoints.has(endpoint.identifier as EndpointName)
@@ -840,14 +864,23 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
         credentials: true,
         maxAge: 86_400,
       });
-      return HttpServer.serve()(
-        cors(
-          Effect.matchCauseEffect(httpEffect, {
-            onFailure: handleHttpCause,
-            onSuccess: Effect.succeed,
-          }),
-        ),
+      const app = cors(
+        Effect.matchCauseEffect(httpEffect, {
+          onFailure: handleHttpCause,
+          onSuccess: Effect.succeed,
+        }),
       );
+      if (options.localSocket !== undefined) {
+        const logger = yield* StructuredLogger;
+        const path = options.localSocket;
+        yield* serveLocal(path, app).pipe(
+          Effect.tap(() => logger.info("server.local_socket_listening", { path })),
+          Effect.catch((error) =>
+            logger.warn("server.local_socket_unavailable", { path, error: String(error) }),
+          ),
+        );
+      }
+      return HttpServer.serve()(app);
     }),
   );
 
@@ -856,6 +889,35 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
     Layer.provideMerge(appLayer),
   ) as Layer.Layer<RuntimeServices, unknown, never>;
 };
+
+const listening = (path: string) =>
+  Effect.callback<boolean>((resume) => {
+    const socket = connect(path);
+    socket.once("connect", () => {
+      socket.destroy();
+      resume(Effect.succeed(true));
+    });
+    socket.once("error", () => resume(Effect.succeed(false)));
+  });
+
+const serveLocal = <E, R>(
+  path: string,
+  app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    yield* fs.makeDirectory(paths.dirname(path), { recursive: true, mode: 0o700 });
+    const existing = yield* Effect.option(fs.stat(path));
+    if (Option.isSome(existing)) {
+      if (existing.value.type !== "Socket" || (yield* listening(path)))
+        return yield* new LocalSocketInUse({ path });
+      yield* fs.remove(path);
+    }
+    const local = yield* NodeHttpServer.make(createServer, { path });
+    yield* fs.chmod(path, 0o600);
+    yield* local.serve(Effect.provideService(app, LocalConnection, true));
+  });
 
 const formatUrl = (address: NetAddress.SocketAddress) =>
   NetAddress.formatUrlUnsafe(
