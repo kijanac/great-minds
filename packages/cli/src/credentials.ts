@@ -1,3 +1,4 @@
+import { connect } from "node:net";
 import { homedir } from "node:os";
 
 import { Uuid } from "@great-minds/domain";
@@ -15,8 +16,9 @@ export type SavedCredentials = typeof SavedCredentials.Type;
 
 export type SignedIn = {
   readonly apiUrl: string;
-  readonly apiKey: string;
+  readonly apiKey: string | null;
   readonly vault: Option.Option<string>;
+  readonly socket: Option.Option<string>;
 };
 
 export interface CredentialsShape {
@@ -63,6 +65,7 @@ const makeCredentials = Effect.gen(function* () {
     Option.getOrElse(configDir, () => path.join(homedir(), ".config", "great-minds")),
   );
   const file = path.join(directory, "credentials.json");
+  const socket = path.join(directory, "server.sock");
 
   const load = Effect.gen(function* () {
     const exists = yield* fs.exists(file).pipe(Effect.orDie);
@@ -100,8 +103,24 @@ const makeCredentials = Effect.gen(function* () {
       : Effect.fail(new InsecureApiUrl({ url: url.value }));
   };
 
+  const localServer = Effect.callback<boolean>((resume) => {
+    const probe = connect(socket);
+    probe.once("connect", () => {
+      probe.destroy();
+      resume(Effect.succeed(true));
+    });
+    probe.once("error", () => resume(Effect.succeed(false)));
+  });
+
   const signedIn = Effect.gen(function* () {
     const saved = yield* load;
+    if (Option.isNone(envUrl) && Option.isNone(saved) && (yield* localServer))
+      return {
+        apiUrl: "http://localhost/v1",
+        apiKey: Option.getOrNull(envKey),
+        vault: envVault,
+        socket: Option.some(socket),
+      } satisfies SignedIn;
     if (Option.isNone(envKey) && Option.isNone(saved)) return yield* new NotSignedIn();
     const url = yield* apiUrl(Option.none(), saved);
     const sameServer = Option.filter(saved, (found) => found.api_url === url);
@@ -114,6 +133,7 @@ const makeCredentials = Effect.gen(function* () {
       apiUrl: url,
       apiKey: apiKey.value,
       vault: Option.orElse(envVault, () => savedVault),
+      socket: Option.none(),
     } satisfies SignedIn;
   });
 

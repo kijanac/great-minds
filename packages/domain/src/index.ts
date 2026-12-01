@@ -331,7 +331,7 @@ export const AccountDeleteRequest = Schema.Struct({
 });
 export type AccountDeleteRequest = typeof AccountDeleteRequest.Type;
 
-export const CredentialKind = Schema.Literals(["jwt", "api_key"] as const);
+export const CredentialKind = Schema.Literals(["jwt", "api_key", "local"] as const);
 export type CredentialKind = typeof CredentialKind.Type;
 
 export const AuthContext = Schema.Struct({

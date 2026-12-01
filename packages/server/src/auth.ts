@@ -4,6 +4,7 @@ import {
   apiKeys,
   authCodes,
   Database,
+  localOwner as localOwnerRow,
   refreshTokens,
   type TransactionClient,
   users,
@@ -23,7 +24,7 @@ import type {
   Permission,
   TokenPair,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, gt, isNull, lt, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, ne, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
@@ -53,6 +54,8 @@ type AuthServiceShape = {
     grant?: KeyGrant,
   ) => Effect.Effect<ApiKeyWithSecret>;
   readonly ensureUser: (email: Email) => Effect.Effect<Uuid, Unauthorized>;
+  readonly localOwner: Effect.Effect<AuthContext, Unauthorized>;
+  readonly setLocalOwner: (email: Email) => Effect.Effect<Option.Option<string>, Unauthorized>;
   readonly findUser: (email: Email) => Effect.Effect<Option.Option<Uuid>>;
   readonly setSponsored: (userId: Uuid, sponsored: boolean) => Effect.Effect<void>;
   readonly listUsers: () => Effect.Effect<
@@ -66,6 +69,10 @@ type AuthServiceShape = {
 export class AuthService extends Context.Service<AuthService, AuthServiceShape>()(
   "@great-minds/server/AuthService",
 ) {}
+
+export const LocalConnection = Context.Reference<boolean>("@great-minds/server/LocalConnection", {
+  defaultValue: () => false,
+});
 
 const normalizeEmail = (email: Email): Email =>
   Schema.decodeUnknownSync(Email)(email.trim().toLowerCase());
@@ -549,6 +556,49 @@ export const AuthServiceLive = Layer.effect(
         }),
       createApiKey,
       ensureUser,
+      localOwner: Effect.gen(function* () {
+        const rows = yield* db
+          .query((d) =>
+            d
+              .select({ id: users.id, email: users.email, sponsored: users.sponsored })
+              .from(localOwnerRow)
+              .innerJoin(users, eq(users.id, localOwnerRow.userId))
+              .where(isNull(users.deletedAt)),
+          )
+          .pipe(Effect.orDie);
+        const owner = rows[0];
+        if (owner === undefined)
+          return yield* new Unauthorized({
+            detail:
+              "This server has no local owner. Run great-minds init --email <you> on this computer.",
+          });
+        return {
+          user_id: owner.id,
+          email: asEmail(owner.email),
+          credential_kind: "local",
+          sponsored: owner.sponsored,
+          key_scope: null,
+        };
+      }),
+      setLocalOwner: (email) =>
+        Effect.gen(function* () {
+          const userId = yield* ensureUser(email);
+          const replaced = yield* db.transaction((tx) =>
+            Effect.gen(function* () {
+              const previous = yield* tx
+                .select({ email: users.email })
+                .from(localOwnerRow)
+                .innerJoin(users, eq(users.id, localOwnerRow.userId))
+                .where(ne(users.id, userId));
+              yield* tx
+                .insert(localOwnerRow)
+                .values({ id: 1, userId })
+                .onConflictDoUpdate({ target: localOwnerRow.id, set: { userId } });
+              return previous;
+            }),
+          );
+          return Option.fromNullishOr(replaced[0]?.email);
+        }),
       setSponsored: (userId, sponsored) =>
         db
           .write((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))

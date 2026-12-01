@@ -4,7 +4,7 @@ const detail = (error: string | null) => (error === null ? "" : `: ${error}`);
 
 export class NotSignedIn extends Data.TaggedError("NotSignedIn")<{}> {
   override get message() {
-    return "not signed in: run gm login --url <server API URL>, or set GM_API_KEY and GM_API_URL";
+    return "not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init --email <you>, then great-minds serve)";
   }
 }
 
@@ -145,5 +145,25 @@ export class RunStopped extends Data.TaggedError("RunStopped")<{
 }> {
   override get message() {
     return `${this.headline}${detail(this.error)}`;
+  }
+}
+
+export class TokenNotApiKey extends Data.TaggedError("TokenNotApiKey")<{}> {
+  override get message() {
+    return "that token is not an API key; create one in Settings (or with great-minds keys create) and pass it on stdin";
+  }
+}
+
+export class TokenRejected extends Data.TaggedError("TokenRejected")<{ readonly url: string }> {
+  override get message() {
+    return `${this.url} did not accept that API key`;
+  }
+}
+
+export class McpRelayFailed extends Data.TaggedError("McpRelayFailed")<{
+  readonly detail: string;
+}> {
+  override get message() {
+    return this.detail;
   }
 }

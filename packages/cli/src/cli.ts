@@ -11,7 +11,7 @@ import {
   SessionId,
   Uuid,
 } from "@great-minds/domain";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import {
@@ -46,6 +46,8 @@ import {
   retryRun,
   listVaults,
   login,
+  loginWithToken,
+  mcp,
   logout,
   update,
   useVault,
@@ -98,11 +100,23 @@ const gm = Command.make("gm").pipe(
           ),
           Flag.optional,
         ),
+        withToken: Flag.Boolean("with-token").pipe(
+          Flag.withDescription("Read an API key from standard input instead of using the browser"),
+          Flag.withDefault(false),
+        ),
       },
-      login,
+      (input) =>
+        Effect.gen(function* () {
+          return input.withToken ? yield* loginWithToken(input) : yield* login(input);
+        }),
     ).pipe(
       Command.withDescription(
-        "Sign in by approving this computer in your browser; saves an API key",
+        "Sign in by approving this computer in your browser (or pass a key with --with-token); saves an API key",
+      ),
+    ),
+    Command.make("mcp", {}, mcp).pipe(
+      Command.withDescription(
+        "Serve MCP over standard input/output for an agent, using the server gm is connected to",
       ),
     ),
     Command.make("logout", {}, logout).pipe(

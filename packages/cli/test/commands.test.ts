@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
+import * as Stdio from "effect/Stdio";
 import { citationsOf, SessionId, SessionExportSelection, Uuid } from "@great-minds/domain";
 import {
   Cause,
@@ -16,6 +17,7 @@ import {
   Layer,
   Option,
   Schema,
+  Stream,
 } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -26,6 +28,7 @@ import {
   exportSession,
   listRuns,
   login,
+  loginWithToken,
   logout,
   readDocument,
   update,
@@ -85,6 +88,7 @@ let requests: Recorded[] = [];
 let stdout: string[] = [];
 let stderr: string[] = [];
 let route: (request: Recorded) => Response = () => json(404, {});
+let stdin = "";
 
 const fakeFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
@@ -116,12 +120,12 @@ const layer = (env: Record<string, string>) =>
     ),
     Layer.succeed(CliFetch, fakeFetch),
     NodeServices.layer,
+    Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(stdin)) }),
   );
 
-const exit = <A, E>(
-  effect: Effect.Effect<A, E, Credentials | CliFetch | FileSystem.FileSystem>,
-  env: Record<string, string> = {},
-) =>
+type CliServices = Credentials | CliFetch | FileSystem.FileSystem | Stdio.Stdio;
+
+const exit = <A, E>(effect: Effect.Effect<A, E, CliServices>, env: Record<string, string> = {}) =>
   Effect.runPromise(
     Effect.exit(effect).pipe(
       Effect.provideService(Console.Console, capture),
@@ -129,7 +133,7 @@ const exit = <A, E>(
     ),
   );
 const run = async <A, E>(
-  effect: Effect.Effect<A, E, Credentials | CliFetch | FileSystem.FileSystem>,
+  effect: Effect.Effect<A, E, CliServices>,
   env: Record<string, string> = {},
 ) => {
   const result = await exit(effect, env);
@@ -137,7 +141,7 @@ const run = async <A, E>(
   return result.value;
 };
 const failureTag = async <A, E>(
-  effect: Effect.Effect<A, E, Credentials | CliFetch | FileSystem.FileSystem>,
+  effect: Effect.Effect<A, E, CliServices>,
   env: Record<string, string> = {},
 ) => {
   const result = await exit(effect, env);
@@ -206,6 +210,7 @@ beforeEach(async () => {
   stderr = [];
   route = () => json(404, {});
   polls = 0;
+  stdin = "";
 });
 
 afterEach(() => rm(directory, { recursive: true, force: true }));
@@ -268,6 +273,47 @@ describe("gm login", () => {
 
     expect(await savedFile()).toMatchObject({ api_key: "gm_new", api_key_id: keyId });
     expect(stderr.some((line) => line.includes(oldKeyId))).toBe(true);
+  });
+});
+
+describe("gm login --with-token", () => {
+  const me = (key: unknown) => () =>
+    json(200, { user_id: vaultId, email: "reader@example.com", can_use_models: true, key });
+  const scope = { key_id: keyId, vault_ids: null, can_ask: true, can_change: false };
+
+  it("checks the key with the server, saves it and keeps the other key", async () => {
+    await saveCredentials({
+      api_url: apiUrl,
+      api_key: "gm_old",
+      api_key_id: oldKeyId,
+      vault_id: vaultId,
+    });
+    stdin = "gm_pasted\n";
+    route = me(scope);
+    await run(loginWithToken({ url: Option.none() }));
+    expect(requests).toEqual([
+      { method: "GET", path: "/v1/auth/me", auth: "Bearer gm_pasted", body: "" },
+    ]);
+    expect(await savedFile()).toEqual({
+      api_url: apiUrl,
+      api_key: "gm_pasted",
+      api_key_id: keyId,
+      vault_id: vaultId,
+    });
+    expect(stderr.join("\n")).toContain(oldKeyId);
+  });
+
+  it("refuses what is not an API key and a key the server rejects, saving nothing", async () => {
+    stdin = "eyJhbGciOi.session.token";
+    expect(await failureTag(loginWithToken({ url: Option.some(apiUrl) }))).toBe("TokenNotApiKey");
+    expect(requests).toEqual([]);
+    stdin = "gm_session_shaped";
+    route = me(null);
+    expect(await failureTag(loginWithToken({ url: Option.some(apiUrl) }))).toBe("TokenNotApiKey");
+    stdin = "gm_revoked";
+    route = () => json(401, { _tag: "Unauthorized", detail: "Invalid credentials" });
+    expect(await failureTag(loginWithToken({ url: Option.some(apiUrl) }))).toBe("TokenRejected");
+    await expect(stat(credentialsFile())).rejects.toThrow();
   });
 });
 
@@ -765,7 +811,7 @@ describe("the gm command", { timeout: 30_000 }, () => {
     const failed = gm(["runs"]);
     expect(failed.status).toBe(1);
     expect(failed.stderr.trim()).toBe(
-      "gm: not signed in: run gm login --url <server API URL>, or set GM_API_KEY and GM_API_URL",
+      "gm: not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init --email <you>, then great-minds serve)",
     );
   });
 });

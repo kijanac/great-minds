@@ -109,6 +109,19 @@ export const users = defineTable(
   ],
 );
 
+export const localOwner = defineTable(
+  "local_owner",
+  {
+    id: integer("id").primaryKey(),
+    userId: uuidColumn("user_id").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+  },
+  (table) => [
+    references(table.userId, users.id, "local_owner_user_id_fkey", "cascade"),
+    check("ck_local_owner_single_row", sql`${table.id} = 1`),
+  ],
+);
+
 export const apiKeys = defineTable(
   "api_keys",
   {
