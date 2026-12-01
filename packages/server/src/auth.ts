@@ -6,6 +6,7 @@ import {
   Database,
   localOwner as localOwnerRow,
   refreshTokens,
+  signInLinks,
   type TransactionClient,
   users,
 } from "@great-minds/database";
@@ -22,6 +23,7 @@ import type {
   ApiKeyWithSecret,
   AuthContext,
   Permission,
+  SignInLink,
   TokenPair,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, gt, isNull, lt, ne, type SQL } from "drizzle-orm";
@@ -30,7 +32,13 @@ import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { backgroundLoop } from "./background-loop.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
-import { generateApiKey, generateAuthCode, generateRefreshToken, sha256Hex } from "./crypto.ts";
+import {
+  generateApiKey,
+  generateAuthCode,
+  generateRefreshToken,
+  generateSecret,
+  sha256Hex,
+} from "./crypto.ts";
 import { Mailer } from "./mailer.ts";
 import { TokenService } from "./tokens.ts";
 import { ensureDefaultVault } from "./vaults.ts";
@@ -47,6 +55,8 @@ type AuthServiceShape = {
   readonly issueSignInCode: (email: Email) => Effect.Effect<string>;
   readonly refresh: (refreshToken: string) => Effect.Effect<TokenPair, Unauthorized>;
   readonly issueTokenPair: (userId: Uuid) => Effect.Effect<TokenPair, Unauthorized>;
+  readonly createSignInLink: (userId: Uuid) => Effect.Effect<SignInLink>;
+  readonly redeemSignInLink: (code: string) => Effect.Effect<TokenPair, Unauthorized>;
   readonly authenticateBearer: (token: string) => Effect.Effect<AuthContext, Unauthorized>;
   readonly createApiKey: (
     userId: Uuid,
@@ -91,6 +101,8 @@ type LocalOwnerChange = {
 };
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60 * 1000);
+
+const SIGN_IN_LINK_MINUTES = 2;
 
 const addDays = (date: Date, days: number) => new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
 
@@ -515,6 +527,44 @@ export const AuthServiceLive = Layer.effect(
           );
         }),
       issueTokenPair,
+      createSignInLink: (userId) =>
+        Effect.gen(function* () {
+          const code = yield* generateSecret;
+          const expiresAt = addMinutes(yield* clock.now, SIGN_IN_LINK_MINUTES);
+          yield* db
+            .write((d) =>
+              d.insert(signInLinks).values({
+                id: Uuid.make(randomUUID(), { disableChecks: true }),
+                userId,
+                codeHash: sha256Hex(code),
+                expiresAt,
+              }),
+            )
+            .pipe(Effect.orDie);
+          const url = new URL("/login", config.publicWebUrl);
+          url.hash = new URLSearchParams({ link: code }).toString();
+          return { url: url.href, expires_at: expiresAt };
+        }),
+      redeemSignInLink: (code) =>
+        Effect.gen(function* () {
+          const now = yield* clock.now;
+          const redeemed = yield* db
+            .write((d) =>
+              d
+                .delete(signInLinks)
+                .where(
+                  and(eq(signInLinks.codeHash, sha256Hex(code)), gt(signInLinks.expiresAt, now)),
+                )
+                .returning({ userId: signInLinks.userId }),
+            )
+            .pipe(Effect.orDie);
+          const link = redeemed[0];
+          if (link === undefined)
+            return yield* new Unauthorized({
+              detail: "This sign-in link has expired or was already used. Run gm open again.",
+            });
+          return yield* issueTokenPair(link.userId);
+        }),
       authenticateBearer: (token) =>
         Effect.gen(function* () {
           const jwtResult = yield* Effect.result(tokens.verifyAccessToken(token));
@@ -690,7 +740,13 @@ export const AuthServiceLive = Layer.effect(
               )
               .returning({ id: authCodes.id }),
           );
-          return purged.length;
+          const lapsed = yield* db.write((d) =>
+            d
+              .delete(signInLinks)
+              .where(lt(signInLinks.expiresAt, now))
+              .returning({ id: signInLinks.id }),
+          );
+          return purged.length + lapsed.length;
         }),
     } satisfies AuthServiceShape;
   }),

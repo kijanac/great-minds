@@ -406,6 +406,31 @@ Response: `204 No Content`.
 
 Errors: `404 NotFound`, `422 Validation`.
 
+### Sign-in links
+
+A signed-in session can create a single-use link that signs a browser in
+as the same account; `gm open` uses this. API keys cannot create links.
+
+#### POST /v1/auth/links
+
+Auth: session or local owner (not an API key).
+
+Response: `201` with `{ "url": "<web app>/login#link=<code>", "expires_at": "<timestamp>" }`.
+The link works once and expires after two minutes. Only a hash of the
+code is stored.
+
+Errors: `401 Unauthorized`, `403 Forbidden` (API key).
+
+#### POST /v1/auth/links/redeem
+
+Auth: none.
+
+Request: `{ "code": "<code from the link>" }`.
+
+Response: `200` with a token pair, as from the email code flow.
+
+Errors: `401 Unauthorized` (expired, already used or unknown), `422 Validation`.
+
 ### API keys
 
 API keys are the recommended credential for scripts and wrapper services.

@@ -224,7 +224,7 @@ describe("production process lifetime", () => {
       expect(mcp.status).toBe(200);
       expect(await mcp.text()).toContain("great-minds");
 
-      const gm = (args: readonly string[], input = "") =>
+      const gm = (args: readonly string[], input = "", path = process.env.PATH ?? "") =>
         new Promise<{
           readonly code: number | null;
           readonly stdout: string;
@@ -235,7 +235,7 @@ describe("production process lifetime", () => {
             ["--experimental-strip-types", "packages/cli/src/main.ts", ...args],
             {
               cwd: repoRoot,
-              env: { PATH: process.env.PATH ?? "", GM_CONFIG_DIR: join(dataDir, "config") },
+              env: { PATH: path, GM_CONFIG_DIR: join(dataDir, "config") },
               stdio: ["pipe", "pipe", "pipe"],
             },
           );
@@ -285,6 +285,22 @@ describe("production process lifetime", () => {
       expect(answers.map((answer) => answer.id)).toEqual([1, 2]);
       expect(answers[1].result.isError).toBeFalsy();
       expect(JSON.stringify(answers[1].result)).toContain("owner@example.com");
+
+      const opened = await gm(["open"], "", join(dataDir, "no-browser"));
+      expect(opened.code).toBe(0);
+      const link = /https?:\/\/\S+/.exec(opened.stderr)?.[0] ?? "";
+      const code = new URLSearchParams(new URL(link).hash.slice(1)).get("link") ?? "";
+      const redeemed = await fetch(`${url}/v1/auth/links/redeem`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      expect(redeemed.status).toBe(200);
+      const session = (await redeemed.json()) as { readonly access_token: string };
+      const signedIn = await fetch(`${url}/v1/auth/me`, {
+        headers: { authorization: `Bearer ${session.access_token}` },
+      });
+      expect(await signedIn.json()).toMatchObject({ email: "owner@example.com" });
     } finally {
       await dispatcher.close();
       await main.stop();

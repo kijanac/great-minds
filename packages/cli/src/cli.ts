@@ -46,6 +46,7 @@ import {
   retryRun,
   listVaults,
   login,
+  open,
   loginWithToken,
   mcp,
   logout,
@@ -117,6 +118,11 @@ const gm = Command.make("gm").pipe(
     Command.make("mcp", {}, mcp).pipe(
       Command.withDescription(
         "Serve MCP over standard input/output for an agent, using the server gm is connected to",
+      ),
+    ),
+    Command.make("open", {}, open).pipe(
+      Command.withDescription(
+        "Open Great Minds in your browser, signed in when connected to this computer's server",
       ),
     ),
     Command.make("logout", {}, logout).pipe(
