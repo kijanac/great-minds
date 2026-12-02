@@ -1,11 +1,18 @@
 <script lang="ts">
   import type { OAuthConnection } from "@great-minds/domain";
-  import X from "@lucide/svelte/icons/x";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { api, run } from "#lib/api/app.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { formatShortDate } from "#lib/utils.ts";
+  import AccessRow from "#lib/components/access-row.svelte";
+  import SettingsSection from "#lib/components/settings-section.svelte";
+  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
+  import {
+    DESTRUCTIVE_ACTION_CLASS,
+    POPOVER_SURFACE_CLASS,
+    SETTINGS_EMPTY_CLASS,
+    SETTINGS_LIST_CLASS,
+  } from "#lib/control-styles.ts";
+  import { accessText, formatShortDate } from "#lib/utils.ts";
 
   const queryClient = useQueryClient();
   const connectionsQuery = createQuery(() => ({
@@ -20,6 +27,9 @@
     },
   }));
 
+  let confirmOpen = $state(false);
+  let selected = $state<OAuthConnection | null>(null);
+
   const connections = $derived(connectionsQuery.data ?? []);
 
   const nameOf = (connection: OAuthConnection) =>
@@ -27,62 +37,80 @@
       ? (connection.client_name ?? "An app")
       : `${connection.client_name ?? "An app"} on ${connection.computer}`;
 
-  const accessOf = (connection: OAuthConnection) =>
-    connection.can_change
-      ? connection.can_ask
-        ? "read, ask, change"
-        : "read, change"
-      : connection.can_ask
-        ? "read, ask"
-        : "read only";
-
-  const useOf = (connection: OAuthConnection) =>
+  const summaryOf = (connection: OAuthConnection) =>
     connection.last_used_at === null
-      ? `approved ${formatShortDate(connection.created_at)}, not used yet`
+      ? "never used"
       : `last used ${formatShortDate(connection.last_used_at)}`;
+
+  const detailsOf = (connection: OAuthConnection) => [
+    { label: "access", value: accessText(connection) },
+    { label: "vaults", value: "all vaults" },
+    { label: "approved", value: formatShortDate(connection.created_at) },
+  ];
+
+  function askToRevoke(connection: OAuthConnection): void {
+    selected = connection;
+    confirmOpen = true;
+  }
+
+  async function confirmRevoke(): Promise<void> {
+    if (selected === null || revoke.isPending) return;
+    await revoke.mutateAsync(selected.grant_id);
+    confirmOpen = false;
+    selected = null;
+  }
 </script>
 
-<section class="mt-12">
-  <h2
-    class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-  >
-    connected apps
-  </h2>
-
+<SettingsSection title="Connected apps">
   {#if connectionsQuery.isLoading && connections.length === 0}
-    <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      loading…
-    </p>
+    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
   {:else if connections.length === 0}
-    <p class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      no apps signed in
-    </p>
+    <p class={SETTINGS_EMPTY_CLASS}>no apps signed in</p>
   {:else}
-    <div class="mb-4 space-y-1">
+    <ul class={SETTINGS_LIST_CLASS}>
       {#each connections as connection (connection.grant_id)}
-        <div
-          class="group flex items-center justify-between gap-3 rounded-sm px-3 py-2 hover:bg-ink-raised"
-        >
-          <div class="min-w-0">
-            <div class="truncate text-[length:var(--text-small)] text-warm-dim">
-              {nameOf(connection)}
-            </div>
-            <div class="truncate font-mono text-[length:var(--text-chrome)] text-warm-ghost">
-              {accessOf(connection)} · {useOf(connection)}
-            </div>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onclick={() => revoke.mutate(connection.grant_id)}
-            disabled={revoke.isPending}
-            class="shrink-0 text-warm-ghost opacity-0 transition-opacity group-hover:opacity-100 hover:bg-transparent hover:text-red-400 focus-visible:opacity-100"
-            aria-label={`revoke ${nameOf(connection)}`}
-          >
-            <X size={12} />
-          </Button>
-        </div>
+        <AccessRow
+          name={nameOf(connection)}
+          summary={summaryOf(connection)}
+          details={detailsOf(connection)}
+          removeText="sign out"
+          onRemove={() => askToRevoke(connection)}
+        />
       {/each}
-    </div>
+    </ul>
   {/if}
-</section>
+</SettingsSection>
+
+<AlertDialog.Root bind:open={confirmOpen}>
+  <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>
+    <AlertDialog.Header>
+      <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
+        Sign this app out?
+      </AlertDialog.Title>
+      <AlertDialog.Description
+        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
+      >
+        {selected === null ? "This app" : nameOf(selected)} will be signed out at once and will need to
+        be approved again to reach your vaults.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel
+        disabled={revoke.isPending}
+        class="font-mono text-[length:var(--text-chrome)] tracking-[0.08em]"
+      >
+        keep signed in
+      </AlertDialog.Cancel>
+      <AlertDialog.Action
+        disabled={revoke.isPending}
+        onclick={(event) => {
+          event.preventDefault();
+          void confirmRevoke();
+        }}
+        class={DESTRUCTIVE_ACTION_CLASS}
+      >
+        {revoke.isPending ? "signing out…" : "sign out"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

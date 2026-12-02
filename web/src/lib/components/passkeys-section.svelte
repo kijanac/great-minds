@@ -1,16 +1,24 @@
 <script lang="ts">
   import { type Passkey, type Uuid } from "@great-minds/domain";
-  import X from "@lucide/svelte/icons/x";
+  import Plus from "@lucide/svelte/icons/plus";
   import { startRegistration, WebAuthnAbortService } from "@simplewebauthn/browser";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { api, run } from "#lib/api/app.ts";
   import { errorMessage } from "@great-minds/client";
   import { registerPasskey } from "#lib/api/passkeys.ts";
+  import AccessRow from "#lib/components/access-row.svelte";
+  import SettingsSection from "#lib/components/settings-section.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import {
+    DESTRUCTIVE_ACTION_CLASS,
+    POPOVER_SURFACE_CLASS,
+    SETTINGS_ACTION_CLASS,
+    SETTINGS_EMPTY_CLASS,
+    SETTINGS_LIST_CLASS,
+  } from "#lib/control-styles.ts";
   import { formatShortDate } from "#lib/utils.ts";
 
   const queryClient = useQueryClient();
@@ -108,23 +116,15 @@
   }
 </script>
 
-<section class="mt-12">
-  <div class="mb-4 flex items-center justify-between gap-4">
-    <h2
-      class="font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-    >
-      passkeys
-    </h2>
+<SettingsSection title="Passkeys">
+  {#snippet action()}
     {#if !naming}
-      <Button
-        variant="ghost"
-        onclick={startNaming}
-        class="h-auto rounded-sm px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint hover:bg-ink-raised hover:text-gold"
-      >
-        add a passkey
+      <Button variant="ghost" onclick={startNaming} class={SETTINGS_ACTION_CLASS}>
+        <Plus class="size-3" />
+        add passkey
       </Button>
     {/if}
-  </div>
+  {/snippet}
 
   {#if naming}
     <div class="mb-4 flex items-center gap-2">
@@ -169,43 +169,25 @@
   {/if}
 
   {#if passkeysQuery.isLoading}
-    <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      loading…
-    </p>
+    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
   {:else if (passkeysQuery.data ?? []).length === 0}
-    <p class="max-w-[58ch] text-[length:var(--text-small)] leading-relaxed text-warm-ghost">
-      No passkeys yet. Add one to sign in with your device, security key, or password manager.
-    </p>
+    <p class={SETTINGS_EMPTY_CLASS}>no passkeys yet</p>
   {:else}
-    <div class="space-y-1">
+    <ul class={SETTINGS_LIST_CLASS}>
       {#each passkeysQuery.data ?? [] as passkey (passkey.id)}
-        <div
-          class="group flex min-h-12 items-center justify-between gap-4 rounded-sm px-3 py-2 hover:bg-ink-raised"
-        >
-          <div class="min-w-0">
-            <div class="truncate font-mono text-[length:var(--text-small)] text-warm-dim">
-              {passkey.name}
-            </div>
-            <div class="mt-0.5 font-mono text-[length:var(--text-chrome)] text-warm-ghost">
-              added {formatShortDate(passkey.created_at)} · {passkey.last_used_at
-                ? `last used ${formatShortDate(passkey.last_used_at)}`
-                : "never used"}
-            </div>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onclick={() => askToDelete(passkey)}
-            class="shrink-0 text-warm-ghost opacity-0 transition-opacity group-hover:opacity-100 hover:bg-transparent hover:text-red-400 focus-visible:opacity-100"
-            aria-label={`delete ${passkey.name}`}
-          >
-            <X size={12} />
-          </Button>
-        </div>
+        <AccessRow
+          name={passkey.name}
+          summary={passkey.last_used_at
+            ? `last used ${formatShortDate(passkey.last_used_at)}`
+            : "never used"}
+          details={[{ label: "added", value: formatShortDate(passkey.created_at) }]}
+          removeText="delete passkey"
+          onRemove={() => askToDelete(passkey)}
+        />
       {/each}
-    </div>
+    </ul>
   {/if}
-</section>
+</SettingsSection>
 
 <AlertDialog.Root bind:open={deleteOpen}>
   <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>
@@ -233,7 +215,7 @@
           event.preventDefault();
           void confirmDelete();
         }}
-        class="border border-red-400/30 bg-red-400/10 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-red-400 hover:bg-red-400/20 disabled:opacity-40"
+        class={DESTRUCTIVE_ACTION_CLASS}
       >
         {remove.isPending ? "deleting…" : "delete passkey"}
       </AlertDialog.Action>
