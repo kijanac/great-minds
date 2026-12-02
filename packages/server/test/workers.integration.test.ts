@@ -122,8 +122,6 @@ const resetJournal = () =>
 const config: AppConfigShape = {
   databaseUrl: Redacted.make(databaseUrl()),
   jwtSecret: Redacted.make("worker-test-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],

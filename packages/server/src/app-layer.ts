@@ -75,7 +75,11 @@ import {
   StorageMaintenanceLoopLive,
 } from "./storage.ts";
 import { RandomBytesLive, RandomBytesService } from "./random.ts";
-import { TokenService, TokenServiceLive } from "./tokens.ts";
+import {
+  WebSessionRetentionLoopLive,
+  WebSessionService,
+  WebSessionServiceLive,
+} from "./web-sessions.ts";
 import { UserDocumentsService, UserDocumentsServiceLive } from "./user-documents.ts";
 import {
   DeletionReconcilerLoopLive,
@@ -100,7 +104,7 @@ export type AppLayerServices =
   | ClockService
   | StructuredLogger
   | Mailer
-  | TokenService
+  | WebSessionService
   | VaultAccessService
   | VaultsService
   | WikiService
@@ -219,7 +223,7 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
         PipelineRunsServiceLive,
         SourceDocumentsServiceLive,
         UserDocumentsServiceLive,
-        TokenServiceLive,
+        WebSessionServiceLive,
         OAuthLive,
         QueryServiceLive,
         ReplySettlementLive,
@@ -246,6 +250,7 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
     DeletionReconcilerLoopLive,
     SignInCodeRetentionLoopLive,
     OAuthRetentionLoopLive,
+    WebSessionRetentionLoopLive,
     StorageMaintenanceLoopLive,
   ).pipe(
     Layer.provide(CompileIntentReconcilerLive),

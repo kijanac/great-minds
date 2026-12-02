@@ -28,7 +28,8 @@ import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { snapshotSse } from "../src/snapshot-sse.ts";
 import { startServer } from "../src/server.ts";
-import { TokenService } from "../src/tokens.ts";
+import { WebSessionService } from "../src/web-sessions.ts";
+import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import { resetWorkflowQueue } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 
@@ -48,7 +49,7 @@ const ids = {
   articleBeta: uuid("00000000-0000-4000-8000-000000060402"),
 } as const;
 
-type Services = AppConfig | Database | ClockService | StructuredLogger | TokenService;
+type Services = AppConfig | Database | ClockService | StructuredLogger | WebSessionService;
 type State = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
   readonly dataDir: string;
@@ -72,8 +73,6 @@ const databaseUrl = () => {
 const config = (dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(databaseUrl()),
   jwtSecret: Redacted.make("jobs-http-test-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -131,7 +130,7 @@ const config = (dataDir: string): AppConfigShape => ({
 const run = <A>(effect: Effect.Effect<A, unknown, Services>) =>
   current().started.runtime.runPromise(effect);
 
-const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+const auth = authHeaders;
 
 const request = (path: string, token: string, init?: RequestInit) =>
   fetch(`${current().started.url}${path}`, {
@@ -299,8 +298,8 @@ beforeEach(async () => {
   state = { started, dataDir, aliceToken: "", bobToken: "" };
   await seed();
   const [aliceToken, bobToken] = await Promise.all([
-    run(Effect.flatMap(TokenService, (tokens) => tokens.issueAccessToken(ids.alice, now))),
-    run(Effect.flatMap(TokenService, (tokens) => tokens.issueAccessToken(ids.bob, now))),
+    run(issueSession(ids.alice)),
+    run(issueSession(ids.bob)),
   ]);
   state = { started, dataDir, aliceToken, bobToken };
 });

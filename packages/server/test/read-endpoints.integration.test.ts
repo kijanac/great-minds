@@ -45,7 +45,7 @@ import { sha256Hex } from "../src/crypto.ts";
 import { StructuredLoggerLive } from "../src/logging.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { startServer } from "../src/server.ts";
-import { TokenService } from "../src/tokens.ts";
+import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import {
   replyHistoryTestDatabaseUrl,
   resetWorkflowQueue,
@@ -169,8 +169,6 @@ const databaseUrl = () => replyHistoryTestDatabaseUrl;
 const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(url),
   jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -353,13 +351,7 @@ const replyNode = (
     sources: extra.sources ?? [],
   });
 
-const issueToken = (userId: Uuid) =>
-  runDb(
-    Effect.gen(function* () {
-      const tokens = yield* TokenService;
-      return yield* tokens.issueAccessToken(userId, initialTime);
-    }),
-  );
+const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 
 const seedFixtures = async (): Promise<Fixture> => {
   await runDb(
@@ -1026,7 +1018,7 @@ const rawApi = async (
 ) => {
   const headers = new Headers();
   if (bearer !== undefined) {
-    headers.set("authorization", `Bearer ${bearer}`);
+    for (const [name, value] of Object.entries(authHeaders(bearer))) headers.set(name, value);
   }
   if (body !== undefined) {
     headers.set("content-type", "application/json");

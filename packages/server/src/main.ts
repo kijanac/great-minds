@@ -27,7 +27,6 @@ import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
 import { openServer } from "./server.ts";
 import { ensureStorageReady } from "./storage.ts";
-import { TokenServiceLive } from "./tokens.ts";
 
 class UserNotFound extends Data.TaggedError("UserNotFound")<{ readonly email: string }> {
   override get message() {
@@ -87,9 +86,7 @@ const AdminBase = Layer.mergeAll(
 ).pipe(Layer.provideMerge(AppConfigLive));
 
 const AdminLive = AuthServiceLive.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(MailerLive, TokenServiceLive).pipe(Layer.provideMerge(AdminBase)),
-  ),
+  Layer.provideMerge(MailerLive.pipe(Layer.provideMerge(AdminBase))),
 );
 
 const existingUser = (email: Email) =>

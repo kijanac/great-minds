@@ -299,11 +299,10 @@ describe("production process lifetime", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code }),
       });
-      expect(redeemed.status).toBe(200);
-      const session = (await redeemed.json()) as { readonly access_token: string };
-      const signedIn = await fetch(`${url}/v1/auth/me`, {
-        headers: { authorization: `Bearer ${session.access_token}` },
-      });
+      expect(redeemed.status).toBe(204);
+      const [session = ""] = redeemed.headers.getSetCookie()[0]?.split(";") ?? [];
+      expect(session).toMatch(/^gm_session=./);
+      const signedIn = await fetch(`${url}/v1/auth/me`, { headers: { cookie: session } });
       expect(await signedIn.json()).toMatchObject({ email: "owner@example.com" });
     } finally {
       await dispatcher.close();

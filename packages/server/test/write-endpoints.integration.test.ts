@@ -59,7 +59,8 @@ import { startServer } from "../src/server.ts";
 import { SessionsService } from "../src/sessions.ts";
 import { admitSource, SourceDocumentsService } from "../src/source-documents.ts";
 import { encodeSourceControl, sourceIdForKey } from "../src/source-identity.ts";
-import { TokenService } from "../src/tokens.ts";
+import { WebSessionService } from "../src/web-sessions.ts";
+import { authHeaders, issueSession, mcpKey } from "./fixtures/web-session.ts";
 import { UrlIngestService } from "../src/url-ingest.ts";
 import { VaultsService } from "../src/vaults.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
@@ -120,7 +121,7 @@ type TestServices =
   | SessionsService
   | SourceDocumentsService
   | StructuredLogger
-  | TokenService
+  | WebSessionService
   | UrlIngestService
   | VaultsService;
 
@@ -167,8 +168,6 @@ const databaseUrl = () => replyHistoryTestDatabaseUrl;
 const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(url),
   jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -393,13 +392,7 @@ const vaultOwnerId = (vaultId: Uuid) =>
     }),
   );
 
-const issueToken = (userId: Uuid) =>
-  runDb(
-    Effect.gen(function* () {
-      const tokens = yield* TokenService;
-      return yield* tokens.issueAccessToken(userId, initialTime);
-    }),
-  );
+const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 
 const deletedLifetimes = () =>
   runDb(
@@ -577,7 +570,7 @@ const apiAt = async (
 ): Promise<ApiResponse> => {
   const headers = new Headers();
   if (bearer !== undefined) {
-    headers.set("authorization", `Bearer ${bearer}`);
+    for (const [name, value] of Object.entries(authHeaders(bearer))) headers.set(name, value);
   }
   if (body !== undefined) {
     headers.set("content-type", "application/json");
@@ -602,7 +595,7 @@ const uploadApi = async (
 ): Promise<ApiResponse> => {
   const headers = new Headers();
   if (bearer !== undefined) {
-    headers.set("authorization", `Bearer ${bearer}`);
+    for (const [name, value] of Object.entries(authHeaders(bearer))) headers.set(name, value);
   }
   const response = await fetch(`${currentState().started.url}/v1${path}`, {
     method: "POST",
@@ -623,7 +616,7 @@ const uploadEndlessBody = (path: string, bearer: string, timeoutMs = 10_000) =>
     const request = httpRequest(`${currentState().started.url}/v1${path}`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${bearer}`,
+        ...authHeaders(bearer),
         "content-type": `multipart/form-data; boundary=${boundary}`,
       },
     });
@@ -1143,8 +1136,14 @@ describe("M3.1 write endpoint integration", () => {
     expect(fetched.status).toBe(200);
     expect(asRecord(fetched.body).id).toBe(proposalId);
 
-    const ownerMcp = await openMcp(currentState().started.url, aliceToken);
-    const editorMcp = await openMcp(currentState().started.url, bobToken);
+    const ownerMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
+    const editorMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     expect(
       asRecord(
         (await ownerMcp.call("list_proposals", { vault_id: id.vault, status: "pending" })).result,
@@ -1463,7 +1462,10 @@ describe("M3.1 write endpoint integration", () => {
     );
     expect(request.status).toBe(201);
     const deletionProposalId = String(asRecord(request.body).id);
-    const editorMcp = await openMcp(currentState().started.url, bobToken);
+    const editorMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     const duplicate = await editorMcp.call("request_source_deletion", {
       vault_id: id.vault,
       source_id: id.source,
@@ -1491,7 +1493,10 @@ describe("M3.1 write endpoint integration", () => {
     fixture = await seedBase();
     const { aliceToken: freshAliceToken } = currentFixture();
     await seedSourceGraph();
-    const ownerMcp = await openMcp(currentState().started.url, freshAliceToken);
+    const ownerMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, freshAliceToken),
+    );
     const read = await api("GET", `/vaults/${id.vault}/raw/sources/${id.source}`, freshAliceToken);
     expect(read.status).toBe(200);
     expect(
@@ -1622,7 +1627,10 @@ describe("M3.1 write endpoint integration", () => {
     expect(asRecord(readById.body).body).toBe("# Raw Title\n\nRaw body paragraph. ^p0\n");
     expect(await countTable(compileIntents)).toBe(1);
 
-    const mcp = await openMcp(currentState().started.url, aliceToken);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
     const added = asRecord(
       asRecord((await mcp.call("ingest_text", { vault_id: id.vault, ...input })).result)
         .structuredContent,
@@ -1872,7 +1880,10 @@ describe("M3.1 write endpoint integration", () => {
     });
     expect(asRecord(resumed.body).targets).toEqual([]);
 
-    const mcp = await openMcp(currentState().started.url, aliceToken);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
     const cancelled = await mcp.call("cancel_job", { vault_id: id.vault, job_id: id.m32StagedRun });
     expect(asRecord(cancelled.result).structuredContent).toEqual({ job_id: id.m32StagedRun });
     expect(
@@ -1978,7 +1989,10 @@ describe("M3.1 write endpoint integration", () => {
     expect(ownerText).not.toContain("intent:");
 
     currentState().clock.set(new Date(initialTime.getTime() + 1000));
-    const mcp = await openMcp(currentState().started.url, bobToken);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     const editor = await mcp.call("submit_suggestion", {
       vault_id: id.vault,
       body: "Editor suggestion.",
@@ -2339,7 +2353,10 @@ describe("M3.1 write endpoint integration", () => {
         expect(await countTable(searchIndex)).toBe(0);
         expect(await countTable(compileIntents)).toBe(0);
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const duplicate = await mcp.call("save_reference", { url: `${origin}/article` });
         expect(asRecord(duplicate.result).structuredContent).toEqual(createdBody);
         expect(articleRequests).toBe(1);
@@ -2369,7 +2386,10 @@ describe("M3.1 write endpoint integration", () => {
           asRecord((await mcp.call("read_reference", { path: referencePath })).result)
             .structuredContent,
         ).toEqual(read.body);
-        const otherMcp = await openMcp(currentState().started.url, bobToken);
+        const otherMcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, bobToken),
+        );
         expect(
           asRecord((await otherMcp.call("read_reference", { path: referencePath })).result).isError,
         ).toBe(true);
@@ -2548,7 +2568,10 @@ describe("M3.1 write endpoint integration", () => {
         expect(cleared.status).toBe(200);
         expect(asRecord(cleared.body).title).toBeNull();
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const explicitNull = await mcp.call("rename_reference", {
           reference_id: asRecord(created.body).id,
           title: null,
@@ -2719,7 +2742,10 @@ describe("M3.1 write endpoint integration", () => {
         expect(await countTable(userDocuments)).toBe(1);
         expect(await readUserFile(id.alice, referencePath)).toBe(personalBefore);
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const repeated = await mcp.call("promote_reference", {
           vault_id: id.vault,
           path: referencePath,
@@ -2844,7 +2870,10 @@ describe("M3.1 write endpoint integration", () => {
           }),
         );
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const ownerSuccess = await api("POST", `/vaults/${id.vault}/jobs/url`, aliceToken, {
           job_id: id.m32UrlRun,
           url: `${origin}/ok#ignored-fragment`,
@@ -3215,7 +3244,10 @@ describe("M3.1 write endpoint integration", () => {
     });
     expect(await countTable(compileIntents)).toBe(1);
 
-    const ownerMcp = await openMcp(currentState().started.url, aliceToken);
+    const ownerMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
     const ownerReplay = await ownerMcp.call("promote_answer", {
       vault_id: id.vault,
       session_id: sessionId,
@@ -3230,7 +3262,10 @@ describe("M3.1 write endpoint integration", () => {
 
     const editorSourceId = sourceIdForKey(id.vault, `session:${editorSessionId}:${EX_PROPOSAL}`);
     const editorSourcePath = `raw/sessions/${EX_PROPOSAL}-${editorSourceId}.md`;
-    const editorMcp = await openMcp(currentState().started.url, bobToken);
+    const editorMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     const editorPromote = await editorMcp.call("promote_answer", {
       vault_id: id.vault,
       session_id: editorSessionId,

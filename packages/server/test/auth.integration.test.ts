@@ -7,14 +7,14 @@ import {
   apiKeys,
   authCodes,
   Database,
-  refreshTokens,
   users,
+  webSessions,
   vaultMemberships,
   vaults,
   webauthnChallenges,
   webauthnCredentials,
 } from "@great-minds/database";
-import { Email, type TokenPair, Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -26,7 +26,9 @@ import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { startServer } from "../src/server.ts";
 import { makeAppLayer } from "../src/app-layer.ts";
+import { WebSessionService } from "../src/web-sessions.ts";
 import { openMcp, readMcpResponse as messageOf } from "./fixtures/mcp.ts";
+import { authHeaders, issueSession, sessionCredential } from "./fixtures/web-session.ts";
 import {
   replyHistoryTestDatabaseUrl,
   resetWorkflowQueue,
@@ -35,7 +37,13 @@ import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 
 const initialTime = new Date("2026-07-09T12:00:00.000Z");
 
-type TestDbServices = AppConfig | AuthService | Database | ClockService | StructuredLogger;
+type TestDbServices =
+  | AppConfig
+  | AuthService
+  | Database
+  | ClockService
+  | StructuredLogger
+  | WebSessionService;
 
 type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
@@ -48,6 +56,7 @@ type ApiResponse = {
   readonly status: number;
   readonly body: unknown;
   readonly text: string;
+  readonly cookies: readonly string[];
 };
 
 let state: TestState | undefined;
@@ -62,8 +71,6 @@ const currentState = () => {
 const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(url),
   jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -156,14 +163,15 @@ const api = async (
   method: string,
   path: string,
   body?: unknown,
-  bearer?: string,
+  credential?: string,
+  extra: Record<string, string> = {},
 ): Promise<ApiResponse> => {
-  const headers = new Headers();
+  const headers = new Headers(extra);
   if (body !== undefined) {
     headers.set("content-type", "application/json");
   }
-  if (bearer !== undefined) {
-    headers.set("authorization", `Bearer ${bearer}`);
+  if (credential !== undefined) {
+    for (const [name, value] of Object.entries(authHeaders(credential))) headers.set(name, value);
   }
   const response = await fetch(`${currentState().started.url}/v1${path}`, {
     method,
@@ -172,7 +180,7 @@ const api = async (
   });
   const text = await response.text();
   const parsed = text === "" ? undefined : (JSON.parse(text) as unknown);
-  return { status: response.status, body: parsed, text };
+  return { status: response.status, body: parsed, text, cookies: response.headers.getSetCookie() };
 };
 
 const raceCredential = (request: () => Promise<ApiResponse>) => Promise.all([request(), request()]);
@@ -189,7 +197,7 @@ const rawApi = async (method: string, path: string, body?: unknown): Promise<Api
   });
   const text = await response.text();
   const parsed = text === "" ? undefined : (JSON.parse(text) as unknown);
-  return { status: response.status, body: parsed, text };
+  return { status: response.status, body: parsed, text, cookies: response.headers.getSetCookie() };
 };
 
 const asRecord = (value: unknown): Record<string, unknown> => {
@@ -214,16 +222,10 @@ const asArray = (value: unknown) => {
   return value;
 };
 
-const tokenPairFrom = (body: unknown): TokenPair => {
-  const record = asRecord(body);
-  const accessToken = asString(record.access_token, "access_token");
-  const refreshToken = asString(record.refresh_token, "refresh_token");
-  expect(record.token_type).toBe("bearer");
-  return {
-    access_token: accessToken,
-    refresh_token: refreshToken,
-    token_type: "bearer",
-  };
+const sessionFrom = (response: ApiResponse) => {
+  const cookie = response.cookies.find((line) => line.startsWith("gm_session="));
+  if (cookie === undefined) throw new Error("expected a session cookie");
+  return sessionCredential(cookie.slice("gm_session=".length).split(";")[0] ?? "");
 };
 
 const latestCode = () => {
@@ -259,8 +261,8 @@ const signIn = async (email: string) => {
     email,
     code: latestCode(),
   });
-  expect(verify.status).toBe(200);
-  return tokenPairFrom(verify.body);
+  expect(verify.status).toBe(204);
+  return sessionFrom(verify);
 };
 
 const encodedClientData = (challenge: string, type: "webauthn.create" | "webauthn.get") =>
@@ -400,7 +402,7 @@ describe("auth HTTP integration", () => {
     expect(refused.body).toMatchObject({ _tag: "ServiceUnavailable" });
 
     const verified = await api("POST", "/auth/verify-code", { email: "person@example.com", code });
-    expect(verified.status).toBe(200);
+    expect(verified.status).toBe(204);
   });
 
   it("reports email sign-in as unavailable and accepts a code issued on the server", async () => {
@@ -415,7 +417,7 @@ describe("auth HTTP integration", () => {
       email: "operator@example.com",
       code,
     });
-    expect(verified.status).toBe(200);
+    expect(verified.status).toBe(204);
     const reused = await api("POST", "/auth/verify-code", { email: "operator@example.com", code });
     expect(reused.status).toBe(401);
   });
@@ -457,10 +459,17 @@ describe("auth HTTP integration", () => {
       email: "LOGIN@example.com",
       code,
     });
-    expect(verify.status).toBe(200);
-    const pair = tokenPairFrom(verify.body);
-    expect(pair.access_token.length).toBeGreaterThan(20);
-    expect(pair.refresh_token.length).toBeGreaterThan(20);
+    expect(verify.status).toBe(204);
+    expect(verify.text).toBe("");
+    const [cookie] = verify.cookies;
+    expect(cookie).toMatch(/^gm_session=[A-Za-z0-9_-]{43}; /);
+    expect(cookie).toContain("Max-Age=2592000");
+    expect(cookie).toContain("Path=/");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).not.toContain("Secure");
+    const me = await api("GET", "/auth/me", undefined, sessionFrom(verify));
+    expect(me.body).toMatchObject({ email: "login@example.com", key: null });
 
     const reuse = await api("POST", "/auth/verify-code", {
       email: "login@example.com",
@@ -576,11 +585,8 @@ describe("auth HTTP integration", () => {
       ),
     );
 
-    const bearer = await api("GET", "/auth/api-keys", undefined, pair.access_token);
-    expect(bearer.status).toBe(401);
-    const refreshed = await api("POST", "/auth/refresh", { refresh_token: pair.refresh_token });
-    expect(refreshed.status).toBe(401);
-    expect(refreshed.body).toMatchObject({ detail: "This account is being deleted" });
+    const existing = await api("GET", "/auth/api-keys", undefined, pair);
+    expect(existing.status).toBe(401);
 
     currentState().clock.set(new Date(initialTime.getTime() + 61 * 1000));
     await api("POST", "/auth/request-code", { email: "leaving@example.com" });
@@ -592,84 +598,118 @@ describe("auth HTTP integration", () => {
     expect(signInAgain.body).toMatchObject({ detail: "This account is being deleted" });
   });
 
-  it("rotates refresh tokens and rejects reused or expired refresh tokens", async () => {
-    const pair = await signIn("refresh@example.com");
+  it("ends a browser session after 14 unused days or 30 days in all, and on sign-out", async () => {
+    const at = (days: number) =>
+      currentState().clock.set(new Date(initialTime.getTime() + days * 24 * 60 * 60 * 1000));
+    const active = await signIn("active@example.com");
+    const idle = await signIn("idle@example.com");
+    const me = (credential: string) => api("GET", "/auth/me", undefined, credential);
 
-    const refresh = await api("POST", "/auth/refresh", {
-      refresh_token: pair.refresh_token,
-    });
-    expect(refresh.status).toBe(200);
-    const rotated = tokenPairFrom(refresh.body);
-    expect(rotated.refresh_token).not.toBe(pair.refresh_token);
-
-    const withRotatedAccessToken = await api(
-      "GET",
-      "/auth/api-keys",
-      undefined,
-      rotated.access_token,
+    at(13);
+    expect((await me(active)).status).toBe(200);
+    at(15);
+    expect((await me(active)).status).toBe(200);
+    const unused = await me(idle);
+    expect(unused.status).toBe(401);
+    expect(unused.body).toMatchObject({ detail: "Your session has ended. Sign in again." });
+    at(28);
+    expect((await me(active)).status).toBe(200);
+    at(31);
+    expect((await me(active)).status).toBe(401);
+    expect(await runDb(Effect.flatMap(WebSessionService, (sessions) => sessions.purgeOnce()))).toBe(
+      2,
     );
-    expect(withRotatedAccessToken.status).toBe(200);
-    expect(withRotatedAccessToken.body).toEqual([]);
 
-    const reused = await api("POST", "/auth/refresh", {
-      refresh_token: pair.refresh_token,
-    });
-    expect(reused.status).toBe(401);
-    expect(reused.body).toMatchObject({ detail: "Invalid or expired refresh token" });
-
-    const rows = await runDb(
-      Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(refreshTokens)).pipe(Effect.orDie);
-      }),
-    );
-    expect(rows.filter((row) => row.revoked)).toHaveLength(1);
-
-    const expiredPair = await signIn("refresh-expired@example.com");
-    currentState().clock.set(new Date(initialTime.getTime() + 8 * 24 * 60 * 60 * 1000));
-    const expired = await api("POST", "/auth/refresh", {
-      refresh_token: expiredPair.refresh_token,
-    });
-    expect(expired.status).toBe(401);
-    expect(expired.body).toMatchObject({ detail: "Invalid or expired refresh token" });
+    const leaving = await signIn("leaving-browser@example.com");
+    const out = await api("POST", "/auth/logout", undefined, leaving);
+    expect(out.status).toBe(204);
+    expect(out.cookies[0]).toMatch(/^gm_session=; Max-Age=0; Path=\//);
+    expect((await me(leaving)).status).toBe(401);
   });
 
-  it.each(["code", "refresh token"] as const)(
-    "consumes a %s once under contended HTTP requests",
-    async (kind) => {
-      const email = "concurrent@example.com";
-      let responses: ApiResponse[];
-      if (kind === "code") {
-        await api("POST", "/auth/request-code", { email });
-        const code = latestCode();
-        responses = await raceCredential(() => api("POST", "/auth/verify-code", { email, code }));
-      } else {
-        const pair = await signIn(email);
-        responses = await raceCredential(() =>
-          api("POST", "/auth/refresh", { refresh_token: pair.refresh_token }),
-        );
-      }
-      expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
-      const remaining = await runDb(
-        Effect.gen(function* () {
-          const db = yield* Database;
-          return yield* db.query((d) =>
-            d.select().from(refreshTokens).where(eq(refreshTokens.revoked, false)),
-          );
-        }),
-      );
-      expect(remaining).toHaveLength(1);
-    },
-  );
+  it("lists signed-in browsers and signs others out only after a fresh confirmation", async () => {
+    const first = await signIn("browsers@example.com");
+    currentState().clock.set(new Date(initialTime.getTime() + 61 * 1000));
+    const second = await signIn("browsers@example.com");
+    const user = await userByEmail("browsers@example.com");
+    const third = await runDb(issueSession(user.id));
+    const stranger = await signIn("stranger-browser@example.com");
 
-  it("authenticates protected routes with JWT and bearer API keys and rejects missing or expired credentials", async () => {
+    const listed = asRecord((await api("GET", "/auth/sessions", undefined, second)).body);
+    const sessions = asArray(listed.sessions).map(asRecord);
+    expect(sessions).toHaveLength(3);
+    expect(sessions.filter((session) => session.current)).toHaveLength(1);
+    const firstId = String(
+      sessions.find((session) => !session.current && session.browser !== "Test browser")?.id,
+    );
+
+    currentState().clock.set(new Date(initialTime.getTime() + 12 * 60 * 1000));
+    const unconfirmed = await api("DELETE", `/auth/sessions/${firstId}`, undefined, second);
+    expect(unconfirmed.status).toBe(403);
+    expect(unconfirmed.body).toMatchObject({
+      detail: "Confirm it's you with a passkey or an email code first.",
+    });
+    expect((await api("DELETE", `/auth/sessions/${firstId}`, undefined, stranger)).status).toBe(
+      403,
+    );
+
+    await api("POST", "/auth/request-code", { email: "browsers@example.com" });
+    const wrong = await api("POST", "/auth/confirm/code", { code: "000000" }, second);
+    expect(wrong.status).toBe(401);
+    expect((await api("POST", "/auth/confirm/code", { code: latestCode() }, second)).status).toBe(
+      204,
+    );
+    expect((await api("DELETE", `/auth/sessions/${firstId}`, undefined, second)).status).toBe(204);
+    expect((await api("GET", "/auth/me", undefined, first)).status).toBe(401);
+    expect((await api("POST", "/auth/sessions/sign-out-others", undefined, second)).status).toBe(
+      204,
+    );
+    expect((await api("GET", "/auth/me", undefined, third)).status).toBe(401);
+    expect((await api("GET", "/auth/me", undefined, stranger)).status).toBe(200);
+
+    const key = asString(
+      asRecord((await api("POST", "/auth/api-keys", { label: "script" }, second)).body).raw_key,
+      "raw key",
+    );
+    expect((await api("GET", "/auth/sessions", undefined, key)).status).toBe(403);
+
+    const mine = asArray(
+      asRecord((await api("GET", "/auth/sessions", undefined, second)).body).sessions,
+    );
+    const signedOut = await api(
+      "DELETE",
+      `/auth/sessions/${String(asRecord(mine[0]).id)}`,
+      undefined,
+      second,
+    );
+    expect(signedOut.status).toBe(204);
+    expect(signedOut.cookies[0]).toMatch(/^gm_session=; Max-Age=0/);
+    expect((await api("GET", "/auth/me", undefined, second)).status).toBe(401);
+  });
+
+  it("consumes a code once under contended HTTP requests", async () => {
+    const email = "concurrent@example.com";
+    await api("POST", "/auth/request-code", { email });
+    const code = latestCode();
+    const responses = await raceCredential(() => api("POST", "/auth/verify-code", { email, code }));
+    expect(responses.map((response) => response.status).sort()).toEqual([204, 401]);
+    const remaining = await runDb(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        return yield* db.query((d) => d.select().from(webSessions));
+      }),
+    );
+    expect(remaining).toHaveLength(1);
+  });
+
+  it("authenticates protected routes with browser sessions and bearer API keys, refusing cross-site and missing credentials", async () => {
     const pair = await signIn("protected@example.com");
 
     const missing = await api("GET", "/auth/api-keys");
     expect(missing.status).toBe(401);
     expect(missing.body).toMatchObject({ detail: "Invalid credentials" });
 
-    const create = await api("POST", "/auth/api-keys", { label: "automation" }, pair.access_token);
+    const create = await api("POST", "/auth/api-keys", { label: "automation" }, pair);
     expect(create.status).toBe(201);
     const created = asRecord(create.body);
     const rawKey = asString(created.raw_key, "raw_key");
@@ -682,7 +722,7 @@ describe("auth HTTP integration", () => {
       "DELETE",
       `/auth/api-keys/${asString(created.id, "api key id")}`,
       undefined,
-      pair.access_token,
+      pair,
     );
     expect(deleted.status).toBe(204);
 
@@ -690,22 +730,42 @@ describe("auth HTTP integration", () => {
     expect(withRevokedApiKey.status).toBe(401);
     expect(withRevokedApiKey.body).toMatchObject({ detail: "Invalid credentials" });
 
-    currentState().clock.set(new Date(initialTime.getTime() + 31 * 60 * 1000));
-    const expiredJwt = await api("GET", "/auth/api-keys", undefined, pair.access_token);
-    expect(expiredJwt.status).toBe(401);
-    expect(expiredJwt.body).toMatchObject({ detail: "Invalid credentials" });
+    const refusal = { detail: "This request didn't come from Great Minds, so it was refused." };
+    for (const extra of [
+      { origin: "https://elsewhere.example" },
+      { "sec-fetch-site": "cross-site" },
+    ] as Record<string, string>[]) {
+      const crossSite = await api("POST", "/auth/api-keys", { label: "x" }, pair, extra);
+      expect(crossSite.status).toBe(403);
+      expect(crossSite.body).toMatchObject(refusal);
+    }
+    const sameOrigin = await api("POST", "/auth/api-keys", { label: "y" }, pair, {
+      "sec-fetch-site": "same-origin",
+      origin: "http://localhost:5173",
+    });
+    expect(sameOrigin.status).toBe(201);
+    expect(
+      (await api("GET", "/auth/api-keys", undefined, pair, { origin: "https://x.example" })).status,
+    ).toBe(200);
+
+    await api("POST", "/auth/request-code", { email: "forced@example.com" });
+    const forced = await api(
+      "POST",
+      "/auth/verify-code",
+      { email: "forced@example.com", code: latestCode() },
+      undefined,
+      { origin: "https://elsewhere.example" },
+    );
+    expect(forced.status).toBe(403);
+    expect(forced.cookies).toEqual([]);
   });
 
-  it("rejects malformed verify-code and refresh bodies", async () => {
+  it("rejects a malformed verify-code body", async () => {
     const malformedVerify = await api("POST", "/auth/verify-code", {
       email: "malformed@example.com",
     });
     expect(malformedVerify.status).toBe(422);
     expect(malformedVerify.body).toMatchObject({ detail: "Invalid request body" });
-
-    const malformedRefresh = await api("POST", "/auth/refresh", {});
-    expect(malformedRefresh.status).toBe(422);
-    expect(malformedRefresh.body).toMatchObject({ detail: "Invalid request body" });
   });
 
   it("answers CORS preflight and echoes an allowed origin, rejecting others", async () => {
@@ -779,12 +839,7 @@ describe("auth HTTP integration", () => {
     expect(authenticationOptions.allowCredentials).toEqual([]);
     expect(authenticationOptions.userVerification).toBe("required");
 
-    const registration = await api(
-      "POST",
-      "/auth/passkeys/register-options",
-      undefined,
-      pair.access_token,
-    );
+    const registration = await api("POST", "/auth/passkeys/register-options", undefined, pair);
     expect(registration.status).toBe(200);
     const registrationOptions = asRecord(registration.body);
     const registrationChallenge = asString(registrationOptions.challenge, "registration challenge");
@@ -840,14 +895,9 @@ describe("auth HTTP integration", () => {
 
   it("requires session credentials at both passkey enrollment boundaries without consuming the challenge", async () => {
     const pair = await signIn("passkey-key-boundary@example.com");
-    const created = await api("POST", "/auth/api-keys", { label: "automation" }, pair.access_token);
+    const created = await api("POST", "/auth/api-keys", { label: "automation" }, pair);
     const key = asString(asRecord(created.body).raw_key, "raw_key");
-    const options = await api(
-      "POST",
-      "/auth/passkeys/register-options",
-      undefined,
-      pair.access_token,
-    );
+    const options = await api("POST", "/auth/passkeys/register-options", undefined, pair);
     const challenge = asString(asRecord(options.body).challenge, "challenge");
     const before = await runDb(
       Effect.gen(function* () {
@@ -874,7 +924,7 @@ describe("auth HTTP integration", () => {
       "POST",
       "/auth/passkeys/register",
       failedRegistration(challenge),
-      pair.access_token,
+      pair,
     );
     expect(sessionRegister.status).toBe(422);
     expect(sessionRegister.body).toMatchObject({
@@ -884,23 +934,18 @@ describe("auth HTTP integration", () => {
 
   it("consumes registration challenges once even when cryptographic verification fails", async () => {
     const pair = await signIn("passkey-register-failure@example.com");
-    const options = await api(
-      "POST",
-      "/auth/passkeys/register-options",
-      undefined,
-      pair.access_token,
-    );
+    const options = await api("POST", "/auth/passkeys/register-options", undefined, pair);
     const challenge = asString(asRecord(options.body).challenge, "registration challenge");
     const response = failedRegistration(challenge);
 
-    const first = await api("POST", "/auth/passkeys/register", response, pair.access_token);
+    const first = await api("POST", "/auth/passkeys/register", response, pair);
     expect(first.status).toBe(422);
     expect(first.body).toMatchObject({
       detail: "Passkey registration could not be verified",
     });
     expect(JSON.stringify(first.body)).not.toContain(challenge);
 
-    const second = await api("POST", "/auth/passkeys/register", response, pair.access_token);
+    const second = await api("POST", "/auth/passkeys/register", response, pair);
     expect(second.status).toBe(422);
     expect(second.body).toMatchObject({
       detail: "Passkey registration could not be verified",
@@ -975,7 +1020,7 @@ describe("auth HTTP integration", () => {
       }),
     );
 
-    const listed = await api("GET", "/auth/passkeys", undefined, ownerPair.access_token);
+    const listed = await api("GET", "/auth/passkeys", undefined, ownerPair);
     expect(listed.status).toBe(200);
     expect(listed.body).toEqual([
       {
@@ -994,24 +1039,24 @@ describe("auth HTTP integration", () => {
       "DELETE",
       `/auth/passkeys/${otherCredentialId}`,
       undefined,
-      ownerPair.access_token,
+      ownerPair,
     );
     expect(deleteOther.status).toBe(404);
     expect(deleteOther.body).toMatchObject({ detail: "Passkey not found" });
 
-    const otherStillListed = await api("GET", "/auth/passkeys", undefined, otherPair.access_token);
+    const otherStillListed = await api("GET", "/auth/passkeys", undefined, otherPair);
     expect(asArray(otherStillListed.body)).toHaveLength(1);
 
     const deleteOwn = await api(
       "DELETE",
       `/auth/passkeys/${ownerCredentialId}`,
       undefined,
-      ownerPair.access_token,
+      ownerPair,
     );
     expect(deleteOwn.status).toBe(204);
     expect(deleteOwn.text).toBe("");
 
-    const afterDelete = await api("GET", "/auth/passkeys", undefined, ownerPair.access_token);
+    const afterDelete = await api("GET", "/auth/passkeys", undefined, ownerPair);
     expect(afterDelete.body).toEqual([]);
   });
 
@@ -1046,7 +1091,12 @@ describe("auth HTTP integration", () => {
     const jar = new Map<string, string>();
     const go = async (url: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
-      headers.set("cookie", [...jar].map(([name, value]) => `${name}=${value}`).join("; "));
+      headers.set(
+        "cookie",
+        [headers.get("cookie"), ...[...jar].map(([name, value]) => `${name}=${value}`)]
+          .filter(Boolean)
+          .join("; "),
+      );
       const response = await fetch(url, { ...init, headers, redirect: "manual" });
       for (const line of response.headers.getSetCookie()) {
         const [cookie = ""] = line.split(";");
@@ -1083,7 +1133,7 @@ describe("auth HTTP integration", () => {
     const base = currentState().started.url;
     const oauth = `${base}/v1/oauth`;
     const pair = await signIn("cli@example.com");
-    const asUser = { authorization: `Bearer ${pair.access_token}` };
+    const asUser = authHeaders(pair);
     const start = (computer: string) =>
       form(`${oauth}/device/auth`, { client_id: "gm-cli", scope: "read ask change", computer });
     const poll = (deviceCode: string) =>
@@ -1136,7 +1186,7 @@ describe("auth HTTP integration", () => {
     });
     const mcp = await openMcp(base, access);
     expect(asRecord((await mcp.call("list_vaults", {})).result).isError).toBeFalsy();
-    const connected = await api("GET", "/auth/connections", undefined, pair.access_token);
+    const connected = await api("GET", "/auth/connections", undefined, pair);
     expect(asArray(connected.body)).toEqual([
       expect.objectContaining({
         client_name: "Great Minds CLI",
@@ -1165,7 +1215,7 @@ describe("auth HTTP integration", () => {
     expect((await api("GET", "/vaults", undefined, String(renewed.body.access_token))).status).toBe(
       401,
     );
-    expect((await api("GET", "/auth/connections", undefined, pair.access_token)).body).toEqual([]);
+    expect((await api("GET", "/auth/connections", undefined, pair)).body).toEqual([]);
 
     const declined = (await start("laptop")).body;
     const other = browser();
@@ -1234,7 +1284,12 @@ describe("auth HTTP integration", () => {
     const jar = new Map<string, string>();
     const go = async (url: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
-      headers.set("cookie", [...jar].map(([name, value]) => `${name}=${value}`).join("; "));
+      headers.set(
+        "cookie",
+        [headers.get("cookie"), ...[...jar].map(([name, value]) => `${name}=${value}`)]
+          .filter(Boolean)
+          .join("; "),
+      );
       const response = await fetch(url, { ...init, headers, redirect: "manual" });
       for (const line of response.headers.getSetCookie()) {
         const [cookie = ""] = line.split(";");
@@ -1265,7 +1320,7 @@ describe("auth HTTP integration", () => {
     const page = await go(`${base}/v1/auth/oauth/${uid}`);
     expect(page.headers.get("location")).toBe(`http://localhost:5173/oauth?uid=${uid}`);
 
-    const asUser = { authorization: `Bearer ${pair.access_token}` };
+    const asUser = authHeaders(pair);
     const elsewhere = await fetch(`${base}/v1/auth/oauth/${uid}/request`, { headers: asUser });
     expect(elsewhere.status).toBe(404);
     const described = await go(`${base}/v1/auth/oauth/${uid}/request`, { headers: asUser });
@@ -1309,9 +1364,8 @@ describe("auth HTTP integration", () => {
     expect(asRecord(vaults.result).isError).toBeFalsy();
     expect(JSON.stringify(vaults.result)).toContain("agent-owner@example.com");
     const vaultId = String(
-      asArray(asRecord((await api("GET", "/vaults", undefined, pair.access_token)).body).items).map(
-        asRecord,
-      )[0]?.id,
+      asArray(asRecord((await api("GET", "/vaults", undefined, pair)).body).items).map(asRecord)[0]
+        ?.id,
     );
     expect((await mcp.call("start_update", { vault_id: vaultId })).error).toMatchObject({
       code: -32003,
@@ -1319,9 +1373,9 @@ describe("auth HTTP integration", () => {
     });
     expect((await api("GET", "/vaults", undefined, accessToken)).status).toBe(401);
 
-    const listed = asArray(
-      (await api("GET", "/auth/connections", undefined, pair.access_token)).body,
-    ).map(asRecord);
+    const listed = asArray((await api("GET", "/auth/connections", undefined, pair)).body).map(
+      asRecord,
+    );
     expect(listed).toEqual([
       expect.objectContaining({
         client_name: "Test agent",
@@ -1332,42 +1386,38 @@ describe("auth HTTP integration", () => {
     ]);
     const grantId = String(listed[0]?.grant_id);
     const stranger = await signIn("stranger@example.com");
-    expect(
-      (await api("DELETE", `/auth/connections/${grantId}`, undefined, stranger.access_token))
-        .status,
-    ).toBe(404);
-    expect(
-      (await api("DELETE", `/auth/connections/${grantId}`, undefined, pair.access_token)).status,
-    ).toBe(204);
-    expect((await api("GET", "/auth/connections", undefined, pair.access_token)).body).toEqual([]);
+    expect((await api("DELETE", `/auth/connections/${grantId}`, undefined, stranger)).status).toBe(
+      404,
+    );
+    expect((await api("DELETE", `/auth/connections/${grantId}`, undefined, pair)).status).toBe(204);
+    expect((await api("GET", "/auth/connections", undefined, pair)).body).toEqual([]);
     await expect(mcp.call("list_vaults", {})).rejects.toThrow("MCP HTTP 401");
   });
 
   it("lets only sponsored accounts use the server's models", async () => {
     const pair = await signIn("unsponsored@example.com");
-    const vaultList = asRecord((await api("GET", "/vaults", undefined, pair.access_token)).body);
+    const vaultList = asRecord((await api("GET", "/vaults", undefined, pair)).body);
     const home = asString(asRecord(asArray(vaultList.items)[0]).id, "vault id");
     const refusal =
       "This account isn't sponsored to use this server's models. Ask the person who runs this Great Minds server to sponsor it.";
 
-    expect((await api("GET", `/vaults/${home}`, undefined, pair.access_token)).status).toBe(200);
-    expect((await api("GET", "/auth/me", undefined, pair.access_token)).body).toMatchObject({
+    expect((await api("GET", `/vaults/${home}`, undefined, pair)).status).toBe(200);
+    expect((await api("GET", "/auth/me", undefined, pair)).body).toMatchObject({
       email: "unsponsored@example.com",
       can_use_models: false,
       key: null,
     });
-    const search = await api("GET", `/vaults/${home}/search?q=%20`, undefined, pair.access_token);
+    const search = await api("GET", `/vaults/${home}/search?q=%20`, undefined, pair);
     expect(search.status).toBe(403);
     expect(search.body).toMatchObject({ detail: refusal });
-    const update = await api(
-      "POST",
-      `/vaults/${home}/compile`,
-      { job_id: randomUUID() },
-      pair.access_token,
-    );
+    const update = await api("POST", `/vaults/${home}/compile`, { job_id: randomUUID() }, pair);
     expect(update.status).toBe(403);
     expect(update.body).toMatchObject({ detail: refusal });
-    const mcp = await openMcp(currentState().started.url, pair.access_token);
+    const fullKey = asString(
+      asRecord((await api("POST", "/auth/api-keys", { label: "agent" }, pair)).body).raw_key,
+      "full key",
+    );
+    const mcp = await openMcp(currentState().started.url, fullKey);
     for (const name of ["start_update", "retry_reply", "promote_answer"])
       expect(
         (
@@ -1387,7 +1437,7 @@ describe("auth HTTP integration", () => {
       "POST",
       `/vaults/${home}/compile`,
       { job_id: randomUUID() },
-      pair.access_token,
+      pair,
     );
     expect(unavailable.status).toBe(503);
     expect(asRecord((await mcp.call("start_update", { vault_id: home })).result)).toMatchObject({
@@ -1401,15 +1451,10 @@ describe("auth HTTP integration", () => {
         },
       ],
     });
-    const sponsored = await api(
-      "GET",
-      `/vaults/${home}/search?q=%20`,
-      undefined,
-      pair.access_token,
-    );
+    const sponsored = await api("GET", `/vaults/${home}/search?q=%20`, undefined, pair);
     expect(sponsored.status).toBe(200);
     expect(sponsored.body).toEqual([]);
-    expect((await api("GET", "/auth/me", undefined, pair.access_token)).body).toMatchObject({
+    expect((await api("GET", "/auth/me", undefined, pair)).body).toMatchObject({
       can_use_models: true,
     });
     const keyed = asRecord(
@@ -1418,7 +1463,7 @@ describe("auth HTTP integration", () => {
           "POST",
           "/auth/api-keys",
           { label: "reader", vault_ids: [home], can_ask: false, can_change: false },
-          pair.access_token,
+          pair,
         )
       ).body,
     );
@@ -1432,10 +1477,10 @@ describe("auth HTTP integration", () => {
 
   it("serves MCP at /v1/mcp to API keys, within each key's vaults and permissions", async () => {
     const pair = await signIn("mcp@example.com");
-    const vaultList = asRecord((await api("GET", "/vaults", undefined, pair.access_token)).body);
+    const vaultList = asRecord((await api("GET", "/vaults", undefined, pair)).body);
     const home = asString(asRecord(asArray(vaultList.items)[0]).id, "vault id");
     const other = asString(
-      asRecord((await api("POST", "/vaults", { name: "Other" }, pair.access_token)).body).id,
+      asRecord((await api("POST", "/vaults", { name: "Other" }, pair)).body).id,
       "other vault id",
     );
     const readerKey = asString(
@@ -1445,7 +1490,7 @@ describe("auth HTTP integration", () => {
             "POST",
             "/auth/api-keys",
             { label: "assistant", vault_ids: [home], can_ask: false, can_change: false },
-            pair.access_token,
+            pair,
           )
         ).body,
       ).raw_key,
@@ -1586,16 +1631,14 @@ describe("auth HTTP integration", () => {
 
   it("limits an API key to its vaults, its permissions and its lifetime", async () => {
     const pair = await signIn("scoped@example.com");
-    const vaultList = asRecord((await api("GET", "/vaults", undefined, pair.access_token)).body);
+    const vaultList = asRecord((await api("GET", "/vaults", undefined, pair)).body);
     const home = asString(asRecord(asArray(vaultList.items)[0]).id, "vault id");
     const other = asString(
-      asRecord((await api("POST", "/vaults", { name: "Other" }, pair.access_token)).body).id,
+      asRecord((await api("POST", "/vaults", { name: "Other" }, pair)).body).id,
       "other vault id",
     );
     const create = (body: Record<string, unknown>) =>
-      api("POST", "/auth/api-keys", body, pair.access_token).then((response) =>
-        asRecord(response.body),
-      );
+      api("POST", "/auth/api-keys", body, pair).then((response) => asRecord(response.body));
 
     const reader = await create({
       label: "reader",
@@ -1643,7 +1686,7 @@ describe("auth HTTP integration", () => {
     });
     const shortKey = asString(shortLived.raw_key, "short key");
     expect((await api("GET", "/vaults", undefined, shortKey)).status).toBe(200);
-    const listed = asArray((await api("GET", "/auth/api-keys", undefined, pair.access_token)).body);
+    const listed = asArray((await api("GET", "/auth/api-keys", undefined, pair)).body);
     const used = listed.map(asRecord).find((key) => key.id === shortLived.id);
     expect(used?.last_used_at).toBe(initialTime.toISOString());
     currentState().clock.set(new Date(initialTime.getTime() + 6 * 60 * 1000));
@@ -1654,63 +1697,33 @@ describe("auth HTTP integration", () => {
     const ownerPair = await signIn("keys@example.com");
     const otherPair = await signIn("other-keys@example.com");
 
-    const firstCreate = await api(
-      "POST",
-      "/auth/api-keys",
-      { label: "first" },
-      ownerPair.access_token,
-    );
+    const firstCreate = await api("POST", "/auth/api-keys", { label: "first" }, ownerPair);
     expect(firstCreate.status).toBe(201);
     const firstKey = asRecord(firstCreate.body);
     const firstKeyId = uuid(firstKey.id);
     expect(asString(firstKey.raw_key, "first raw key").startsWith("gm_")).toBe(true);
 
-    const secondCreate = await api(
-      "POST",
-      "/auth/api-keys",
-      { label: "second" },
-      ownerPair.access_token,
-    );
+    const secondCreate = await api("POST", "/auth/api-keys", { label: "second" }, ownerPair);
     expect(secondCreate.status).toBe(201);
     const secondKey = asRecord(secondCreate.body);
     const secondKeyId = asString(secondKey.id, "second id");
 
-    const otherCreate = await api(
-      "POST",
-      "/auth/api-keys",
-      { label: "other" },
-      otherPair.access_token,
-    );
+    const otherCreate = await api("POST", "/auth/api-keys", { label: "other" }, otherPair);
     expect(otherCreate.status).toBe(201);
     const otherKeyId = asString(asRecord(otherCreate.body).id, "other id");
 
-    const notOwned = await api(
-      "DELETE",
-      `/auth/api-keys/${otherKeyId}`,
-      undefined,
-      ownerPair.access_token,
-    );
+    const notOwned = await api("DELETE", `/auth/api-keys/${otherKeyId}`, undefined, ownerPair);
     expect(notOwned.status).toBe(404);
     expect(notOwned.body).toMatchObject({ detail: "API key not found" });
 
-    const malformed = await api(
-      "DELETE",
-      "/auth/api-keys/not-a-uuid",
-      undefined,
-      ownerPair.access_token,
-    );
+    const malformed = await api("DELETE", "/auth/api-keys/not-a-uuid", undefined, ownerPair);
     expect(malformed.status).toBe(422);
     expect(malformed.body).toMatchObject({ detail: "Invalid path parameter" });
 
-    const deleted = await api(
-      "DELETE",
-      `/auth/api-keys/${firstKeyId}`,
-      undefined,
-      ownerPair.access_token,
-    );
+    const deleted = await api("DELETE", `/auth/api-keys/${firstKeyId}`, undefined, ownerPair);
     expect(deleted.status).toBe(204);
 
-    const listed = await api("GET", "/auth/api-keys", undefined, ownerPair.access_token);
+    const listed = await api("GET", "/auth/api-keys", undefined, ownerPair);
     expect(listed.status).toBe(200);
     const keys = asArray(listed.body).map(asRecord);
     expect(keys).toHaveLength(2);
@@ -1772,16 +1785,11 @@ describe("auth HTTP integration", () => {
       }),
     );
 
-    const invalidConfirm = await api(
-      "DELETE",
-      "/auth/me",
-      { confirm: "delete" },
-      ownerPair.access_token,
-    );
+    const invalidConfirm = await api("DELETE", "/auth/me", { confirm: "delete" }, ownerPair);
     expect(invalidConfirm.status).toBe(422);
     expect(invalidConfirm.body).toMatchObject({ detail: "Invalid request body" });
 
-    const deleted = await api("DELETE", "/auth/me", { confirm: "DELETE" }, ownerPair.access_token);
+    const deleted = await api("DELETE", "/auth/me", { confirm: "DELETE" }, ownerPair);
     expect(deleted.status).toBe(204);
 
     const remaining = await runDb(

@@ -54,7 +54,7 @@
         settings
       </DropdownMenu.Item>
       <DropdownMenu.Item
-        onclick={() => auth.logout()}
+        onclick={() => void auth.logout()}
         class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
       >
         <LogOut class="size-3.5" />

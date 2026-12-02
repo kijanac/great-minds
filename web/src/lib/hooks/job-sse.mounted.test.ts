@@ -31,7 +31,6 @@ let responses: (() => Response)[];
 beforeEach(() => {
   target = document.createElement("div");
   document.body.append(target);
-  localStorage.setItem("access_token", "fixture-only");
   responses = [];
   vi.stubGlobal("fetch", async () => {
     const next = responses.shift();

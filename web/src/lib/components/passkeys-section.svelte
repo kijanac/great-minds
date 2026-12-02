@@ -9,6 +9,7 @@
   import { registerPasskey } from "#lib/api/passkeys.ts";
   import AccessRow from "#lib/components/access-row.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
+  import SignOutDialog, { type SignOutTarget } from "#lib/components/sign-out-dialog.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -30,6 +31,7 @@
     mutationFn: (id: Uuid) => run(api.auth.deletePasskey({ params: { id } })),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["passkeys"] });
+      await offerSignOut();
     },
   }));
 
@@ -40,6 +42,15 @@
   let addError = $state<string | null>(null);
   let deleteOpen = $state(false);
   let selected = $state<Passkey | null>(null);
+  let signOut = $state<SignOutTarget | null>(null);
+  let confirmedUntil = $state<Date | null>(null);
+
+  async function offerSignOut(): Promise<void> {
+    const browsers = await run(api.auth.listWebSessions()).catch(() => null);
+    if (browsers === null || !browsers.sessions.some((session) => !session.current)) return;
+    confirmedUntil = browsers.confirmed_until;
+    signOut = { kind: "others" };
+  }
 
   function defaultPasskeyName(): string {
     const agent = navigator.userAgent;
@@ -85,6 +96,7 @@
       await registerPasskey(trimmed, response);
       await queryClient.invalidateQueries({ queryKey: ["passkeys"] });
       naming = false;
+      await offerSignOut();
     } catch (error) {
       if (!cancelled) {
         addError = errorMessage(error, "We couldn't add this passkey. Please try again.");
@@ -222,3 +234,5 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<SignOutDialog bind:target={signOut} {confirmedUntil} />

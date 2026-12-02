@@ -5,9 +5,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
-import { AuthClient, AuthMiddlewareClientLive, makeAuthenticate } from "./auth-middleware.ts";
+import { AuthClient, AuthMiddlewareClientLive, bearerFrom } from "./auth-middleware.ts";
 import type { StreamFailure } from "./sse.ts";
-import { TokenStore } from "./token-store.ts";
 
 export class ApiError extends Data.TaggedError("ApiError")<{
   readonly message: string;
@@ -103,7 +102,7 @@ export interface RunOptions {
 export interface ApiOptions {
   readonly baseUrl: string;
   readonly fetch: typeof globalThis.fetch;
-  readonly tokens: Layer.Layer<TokenStore>;
+  readonly token?: Effect.Effect<string | null>;
 }
 
 export const makeApi = (options: ApiOptions) => {
@@ -111,11 +110,11 @@ export const makeApi = (options: ApiOptions) => {
     FetchHttpClient.layer,
     Layer.succeed(FetchHttpClient.Fetch, options.fetch),
     Layer.succeed(HttpClient.TracerPropagationEnabled, false),
-    options.tokens,
   );
-  const authentication = Layer.effect(AuthClient, makeAuthenticate(options.baseUrl)).pipe(
-    Layer.provideMerge(transport),
-  );
+  const authentication = Layer.succeed(
+    AuthClient,
+    bearerFrom(options.token ?? Effect.succeed(null)),
+  ).pipe(Layer.provideMerge(transport));
   const services = AuthMiddlewareClientLive.pipe(Layer.provideMerge(authentication));
   const runtime = ManagedRuntime.make(services);
   const context = runtime.runSync(runtime.contextEffect);

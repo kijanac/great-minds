@@ -17,8 +17,6 @@ export type ModelPrice = { readonly inputPerMillion: number; readonly outputPerM
 export type AppConfigShape = {
   readonly databaseUrl: Redacted.Redacted<string>;
   readonly jwtSecret: Redacted.Redacted<string>;
-  readonly jwtAccessExpiryMinutes: number;
-  readonly jwtRefreshExpiryDays: number;
   readonly authCodeExpiryMinutes: number;
   readonly webauthnRpId: string;
   readonly webauthnOrigins: readonly string[];
@@ -181,8 +179,6 @@ const modelPrices = commaList("MODEL_PRICES", "").pipe(
 const appConfig = Config.all({
   databaseUrl: redactedNonEmpty("DATABASE_URL"),
   jwtSecret: redactedNonEmpty("JWT_SECRET"),
-  jwtAccessExpiryMinutes: positiveInt("JWT_ACCESS_EXPIRY_MINUTES").pipe(Config.withDefault(30)),
-  jwtRefreshExpiryDays: positiveInt("JWT_REFRESH_EXPIRY_DAYS").pipe(Config.withDefault(60)),
   authCodeExpiryMinutes: positiveInt("AUTH_CODE_EXPIRY_MINUTES").pipe(Config.withDefault(10)),
   webauthnRpId: nonEmptyString("WEBAUTHN_RP_ID").pipe(Config.withDefault("localhost")),
   webauthnOrigins: commaList("WEBAUTHN_ORIGINS", "http://localhost:5173"),

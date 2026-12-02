@@ -24,16 +24,10 @@ import {
   Uuid,
   Validation,
 } from "@great-minds/domain";
-import type {
-  Email,
-  PasskeyAuthentication,
-  PasskeyRegistration,
-  TokenPair,
-} from "@great-minds/domain";
+import type { Email, PasskeyAuthentication, PasskeyRegistration } from "@great-minds/domain";
 import { and, desc, eq, isNull, lte } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Struct } from "effect";
 
-import { AuthService } from "./auth.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -51,7 +45,7 @@ type PasskeysServiceShape = {
     registration: PasskeyRegistration,
   ) => Effect.Effect<Passkey, Validation>;
   readonly authenticationOptions: () => Effect.Effect<PasskeyAuthenticationOptions>;
-  readonly verify: (response: PasskeyAuthentication) => Effect.Effect<TokenPair, Unauthorized>;
+  readonly verify: (response: PasskeyAuthentication) => Effect.Effect<Uuid, Unauthorized>;
   readonly list: (userId: Uuid) => Effect.Effect<readonly Passkey[]>;
   readonly delete: (userId: Uuid, credentialId: Uuid) => Effect.Effect<void, NotFound>;
 };
@@ -101,7 +95,6 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 export const PasskeysServiceLive = Layer.effect(
   PasskeysService,
   Effect.gen(function* () {
-    const auth = yield* AuthService;
     const clock = yield* ClockService;
     const config = yield* AppConfig;
     const db = yield* Database;
@@ -335,7 +328,7 @@ export const PasskeysServiceLive = Layer.effect(
               })
               .where(eq(webauthnCredentials.id, credential.id)),
           );
-          return yield* auth.issueTokenPair(credential.userId);
+          return credential.userId;
         }),
       list: (userId) =>
         db

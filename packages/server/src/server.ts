@@ -13,6 +13,7 @@ import {
   GreatMindsApi,
   type Permission,
   ServiceUnavailable,
+  Unauthorized,
   Validation,
   type DomainError,
   type Uuid,
@@ -71,6 +72,12 @@ import { UrlIngestService } from "./url-ingest.ts";
 import { SourcesService } from "./sources.ts";
 import { UserDocumentsService } from "./user-documents.ts";
 import { VaultAccessService, VaultsService } from "./vaults.ts";
+import {
+  browserLabel,
+  crossSiteRefusal,
+  sessionCookieName,
+  WebSessionService,
+} from "./web-sessions.ts";
 import { WikiService } from "./wiki.ts";
 
 type RuntimeServices = AppLayerServices | HttpServer.HttpServer;
@@ -104,6 +111,30 @@ const asUser = <I, S, A, E, R>(
   Effect.gen(function* () {
     const current = yield* CurrentAuth;
     return yield* run(yield* service, current.user_id);
+  });
+
+const signIn = <E, R>(verified: Effect.Effect<Uuid, E, R>) =>
+  Effect.gen(function* () {
+    const config = yield* AppConfig;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const refusal = crossSiteRefusal(request, config.publicWebUrl);
+    if (refusal !== undefined) return yield* refusal;
+    const userId = yield* verified;
+    const sessions = yield* WebSessionService;
+    const token = yield* sessions.create(userId, browserLabel(request.headers["user-agent"]));
+    yield* sessions.setCookie(token);
+  });
+
+const confirmSession = <E, R>(verified: Effect.Effect<Uuid, E, R>) =>
+  Effect.gen(function* () {
+    const current = yield* CurrentAuth;
+    if (current.session_id === null)
+      return yield* new Forbidden({ detail: "Only a browser sign-in can be confirmed." });
+    const userId = yield* verified;
+    if (userId !== current.user_id)
+      return yield* new Unauthorized({ detail: "That passkey belongs to a different account." });
+    const sessions = yield* WebSessionService;
+    yield* sessions.confirm(current.session_id);
   });
 
 const jsonResponse = (status: number, body: unknown) =>
@@ -201,16 +232,32 @@ const AuthMiddlewareLive = Layer.effect(
   Effect.gen(function* () {
     const auth = yield* AuthService;
     const oauth = yield* OAuth;
+    const sessions = yield* WebSessionService;
+    const config = yield* AppConfig;
+    const cookieName = sessionCookieName(config.publicWebUrl);
+    const fromSession = (request: HttpServerRequest.HttpServerRequest, token: string) =>
+      Effect.gen(function* () {
+        const refusal = crossSiteRefusal(request, config.publicWebUrl);
+        if (refusal !== undefined) return yield* refusal;
+        return yield* sessions.authenticate(token);
+      });
     return {
       bearer: (httpEffect, { credential, endpoint }) =>
         Effect.gen(function* () {
           const token = Redacted.value(credential);
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const cookie = request.cookies[cookieName] ?? "";
+          const local = yield* LocalConnection;
           const current =
-            token === "" && (yield* LocalConnection)
-              ? yield* auth.localOwner
-              : yield* auth
+            token !== ""
+              ? yield* auth
                   .authenticateBearer(token)
-                  .pipe(Effect.catch(() => oauth.authenticate(token, "api")));
+                  .pipe(Effect.catch(() => oauth.authenticate(token, "api")))
+              : cookie !== ""
+                ? yield* fromSession(request, cookie)
+                : local
+                  ? yield* auth.localOwner
+                  : yield* new Unauthorized({ detail: "Invalid credentials" });
           const refusal =
             keyRefusal(current, permissions.get(endpoint.identifier) ?? "account") ??
             (modelEndpoints.has(endpoint.identifier as EndpointName)
@@ -238,15 +285,48 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       }),
     )
     .handle("verifyCode", ({ payload }) =>
+      signIn(Effect.flatMap(AuthService, (auth) => auth.verifyCode(payload.email, payload.code))),
+    )
+    .handle("logout", () =>
       Effect.gen(function* () {
-        const auth = yield* AuthService;
-        return yield* auth.verifyCode(payload.email, payload.code);
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        if (current.session_id !== null) yield* sessions.end(current.session_id);
+        yield* sessions.clearCookie;
       }),
     )
-    .handle("refresh", ({ payload }) =>
+    .handle("listWebSessions", () =>
+      Effect.gen(function* () {
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        return yield* sessions.list(current.user_id, current.session_id);
+      }),
+    )
+    .handle("revokeWebSession", ({ params }) =>
+      Effect.gen(function* () {
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        yield* sessions.revoke(current.user_id, current.session_id, params.id);
+        if (params.id === current.session_id) yield* sessions.clearCookie;
+      }),
+    )
+    .handle("revokeOtherWebSessions", () =>
+      Effect.gen(function* () {
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        yield* sessions.revokeOthers(current.user_id, current.session_id);
+      }),
+    )
+    .handle("confirmPasskey", ({ payload }) =>
+      confirmSession(Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload))),
+    )
+    .handle("confirmCode", ({ payload }) =>
       Effect.gen(function* () {
         const auth = yield* AuthService;
-        return yield* auth.refresh(payload.refresh_token);
+        const current = yield* CurrentAuth;
+        yield* confirmSession(
+          auth.confirmCode(current.user_id, payload.code).pipe(Effect.as(current.user_id)),
+        );
       }),
     )
     .handle("passkeyRegisterOptions", () =>
@@ -270,10 +350,7 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       }),
     )
     .handle("verifyPasskey", ({ payload }) =>
-      Effect.gen(function* () {
-        const passkeys = yield* PasskeysService;
-        return yield* passkeys.verify(payload);
-      }),
+      signIn(Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload))),
     )
     .handle("listPasskeys", () =>
       asUser(PasskeysService, (passkeys, userId) => passkeys.list(userId)),
@@ -309,7 +386,7 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       }),
     )
     .handle("redeemSignInLink", ({ payload }) =>
-      Effect.flatMap(AuthService, (auth) => auth.redeemSignInLink(payload.code)),
+      signIn(Effect.flatMap(AuthService, (auth) => auth.redeemSignInLink(payload.code))),
     )
     .handle("createApiKey", ({ payload }) =>
       asUser(AuthService, (auth, userId) =>

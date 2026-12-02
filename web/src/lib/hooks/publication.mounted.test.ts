@@ -104,7 +104,6 @@ beforeEach(() => {
   failPdf = false;
   deferPdf = false;
   localStorage.clear();
-  localStorage.setItem("access_token", "fixture-only");
   localStorage.setItem("vault_id", uuid(1));
   auth.isAuthenticated = true;
   auth.userId = uuid(100);
