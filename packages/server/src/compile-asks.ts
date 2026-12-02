@@ -1,4 +1,10 @@
-import { compileCacheEntries, type Database, llmCostEvents, vaults } from "@great-minds/database";
+import {
+  compileCacheEntries,
+  type Database,
+  llmCostEvents,
+  type TransactionClient,
+  vaults,
+} from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -113,7 +119,7 @@ export const makeAskRunner = (
               cache_key: key,
               error: error.message,
             });
-            yield* db.query((d) =>
+            yield* db.write((d) =>
               d
                 .delete(compileCacheEntries)
                 .where(
@@ -150,15 +156,21 @@ export const makeAskRunner = (
         return yield* decodeSaved(phase, key, answer, row.value);
       });
 
+    const answerRow = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>
+      Schema.encodeEffect(codec)(value).pipe(
+        Effect.orDie,
+        Effect.map((encoded) => ({
+          vaultId: scope.vaultId,
+          phase: `ask:${kind}`,
+          cacheKey: key,
+          value: encoded,
+        })),
+      );
+
     const keep = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>
       Effect.gen(function* () {
-        const encoded = yield* Schema.encodeEffect(codec)(value).pipe(Effect.orDie);
-        yield* db.query((d) =>
-          d
-            .insert(compileCacheEntries)
-            .values({ vaultId: scope.vaultId, phase: `ask:${kind}`, cacheKey: key, value: encoded })
-            .onConflictDoNothing(),
-        );
+        const row = yield* answerRow(kind, key, codec, value);
+        yield* db.write((d) => d.insert(compileCacheEntries).values(row).onConflictDoNothing());
       });
 
     const ask = <A, I>(request: AskRequest<A, I>) =>
@@ -193,49 +205,62 @@ export const makeAskRunner = (
                 }),
             ),
           );
-        const cost = completion.usage?.cost ?? 0;
-        yield* db.query((d) =>
-          d.insert(llmCostEvents).values({
-            userId: sql`(select ${vaults.ownerId} from ${vaults} where ${vaults.id} = ${scope.vaultId})`,
-            vaultId: scope.vaultId,
-            eventType: "compile",
-            phase,
-            model: request.model,
-            promptHash: key,
-            runId: scope.runId,
-            correlationId: `compile-${scope.runId}`,
-            promptTokens: completion.usage?.promptTokens ?? null,
-            completionTokens: completion.usage?.completionTokens ?? null,
-            costUsd: cost.toFixed(6),
-            generationId: completion.generationId ?? null,
+        const outcome = yield* Effect.result(
+          completion.finishReason === "length"
+            ? Effect.fail(
+                new AskFailed({
+                  kind: request.kind,
+                  reason: "truncated",
+                  message: `${request.model} stopped at its output limit`,
+                }),
+              )
+            : Schema.decodeEffect(Schema.fromJsonString(request.answer))(
+                stripJsonFence(completion.text.trim()),
+              ).pipe(
+                Effect.mapError(
+                  (error) =>
+                    new AskFailed({
+                      kind: request.kind,
+                      reason: "malformed",
+                      message: error.message,
+                    }),
+                ),
+              ),
+        );
+        const saveOutcome =
+          outcome._tag === "Failure"
+            ? (tx: TransactionClient) =>
+                recordFailure(tx, scope.vaultId, phase, key, outcome.failure)
+            : yield* Effect.map(
+                answerRow(request.kind, key, request.answer, outcome.success),
+                (row) => (tx: TransactionClient) =>
+                  tx
+                    .insert(compileCacheEntries)
+                    .values(row)
+                    .onConflictDoNothing()
+                    .pipe(Effect.asVoid),
+              );
+        yield* db.transaction((tx) =>
+          Effect.gen(function* () {
+            yield* tx.insert(llmCostEvents).values({
+              userId: sql`(select ${vaults.ownerId} from ${vaults} where ${vaults.id} = ${scope.vaultId})`,
+              vaultId: scope.vaultId,
+              eventType: "compile",
+              phase,
+              model: request.model,
+              promptHash: key,
+              runId: scope.runId,
+              correlationId: `compile-${scope.runId}`,
+              promptTokens: completion.usage?.promptTokens ?? null,
+              completionTokens: completion.usage?.completionTokens ?? null,
+              costUsd: (completion.usage?.cost ?? 0).toFixed(6),
+              generationId: completion.generationId ?? null,
+            });
+            yield* saveOutcome(tx);
           }),
         );
-        if (completion.finishReason === "length") {
-          const failure = new AskFailed({
-            kind: request.kind,
-            reason: "truncated",
-            message: `${request.model} stopped at its output limit`,
-          });
-          yield* recordFailure(db, scope.vaultId, phase, key, failure);
-          return yield* failure;
-        }
-        const answer = yield* Schema.decodeEffect(Schema.fromJsonString(request.answer))(
-          stripJsonFence(completion.text.trim()),
-        ).pipe(
-          Effect.catchTag("SchemaError", (error) =>
-            Effect.gen(function* () {
-              const failure = new AskFailed({
-                kind: request.kind,
-                reason: "malformed",
-                message: error.message,
-              });
-              yield* recordFailure(db, scope.vaultId, phase, key, failure);
-              return yield* failure;
-            }),
-          ),
-        );
-        yield* keep(request.kind, key, request.answer, answer);
-        return answer;
+        if (outcome._tag === "Failure") return yield* outcome.failure;
+        return outcome.success;
       }).pipe(
         Effect.tapError((error) =>
           error._tag === "AskFailed"

@@ -44,26 +44,42 @@ import {
   type Uuid,
   type Vault,
 } from "@great-minds/domain";
-import { Console, Effect, FileSystem, Option, Record, Stream } from "effect";
+import {
+  Console,
+  Deferred,
+  Effect,
+  FileSystem,
+  Option,
+  Record,
+  Ref,
+  Schema,
+  Stdio,
+  Stream,
+} from "effect";
+import * as Sse from "effect/encoding/Sse";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { CliFetch, connect, type Connection } from "./connection.ts";
-import { Credentials } from "./credentials.ts";
+import { CliFetch, connect, throughSocket, type Connection } from "./connection.ts";
+import { Credentials, type SavedCredentials } from "./credentials.ts";
 import {
   ApiCallFailed,
   KeyNotRevoked,
-  LoginCancelled,
-  LoginExpired,
+  McpRelayFailed,
   NothingToAdd,
+  SignInNotRevoked,
   UploadsIncomplete,
   ReplyNotCompleted,
   RunStopped,
   StreamEnded,
+  TokenNotApiKey,
+  TokenRejected,
   VaultChoiceNeeded,
   VaultNameAmbiguous,
   VaultNotAccessible,
   VaultNotFound,
   VaultUseNeedsLogin,
 } from "./errors.ts";
+import { awaitDeviceApproval, revokeSignIn, startDeviceSignIn } from "./oauth.ts";
 
 type ReadOptions = { readonly vault: Option.Option<string>; readonly json: boolean };
 
@@ -96,7 +112,7 @@ const printPage = <A>(
 const signedInConnection = Effect.gen(function* () {
   const credentials = yield* Credentials;
   const signedIn = yield* credentials.signedIn;
-  const connection = yield* connect(signedIn.apiUrl, signedIn.apiKey);
+  const connection = yield* connect(signedIn.apiUrl, signedIn.token, signedIn.socket);
   return { connection, signedIn };
 });
 
@@ -161,61 +177,280 @@ const lastSnapshot = <A, E, R>(snapshots: Stream.Stream<A, E, R>, what: "answer"
     ),
   );
 
-const awaitApproval = (connection: Connection, deviceCode: string, intervalSeconds: number) =>
+type Retirement = "none" | "revoked" | "kept" | { readonly failed: string };
+
+const retire = (previous: SavedCredentials) =>
   Effect.gen(function* () {
-    while (true) {
-      yield* Effect.sleep(`${intervalSeconds} seconds`);
-      const result = yield* connection.use(
-        connection.api.auth.pollCliLogin({ payload: { device_code: deviceCode } }),
-      );
-      if (result.status === "approved") return result;
-      if (result.status === "denied") return yield* new LoginCancelled();
-      if (result.status === "expired") return yield* new LoginExpired();
-    }
+    const credential = previous.credential;
+    if (credential.kind === "api_key") return "kept" as Retirement;
+    const fetch = yield* CliFetch;
+    return yield* revokeSignIn(fetch, previous.api_url, credential.refresh_token).pipe(
+      Effect.as<Retirement>("revoked"),
+      Effect.catch((reason) => Effect.succeed<Retirement>({ failed: reason })),
+    );
   });
+
+const reportRetired = (retired: Retirement, previous: SavedCredentials) =>
+  typeof retired === "object"
+    ? Console.error(
+        `Could not sign out the previous sign-in (${retired.failed}); it lapses after 90 days unused.`,
+      )
+    : retired === "kept" && previous.credential.kind === "api_key"
+      ? Console.error(
+          `The API key saved before${previous.credential.key_id === null ? "" : ` (${previous.credential.key_id})`} still works; revoke it in Settings if nothing else uses it.`,
+        )
+      : Effect.void;
+
+const sameServerAs = (saved: Option.Option<SavedCredentials>, apiUrl: string) =>
+  Option.filter(saved, (found) => found.api_url === apiUrl);
+
+const keepVault = (sameServer: Option.Option<SavedCredentials>) =>
+  Option.getOrNull(Option.flatMap(sameServer, (found) => Option.fromNullishOr(found.vault_id)));
 
 export const login = (input: { readonly url: Option.Option<string> }) =>
   Effect.gen(function* () {
     const credentials = yield* Credentials;
+    const fetch = yield* CliFetch;
     const saved = yield* credentials.load.pipe(
       Effect.catchTag("CredentialsUnreadable", () => Effect.succeed(Option.none())),
     );
     const apiUrl = yield* credentials.apiUrl(input.url, saved);
-    const anonymous = yield* connect(apiUrl, null);
-    const started = yield* anonymous.use(
-      anonymous.api.auth.startCliLogin({ payload: { computer: hostname() } }),
-    );
+    const started = yield* startDeviceSignIn(fetch, apiUrl, hostname().slice(0, 100));
     yield* Console.error(
-      `To sign in, open:\n  ${started.verification_url_complete}\nand check it shows this code: ${started.user_code}\n\nWaiting for approval…`,
+      `To sign in, open:\n  ${started.verification_uri_complete}\nand check it shows this code: ${started.user_code}\n\nWaiting for approval…`,
     );
-    const approved = yield* awaitApproval(anonymous, started.device_code, started.interval_seconds);
-    const key = approved.api_key;
-    const session = yield* connect(apiUrl, key.raw_key);
-    const sameServer = Option.filter(saved, (found) => found.api_url === apiUrl);
-    yield* credentials
-      .save({
-        api_url: apiUrl,
-        api_key: key.raw_key,
-        api_key_id: key.id,
-        vault_id: Option.getOrNull(
-          Option.flatMap(sameServer, (found) => Option.fromNullishOr(found.vault_id)),
-        ),
-      })
-      .pipe(Effect.onError(() => revokeKey(session, key.id)));
+    const tokens = yield* awaitDeviceApproval(
+      fetch,
+      apiUrl,
+      started.device_code,
+      started.interval ?? 5,
+    );
+    const sameServer = sameServerAs(saved, apiUrl);
+    yield* credentials.save({
+      api_url: apiUrl,
+      vault_id: keepVault(sameServer),
+      credential: yield* credentials.oauthCredential(tokens),
+    });
+    const session = yield* connect(apiUrl, Effect.succeed(tokens.access_token));
+    const me = yield* Effect.option(session.use(session.api.auth.getMe()));
+    const who = Option.match(me, {
+      onNone: () => "",
+      onSome: (found) => ` as ${found.email ?? "this server's local account"}`,
+    });
+    yield* Console.log(`Signed in${who}. Saved the sign-in to ${credentials.path}.`);
+    if (credentials.keyFromEnvironment)
+      yield* Console.error(
+        "GM_API_KEY is set and takes precedence over this sign-in until you unset it.",
+      );
+    if (Option.isSome(sameServer))
+      yield* reportRetired(yield* retire(sameServer.value), sameServer.value);
+  });
+
+export const loginWithToken = (input: { readonly url: Option.Option<string> }) =>
+  Effect.gen(function* () {
+    const credentials = yield* Credentials;
+    const stdio = yield* Stdio.Stdio;
+    const saved = yield* credentials.load.pipe(
+      Effect.catchTag("CredentialsUnreadable", () => Effect.succeed(Option.none())),
+    );
+    const apiUrl = yield* credentials.apiUrl(input.url, saved);
+    if (yield* stdio.stdinIsTerminal)
+      yield* Console.error("Paste the API key, then press Enter and Ctrl-D:");
+    const token = (yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
+      Effect.orDie,
+    )).trim();
+    if (!token.startsWith("gm_")) return yield* new TokenNotApiKey();
+    const connection = yield* connect(apiUrl, Effect.succeed(token));
+    const me = yield* connection
+      .use(connection.api.auth.getMe())
+      .pipe(Effect.catchTag("Unauthorized", () => Effect.fail(new TokenRejected({ url: apiUrl }))));
+    if (me.key === null) return yield* new TokenNotApiKey();
+    const sameServer = sameServerAs(saved, apiUrl);
+    yield* credentials.save({
+      api_url: apiUrl,
+      vault_id: keepVault(sameServer),
+      credential: { kind: "api_key", key: token, key_id: me.key.key_id },
+    });
     yield* Console.log(
-      `Signed in as ${approved.email}. Saved key "${key.label}" to ${credentials.path}.`,
+      `Signed in as ${me.email ?? "this server's local account"}. Saved the key to ${credentials.path}.`,
     );
+    const previous = Option.filter(
+      sameServer,
+      (found) => found.credential.kind !== "api_key" || found.credential.key !== token,
+    );
+    if (Option.isSome(previous))
+      yield* reportRetired(yield* retire(previous.value), previous.value);
     if (credentials.keyFromEnvironment)
       yield* Console.error(
         "GM_API_KEY is set and takes precedence over this key until you unset it.",
       );
-    const previous = Option.flatMap(sameServer, (found) => Option.fromNullishOr(found.api_key_id));
-    if (Option.isNone(previous) || previous.value === key.id) return;
-    const revoked = yield* revokeKey(session, previous.value);
-    if (typeof revoked === "object")
-      yield* Console.error(
-        `Could not revoke the previous key (${revoked.failed}); revoke it in Settings: ${previous.value}`,
+  });
+
+const RpcMessage = Schema.Struct({
+  id: Schema.optional(Schema.Union([Schema.String, Schema.Number, Schema.Null])),
+  method: Schema.optional(Schema.String),
+  result: Schema.optional(Schema.Struct({ protocolVersion: Schema.optional(Schema.String) })),
+});
+const decodeRpc = Schema.decodeUnknownOption(Schema.fromJsonString(RpcMessage));
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+type McpSession = { readonly id: string | null; readonly version: string | null };
+
+export const mcp = () =>
+  Effect.gen(function* () {
+    const credentials = yield* Credentials;
+    const signedIn = yield* credentials.signedIn;
+    const fetch = throughSocket(yield* CliFetch, signedIn.socket);
+    const stdio = yield* Stdio.Stdio;
+    const endpoint = `${signedIn.apiUrl.replace(/\/$/, "")}/mcp`;
+    const session = yield* Ref.make<McpSession>({ id: null, version: null });
+
+    const headers = (state: McpSession) =>
+      signedIn.token.pipe(
+        Effect.mapError((error) => new McpRelayFailed({ detail: error.message })),
+        Effect.map((token) => ({
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+          ...(state.id === null ? {} : { "mcp-session-id": state.id }),
+          ...(state.version === null ? {} : { "mcp-protocol-version": state.version }),
+        })),
       );
+
+    const emit = (text: string) =>
+      Effect.gen(function* () {
+        const parsed = decodeJson(text);
+        if (Option.isNone(parsed))
+          return yield* Console.error(`gm mcp: ignored a malformed message`);
+        const version = Option.flatMap(decodeRpc(text), (message) =>
+          Option.fromNullishOr(message.result?.protocolVersion),
+        );
+        if (Option.isSome(version))
+          yield* Ref.update(session, (state) => ({ ...state, version: version.value }));
+        yield* Console.log(JSON.stringify(parsed.value));
+      });
+
+    const text = (response: Response) =>
+      Effect.tryPromise({
+        try: () => response.text(),
+        catch: (cause) => new McpRelayFailed({ detail: errorMessage(cause) }),
+      });
+
+    const send = (init: RequestInit) =>
+      Effect.tryPromise({
+        try: (signal) => fetch(endpoint, { ...init, signal }),
+        catch: (cause) =>
+          new McpRelayFailed({ detail: `cannot reach ${endpoint}: ${errorMessage(cause)}` }),
+      });
+
+    const relayed = (response: Response) =>
+      Effect.gen(function* () {
+        const body = response.body;
+        if (!response.headers.get("content-type")?.includes("text/event-stream") || body === null) {
+          const received = yield* text(response);
+          return received.trim() === "" ? undefined : yield* emit(received);
+        }
+        yield* Stream.fromReadableStream({
+          evaluate: () => body,
+          onError: (cause) => new McpRelayFailed({ detail: errorMessage(cause) }),
+        }).pipe(
+          Stream.decodeText(),
+          Stream.pipeThroughChannel(Sse.decode()),
+          Stream.filter((event) => event.event === "message" && event.data !== ""),
+          Stream.runForEach((event) => emit(event.data)),
+          Effect.catchTags({
+            SseError: (error) => Effect.fail(new McpRelayFailed({ detail: error.message })),
+            Retry: () => Effect.fail(new McpRelayFailed({ detail: "the server asked to retry" })),
+          }),
+        );
+      });
+
+    const relay = (line: string) =>
+      Effect.gen(function* () {
+        const response = yield* send({
+          method: "POST",
+          headers: yield* headers(yield* Ref.get(session)),
+          body: line,
+        });
+        const sessionId = response.headers.get("mcp-session-id");
+        if (sessionId !== null)
+          yield* Ref.update(session, (state) => ({ ...state, id: sessionId }));
+        if (response.status === 202) return;
+        if (!response.ok) {
+          const received = yield* text(response);
+          return yield* new McpRelayFailed({
+            detail:
+              response.status === 401
+                ? `${endpoint} refused the credentials: run gm login, or check GM_API_KEY`
+                : `${endpoint} answered ${response.status}${received === "" ? "" : `: ${received}`}`,
+          });
+        }
+        yield* relayed(response);
+      }).pipe(
+        Effect.catchTag("McpRelayFailed", (error) =>
+          Option.match(
+            Option.flatMap(decodeRpc(line), (message) =>
+              message.method === undefined ? Option.none() : Option.fromNullishOr(message.id),
+            ),
+            {
+              onNone: () => Console.error(`gm mcp: ${error.message}`),
+              onSome: (id) =>
+                Console.log(
+                  JSON.stringify({
+                    jsonrpc: "2.0",
+                    id,
+                    error: { code: -32603, message: error.message },
+                  }),
+                ),
+            },
+          ),
+        ),
+      );
+
+    const opened = yield* Deferred.make<void>();
+    yield* stdio.stdin.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.filter((line) => line.trim() !== ""),
+      Stream.zipWithIndex,
+      Stream.mapEffect(
+        ([line, index]) =>
+          index === 0
+            ? Effect.ensuring(relay(line), Deferred.succeed(opened, undefined))
+            : Effect.andThen(Deferred.await(opened), relay(line)),
+        { concurrency: "unbounded" },
+      ),
+      Stream.runDrain,
+      Effect.orDie,
+    );
+    const { id } = yield* Ref.get(session);
+    if (id !== null)
+      yield* Effect.ignore(
+        Effect.flatMap(headers(yield* Ref.get(session)), (sent) =>
+          send({ method: "DELETE", headers: sent }),
+        ),
+      );
+  });
+
+const launchBrowser = (url: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const program = process.platform === "darwin" ? "open" : "xdg-open";
+    const code = yield* spawner.exitCode(
+      ChildProcess.make(program, [url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+    );
+    return code === 0;
+  }).pipe(Effect.catch(() => Effect.succeed(false)));
+
+export const open = () =>
+  Effect.gen(function* () {
+    const { connection, signedIn } = yield* signedInConnection;
+    const url = yield* connection.use(connection.api.auth.createSignInLink()).pipe(
+      Effect.map((link) => link.url),
+      Effect.catchTag("Forbidden", () => Effect.succeed(new URL(signedIn.apiUrl).origin)),
+    );
+    const opened = yield* launchBrowser(url);
+    yield* Console.error(opened ? `Opened ${url}` : `Open this in your browser:\n  ${url}`);
   });
 
 export const logout = () =>
@@ -230,21 +465,31 @@ export const logout = () =>
       yield* credentials.clear;
       return yield* Console.log(`Removed the unreadable ${credentials.path}.`);
     }
-    if (Option.isNone(loaded.success))
-      return yield* Console.log("No key is saved on this computer.");
+    if (Option.isNone(loaded.success)) return yield* Console.log("Not signed in on this computer.");
     const saved = loaded.success.value;
-    if (saved.api_key_id === null) {
+    const credential = saved.credential;
+    if (credential.kind === "oauth") {
+      const fetch = yield* CliFetch;
+      yield* revokeSignIn(fetch, saved.api_url, credential.refresh_token).pipe(
+        Effect.mapError((reason) => new SignInNotRevoked({ reason })),
+      );
+      yield* credentials.clear;
+      return yield* Console.log(
+        "Signed out: the sign-in was revoked and removed from this computer.",
+      );
+    }
+    if (credential.key_id === null) {
       yield* credentials.clear;
       return yield* Console.log(
         "Removed the saved key from this computer; it has no recorded id, so revoke it in Settings.",
       );
     }
     const revoked = yield* revokeKey(
-      yield* connect(saved.api_url, saved.api_key),
-      saved.api_key_id,
+      yield* connect(saved.api_url, Effect.succeed(credential.key)),
+      credential.key_id,
     );
     if (typeof revoked === "object")
-      return yield* new KeyNotRevoked({ keyId: saved.api_key_id, reason: revoked.failed });
+      return yield* new KeyNotRevoked({ keyId: credential.key_id, reason: revoked.failed });
     yield* credentials.clear;
     yield* Console.log(
       revoked === "revoked"
@@ -280,7 +525,7 @@ export const useVault = (input: { readonly vault: string }) =>
     const saved = yield* credentials.load;
     if (Option.isNone(saved) || credentials.keyFromEnvironment)
       return yield* new VaultUseNeedsLogin();
-    const connection = yield* connect(saved.value.api_url, saved.value.api_key);
+    const connection = yield* connect(saved.value.api_url, credentials.tokenOf(saved.value));
     const vaultId = yield* chooseVault(connection, Option.some(input.vault));
     yield* credentials.save({ ...saved.value, vault_id: vaultId });
     yield* Console.log(`Default vault set to ${input.vault}.`);
@@ -1146,13 +1391,14 @@ export const callApi = (input: {
   Effect.gen(function* () {
     const credentials = yield* Credentials;
     const signedIn = yield* credentials.signedIn;
-    const fetch = yield* CliFetch;
+    const fetch = throughSocket(yield* CliFetch, signedIn.socket);
     const url = `${signedIn.apiUrl.replace(/\/$/, "")}/${input.path.replace(/^\//, "")}`;
+    const token = yield* signedIn.token;
     const response = yield* Effect.promise((signal) =>
       fetch(url, {
         method: input.method.toUpperCase(),
         headers: {
-          authorization: `Bearer ${signedIn.apiKey}`,
+          ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           ...(Option.isSome(input.data) ? { "content-type": "application/json" } : {}),
         },
         ...(Option.isSome(input.data) ? { body: input.data.value } : {}),

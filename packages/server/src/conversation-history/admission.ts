@@ -309,6 +309,8 @@ export const makeReplyAdmission = (
             )
             .limit(1),
         );
+        if (live?.id === command.reply_id)
+          return yield* replay(live, userId, vaultId, command, previousReplyId);
         if (live !== undefined)
           return yield* new Conflict({ detail: "Conversation already has a live reply" });
         const history = yield* readHistory(existingSession);
@@ -360,8 +362,7 @@ export const makeReplyAdmission = (
             .select()
             .from(sessions)
             .where(and(eq(sessions.id, sessionId), eq(sessions.vaultId, vaultId)))
-            .limit(1)
-            .for("update");
+            .limit(1);
           if (session === undefined || session.userId !== userId)
             return yield* new NotFound({ detail: "Session not found" });
           const [concurrent] = yield* tx
@@ -495,7 +496,7 @@ export const makeReplyAdmission = (
             .set({
               historySeq: committed.history.revision.last_seq,
               historySha256: committed.history.revision.sha256,
-              updatedAt: sql`greatest(${sessions.updatedAt}, ${new Date(request.accepted_at)})`,
+              updatedAt: sql`max(${sessions.updatedAt}, ${new Date(request.accepted_at)})`,
             })
             .where(and(eq(sessions.id, session.id), eq(sessions.vaultId, session.vaultId)));
           yield* tx

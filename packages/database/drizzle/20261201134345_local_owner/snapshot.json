@@ -1,0 +1,5907 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "id": "7252b7a7-b70b-4915-8770-3a8f84adfaed",
+  "prevIds": [
+    "0e419401-1fd1-4b04-8717-faee87de7a09"
+  ],
+  "ddl": [
+    {
+      "name": "anchors",
+      "entityType": "tables"
+    },
+    {
+      "name": "api_keys",
+      "entityType": "tables"
+    },
+    {
+      "name": "auth_codes",
+      "entityType": "tables"
+    },
+    {
+      "name": "backlinks",
+      "entityType": "tables"
+    },
+    {
+      "name": "cli_logins",
+      "entityType": "tables"
+    },
+    {
+      "name": "compile_cache_entries",
+      "entityType": "tables"
+    },
+    {
+      "name": "compile_intents",
+      "entityType": "tables"
+    },
+    {
+      "name": "file_ingest_batches",
+      "entityType": "tables"
+    },
+    {
+      "name": "file_ingest_files",
+      "entityType": "tables"
+    },
+    {
+      "name": "ideas",
+      "entityType": "tables"
+    },
+    {
+      "name": "llm_cost_events",
+      "entityType": "tables"
+    },
+    {
+      "name": "local_owner",
+      "entityType": "tables"
+    },
+    {
+      "name": "pipeline_runs",
+      "entityType": "tables"
+    },
+    {
+      "name": "prompts",
+      "entityType": "tables"
+    },
+    {
+      "name": "refresh_tokens",
+      "entityType": "tables"
+    },
+    {
+      "name": "replies",
+      "entityType": "tables"
+    },
+    {
+      "name": "search_index",
+      "entityType": "tables"
+    },
+    {
+      "name": "sessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "shares",
+      "entityType": "tables"
+    },
+    {
+      "name": "source_documents",
+      "entityType": "tables"
+    },
+    {
+      "name": "source_incarnations",
+      "entityType": "tables"
+    },
+    {
+      "name": "source_proposals",
+      "entityType": "tables"
+    },
+    {
+      "name": "topic_candidates",
+      "entityType": "tables"
+    },
+    {
+      "name": "topic_links",
+      "entityType": "tables"
+    },
+    {
+      "name": "topic_membership",
+      "entityType": "tables"
+    },
+    {
+      "name": "topic_proposals",
+      "entityType": "tables"
+    },
+    {
+      "name": "topic_related",
+      "entityType": "tables"
+    },
+    {
+      "name": "topics",
+      "entityType": "tables"
+    },
+    {
+      "name": "url_ingest_requests",
+      "entityType": "tables"
+    },
+    {
+      "name": "user_documents",
+      "entityType": "tables"
+    },
+    {
+      "name": "users",
+      "entityType": "tables"
+    },
+    {
+      "name": "vault_memberships",
+      "entityType": "tables"
+    },
+    {
+      "name": "vaults",
+      "entityType": "tables"
+    },
+    {
+      "name": "webauthn_challenges",
+      "entityType": "tables"
+    },
+    {
+      "name": "webauthn_credentials",
+      "entityType": "tables"
+    },
+    {
+      "name": "wiki_articles",
+      "entityType": "tables"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "idea_id",
+      "entityType": "columns",
+      "table": "anchors"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "anchors"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "claim",
+      "entityType": "columns",
+      "table": "anchors"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "quote",
+      "entityType": "columns",
+      "table": "anchors"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "chunk_index",
+      "entityType": "columns",
+      "table": "anchors"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "key_hash",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "label",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "revoked",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_ids",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "true",
+      "generated": null,
+      "name": "can_ask",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "true",
+      "generated": null,
+      "name": "can_change",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "expires_at",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "last_used_at",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "api_keys"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "email",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "code_hash",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "expires_at",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "used",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "failed_attempts",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "client_address",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "auth_codes"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_article_id",
+      "entityType": "columns",
+      "table": "backlinks"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "target_article_id",
+      "entityType": "columns",
+      "table": "backlinks"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "device_code_hash",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_code",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "computer",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "status",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "client_address",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "expires_at",
+      "entityType": "columns",
+      "table": "cli_logins"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": "(lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))))",
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "compile_cache_entries"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "compile_cache_entries"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "phase",
+      "entityType": "columns",
+      "table": "compile_cache_entries"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "cache_key",
+      "entityType": "columns",
+      "table": "compile_cache_entries"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "value",
+      "entityType": "columns",
+      "table": "compile_cache_entries"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "compile_cache_entries"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": "(lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))))",
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "compile_intents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "compile_intents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "pipeline_run_id",
+      "entityType": "columns",
+      "table": "compile_intents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "compile_intents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "dispatched_at",
+      "entityType": "columns",
+      "table": "compile_intents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "satisfied_at",
+      "entityType": "columns",
+      "table": "compile_intents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "created_by",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "status",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "error",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "expires_at",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "committed_at",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "file_ingest_batches"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "batch_id",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "hash",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "name",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "size",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "mimetype",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "needs_compile",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_incarnation_id",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "status",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "error",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "uploaded_at",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "file_ingest_files"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "idea_id",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "document_id",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "label",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "description",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "embedding",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "embedding_model",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "ideas"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": "(lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))))",
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "event_type",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "cost_usd",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "correlation_id",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "phase",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "model",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "prompt_hash",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "run_id",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "prompt_tokens",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "completion_tokens",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "generation_id",
+      "entityType": "columns",
+      "table": "llm_cost_events"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "local_owner"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "local_owner"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "local_owner"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "trigger",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "status",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "current_phase",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "phase_status",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "name": "stages",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "name": "warnings",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "outcome",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "error",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "compile_intent_id",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "active_task_id",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "active_task_type",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "table": "pipeline_runs"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "hash",
+      "entityType": "columns",
+      "table": "prompts"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "content",
+      "entityType": "columns",
+      "table": "prompts"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "first_seen",
+      "entityType": "columns",
+      "table": "prompts"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "refresh_tokens"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "refresh_tokens"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "token_hash",
+      "entityType": "columns",
+      "table": "refresh_tokens"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "expires_at",
+      "entityType": "columns",
+      "table": "refresh_tokens"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "revoked",
+      "entityType": "columns",
+      "table": "refresh_tokens"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "refresh_tokens"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "session_id",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "status",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "name": "stop_requested",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "name": "answer",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "name": "sources",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "error",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "version",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "request",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "settlement",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "dispatched_at",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "generation_cursor",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "active_generation_step",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "replies"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": "(lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))))",
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "path",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "chunk_index",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "heading",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "body",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "content_hash",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "blob",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "embedding",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "search_index"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "query",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "origin",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "history_seq",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "history_sha256",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "idempotency_key",
+      "entityType": "columns",
+      "table": "sessions"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "token",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "subject_kind",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "subject_id",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "created_by",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "name": "include_annotations",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "revoked_at",
+      "entityType": "columns",
+      "table": "shares"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "incarnation_id",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "file_path",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "file_hash",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "body_hash",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "client_hash",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "etag",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_type",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "url",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "canonical_url",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "origin",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_session_id",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_exchange_id",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_session_query",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_source_doc_path",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_source_anchor",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_anchored_to",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_anchored_section",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "provenance_intent",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "precis",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "author",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "published_date",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "genre",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "name": "tags",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'{}'",
+      "generated": null,
+      "name": "derived_extras",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "source_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": "(lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))))",
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_id",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "file_path",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "deleted_at",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "attempt_count",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "last_attempt_at",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "source_incarnations"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "status",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "content_type",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "author",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "dest_path",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_id",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_incarnation_id",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "reviewed_at",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "outcome",
+      "entityType": "columns",
+      "table": "source_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "topic_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "lower_id",
+      "entityType": "columns",
+      "table": "topic_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "higher_id",
+      "entityType": "columns",
+      "table": "topic_candidates"
+    },
+    {
+      "type": "real",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "similarity",
+      "entityType": "columns",
+      "table": "topic_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_topic_id",
+      "entityType": "columns",
+      "table": "topic_links"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "target_topic_id",
+      "entityType": "columns",
+      "table": "topic_links"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "topic_id",
+      "entityType": "columns",
+      "table": "topic_membership"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "idea_id",
+      "entityType": "columns",
+      "table": "topic_membership"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": "(lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))))",
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "document_id",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "ask_key",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "description",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "inclusion_test",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "idea_ids",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "embedding",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "name": "paired",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "topic_proposals"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "topic_id",
+      "entityType": "columns",
+      "table": "topic_related"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "related_topic_id",
+      "entityType": "columns",
+      "table": "topic_related"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "shared_documents",
+      "entityType": "columns",
+      "table": "topic_related"
+    },
+    {
+      "type": "real",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "jaccard",
+      "entityType": "columns",
+      "table": "topic_related"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "topic_id",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "slug",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "description",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'no_article'",
+      "generated": null,
+      "name": "article_status",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "compiled_from_hash",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "rendered_from_hash",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "supersedes",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "superseded_by",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "topics"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "created_by",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "canonical_url",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source_incarnation_id",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "origin",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "dispatched_at",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "url_ingest_requests"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "file_path",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "file_hash",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "body_hash",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "url",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "origin",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "author",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "published",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "user_documents"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "users"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "email",
+      "entityType": "columns",
+      "table": "users"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "name": "sponsored",
+      "entityType": "columns",
+      "table": "users"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "users"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "deleted_at",
+      "entityType": "columns",
+      "table": "users"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "vault_memberships"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "vault_memberships"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "vault_memberships"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "role",
+      "entityType": "columns",
+      "table": "vault_memberships"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "vault_memberships"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "vaults"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "name",
+      "entityType": "columns",
+      "table": "vaults"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "owner_id",
+      "entityType": "columns",
+      "table": "vaults"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "vaults"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "deleted_at",
+      "entityType": "columns",
+      "table": "vaults"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "challenge",
+      "entityType": "columns",
+      "table": "webauthn_challenges"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "webauthn_challenges"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "webauthn_challenges"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "expires_at",
+      "entityType": "columns",
+      "table": "webauthn_challenges"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "credential_id",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "public_key",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "sign_count",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "name": "transports",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "name",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "last_used_at",
+      "entityType": "columns",
+      "table": "webauthn_credentials"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "vault_id",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "topic_id",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "file_path",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "file_hash",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "body_hash",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "precis",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      "generated": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "render_run_id",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "added_run_id",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "changed_run_id",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "archived_run_id",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "name": "archived",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'[]'",
+      "generated": null,
+      "name": "tags",
+      "entityType": "columns",
+      "table": "wiki_articles"
+    },
+    {
+      "columns": [
+        "idea_id"
+      ],
+      "tableTo": "ideas",
+      "columnsTo": [
+        "idea_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "anchors_idea_id_fkey",
+      "entityType": "fks",
+      "table": "anchors"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "api_keys_user_id_fkey",
+      "entityType": "fks",
+      "table": "api_keys"
+    },
+    {
+      "columns": [
+        "source_article_id"
+      ],
+      "tableTo": "wiki_articles",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "backlinks_source_article_id_fkey",
+      "entityType": "fks",
+      "table": "backlinks"
+    },
+    {
+      "columns": [
+        "target_article_id"
+      ],
+      "tableTo": "wiki_articles",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "backlinks_target_article_id_fkey",
+      "entityType": "fks",
+      "table": "backlinks"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "cli_logins_user_id_fkey",
+      "entityType": "fks",
+      "table": "cli_logins"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "compile_cache_entries_vault_id_fkey",
+      "entityType": "fks",
+      "table": "compile_cache_entries"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "compile_intents_vault_id_fkey",
+      "entityType": "fks",
+      "table": "compile_intents"
+    },
+    {
+      "columns": [
+        "pipeline_run_id"
+      ],
+      "tableTo": "pipeline_runs",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "nameExplicit": true,
+      "name": "compile_intents_pipeline_run_id_fkey",
+      "entityType": "fks",
+      "table": "compile_intents"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "tableTo": "pipeline_runs",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "file_ingest_batches_id_fkey",
+      "entityType": "fks",
+      "table": "file_ingest_batches"
+    },
+    {
+      "columns": [
+        "created_by"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "file_ingest_batches_created_by_fkey",
+      "entityType": "fks",
+      "table": "file_ingest_batches"
+    },
+    {
+      "columns": [
+        "batch_id"
+      ],
+      "tableTo": "file_ingest_batches",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "file_ingest_files_batch_id_fkey",
+      "entityType": "fks",
+      "table": "file_ingest_files"
+    },
+    {
+      "columns": [
+        "source_incarnation_id"
+      ],
+      "tableTo": "source_incarnations",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "file_ingest_files_source_incarnation_id_fkey",
+      "entityType": "fks",
+      "table": "file_ingest_files"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "ideas_vault_id_fkey",
+      "entityType": "fks",
+      "table": "ideas"
+    },
+    {
+      "columns": [
+        "document_id"
+      ],
+      "tableTo": "source_documents",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "ideas_document_id_fkey",
+      "entityType": "fks",
+      "table": "ideas"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "nameExplicit": true,
+      "name": "llm_cost_events_user_id_fkey",
+      "entityType": "fks",
+      "table": "llm_cost_events"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "local_owner_user_id_fkey",
+      "entityType": "fks",
+      "table": "local_owner"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "pipeline_runs_vault_id_fkey",
+      "entityType": "fks",
+      "table": "pipeline_runs"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "refresh_tokens_user_id_fkey",
+      "entityType": "fks",
+      "table": "refresh_tokens"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "replies_vault_id_fkey",
+      "entityType": "fks",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "replies_user_id_fkey",
+      "entityType": "fks",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        "session_id",
+        "vault_id"
+      ],
+      "tableTo": "sessions",
+      "columnsTo": [
+        "id",
+        "vault_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "replies_session_id_vault_id_fkey",
+      "entityType": "fks",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "search_index_vault_id_fkey",
+      "entityType": "fks",
+      "table": "search_index"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "sessions_vault_id_fkey",
+      "entityType": "fks",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "sessions_user_id_fkey",
+      "entityType": "fks",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        "created_by"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "shares_created_by_fkey",
+      "entityType": "fks",
+      "table": "shares"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "source_documents_vault_id_fkey",
+      "entityType": "fks",
+      "table": "source_documents"
+    },
+    {
+      "columns": [
+        "incarnation_id",
+        "id",
+        "vault_id"
+      ],
+      "tableTo": "source_incarnations",
+      "columnsTo": [
+        "id",
+        "source_id",
+        "vault_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": true,
+      "name": "source_documents_incarnation_fkey",
+      "entityType": "fks",
+      "table": "source_documents"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "source_incarnations_vault_id_fkey",
+      "entityType": "fks",
+      "table": "source_incarnations"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "source_proposals_vault_id_fkey",
+      "entityType": "fks",
+      "table": "source_proposals"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "source_proposals_user_id_fkey",
+      "entityType": "fks",
+      "table": "source_proposals"
+    },
+    {
+      "columns": [
+        "source_incarnation_id"
+      ],
+      "tableTo": "source_incarnations",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": true,
+      "name": "source_proposals_source_incarnation_id_fkey",
+      "entityType": "fks",
+      "table": "source_proposals"
+    },
+    {
+      "columns": [
+        "lower_id"
+      ],
+      "tableTo": "topic_proposals",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_candidates_lower_id_fkey",
+      "entityType": "fks",
+      "table": "topic_candidates"
+    },
+    {
+      "columns": [
+        "higher_id"
+      ],
+      "tableTo": "topic_proposals",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_candidates_higher_id_fkey",
+      "entityType": "fks",
+      "table": "topic_candidates"
+    },
+    {
+      "columns": [
+        "source_topic_id"
+      ],
+      "tableTo": "topics",
+      "columnsTo": [
+        "topic_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_links_source_topic_id_fkey",
+      "entityType": "fks",
+      "table": "topic_links"
+    },
+    {
+      "columns": [
+        "target_topic_id"
+      ],
+      "tableTo": "topics",
+      "columnsTo": [
+        "topic_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_links_target_topic_id_fkey",
+      "entityType": "fks",
+      "table": "topic_links"
+    },
+    {
+      "columns": [
+        "topic_id"
+      ],
+      "tableTo": "topics",
+      "columnsTo": [
+        "topic_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_membership_topic_id_fkey",
+      "entityType": "fks",
+      "table": "topic_membership"
+    },
+    {
+      "columns": [
+        "idea_id"
+      ],
+      "tableTo": "ideas",
+      "columnsTo": [
+        "idea_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_membership_idea_id_fkey",
+      "entityType": "fks",
+      "table": "topic_membership"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_proposals_vault_id_fkey",
+      "entityType": "fks",
+      "table": "topic_proposals"
+    },
+    {
+      "columns": [
+        "document_id"
+      ],
+      "tableTo": "source_documents",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_proposals_document_id_fkey",
+      "entityType": "fks",
+      "table": "topic_proposals"
+    },
+    {
+      "columns": [
+        "topic_id"
+      ],
+      "tableTo": "topics",
+      "columnsTo": [
+        "topic_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_related_topic_id_fkey",
+      "entityType": "fks",
+      "table": "topic_related"
+    },
+    {
+      "columns": [
+        "related_topic_id"
+      ],
+      "tableTo": "topics",
+      "columnsTo": [
+        "topic_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topic_related_related_topic_id_fkey",
+      "entityType": "fks",
+      "table": "topic_related"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "topics_vault_id_fkey",
+      "entityType": "fks",
+      "table": "topics"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "tableTo": "pipeline_runs",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "url_ingest_requests_id_fkey",
+      "entityType": "fks",
+      "table": "url_ingest_requests"
+    },
+    {
+      "columns": [
+        "created_by"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "url_ingest_requests_created_by_fkey",
+      "entityType": "fks",
+      "table": "url_ingest_requests"
+    },
+    {
+      "columns": [
+        "source_incarnation_id"
+      ],
+      "tableTo": "source_incarnations",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "url_ingest_requests_source_incarnation_id_fkey",
+      "entityType": "fks",
+      "table": "url_ingest_requests"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "user_documents_user_id_fkey",
+      "entityType": "fks",
+      "table": "user_documents"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "vault_memberships_vault_id_fkey",
+      "entityType": "fks",
+      "table": "vault_memberships"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "vault_memberships_user_id_fkey",
+      "entityType": "fks",
+      "table": "vault_memberships"
+    },
+    {
+      "columns": [
+        "owner_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "vaults_owner_id_fkey",
+      "entityType": "fks",
+      "table": "vaults"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "webauthn_challenges_user_id_fkey",
+      "entityType": "fks",
+      "table": "webauthn_challenges"
+    },
+    {
+      "columns": [
+        "user_id"
+      ],
+      "tableTo": "users",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "webauthn_credentials_user_id_fkey",
+      "entityType": "fks",
+      "table": "webauthn_credentials"
+    },
+    {
+      "columns": [
+        "vault_id"
+      ],
+      "tableTo": "vaults",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "wiki_articles_vault_id_fkey",
+      "entityType": "fks",
+      "table": "wiki_articles"
+    },
+    {
+      "columns": [
+        "topic_id"
+      ],
+      "tableTo": "topics",
+      "columnsTo": [
+        "topic_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": true,
+      "name": "wiki_articles_topic_id_fkey",
+      "entityType": "fks",
+      "table": "wiki_articles"
+    },
+    {
+      "columns": [
+        "render_run_id"
+      ],
+      "tableTo": "pipeline_runs",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "nameExplicit": true,
+      "name": "fk_wiki_articles_render_run_id_pipeline_runs",
+      "entityType": "fks",
+      "table": "wiki_articles"
+    },
+    {
+      "columns": [
+        "idea_id",
+        "position"
+      ],
+      "nameExplicit": false,
+      "name": "anchors_pk",
+      "entityType": "pks",
+      "table": "anchors"
+    },
+    {
+      "columns": [
+        "source_article_id",
+        "target_article_id"
+      ],
+      "nameExplicit": false,
+      "name": "backlinks_pk",
+      "entityType": "pks",
+      "table": "backlinks"
+    },
+    {
+      "columns": [
+        "batch_id",
+        "hash"
+      ],
+      "nameExplicit": false,
+      "name": "file_ingest_files_pk",
+      "entityType": "pks",
+      "table": "file_ingest_files"
+    },
+    {
+      "columns": [
+        "id",
+        "vault_id"
+      ],
+      "nameExplicit": false,
+      "name": "sessions_pk",
+      "entityType": "pks",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        "lower_id",
+        "higher_id"
+      ],
+      "nameExplicit": false,
+      "name": "topic_candidates_pk",
+      "entityType": "pks",
+      "table": "topic_candidates"
+    },
+    {
+      "columns": [
+        "source_topic_id",
+        "target_topic_id"
+      ],
+      "nameExplicit": false,
+      "name": "topic_links_pk",
+      "entityType": "pks",
+      "table": "topic_links"
+    },
+    {
+      "columns": [
+        "topic_id",
+        "idea_id"
+      ],
+      "nameExplicit": false,
+      "name": "topic_membership_pk",
+      "entityType": "pks",
+      "table": "topic_membership"
+    },
+    {
+      "columns": [
+        "topic_id",
+        "related_topic_id"
+      ],
+      "nameExplicit": false,
+      "name": "topic_related_pk",
+      "entityType": "pks",
+      "table": "topic_related"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "api_keys_pk",
+      "table": "api_keys",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "auth_codes_pk",
+      "table": "auth_codes",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "cli_logins_pk",
+      "table": "cli_logins",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "compile_cache_entries_pk",
+      "table": "compile_cache_entries",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "compile_intents_pk",
+      "table": "compile_intents",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "file_ingest_batches_pk",
+      "table": "file_ingest_batches",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "idea_id"
+      ],
+      "nameExplicit": false,
+      "name": "ideas_pk",
+      "table": "ideas",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "llm_cost_events_pk",
+      "table": "llm_cost_events",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "local_owner_pk",
+      "table": "local_owner",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "pipeline_runs_pk",
+      "table": "pipeline_runs",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "hash"
+      ],
+      "nameExplicit": false,
+      "name": "prompts_pk",
+      "table": "prompts",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "refresh_tokens_pk",
+      "table": "refresh_tokens",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "replies_pk",
+      "table": "replies",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "search_index_pk",
+      "table": "search_index",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "shares_pk",
+      "table": "shares",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "source_documents_pk",
+      "table": "source_documents",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "source_incarnations_pk",
+      "table": "source_incarnations",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "source_proposals_pk",
+      "table": "source_proposals",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "topic_proposals_pk",
+      "table": "topic_proposals",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "topic_id"
+      ],
+      "nameExplicit": false,
+      "name": "topics_pk",
+      "table": "topics",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "url_ingest_requests_pk",
+      "table": "url_ingest_requests",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "user_documents_pk",
+      "table": "user_documents",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "users_pk",
+      "table": "users",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "vault_memberships_pk",
+      "table": "vault_memberships",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "vaults_pk",
+      "table": "vaults",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "challenge"
+      ],
+      "nameExplicit": false,
+      "name": "webauthn_challenges_pk",
+      "table": "webauthn_challenges",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "webauthn_credentials_pk",
+      "table": "webauthn_credentials",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "wiki_articles_pk",
+      "table": "wiki_articles",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        {
+          "value": "key_hash",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_api_keys_key_hash",
+      "entityType": "indexes",
+      "table": "api_keys"
+    },
+    {
+      "columns": [
+        {
+          "value": "email",
+          "isExpression": false
+        },
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_auth_codes_email_created_at",
+      "entityType": "indexes",
+      "table": "auth_codes"
+    },
+    {
+      "columns": [
+        {
+          "value": "client_address",
+          "isExpression": false
+        },
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"auth_codes\".\"client_address\" IS NOT NULL",
+      "origin": "manual",
+      "name": "ix_auth_codes_client_address_created_at",
+      "entityType": "indexes",
+      "table": "auth_codes"
+    },
+    {
+      "columns": [
+        {
+          "value": "device_code_hash",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_cli_logins_device_code_hash",
+      "entityType": "indexes",
+      "table": "cli_logins"
+    },
+    {
+      "columns": [
+        {
+          "value": "user_code",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"cli_logins\".\"status\" = 'pending'",
+      "origin": "manual",
+      "name": "ix_cli_logins_pending_user_code",
+      "entityType": "indexes",
+      "table": "cli_logins"
+    },
+    {
+      "columns": [
+        {
+          "value": "client_address",
+          "isExpression": false
+        },
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"cli_logins\".\"client_address\" IS NOT NULL",
+      "origin": "manual",
+      "name": "ix_cli_logins_client_address_created_at",
+      "entityType": "indexes",
+      "table": "cli_logins"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_compile_cache_entries_vault_id",
+      "entityType": "indexes",
+      "table": "compile_cache_entries"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"compile_intents\".\"dispatched_at\" IS NULL",
+      "origin": "manual",
+      "name": "ix_compile_intents_one_pending",
+      "entityType": "indexes",
+      "table": "compile_intents"
+    },
+    {
+      "columns": [
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"compile_intents\".\"dispatched_at\" IS NULL",
+      "origin": "manual",
+      "name": "ix_compile_intents_pending",
+      "entityType": "indexes",
+      "table": "compile_intents"
+    },
+    {
+      "columns": [
+        {
+          "value": "pipeline_run_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_compile_intents_pipeline_run_id",
+      "entityType": "indexes",
+      "table": "compile_intents"
+    },
+    {
+      "columns": [
+        {
+          "value": "status",
+          "isExpression": false
+        },
+        {
+          "value": "expires_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_file_ingest_batches_status_expires_at",
+      "entityType": "indexes",
+      "table": "file_ingest_batches"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_ideas_vault_id",
+      "entityType": "indexes",
+      "table": "ideas"
+    },
+    {
+      "columns": [
+        {
+          "value": "document_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_ideas_document_id",
+      "entityType": "indexes",
+      "table": "ideas"
+    },
+    {
+      "columns": [
+        {
+          "value": "event_type",
+          "isExpression": false
+        },
+        {
+          "value": "correlation_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"llm_cost_events\".\"event_type\" = 'query.stream' AND \"llm_cost_events\".\"correlation_id\" IS NOT NULL",
+      "origin": "manual",
+      "name": "uq_llm_cost_events_query_correlation",
+      "entityType": "indexes",
+      "table": "llm_cost_events"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_pipeline_runs_vault_id",
+      "entityType": "indexes",
+      "table": "pipeline_runs"
+    },
+    {
+      "columns": [
+        {
+          "value": "compile_intent_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_pipeline_runs_compile_intent_id",
+      "entityType": "indexes",
+      "table": "pipeline_runs"
+    },
+    {
+      "columns": [
+        {
+          "value": "token_hash",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_refresh_tokens_token_hash",
+      "entityType": "indexes",
+      "table": "refresh_tokens"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_replies_vault_id",
+      "entityType": "indexes",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_replies_user_id",
+      "entityType": "indexes",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        {
+          "value": "session_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_replies_session_id",
+      "entityType": "indexes",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"replies\".\"status\" = 'running' AND \"replies\".\"dispatched_at\" IS NULL",
+      "origin": "manual",
+      "name": "ix_replies_pending_dispatch",
+      "entityType": "indexes",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"replies\".\"status\" = 'settling'",
+      "origin": "manual",
+      "name": "ix_replies_pending_settlement",
+      "entityType": "indexes",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"replies\".\"status\" = 'admitting'",
+      "origin": "manual",
+      "name": "ix_replies_pending_admission",
+      "entityType": "indexes",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        },
+        {
+          "value": "session_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"replies\".\"status\" IN ('admitting', 'running', 'settling')",
+      "origin": "manual",
+      "name": "uq_replies_live_session",
+      "entityType": "indexes",
+      "table": "replies"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_search_index_vault_id",
+      "entityType": "indexes",
+      "table": "search_index"
+    },
+    {
+      "columns": [
+        {
+          "value": "updated_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_sessions_updated_at",
+      "entityType": "indexes",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_sessions_user_id",
+      "entityType": "indexes",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_sessions_vault_id",
+      "entityType": "indexes",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        {
+          "value": "(\"origin\"->>'doc_path')",
+          "isExpression": true
+        }
+      ],
+      "isUnique": false,
+      "where": "\"sessions\".\"origin\" IS NOT NULL",
+      "origin": "manual",
+      "name": "ix_sessions_origin_doc_path",
+      "entityType": "indexes",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        {
+          "value": "(\"origin\"->>'session_id')",
+          "isExpression": true
+        }
+      ],
+      "isUnique": false,
+      "where": "\"sessions\".\"origin\"->>'kind' = 'answer'",
+      "origin": "manual",
+      "name": "ix_sessions_origin_session_id",
+      "entityType": "indexes",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        {
+          "value": "token",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_shares_token",
+      "entityType": "indexes",
+      "table": "shares"
+    },
+    {
+      "columns": [
+        {
+          "value": "created_by",
+          "isExpression": false
+        },
+        {
+          "value": "subject_kind",
+          "isExpression": false
+        },
+        {
+          "value": "subject_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"shares\".\"revoked_at\" IS NULL",
+      "origin": "manual",
+      "name": "uq_shares_active_subject",
+      "entityType": "indexes",
+      "table": "shares"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        },
+        {
+          "value": "canonical_url",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"source_documents\".\"canonical_url\" IS NOT NULL",
+      "origin": "manual",
+      "name": "uq_source_documents_vault_canonical_url",
+      "entityType": "indexes",
+      "table": "source_documents"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        },
+        {
+          "value": "client_hash",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"source_documents\".\"client_hash\" IS NOT NULL",
+      "origin": "manual",
+      "name": "ix_source_documents_vault_client_hash",
+      "entityType": "indexes",
+      "table": "source_documents"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_source_documents_vault_id",
+      "entityType": "indexes",
+      "table": "source_documents"
+    },
+    {
+      "columns": [
+        {
+          "value": "source_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"source_incarnations\".\"deleted_at\" IS NULL",
+      "origin": "manual",
+      "name": "source_incarnations_active_source",
+      "entityType": "indexes",
+      "table": "source_incarnations"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        },
+        {
+          "value": "file_path",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"source_incarnations\".\"deleted_at\" IS NULL",
+      "origin": "manual",
+      "name": "source_incarnations_active_path",
+      "entityType": "indexes",
+      "table": "source_incarnations"
+    },
+    {
+      "columns": [
+        {
+          "value": "deleted_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"source_incarnations\".\"deleted_at\" IS NOT NULL AND \"source_incarnations\".\"completed_at\" IS NULL",
+      "origin": "manual",
+      "name": "source_incarnations_pending_cleanup",
+      "entityType": "indexes",
+      "table": "source_incarnations"
+    },
+    {
+      "columns": [
+        {
+          "value": "source_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_source_proposals_source_id",
+      "entityType": "indexes",
+      "table": "source_proposals"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_source_proposals_vault_id",
+      "entityType": "indexes",
+      "table": "source_proposals"
+    },
+    {
+      "columns": [
+        {
+          "value": "reviewed_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"source_proposals\".\"reviewed_at\" IS NOT NULL AND \"source_proposals\".\"completed_at\" IS NULL",
+      "origin": "manual",
+      "name": "source_proposals_unfinished_review",
+      "entityType": "indexes",
+      "table": "source_proposals"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_topic_candidates_vault_id",
+      "entityType": "indexes",
+      "table": "topic_candidates"
+    },
+    {
+      "columns": [
+        {
+          "value": "higher_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_topic_candidates_higher_id",
+      "entityType": "indexes",
+      "table": "topic_candidates"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_topic_proposals_vault_id",
+      "entityType": "indexes",
+      "table": "topic_proposals"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_topics_vault_id",
+      "entityType": "indexes",
+      "table": "topics"
+    },
+    {
+      "columns": [
+        {
+          "value": "created_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"url_ingest_requests\".\"dispatched_at\" IS NULL",
+      "origin": "manual",
+      "name": "ix_url_ingest_requests_pending",
+      "entityType": "indexes",
+      "table": "url_ingest_requests"
+    },
+    {
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_user_documents_user_id",
+      "entityType": "indexes",
+      "table": "user_documents"
+    },
+    {
+      "columns": [
+        {
+          "value": "email",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_users_email",
+      "entityType": "indexes",
+      "table": "users"
+    },
+    {
+      "columns": [
+        {
+          "value": "deleted_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"users\".\"deleted_at\" IS NOT NULL",
+      "origin": "manual",
+      "name": "ix_users_deleted_at",
+      "entityType": "indexes",
+      "table": "users"
+    },
+    {
+      "columns": [
+        {
+          "value": "owner_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_vaults_owner_id",
+      "entityType": "indexes",
+      "table": "vaults"
+    },
+    {
+      "columns": [
+        {
+          "value": "deleted_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"vaults\".\"deleted_at\" IS NOT NULL",
+      "origin": "manual",
+      "name": "ix_vaults_deleted_at",
+      "entityType": "indexes",
+      "table": "vaults"
+    },
+    {
+      "columns": [
+        {
+          "value": "vault_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "ix_wiki_articles_vault_id",
+      "entityType": "indexes",
+      "table": "wiki_articles"
+    },
+    {
+      "columns": [
+        {
+          "value": "render_run_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "\"wiki_articles\".\"render_run_id\" IS NOT NULL",
+      "origin": "manual",
+      "name": "ix_wiki_articles_render_run_id",
+      "entityType": "indexes",
+      "table": "wiki_articles"
+    },
+    {
+      "columns": [
+        "vault_id",
+        "phase",
+        "cache_key"
+      ],
+      "nameExplicit": true,
+      "name": "compile_cache_entries_vault_id_phase_cache_key_key",
+      "entityType": "uniques",
+      "table": "compile_cache_entries"
+    },
+    {
+      "columns": [
+        "batch_id",
+        "position"
+      ],
+      "nameExplicit": true,
+      "name": "uq_file_ingest_files_batch_position",
+      "entityType": "uniques",
+      "table": "file_ingest_files"
+    },
+    {
+      "columns": [
+        "vault_id",
+        "path",
+        "chunk_index"
+      ],
+      "nameExplicit": true,
+      "name": "search_index_vault_id_path_chunk_index_key",
+      "entityType": "uniques",
+      "table": "search_index"
+    },
+    {
+      "columns": [
+        "vault_id",
+        "idempotency_key"
+      ],
+      "nameExplicit": true,
+      "name": "uq_sessions_vault_idempotency",
+      "entityType": "uniques",
+      "table": "sessions"
+    },
+    {
+      "columns": [
+        "vault_id",
+        "file_path"
+      ],
+      "nameExplicit": true,
+      "name": "source_documents_vault_id_file_path_key",
+      "entityType": "uniques",
+      "table": "source_documents"
+    },
+    {
+      "columns": [
+        "id",
+        "source_id",
+        "vault_id"
+      ],
+      "nameExplicit": true,
+      "name": "source_incarnations_identity",
+      "entityType": "uniques",
+      "table": "source_incarnations"
+    },
+    {
+      "columns": [
+        "document_id",
+        "ask_key",
+        "position"
+      ],
+      "nameExplicit": true,
+      "name": "topic_proposals_document_answer_position_key",
+      "entityType": "uniques",
+      "table": "topic_proposals"
+    },
+    {
+      "columns": [
+        "vault_id",
+        "slug"
+      ],
+      "nameExplicit": true,
+      "name": "topics_vault_id_slug_key",
+      "entityType": "uniques",
+      "table": "topics"
+    },
+    {
+      "columns": [
+        "user_id",
+        "file_path"
+      ],
+      "nameExplicit": true,
+      "name": "user_documents_user_id_file_path_key",
+      "entityType": "uniques",
+      "table": "user_documents"
+    },
+    {
+      "columns": [
+        "vault_id",
+        "user_id"
+      ],
+      "nameExplicit": true,
+      "name": "vault_memberships_vault_id_user_id_key",
+      "entityType": "uniques",
+      "table": "vault_memberships"
+    },
+    {
+      "columns": [
+        "credential_id"
+      ],
+      "nameExplicit": true,
+      "name": "uq_webauthn_credentials_credential_id",
+      "entityType": "uniques",
+      "table": "webauthn_credentials"
+    },
+    {
+      "columns": [
+        "topic_id"
+      ],
+      "nameExplicit": true,
+      "name": "wiki_articles_topic_id_key",
+      "entityType": "uniques",
+      "table": "wiki_articles"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_api_keys_id_present",
+      "entityType": "checks",
+      "table": "api_keys"
+    },
+    {
+      "value": "length(\"key_hash\") <= 64",
+      "name": "ck_api_keys_key_hash_type",
+      "entityType": "checks",
+      "table": "api_keys"
+    },
+    {
+      "value": "\"revoked\" IN (0, 1)",
+      "name": "ck_api_keys_revoked_type",
+      "entityType": "checks",
+      "table": "api_keys"
+    },
+    {
+      "value": "\"vault_ids\" IS NULL OR (json_valid(\"vault_ids\") AND json_type(\"vault_ids\") = 'array')",
+      "name": "ck_api_keys_vault_ids_type",
+      "entityType": "checks",
+      "table": "api_keys"
+    },
+    {
+      "value": "\"can_ask\" IN (0, 1)",
+      "name": "ck_api_keys_can_ask_type",
+      "entityType": "checks",
+      "table": "api_keys"
+    },
+    {
+      "value": "\"can_change\" IN (0, 1)",
+      "name": "ck_api_keys_can_change_type",
+      "entityType": "checks",
+      "table": "api_keys"
+    },
+    {
+      "value": "\"failed_attempts\" >= 0",
+      "name": "ck_auth_codes_failed_attempts",
+      "entityType": "checks",
+      "table": "auth_codes"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_auth_codes_id_present",
+      "entityType": "checks",
+      "table": "auth_codes"
+    },
+    {
+      "value": "length(\"email\") <= 320",
+      "name": "ck_auth_codes_email_type",
+      "entityType": "checks",
+      "table": "auth_codes"
+    },
+    {
+      "value": "length(\"code_hash\") <= 64",
+      "name": "ck_auth_codes_code_hash_type",
+      "entityType": "checks",
+      "table": "auth_codes"
+    },
+    {
+      "value": "\"used\" IN (0, 1)",
+      "name": "ck_auth_codes_used_type",
+      "entityType": "checks",
+      "table": "auth_codes"
+    },
+    {
+      "value": "\"status\" in ('pending', 'approved', 'denied', 'claimed')",
+      "name": "ck_cli_logins_status",
+      "entityType": "checks",
+      "table": "cli_logins"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_cli_logins_id_present",
+      "entityType": "checks",
+      "table": "cli_logins"
+    },
+    {
+      "value": "length(\"device_code_hash\") <= 64",
+      "name": "ck_cli_logins_device_code_hash_type",
+      "entityType": "checks",
+      "table": "cli_logins"
+    },
+    {
+      "value": "length(\"user_code\") <= 8",
+      "name": "ck_cli_logins_user_code_type",
+      "entityType": "checks",
+      "table": "cli_logins"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_compile_cache_entries_id_present",
+      "entityType": "checks",
+      "table": "compile_cache_entries"
+    },
+    {
+      "value": "json_valid(\"value\")",
+      "name": "ck_compile_cache_entries_value_type",
+      "entityType": "checks",
+      "table": "compile_cache_entries"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_compile_intents_id_present",
+      "entityType": "checks",
+      "table": "compile_intents"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_file_ingest_batches_id_present",
+      "entityType": "checks",
+      "table": "file_ingest_batches"
+    },
+    {
+      "value": "\"status\" IN ('uploading', 'processing', 'completed', 'failed', 'cancelled')",
+      "name": "ck_file_ingest_batches_status_type",
+      "entityType": "checks",
+      "table": "file_ingest_batches"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "ck_file_ingest_files_position_nonnegative",
+      "entityType": "checks",
+      "table": "file_ingest_files"
+    },
+    {
+      "value": "length(\"name\") > 0",
+      "name": "ck_file_ingest_files_name_nonempty",
+      "entityType": "checks",
+      "table": "file_ingest_files"
+    },
+    {
+      "value": "\"size\" >= 0",
+      "name": "ck_file_ingest_files_size_nonnegative",
+      "entityType": "checks",
+      "table": "file_ingest_files"
+    },
+    {
+      "value": "(length(\"hash\") = 64 AND \"hash\" NOT GLOB '*[^0-9a-f]*')",
+      "name": "ck_file_ingest_files_hash_sha256",
+      "entityType": "checks",
+      "table": "file_ingest_files"
+    },
+    {
+      "value": "length(\"hash\") <= 64",
+      "name": "ck_file_ingest_files_hash_type",
+      "entityType": "checks",
+      "table": "file_ingest_files"
+    },
+    {
+      "value": "\"needs_compile\" IN (0, 1)",
+      "name": "ck_file_ingest_files_needs_compile_type",
+      "entityType": "checks",
+      "table": "file_ingest_files"
+    },
+    {
+      "value": "\"status\" IN ('pending', 'uploaded', 'processing', 'completed', 'failed', 'cancelled')",
+      "name": "ck_file_ingest_files_status_type",
+      "entityType": "checks",
+      "table": "file_ingest_files"
+    },
+    {
+      "value": "\"idea_id\" IS NOT NULL",
+      "name": "ck_ideas_idea_id_present",
+      "entityType": "checks",
+      "table": "ideas"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_llm_cost_events_id_present",
+      "entityType": "checks",
+      "table": "llm_cost_events"
+    },
+    {
+      "value": "ltrim(\"cost_usd\", '-') GLOB '[0-9]*.[0-9][0-9][0-9][0-9][0-9][0-9]' AND ltrim(\"cost_usd\", '-') NOT GLOB '*[^0-9.]*' AND length(ltrim(\"cost_usd\", '-')) <= 13 AND length(\"cost_usd\") - length(ltrim(\"cost_usd\", '-')) <= 1",
+      "name": "ck_llm_cost_events_cost_usd_type",
+      "entityType": "checks",
+      "table": "llm_cost_events"
+    },
+    {
+      "value": "\"id\" = 1",
+      "name": "ck_local_owner_single_row",
+      "entityType": "checks",
+      "table": "local_owner"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_pipeline_runs_id_present",
+      "entityType": "checks",
+      "table": "pipeline_runs"
+    },
+    {
+      "value": "json_valid(\"stages\")",
+      "name": "ck_pipeline_runs_stages_type",
+      "entityType": "checks",
+      "table": "pipeline_runs"
+    },
+    {
+      "value": "json_valid(\"warnings\")",
+      "name": "ck_pipeline_runs_warnings_type",
+      "entityType": "checks",
+      "table": "pipeline_runs"
+    },
+    {
+      "value": "\"outcome\" IS NULL OR (json_valid(\"outcome\"))",
+      "name": "ck_pipeline_runs_outcome_type",
+      "entityType": "checks",
+      "table": "pipeline_runs"
+    },
+    {
+      "value": "\"hash\" IS NOT NULL",
+      "name": "ck_prompts_hash_present",
+      "entityType": "checks",
+      "table": "prompts"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_refresh_tokens_id_present",
+      "entityType": "checks",
+      "table": "refresh_tokens"
+    },
+    {
+      "value": "length(\"token_hash\") <= 64",
+      "name": "ck_refresh_tokens_token_hash_type",
+      "entityType": "checks",
+      "table": "refresh_tokens"
+    },
+    {
+      "value": "\"revoked\" IN (0, 1)",
+      "name": "ck_refresh_tokens_revoked_type",
+      "entityType": "checks",
+      "table": "refresh_tokens"
+    },
+    {
+      "value": "\"status\" IN ('admitting', 'running', 'settling', 'completed', 'failed', 'stopped')",
+      "name": "replies_status_check",
+      "entityType": "checks",
+      "table": "replies"
+    },
+    {
+      "value": "(\"status\" = 'settling') = (\"settlement\" IS NOT NULL)",
+      "name": "replies_settlement_check",
+      "entityType": "checks",
+      "table": "replies"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_replies_id_present",
+      "entityType": "checks",
+      "table": "replies"
+    },
+    {
+      "value": "\"stop_requested\" IN (0, 1)",
+      "name": "ck_replies_stop_requested_type",
+      "entityType": "checks",
+      "table": "replies"
+    },
+    {
+      "value": "json_valid(\"sources\")",
+      "name": "ck_replies_sources_type",
+      "entityType": "checks",
+      "table": "replies"
+    },
+    {
+      "value": "json_valid(\"request\")",
+      "name": "ck_replies_request_type",
+      "entityType": "checks",
+      "table": "replies"
+    },
+    {
+      "value": "\"settlement\" IS NULL OR (json_valid(\"settlement\"))",
+      "name": "ck_replies_settlement_type",
+      "entityType": "checks",
+      "table": "replies"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_search_index_id_present",
+      "entityType": "checks",
+      "table": "search_index"
+    },
+    {
+      "value": "(\"history_seq\" IS NULL AND \"history_sha256\" IS NULL) OR (\"history_seq\" IS NOT NULL AND \"history_sha256\" IS NOT NULL AND \"history_seq\" BETWEEN 1 AND 9007199254740991 AND (length(\"history_sha256\") = 64 AND \"history_sha256\" NOT GLOB '*[^0-9a-f]*'))",
+      "name": "sessions_history_receipt_check",
+      "entityType": "checks",
+      "table": "sessions"
+    },
+    {
+      "value": "\"origin\" IS NULL OR (json_valid(\"origin\"))",
+      "name": "ck_sessions_origin_type",
+      "entityType": "checks",
+      "table": "sessions"
+    },
+    {
+      "value": "\"history_sha256\" IS NULL OR (length(\"history_sha256\") <= 64)",
+      "name": "ck_sessions_history_sha256_type",
+      "entityType": "checks",
+      "table": "sessions"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_shares_id_present",
+      "entityType": "checks",
+      "table": "shares"
+    },
+    {
+      "value": "\"include_annotations\" IN (0, 1)",
+      "name": "ck_shares_include_annotations_type",
+      "entityType": "checks",
+      "table": "shares"
+    },
+    {
+      "value": "json_type(\"derived_extras\") = 'object'",
+      "name": "ck_source_documents_derived_extras_object",
+      "entityType": "checks",
+      "table": "source_documents"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_source_documents_id_present",
+      "entityType": "checks",
+      "table": "source_documents"
+    },
+    {
+      "value": "json_valid(\"tags\") AND json_type(\"tags\") = 'array'",
+      "name": "ck_source_documents_tags_type",
+      "entityType": "checks",
+      "table": "source_documents"
+    },
+    {
+      "value": "json_valid(\"derived_extras\")",
+      "name": "ck_source_documents_derived_extras_type",
+      "entityType": "checks",
+      "table": "source_documents"
+    },
+    {
+      "value": "\"deleted_at\" IS NOT NULL OR (\"attempt_count\" = 0 AND \"last_attempt_at\" IS NULL AND \"completed_at\" IS NULL)",
+      "name": "source_incarnations_cleanup_requires_deletion",
+      "entityType": "checks",
+      "table": "source_incarnations"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_source_incarnations_id_present",
+      "entityType": "checks",
+      "table": "source_incarnations"
+    },
+    {
+      "value": "(\"status\" <> 'PENDING' OR \"reviewed_at\" IS NULL) AND (\"reviewed_at\" IS NOT NULL OR \"completed_at\" IS NULL)",
+      "name": "source_proposals_review_progress",
+      "entityType": "checks",
+      "table": "source_proposals"
+    },
+    {
+      "value": "(\"outcome\" IS NOT NULL) = (\"status\" = 'APPROVED' AND \"completed_at\" IS NOT NULL)",
+      "name": "source_proposals_outcome",
+      "entityType": "checks",
+      "table": "source_proposals"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_source_proposals_id_present",
+      "entityType": "checks",
+      "table": "source_proposals"
+    },
+    {
+      "value": "\"status\" IN ('PENDING', 'APPROVED', 'REJECTED')",
+      "name": "ck_source_proposals_status_type",
+      "entityType": "checks",
+      "table": "source_proposals"
+    },
+    {
+      "value": "length(\"content_type\") <= 50",
+      "name": "ck_source_proposals_content_type_type",
+      "entityType": "checks",
+      "table": "source_proposals"
+    },
+    {
+      "value": "\"outcome\" IS NULL OR (\"outcome\" IN ('APPLIED', 'SOURCE_ENDED'))",
+      "name": "ck_source_proposals_outcome_type",
+      "entityType": "checks",
+      "table": "source_proposals"
+    },
+    {
+      "value": "\"lower_id\" < \"higher_id\"",
+      "name": "topic_candidates_ordered",
+      "entityType": "checks",
+      "table": "topic_candidates"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_topic_proposals_id_present",
+      "entityType": "checks",
+      "table": "topic_proposals"
+    },
+    {
+      "value": "json_valid(\"idea_ids\") AND json_type(\"idea_ids\") = 'array'",
+      "name": "ck_topic_proposals_idea_ids_type",
+      "entityType": "checks",
+      "table": "topic_proposals"
+    },
+    {
+      "value": "\"paired\" IN (0, 1)",
+      "name": "ck_topic_proposals_paired_type",
+      "entityType": "checks",
+      "table": "topic_proposals"
+    },
+    {
+      "value": "\"article_status\" in ('no_article', 'rendered', 'needs_revision', 'archived')",
+      "name": "ck_topics_article_status",
+      "entityType": "checks",
+      "table": "topics"
+    },
+    {
+      "value": "\"topic_id\" IS NOT NULL",
+      "name": "ck_topics_topic_id_present",
+      "entityType": "checks",
+      "table": "topics"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_url_ingest_requests_id_present",
+      "entityType": "checks",
+      "table": "url_ingest_requests"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_user_documents_id_present",
+      "entityType": "checks",
+      "table": "user_documents"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_users_id_present",
+      "entityType": "checks",
+      "table": "users"
+    },
+    {
+      "value": "length(\"email\") <= 320",
+      "name": "ck_users_email_type",
+      "entityType": "checks",
+      "table": "users"
+    },
+    {
+      "value": "\"sponsored\" IN (0, 1)",
+      "name": "ck_users_sponsored_type",
+      "entityType": "checks",
+      "table": "users"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_vault_memberships_id_present",
+      "entityType": "checks",
+      "table": "vault_memberships"
+    },
+    {
+      "value": "\"role\" IN ('EDITOR', 'VIEWER')",
+      "name": "ck_vault_memberships_role_type",
+      "entityType": "checks",
+      "table": "vault_memberships"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_vaults_id_present",
+      "entityType": "checks",
+      "table": "vaults"
+    },
+    {
+      "value": "length(\"name\") <= 255",
+      "name": "ck_vaults_name_type",
+      "entityType": "checks",
+      "table": "vaults"
+    },
+    {
+      "value": "\"kind\" in ('registration', 'authentication')",
+      "name": "ck_webauthn_challenges_kind",
+      "entityType": "checks",
+      "table": "webauthn_challenges"
+    },
+    {
+      "value": "\"challenge\" IS NOT NULL",
+      "name": "ck_webauthn_challenges_challenge_present",
+      "entityType": "checks",
+      "table": "webauthn_challenges"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_webauthn_credentials_id_present",
+      "entityType": "checks",
+      "table": "webauthn_credentials"
+    },
+    {
+      "value": "json_valid(\"transports\") AND json_type(\"transports\") = 'array'",
+      "name": "ck_webauthn_credentials_transports_type",
+      "entityType": "checks",
+      "table": "webauthn_credentials"
+    },
+    {
+      "value": "\"id\" IS NOT NULL",
+      "name": "ck_wiki_articles_id_present",
+      "entityType": "checks",
+      "table": "wiki_articles"
+    },
+    {
+      "value": "\"archived\" IN (0, 1)",
+      "name": "ck_wiki_articles_archived_type",
+      "entityType": "checks",
+      "table": "wiki_articles"
+    },
+    {
+      "value": "json_valid(\"tags\") AND json_type(\"tags\") = 'array'",
+      "name": "ck_wiki_articles_tags_type",
+      "entityType": "checks",
+      "table": "wiki_articles"
+    }
+  ],
+  "renames": []
+}

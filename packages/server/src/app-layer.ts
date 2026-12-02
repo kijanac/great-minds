@@ -4,7 +4,7 @@ import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { AttentionService, AttentionServiceLive } from "./attention.ts";
 import { AuthService, AuthServiceLive, SignInCodeRetentionLoopLive } from "./auth.ts";
-import { CliLoginRetentionLoopLive, CliLogins, CliLoginsLive } from "./cli-logins.ts";
+import { OAuth, OAuthLive, OAuthRetentionLoopLive } from "./oauth.ts";
 import { RunSettlementLoopLive } from "./run-settlement.ts";
 import {
   CompileIntentReconcilerLive,
@@ -19,7 +19,7 @@ import { CostsService, CostsServiceLive } from "./costs.ts";
 import { ReplyAdmission, ReplyAdmissionLive } from "./conversation-history/admission.ts";
 import { ReplySettlement, ReplySettlementLive } from "./conversation-history/settlement.ts";
 import { HistoryStore, type HistoryStoreShape } from "./conversation-history/store.ts";
-import { PgClientLive } from "./db.ts";
+import { SqliteClientLive } from "./db.ts";
 import { DocumentsService, DocumentsServiceLive } from "./documents.ts";
 import { CostLedgerLive } from "./cost-ledger.ts";
 import { EmbeddingsLive, EmbeddingsService } from "./embeddings.ts";
@@ -75,7 +75,11 @@ import {
   StorageMaintenanceLoopLive,
 } from "./storage.ts";
 import { RandomBytesLive, RandomBytesService } from "./random.ts";
-import { TokenService, TokenServiceLive } from "./tokens.ts";
+import {
+  WebSessionRetentionLoopLive,
+  WebSessionService,
+  WebSessionServiceLive,
+} from "./web-sessions.ts";
 import { UserDocumentsService, UserDocumentsServiceLive } from "./user-documents.ts";
 import {
   DeletionReconcilerLoopLive,
@@ -100,7 +104,7 @@ export type AppLayerServices =
   | ClockService
   | StructuredLogger
   | Mailer
-  | TokenService
+  | WebSessionService
   | VaultAccessService
   | VaultsService
   | WikiService
@@ -134,8 +138,8 @@ export type AppLayerServices =
   | ProposalStorage
   | RandomBytesService
   | AuthService
-  | CliLogins
-  | PasskeysService;
+  | PasskeysService
+  | OAuth;
 
 export type AppLayerOverrides = {
   readonly config?: Layer.Layer<AppConfig>;
@@ -153,13 +157,13 @@ export type AppLayerOverrides = {
 };
 
 export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
-  const PostgresLive = Layer.mergeAll(
+  const DatabaseLayers = Layer.mergeAll(
     DatabaseLive,
     ProgressChangesLive,
     overrides.workflowEngine ?? WorkflowEngineLive,
-  ).pipe(Layer.provide(PgClientLive));
+  ).pipe(Layer.provide(SqliteClientLive));
   const InfrastructureLive = Layer.mergeAll(
-    PostgresLive,
+    DatabaseLayers,
     overrides.clock ?? ClockLive,
     overrides.randomBytes ?? RandomBytesLive,
   ).pipe(
@@ -195,7 +199,7 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
     SharesServiceLive,
     SessionExportsServiceLive,
   ).pipe(
-    Layer.provideMerge(Layer.mergeAll(SessionsServiceLive, PasskeysServiceLive, CliLoginsLive)),
+    Layer.provideMerge(Layer.mergeAll(SessionsServiceLive, PasskeysServiceLive)),
     Layer.provideMerge(
       Layer.mergeAll(SourcesServiceLive, IngestServiceLive, JobsServiceLive, AuthServiceLive),
     ),
@@ -219,7 +223,8 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
         PipelineRunsServiceLive,
         SourceDocumentsServiceLive,
         UserDocumentsServiceLive,
-        TokenServiceLive,
+        WebSessionServiceLive,
+        OAuthLive,
         QueryServiceLive,
         ReplySettlementLive,
       ),
@@ -244,7 +249,8 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
     ProposalReviewReconcilerLoopLive,
     DeletionReconcilerLoopLive,
     SignInCodeRetentionLoopLive,
-    CliLoginRetentionLoopLive,
+    OAuthRetentionLoopLive,
+    WebSessionRetentionLoopLive,
     StorageMaintenanceLoopLive,
   ).pipe(
     Layer.provide(CompileIntentReconcilerLive),

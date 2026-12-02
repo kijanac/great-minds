@@ -81,6 +81,51 @@ export const progressSteps = (
     };
   });
 
+export const progressStepper = (
+  pipeline: Pick<PipelineRunsServiceShape, "updateProgress">,
+  runId: Uuid,
+  phase: string,
+  labels: Record<string, string>,
+) => {
+  const counts: Record<string, readonly [number, number]> = {};
+  const completed = new Set<string>();
+  let active = "";
+  let written = -1;
+  const write = () =>
+    pipeline.updateProgress(
+      runId,
+      phase,
+      "progress",
+      progressSteps(labels, active, { completed, counts }),
+    );
+  const start = (step: string, total?: number) =>
+    Effect.suspend(() => {
+      if (active !== "") completed.add(active);
+      active = step;
+      written = total === undefined ? -1 : 0;
+      if (total !== undefined) counts[step] = [0, total];
+      return write();
+    });
+  const progress = (step: string, done: number, total: number) =>
+    Effect.suspend(() => {
+      counts[step] = [done, total];
+      if (step !== active) return Effect.void;
+      if (done !== total && written >= 0 && done - written < Math.max(1, total / 100))
+        return Effect.void;
+      written = done;
+      return write();
+    });
+  const finish = Effect.suspend(() =>
+    pipeline.updateProgress(
+      runId,
+      phase,
+      "completed",
+      progressSteps(labels, active, { completed: new Set(Object.keys(labels)), counts }),
+    ),
+  );
+  return { start, progress, finish };
+};
+
 export const PipelineRunsServiceLive = Layer.effect(
   PipelineRunsService,
   Effect.gen(function* () {
@@ -122,7 +167,7 @@ export const PipelineRunsServiceLive = Layer.effect(
           )
           .orderBy(asc(sql`lower(${wikiArticles.title})`));
         const [sources] = yield* database
-          .select({ count: sql<number>`count(*)::int` })
+          .select({ count: sql<number>`count(*)` })
           .from(compileCacheEntries)
           .where(
             and(
@@ -204,17 +249,13 @@ export const PipelineRunsServiceLive = Layer.effect(
       error,
     ) =>
       db
-        .query((d) =>
+        .write((d) =>
           d
             .update(pipelineRuns)
             .set({
               currentPhase: phase,
               phaseStatus,
-              stages: sql`(
-            select coalesce(jsonb_agg(stage order by position), '[]'::jsonb)
-            from jsonb_array_elements(${pipelineRuns.stages}) with ordinality as listed(stage, position)
-            where stage ->> 'phase' <> ${phase}
-          ) || jsonb_build_array(${JSON.stringify({ phase, steps })}::jsonb)`,
+              stages: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.stages}) where value ->> 'phase' <> ${phase} order by key)), '$[#]', json(${JSON.stringify({ phase, steps })}))`,
               status: phaseStatus === "failed" ? "failed" : "running",
               error,
               completedAt: phaseStatus === "failed" ? sql`now()` : undefined,
@@ -263,15 +304,11 @@ export const PipelineRunsServiceLive = Layer.effect(
       updateProgress,
       recordWarning: (runId, warning) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
-                warnings: sql`(
-              select coalesce(jsonb_agg(listed order by position), '[]'::jsonb)
-              from jsonb_array_elements(${pipelineRuns.warnings}) with ordinality as kept(listed, position)
-              where (listed ->> 'phase', listed ->> 'message') <> (${warning.phase}, ${warning.message})
-            ) || jsonb_build_array(${JSON.stringify(warning)}::jsonb)`,
+                warnings: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.warnings}) where (value ->> 'phase', value ->> 'message') <> (${warning.phase}, ${warning.message}) order by key)), '$[#]', json(${JSON.stringify(warning)}))`,
                 updatedAt: sql`now()`,
               })
               .where(and(runOrCompileGroup(runId), isActiveRun)),
@@ -281,7 +318,7 @@ export const PipelineRunsServiceLive = Layer.effect(
         endWithOutcome(runId, runOrCompileGroup(runId), "failed", error),
       complete: (runId) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({ status: "completed", completedAt: sql`now()`, updatedAt: sql`now()` })
@@ -299,7 +336,7 @@ export const PipelineRunsServiceLive = Layer.effect(
               .limit(1),
           )
           .pipe(Effect.map((rows) => rows[0])),
-      recordOutcome: (runId) => db.query((d) => recordOutcome(d, runId, isActiveRun)),
+      recordOutcome: (runId) => db.write((d) => recordOutcome(d, runId, isActiveRun)),
     } satisfies PipelineRunsServiceShape;
   }),
 );

@@ -1,8 +1,6 @@
-import { PgClient } from "@effect/sql-pg/PgClient";
+import { onProgressKeys } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
-import { Context, Effect, Layer, Queue, Schedule, type Scope } from "effect";
-
-import { StructuredLogger } from "./logging.ts";
+import { Context, Effect, Layer, Queue, type Scope } from "effect";
 
 type ProgressChangesShape = {
   readonly subscribe: (
@@ -16,30 +14,14 @@ export class ProgressChanges extends Context.Service<ProgressChanges, ProgressCh
   "@great-minds/server/ProgressChanges",
 ) {}
 
-const reconnect = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")]);
-
 const makeProgressChanges = Effect.gen(function* () {
-  const pg = yield* PgClient;
-  const logger = yield* StructuredLogger;
   const subscribers = new Map<Queue.Enqueue<void>, readonly string[]>();
-  const wake = (key?: string) => {
-    for (const [queue, keys] of subscribers) {
-      if (key === undefined || keys.includes(key)) Queue.offerUnsafe(queue, undefined);
+  const stop = onProgressKeys((keys) => {
+    for (const [queue, wanted] of subscribers) {
+      if (keys.some((key) => wanted.includes(key))) Queue.offerUnsafe(queue, undefined);
     }
-  };
-
-  const listen = Effect.gen(function* () {
-    const notifications = yield* pg.listen("great_minds_progress");
-    wake();
-    while (true) wake((yield* Queue.take(notifications)).payload);
-  }).pipe(Effect.scoped);
-  yield* listen.pipe(
-    Effect.tapError((error) =>
-      logger.warn("progress_listener_disconnected", { error_type: error.reason._tag }),
-    ),
-    Effect.retry(reconnect),
-    Effect.forkScoped,
-  );
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(stop));
 
   return {
     subscribe: (table, { userId, vaultId }, id) =>

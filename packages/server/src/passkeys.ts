@@ -24,16 +24,10 @@ import {
   Uuid,
   Validation,
 } from "@great-minds/domain";
-import type {
-  Email,
-  PasskeyAuthentication,
-  PasskeyRegistration,
-  TokenPair,
-} from "@great-minds/domain";
+import type { Email, PasskeyAuthentication, PasskeyRegistration } from "@great-minds/domain";
 import { and, desc, eq, isNull, lte } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Struct } from "effect";
 
-import { AuthService } from "./auth.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -44,14 +38,14 @@ type ChallengeKind = "registration" | "authentication";
 type PasskeysServiceShape = {
   readonly registrationOptions: (
     userId: Uuid,
-    email: Email,
+    email: Email | null,
   ) => Effect.Effect<PasskeyRegistrationOptions>;
   readonly register: (
     userId: Uuid,
     registration: PasskeyRegistration,
   ) => Effect.Effect<Passkey, Validation>;
   readonly authenticationOptions: () => Effect.Effect<PasskeyAuthenticationOptions>;
-  readonly verify: (response: PasskeyAuthentication) => Effect.Effect<TokenPair, Unauthorized>;
+  readonly verify: (response: PasskeyAuthentication) => Effect.Effect<Uuid, Unauthorized>;
   readonly list: (userId: Uuid) => Effect.Effect<readonly Passkey[]>;
   readonly delete: (userId: Uuid, credentialId: Uuid) => Effect.Effect<void, NotFound>;
 };
@@ -101,7 +95,6 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 export const PasskeysServiceLive = Layer.effect(
   PasskeysService,
   Effect.gen(function* () {
-    const auth = yield* AuthService;
     const clock = yield* ClockService;
     const config = yield* AppConfig;
     const db = yield* Database;
@@ -124,7 +117,7 @@ export const PasskeysServiceLive = Layer.effect(
         .pipe(Effect.andThen(Effect.fail(authenticationFailure())));
 
     const deleteExpiredChallenges = (now: Date) =>
-      db.query((d) => d.delete(webauthnChallenges).where(lte(webauthnChallenges.expiresAt, now)));
+      db.write((d) => d.delete(webauthnChallenges).where(lte(webauthnChallenges.expiresAt, now)));
 
     const persistChallenge = (
       challenge: string,
@@ -132,7 +125,7 @@ export const PasskeysServiceLive = Layer.effect(
       userId: Uuid | null,
       now: Date,
     ) =>
-      db.query((d) =>
+      db.write((d) =>
         d.insert(webauthnChallenges).values({
           challenge,
           kind,
@@ -153,7 +146,7 @@ export const PasskeysServiceLive = Layer.effect(
           try: () => decodeClientDataJSON(clientDataJSON as Base64URLString).challenge,
           catch: (error) => error,
         }).pipe(Effect.catch((error) => onFailure(errorMessage(error))));
-        const rows = yield* db.query((d) =>
+        const rows = yield* db.write((d) =>
           d
             .delete(webauthnChallenges)
             .where(
@@ -202,8 +195,8 @@ export const PasskeysServiceLive = Layer.effect(
               rpName: config.webauthnRpName,
               rpID: config.webauthnRpId,
               userID: isoUint8Array.fromUTF8String(userId),
-              userName: email,
-              userDisplayName: email,
+              userName: email ?? config.webauthnRpName,
+              userDisplayName: email ?? config.webauthnRpName,
               attestationType: "none",
               excludeCredentials,
               authenticatorSelection: {
@@ -243,7 +236,7 @@ export const PasskeysServiceLive = Layer.effect(
             return yield* failRegistration("Verification returned false", userId);
           }
           const credential = verification.registrationInfo.credential;
-          const rows = yield* db.query((d) =>
+          const rows = yield* db.write((d) =>
             d
               .insert(webauthnCredentials)
               .values({
@@ -326,7 +319,7 @@ export const PasskeysServiceLive = Layer.effect(
           if (!verification.verified) {
             return yield* failAuthentication("Verification returned false", credential.userId);
           }
-          yield* db.query((d) =>
+          yield* db.write((d) =>
             d
               .update(webauthnCredentials)
               .set({
@@ -335,7 +328,7 @@ export const PasskeysServiceLive = Layer.effect(
               })
               .where(eq(webauthnCredentials.id, credential.id)),
           );
-          return yield* auth.issueTokenPair(credential.userId);
+          return credential.userId;
         }),
       list: (userId) =>
         db
@@ -349,7 +342,7 @@ export const PasskeysServiceLive = Layer.effect(
           .pipe(Effect.flatMap((rows) => Effect.forEach(rows, readPasskey))),
       delete: (userId, credentialId) =>
         Effect.gen(function* () {
-          const rows = yield* db.query((d) =>
+          const rows = yield* db.write((d) =>
             d
               .delete(webauthnCredentials)
               .where(

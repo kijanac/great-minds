@@ -21,7 +21,7 @@ import {
   type Uuid,
   type WikiArticle,
 } from "@great-minds/domain";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 

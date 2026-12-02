@@ -101,7 +101,7 @@ The fixture deliberately includes unique phrases, null metadata, tags, links, or
 
 The full URLs are also recorded in `.state/manifest.json`.
 
-## Provider and R2 checks
+## Provider and object-store checks
 
 Provider-backed research and compile checks are currently blocked unless a usable key is supplied privately. Copy `.env.example` to ignored `.env.local`, set `OPENROUTER_API_KEY`, then restart the API:
 
@@ -111,7 +111,7 @@ node manage.mjs start
 node prepare-browsers.mjs
 ```
 
-The default harness intentionally uses local storage. Staged R2 upload checks still require a separate disposable R2-backed deployment; do not point this harness at a real content bucket.
+The default harness intentionally uses local storage. Staged upload checks against S3 storage still require a separate disposable S3-backed deployment; do not point this harness at a real content bucket.
 
 ## What this setup proves
 

@@ -172,7 +172,7 @@ export const SharesServiceLive = Layer.effect(
           const idBytes = yield* randomBytes.bytes(16);
           const token = yield* mintToken();
           const includeAnnotations = input.include_annotations ?? true;
-          const [row] = yield* db.query((d) =>
+          const [row] = yield* db.write((d) =>
             d
               .insert(shares)
               .values({
@@ -217,7 +217,7 @@ export const SharesServiceLive = Layer.effect(
       revoke: (userId, shareId) =>
         Effect.gen(function* () {
           const now = yield* clock.now;
-          const rows = yield* db.query((d) =>
+          const rows = yield* db.write((d) =>
             d
               .update(shares)
               .set({ revokedAt: now })

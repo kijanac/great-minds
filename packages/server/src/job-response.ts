@@ -1,6 +1,6 @@
 import {
-  type DrizzleClient,
   pipelineRuns,
+  type ReadClient,
   sourceIncarnations,
   type TransactionClient,
   urlIngestRequests,
@@ -8,7 +8,7 @@ import {
 import type { JobResponse, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 
-export const selectJobs = (client: DrizzleClient | TransactionClient) =>
+export const selectJobs = (client: ReadClient | TransactionClient) =>
   client
     .select({ run: pipelineRuns, sourceId: sourceIncarnations.sourceId })
     .from(pipelineRuns)

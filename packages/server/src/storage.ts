@@ -20,10 +20,10 @@ import {
   storageBackendError,
 } from "./storage/object-store.ts";
 import {
-  ensureR2Bucket,
-  makeR2ObjectStoreBackend,
-  type R2ObjectStoreBackend,
-} from "./storage/r2-object-store.ts";
+  ensureS3Bucket,
+  makeS3ObjectStoreBackend,
+  type S3ObjectStoreBackend,
+} from "./storage/s3-object-store.ts";
 
 const VAULTS_DIR = "vaults";
 const USERS_DIR = "users";
@@ -148,9 +148,9 @@ type LocalStorageBackend = {
   readonly objects: ObjectStore & ConditionalObjectStore;
 };
 
-type R2StorageBackend = R2ObjectStoreBackend & { readonly kind: "r2" };
+type S3StorageBackend = S3ObjectStoreBackend & { readonly kind: "s3" };
 
-type StorageBackendShape = LocalStorageBackend | R2StorageBackend;
+type StorageBackendShape = LocalStorageBackend | S3StorageBackend;
 
 class StorageBackend extends Context.Service<StorageBackend, StorageBackendShape>()(
   "@great-minds/server/StorageBackend",
@@ -197,8 +197,8 @@ const writeText = (objects: ObjectStore, prefix: string, path: string, content: 
 
 const makeStorageBackend = Effect.gen(function* () {
   const config = yield* AppConfig;
-  if (config.storageBackend === "r2") {
-    return { kind: "r2", ...makeR2ObjectStoreBackend(config) } satisfies R2StorageBackend;
+  if (config.storageBackend === "s3") {
+    return { kind: "s3", ...makeS3ObjectStoreBackend(config) } satisfies S3StorageBackend;
   }
   const directory = resolve(config.dataDir);
   yield* Effect.tryPromise({
@@ -352,7 +352,7 @@ export const StagedUploadGatewayLive = Layer.effect(
 export const StorageMaintenanceLoopLive = Layer.effectDiscard(
   Effect.gen(function* () {
     const backend = yield* StorageBackend;
-    if (backend.kind === "r2") return;
+    if (backend.kind === "s3") return;
     const clock = yield* ClockService;
     yield* backgroundLoop({
       failureEvent: "local_storage.staging_reap_failed",
@@ -380,8 +380,8 @@ export const ProposalStorageLive = Layer.effect(
 );
 
 export const ensureStorageReady = (config: AppConfig["Service"]) =>
-  config.storageBackend === "r2"
-    ? ensureR2Bucket(config)
+  config.storageBackend === "s3"
+    ? ensureS3Bucket(config)
     : pruneLocalStaging(config.dataDir, Date.now() - LOCAL_STAGED_UPLOAD_EXPIRES_MS).pipe(
         Effect.orDie,
       );

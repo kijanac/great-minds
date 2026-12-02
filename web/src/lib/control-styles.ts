@@ -14,3 +14,17 @@ export const SELECT_CONTENT_CLASS = POPOVER_SURFACE_CLASS;
 
 export const SELECT_ITEM_CLASS =
   "rounded-sm font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-control-popover-foreground focus:bg-control-hover focus:text-warm data-highlighted:bg-control-hover data-highlighted:text-warm";
+
+export const SETTINGS_ACTION_CLASS =
+  "h-auto gap-1.5 rounded-sm px-2 py-1 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost hover:bg-ink-raised hover:text-gold";
+
+export const SETTINGS_EMPTY_CLASS =
+  "border-y border-ink-subtle py-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost";
+
+export const SETTINGS_LIST_CLASS = "divide-y divide-ink-subtle border-y border-ink-subtle";
+
+export const DESTRUCTIVE_ACTION_CLASS =
+  "border border-red-400/30 bg-red-400/10 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-red-400 hover:bg-red-400/20 disabled:opacity-40";
+
+export const DIALOG_DESCRIPTION_CLASS =
+  "font-serif text-[length:var(--text-small)] leading-relaxed text-warm-dim";

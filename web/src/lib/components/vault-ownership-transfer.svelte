@@ -6,6 +6,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as Select from "#lib/components/ui/select/index.ts";
   import {
+    DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SELECT_CONTENT_CLASS,
     SELECT_ITEM_CLASS,
@@ -68,9 +69,7 @@
       <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm"
         >Transfer ownership?</AlertDialog.Title
       >
-      <AlertDialog.Description
-        class="font-mono text-[length:var(--text-chrome)] leading-relaxed text-warm-ghost"
-      >
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
         Choose a member to become the owner of this vault. You will become an editor and lose owner
         privileges. Only the new owner can transfer it back.
       </AlertDialog.Description>
@@ -80,12 +79,16 @@
         aria-label="New owner"
         class="w-full min-w-0 font-mono text-[length:var(--text-small)] text-warm-dim"
       >
-        <span class="truncate">{selected?.email ?? "choose a member"}</span>
+        <span class="truncate"
+          >{selected ? (selected.email ?? "local account") : "choose a member"}</span
+        >
       </Select.Trigger>
       <Select.Content class={SELECT_CONTENT_CLASS}>
         {#each candidates as member (member.user_id)}
-          <Select.Item value={member.user_id} label={member.email} class={SELECT_ITEM_CLASS}
-            >{member.email}</Select.Item
+          <Select.Item
+            value={member.user_id}
+            label={member.email ?? "local account"}
+            class={SELECT_ITEM_CLASS}>{member.email ?? "local account"}</Select.Item
           >
         {/each}
       </Select.Content>

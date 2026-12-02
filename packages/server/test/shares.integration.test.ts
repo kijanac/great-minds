@@ -30,7 +30,8 @@ import { makeTestMailer } from "../src/mailer.ts";
 import { makeTestRandomBytes } from "../src/random.ts";
 import { startServer } from "../src/server.ts";
 import { SessionsService } from "../src/sessions.ts";
-import { TokenService } from "../src/tokens.ts";
+import { WebSessionService } from "../src/web-sessions.ts";
+import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
 import {
   replyHistoryTestDatabaseUrl,
@@ -58,7 +59,7 @@ type TestServices =
   | ClockService
   | SessionsService
   | StructuredLogger
-  | TokenService;
+  | WebSessionService;
 
 type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
@@ -102,8 +103,6 @@ const databaseUrl = () => replyHistoryTestDatabaseUrl;
 const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(url),
   jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -112,10 +111,11 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -149,6 +149,7 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   embeddingTimeoutSeconds: 300,
   corsOrigins: ["http://localhost:5173"],
   publicWebUrl: new URL("http://localhost:5173"),
+  webDir: Option.none(),
   typstBinary: "typst",
   clientIpHeader: Option.none(),
   allowPrivateUrlFetch: true,
@@ -181,24 +182,18 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
-const issueToken = (userId: Uuid) =>
-  runDb(
-    Effect.gen(function* () {
-      const tokens = yield* TokenService;
-      return yield* tokens.issueAccessToken(userId, initialTime);
-    }),
-  );
+const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 
 const seedBase = async (): Promise<Fixture> => {
   await runDb(
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values([
             { id: id.alice, email: "alice@example.com", createdAt: initialTime },
             { id: id.bob, email: "bob@example.com", createdAt: initialTime },
@@ -245,7 +240,7 @@ const api = async (
 ): Promise<ApiResponse> => {
   const headers = new Headers();
   if (bearer !== undefined) {
-    headers.set("authorization", `Bearer ${bearer}`);
+    for (const [name, value] of Object.entries(authHeaders(bearer))) headers.set(name, value);
   }
   if (body !== undefined) {
     headers.set("content-type", "application/json");
@@ -539,7 +534,7 @@ describe("share links", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d.insert(sessions).values({
                   id: decodeSessionId("00000000-0000-4000-8000-00000000d001"),
                   vaultId: id.vault,

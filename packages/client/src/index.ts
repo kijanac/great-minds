@@ -10,7 +10,6 @@ export {
 } from "./outcome.ts";
 export { nextPageOffset } from "./pagination.ts";
 export { ApiError, decodeInput, makeApi, withApiErrors } from "./runtime.ts";
-export { TokenStore, type StoredTokens, type TokenStoreShape } from "./token-store.ts";
 export {
   fingerprint,
   manifestOf,

@@ -12,37 +12,39 @@ import type {
   Uuid,
 } from "@great-minds/domain";
 import {
-  type AnyPgColumn,
-  bigint,
-  boolean,
-  check,
-  customType,
-  doublePrecision,
   foreignKey,
-  halfvec,
   index,
   integer,
-  jsonb,
-  numeric,
-  pgEnum,
-  pgTable,
   primaryKey,
   text,
-  timestamp,
   unique,
   uniqueIndex,
-  uuid,
-  varchar,
-  vector,
-} from "drizzle-orm/pg-core";
+  check,
+} from "drizzle-orm/sqlite-core";
 
-const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
-const uuidColumn = (name: string) => uuid(name).$type<Uuid>();
+import {
+  type AnyColumn,
+  bigint,
+  boolean,
+  defineTable,
+  doublePrecision,
+  halfvec,
+  jsonArray,
+  jsonb,
+  NOW,
+  numeric,
+  RANDOM_UUID,
+  textEnum,
+  timestamptz,
+  varchar,
+} from "./columns.ts";
+
+const uuidColumn = (name: string) => text(name).$type<Uuid>();
 const sessionIdColumn = (name: string) => text(name).$type<SessionId>();
 
 const references = (
-  column: AnyPgColumn,
-  target: AnyPgColumn,
+  column: AnyColumn,
+  target: AnyColumn,
   name: string,
   onDelete?: "cascade" | "set null",
 ) => {
@@ -50,23 +52,17 @@ const references = (
   return onDelete === undefined ? key : key.onDelete(onDelete);
 };
 
-export const tsvector = customType<{ data: string; driverData: string }>({
-  dataType() {
-    return "tsvector";
-  },
-});
-
-export const memberRole = pgEnum("member_role", ["EDITOR", "VIEWER"]);
-export const proposalStatus = pgEnum("proposal_status", ["PENDING", "APPROVED", "REJECTED"]);
-export const proposalOutcome = pgEnum("proposal_outcome", ["APPLIED", "SOURCE_ENDED"]);
-export const fileIngestBatchStatus = pgEnum("file_ingest_batch_status", [
+export const memberRole = textEnum(["EDITOR", "VIEWER"]);
+export const proposalStatus = textEnum(["PENDING", "APPROVED", "REJECTED"]);
+export const proposalOutcome = textEnum(["APPLIED", "SOURCE_ENDED"]);
+export const fileIngestBatchStatus = textEnum([
   "uploading",
   "processing",
   "completed",
   "failed",
   "cancelled",
 ]);
-export const fileIngestFileStatus = pgEnum("file_ingest_file_status", [
+export const fileIngestFileStatus = textEnum([
   "pending",
   "uploaded",
   "processing",
@@ -75,7 +71,7 @@ export const fileIngestFileStatus = pgEnum("file_ingest_file_status", [
   "cancelled",
 ]);
 
-export const authCodes = pgTable(
+export const authCodes = defineTable(
   "auth_codes",
   {
     id: uuidColumn("id").primaryKey(),
@@ -85,7 +81,7 @@ export const authCodes = pgTable(
     used: boolean("used").notNull(),
     failedAttempts: integer("failed_attempts").default(0).notNull(),
     clientAddress: text("client_address"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
     index("ix_auth_codes_email_created_at").on(table.email, table.createdAt),
@@ -96,13 +92,13 @@ export const authCodes = pgTable(
   ],
 );
 
-export const users = pgTable(
+export const users = defineTable(
   "users",
   {
     id: uuidColumn("id").primaryKey(),
-    email: varchar("email", { length: 320 }).notNull(),
+    email: varchar("email", { length: 320 }),
     sponsored: boolean("sponsored").notNull().default(false),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
     deletedAt: timestamptz("deleted_at"),
   },
   (table) => [
@@ -113,7 +109,20 @@ export const users = pgTable(
   ],
 );
 
-export const apiKeys = pgTable(
+export const localOwner = defineTable(
+  "local_owner",
+  {
+    id: integer("id").primaryKey(),
+    userId: uuidColumn("user_id").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+  },
+  (table) => [
+    references(table.userId, users.id, "local_owner_user_id_fkey", "cascade"),
+    check("ck_local_owner_single_row", sql`${table.id} = 1`),
+  ],
+);
+
+export const apiKeys = defineTable(
   "api_keys",
   {
     id: uuidColumn("id").primaryKey(),
@@ -121,12 +130,12 @@ export const apiKeys = pgTable(
     keyHash: varchar("key_hash", { length: 64 }).notNull(),
     label: text("label").notNull(),
     revoked: boolean("revoked").notNull(),
-    vaultIds: uuidColumn("vault_ids").array(),
+    vaultIds: jsonArray("vault_ids").$type<Uuid[]>(),
     canAsk: boolean("can_ask").default(true).notNull(),
     canChange: boolean("can_change").default(true).notNull(),
     expiresAt: timestamptz("expires_at"),
     lastUsedAt: timestamptz("last_used_at"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "api_keys_user_id_fkey", "cascade"),
@@ -134,52 +143,90 @@ export const apiKeys = pgTable(
   ],
 );
 
-export const cliLogins = pgTable(
-  "cli_logins",
-  {
-    id: uuidColumn("id").primaryKey(),
-    deviceCodeHash: varchar("device_code_hash", { length: 64 }).notNull(),
-    userCode: varchar("user_code", { length: 8 }).notNull(),
-    computer: text("computer").notNull(),
-    status: text("status").notNull(),
-    userId: uuidColumn("user_id"),
-    clientAddress: text("client_address"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    expiresAt: timestamptz("expires_at").notNull(),
-  },
-  (table) => [
-    references(table.userId, users.id, "cli_logins_user_id_fkey", "cascade"),
-    uniqueIndex("ix_cli_logins_device_code_hash").on(table.deviceCodeHash),
-    uniqueIndex("ix_cli_logins_pending_user_code")
-      .on(table.userCode)
-      .where(sql`${table.status} = 'pending'`),
-    index("ix_cli_logins_client_address_created_at")
-      .on(table.clientAddress, table.createdAt)
-      .where(sql`${table.clientAddress} IS NOT NULL`),
-    check(
-      "ck_cli_logins_status",
-      sql`${table.status} in ('pending', 'approved', 'denied', 'claimed')`,
-    ),
-  ],
-);
-
-export const refreshTokens = pgTable(
-  "refresh_tokens",
+export const webSessions = defineTable(
+  "web_sessions",
   {
     id: uuidColumn("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
     tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    browser: text("browser").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    lastUsedAt: timestamptz("last_used_at").notNull(),
+    confirmedAt: timestamptz("confirmed_at").notNull(),
     expiresAt: timestamptz("expires_at").notNull(),
-    revoked: boolean("revoked").notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (table) => [
-    references(table.userId, users.id, "refresh_tokens_user_id_fkey", "cascade"),
-    uniqueIndex("ix_refresh_tokens_token_hash").on(table.tokenHash),
+    references(table.userId, users.id, "web_sessions_user_id_fkey", "cascade"),
+    uniqueIndex("ix_web_sessions_token_hash").on(table.tokenHash),
+    index("ix_web_sessions_user_id").on(table.userId),
   ],
 );
 
-export const webauthnCredentials = pgTable(
+export const signInLinks = defineTable(
+  "sign_in_links",
+  {
+    id: uuidColumn("id").primaryKey(),
+    userId: uuidColumn("user_id").notNull(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+  },
+  (table) => [
+    references(table.userId, users.id, "sign_in_links_user_id_fkey", "cascade"),
+    uniqueIndex("ix_sign_in_links_code_hash").on(table.codeHash),
+  ],
+);
+
+export const oauthRecords = defineTable(
+  "oauth_records",
+  {
+    model: text("model").notNull(),
+    id: text("id").notNull(),
+    payload: text("payload").notNull(),
+    grantId: text("grant_id"),
+    userCode: text("user_code"),
+    uid: text("uid"),
+    expiresAt: timestamptz("expires_at"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.model, table.id] }),
+    index("ix_oauth_records_grant_id").on(table.grantId),
+    index("ix_oauth_records_user_code").on(table.model, table.userCode),
+    index("ix_oauth_records_uid").on(table.model, table.uid),
+    index("ix_oauth_records_expires_at").on(table.expiresAt),
+  ],
+);
+
+export const oauthConnections = defineTable(
+  "oauth_connections",
+  {
+    grantId: text("grant_id").primaryKey(),
+    userId: uuidColumn("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    clientName: text("client_name"),
+    computer: text("computer"),
+    canAsk: boolean("can_ask").notNull(),
+    canChange: boolean("can_change").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    lastUsedAt: timestamptz("last_used_at"),
+  },
+  (table) => [
+    references(table.userId, users.id, "oauth_connections_user_id_fkey", "cascade"),
+    index("ix_oauth_connections_user_id").on(table.userId),
+  ],
+);
+
+export const oauthSigningKeys = defineTable(
+  "oauth_signing_keys",
+  {
+    kid: text("kid").primaryKey(),
+    sealedKey: text("sealed_key").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+  },
+  () => [],
+);
+
+export const webauthnCredentials = defineTable(
   "webauthn_credentials",
   {
     id: uuidColumn("id").primaryKey(),
@@ -187,12 +234,12 @@ export const webauthnCredentials = pgTable(
     credentialId: text("credential_id").notNull(),
     publicKey: text("public_key").notNull(),
     signCount: bigint("sign_count", { mode: "number" }).default(0).notNull(),
-    transports: text("transports")
-      .array()
-      .default(sql`'{}'::text[]`)
+    transports: jsonArray("transports")
+      .$type<string[]>()
+      .default(sql`'[]'`)
       .notNull(),
     name: text("name").notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
     lastUsedAt: timestamptz("last_used_at"),
   },
   (table) => [
@@ -201,7 +248,7 @@ export const webauthnCredentials = pgTable(
   ],
 );
 
-export const webauthnChallenges = pgTable(
+export const webauthnChallenges = defineTable(
   "webauthn_challenges",
   {
     challenge: text("challenge").primaryKey(),
@@ -215,13 +262,13 @@ export const webauthnChallenges = pgTable(
   ],
 );
 
-export const vaults = pgTable(
+export const vaults = defineTable(
   "vaults",
   {
     id: uuidColumn("id").primaryKey(),
     name: varchar("name", { length: 255 }).notNull(),
     ownerId: uuidColumn("owner_id").notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
     deletedAt: timestamptz("deleted_at"),
   },
   (table) => [
@@ -233,15 +280,15 @@ export const vaults = pgTable(
   ],
 );
 
-export const compileCacheEntries = pgTable(
+export const compileCacheEntries = defineTable(
   "compile_cache_entries",
   {
-    id: uuidColumn("id").defaultRandom().primaryKey(),
+    id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     vaultId: uuidColumn("vault_id").notNull(),
     phase: text("phase").notNull(),
     cacheKey: text("cache_key").notNull(),
     value: jsonb("value").notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "compile_cache_entries_vault_id_fkey", "cascade"),
@@ -254,11 +301,11 @@ export const compileCacheEntries = pgTable(
   ],
 );
 
-export const llmCostEvents = pgTable(
+export const llmCostEvents = defineTable(
   "llm_cost_events",
   {
-    id: uuidColumn("id").defaultRandom().primaryKey(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
     userId: uuidColumn("user_id"),
     vaultId: uuidColumn("vault_id"),
     eventType: text("event_type").notNull(),
@@ -281,20 +328,20 @@ export const llmCostEvents = pgTable(
   ],
 );
 
-export const prompts = pgTable("prompts", {
+export const prompts = defineTable("prompts", {
   hash: text("hash").primaryKey(),
   content: text("content").notNull(),
-  firstSeen: timestamptz("first_seen").defaultNow().notNull(),
+  firstSeen: timestamptz("first_seen").default(NOW).notNull(),
 });
 
-export const vaultMemberships = pgTable(
+export const vaultMemberships = defineTable(
   "vault_memberships",
   {
     id: uuidColumn("id").primaryKey(),
     vaultId: uuidColumn("vault_id").notNull(),
     userId: uuidColumn("user_id").notNull(),
     role: memberRole("role").notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "vault_memberships_vault_id_fkey", "cascade"),
@@ -303,7 +350,7 @@ export const vaultMemberships = pgTable(
   ],
 );
 
-export const pipelineRuns = pgTable(
+export const pipelineRuns = defineTable(
   "pipeline_runs",
   {
     id: uuidColumn("id").primaryKey(),
@@ -314,19 +361,19 @@ export const pipelineRuns = pgTable(
     phaseStatus: text("phase_status").notNull(),
     stages: jsonb("stages")
       .$type<readonly PipelineStage[]>()
-      .default(sql`'[]'::jsonb`)
+      .default(sql`'[]'`)
       .notNull(),
     warnings: jsonb("warnings")
       .$type<readonly PipelineWarning[]>()
-      .default(sql`'[]'::jsonb`)
+      .default(sql`'[]'`)
       .notNull(),
     outcome: jsonb("outcome").$type<RunOutcome>(),
     error: text("error"),
     compileIntentId: uuidColumn("compile_intent_id"),
     activeTaskId: uuidColumn("active_task_id"),
     activeTaskType: text("active_task_type"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
     completedAt: timestamptz("completed_at"),
   },
   (table) => [
@@ -336,7 +383,7 @@ export const pipelineRuns = pgTable(
   ],
 );
 
-export const fileIngestBatches = pgTable(
+export const fileIngestBatches = defineTable(
   "file_ingest_batches",
   {
     id: uuidColumn("id").primaryKey(),
@@ -346,8 +393,8 @@ export const fileIngestBatches = pgTable(
     expiresAt: timestamptz("expires_at").notNull(),
     committedAt: timestamptz("committed_at"),
     completedAt: timestamptz("completed_at"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.id, pipelineRuns.id, "file_ingest_batches_id_fkey", "cascade"),
@@ -356,7 +403,7 @@ export const fileIngestBatches = pgTable(
   ],
 );
 
-export const fileIngestFiles = pgTable(
+export const fileIngestFiles = defineTable(
   "file_ingest_files",
   {
     batchId: uuidColumn("batch_id").notNull(),
@@ -371,8 +418,8 @@ export const fileIngestFiles = pgTable(
     error: text("error"),
     uploadedAt: timestamptz("uploaded_at"),
     completedAt: timestamptz("completed_at"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.batchId, fileIngestBatches.id, "file_ingest_files_batch_id_fkey", "cascade"),
@@ -387,11 +434,14 @@ export const fileIngestFiles = pgTable(
     check("ck_file_ingest_files_position_nonnegative", sql`${table.position} >= 0`),
     check("ck_file_ingest_files_name_nonempty", sql`length(${table.name}) > 0`),
     check("ck_file_ingest_files_size_nonnegative", sql`${table.size} >= 0`),
-    check("ck_file_ingest_files_hash_sha256", sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "ck_file_ingest_files_hash_sha256",
+      sql`(length(${table.hash}) = 64 AND ${table.hash} NOT GLOB '*[^0-9a-f]*')`,
+    ),
   ],
 );
 
-export const urlIngestRequests = pgTable(
+export const urlIngestRequests = defineTable(
   "url_ingest_requests",
   {
     id: uuidColumn("id").primaryKey(),
@@ -400,8 +450,8 @@ export const urlIngestRequests = pgTable(
     sourceIncarnationId: uuidColumn("source_incarnation_id"),
     origin: text("origin"),
     dispatchedAt: timestamptz("dispatched_at"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.id, pipelineRuns.id, "url_ingest_requests_id_fkey", "cascade"),
@@ -418,13 +468,13 @@ export const urlIngestRequests = pgTable(
   ],
 );
 
-export const compileIntents = pgTable(
+export const compileIntents = defineTable(
   "compile_intents",
   {
-    id: uuidColumn("id").defaultRandom().primaryKey(),
+    id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     vaultId: uuidColumn("vault_id").notNull(),
     pipelineRunId: uuidColumn("pipeline_run_id"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
     dispatchedAt: timestamptz("dispatched_at"),
     satisfiedAt: timestamptz("satisfied_at"),
   },
@@ -446,19 +496,18 @@ export const compileIntents = pgTable(
   ],
 );
 
-export const searchIndex = pgTable(
+export const searchIndex = defineTable(
   "search_index",
   {
-    id: uuidColumn("id").defaultRandom().primaryKey(),
+    id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     vaultId: uuidColumn("vault_id").notNull(),
     path: text("path").notNull(),
     chunkIndex: integer("chunk_index").notNull(),
     heading: text("heading").notNull(),
     body: text("body").notNull(),
     contentHash: text("content_hash").notNull(),
-    tsv: tsvector("tsv").notNull(),
-    embedding: vector("embedding", { dimensions: 1024 }),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    embedding: halfvec("embedding", { dimensions: 1024 }),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "search_index_vault_id_fkey", "cascade"),
@@ -468,14 +517,10 @@ export const searchIndex = pgTable(
       table.chunkIndex,
     ),
     index("ix_search_index_vault_id").on(table.vaultId),
-    index("ix_search_index_tsv").using("gin", table.tsv),
-    index("ix_search_index_embedding_half_m32")
-      .using("hnsw", sql`(${table.embedding}::halfvec(1024)) halfvec_cosine_ops`)
-      .with({ m: 32, ef_construction: 128 }),
   ],
 );
 
-export const sessions = pgTable(
+export const sessions = defineTable(
   "sessions",
   {
     id: sessionIdColumn("id").primaryKey(),
@@ -496,19 +541,19 @@ export const sessions = pgTable(
     index("ix_sessions_user_id").on(table.userId),
     index("ix_sessions_vault_id").on(table.vaultId),
     index("ix_sessions_origin_doc_path")
-      .using("btree", sql`(${table.origin}->>'doc_path')`)
+      .on(sql`(${table.origin}->>'doc_path')`)
       .where(sql`${table.origin} IS NOT NULL`),
     index("ix_sessions_origin_session_id")
-      .using("btree", sql`(${table.origin}->>'session_id')`)
+      .on(sql`(${table.origin}->>'session_id')`)
       .where(sql`${table.origin}->>'kind' = 'answer'`),
     check(
       "sessions_history_receipt_check",
-      sql`(${table.historySeq} IS NULL AND ${table.historySha256} IS NULL) OR (${table.historySeq} IS NOT NULL AND ${table.historySha256} IS NOT NULL AND ${table.historySeq} BETWEEN 1 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))} AND ${table.historySha256} ~ '^[0-9a-f]{64}$')`,
+      sql`(${table.historySeq} IS NULL AND ${table.historySha256} IS NULL) OR (${table.historySeq} IS NOT NULL AND ${table.historySha256} IS NOT NULL AND ${table.historySeq} BETWEEN 1 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))} AND (length(${table.historySha256}) = 64 AND ${table.historySha256} NOT GLOB '*[^0-9a-f]*'))`,
     ),
   ],
 );
 
-export const replies = pgTable(
+export const replies = defineTable(
   "replies",
   {
     id: uuidColumn("id").primaryKey(),
@@ -520,7 +565,7 @@ export const replies = pgTable(
     answer: text("answer").default("").notNull(),
     sources: jsonb("sources")
       .$type<ReplySnapshot["sources"]>()
-      .default(sql`'[]'::jsonb`)
+      .default(sql`'[]'`)
       .notNull(),
     error: text("error"),
     version: integer("version").default(0).notNull(),
@@ -529,8 +574,8 @@ export const replies = pgTable(
     dispatchedAt: timestamptz("dispatched_at"),
     generationCursor: integer("generation_cursor").default(0).notNull(),
     activeGenerationStep: integer("active_generation_step"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "replies_user_id_fkey", "cascade"),
@@ -561,10 +606,10 @@ export const replies = pgTable(
   ],
 );
 
-export const sourceIncarnations = pgTable(
+export const sourceIncarnations = defineTable(
   "source_incarnations",
   {
-    id: uuidColumn("id").defaultRandom().primaryKey(),
+    id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     sourceId: uuidColumn("source_id").notNull(),
     vaultId: uuidColumn("vault_id").notNull(),
     filePath: text("file_path").notNull(),
@@ -572,8 +617,8 @@ export const sourceIncarnations = pgTable(
     attemptCount: integer("attempt_count").default(0).notNull(),
     lastAttemptAt: timestamptz("last_attempt_at"),
     completedAt: timestamptz("completed_at"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "source_incarnations_vault_id_fkey", "cascade"),
@@ -594,7 +639,7 @@ export const sourceIncarnations = pgTable(
   ],
 );
 
-export const sourceDocuments = pgTable(
+export const sourceDocuments = defineTable(
   "source_documents",
   {
     id: uuidColumn("id").primaryKey(),
@@ -609,7 +654,7 @@ export const sourceDocuments = pgTable(
     url: text("url"),
     canonicalUrl: text("canonical_url"),
     origin: text("origin"),
-    provenanceSessionId: uuid("provenance_session_id").$type<SessionId>(),
+    provenanceSessionId: text("provenance_session_id").$type<SessionId>(),
     provenanceExchangeId: text("provenance_exchange_id"),
     provenanceSessionQuery: text("provenance_session_query"),
     provenanceSourceDocPath: text("provenance_source_doc_path"),
@@ -622,16 +667,16 @@ export const sourceDocuments = pgTable(
     author: text("author"),
     publishedDate: text("published_date"),
     genre: text("genre"),
-    tags: text("tags")
-      .array()
-      .default(sql`ARRAY[]::text[]`)
+    tags: jsonArray("tags")
+      .$type<string[]>()
+      .default(sql`'[]'`)
       .notNull(),
     derivedExtras: jsonb("derived_extras")
       .$type<Readonly<Record<string, unknown>>>()
-      .default(sql`'{}'::jsonb`)
+      .default(sql`'{}'`)
       .notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "source_documents_vault_id_fkey", "cascade"),
@@ -654,12 +699,12 @@ export const sourceDocuments = pgTable(
     index("ix_source_documents_vault_id").on(table.vaultId),
     check(
       "ck_source_documents_derived_extras_object",
-      sql`jsonb_typeof(${table.derivedExtras}) = 'object'`,
+      sql`json_type(${table.derivedExtras}) = 'object'`,
     ),
   ],
 );
 
-export const userDocuments = pgTable(
+export const userDocuments = defineTable(
   "user_documents",
   {
     id: uuidColumn("id").primaryKey(),
@@ -672,8 +717,8 @@ export const userDocuments = pgTable(
     origin: text("origin"),
     author: text("author"),
     published: text("published"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "user_documents_user_id_fkey", "cascade"),
@@ -682,7 +727,7 @@ export const userDocuments = pgTable(
   ],
 );
 
-export const shares = pgTable(
+export const shares = defineTable(
   "shares",
   {
     id: uuidColumn("id").primaryKey(),
@@ -691,7 +736,7 @@ export const shares = pgTable(
     subjectId: uuidColumn("subject_id").notNull(),
     createdBy: uuidColumn("created_by").notNull(),
     includeAnnotations: boolean("include_annotations").default(false).notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
     revokedAt: timestamptz("revoked_at"),
   },
   (table) => [
@@ -703,7 +748,7 @@ export const shares = pgTable(
   ],
 );
 
-export const sourceProposals = pgTable(
+export const sourceProposals = defineTable(
   "source_proposals",
   {
     id: uuidColumn("id").primaryKey(),
@@ -716,7 +761,7 @@ export const sourceProposals = pgTable(
     destPath: text("dest_path").notNull(),
     sourceId: uuidColumn("source_id").notNull(),
     sourceIncarnationId: uuidColumn("source_incarnation_id"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
     reviewedAt: timestamptz("reviewed_at"),
     completedAt: timestamptz("completed_at"),
     outcome: proposalOutcome("outcome"),
@@ -745,7 +790,7 @@ export const sourceProposals = pgTable(
   ],
 );
 
-export const ideas = pgTable(
+export const ideas = defineTable(
   "ideas",
   {
     ideaId: uuidColumn("idea_id").primaryKey(),
@@ -754,9 +799,9 @@ export const ideas = pgTable(
     kind: text("kind").notNull(),
     label: text("label").notNull(),
     description: text("description").notNull(),
-    embedding: vector("embedding", { dimensions: 1024 }),
+    embedding: halfvec("embedding", { dimensions: 1024 }),
     embeddingModel: text("embedding_model"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "ideas_vault_id_fkey", "cascade"),
@@ -766,10 +811,10 @@ export const ideas = pgTable(
   ],
 );
 
-export const topicProposals = pgTable(
+export const topicProposals = defineTable(
   "topic_proposals",
   {
-    id: uuidColumn("id").defaultRandom().primaryKey(),
+    id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     vaultId: uuidColumn("vault_id").notNull(),
     documentId: uuidColumn("document_id").notNull(),
     askKey: text("ask_key").notNull(),
@@ -777,10 +822,10 @@ export const topicProposals = pgTable(
     title: text("title").notNull(),
     description: text("description").notNull(),
     inclusionTest: text("inclusion_test").notNull(),
-    ideaIds: uuidColumn("idea_ids").array().notNull(),
+    ideaIds: jsonArray("idea_ids").$type<Uuid[]>().notNull(),
     embedding: halfvec("embedding", { dimensions: 1024 }).notNull(),
     paired: boolean("paired").default(false).notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "topic_proposals_vault_id_fkey", "cascade"),
@@ -794,7 +839,7 @@ export const topicProposals = pgTable(
   ],
 );
 
-export const topicCandidates = pgTable(
+export const topicCandidates = defineTable(
   "topic_candidates",
   {
     vaultId: uuidColumn("vault_id").notNull(),
@@ -812,7 +857,7 @@ export const topicCandidates = pgTable(
   ],
 );
 
-export const anchors = pgTable(
+export const anchors = defineTable(
   "anchors",
   {
     ideaId: uuidColumn("idea_id").notNull(),
@@ -827,7 +872,7 @@ export const anchors = pgTable(
   ],
 );
 
-export const topics = pgTable(
+export const topics = defineTable(
   "topics",
   {
     topicId: uuidColumn("topic_id").primaryKey(),
@@ -840,8 +885,8 @@ export const topics = pgTable(
     renderedFromHash: text("rendered_from_hash"),
     supersedes: uuidColumn("supersedes"),
     supersededBy: uuidColumn("superseded_by"),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.vaultId, vaults.id, "topics_vault_id_fkey", "cascade"),
@@ -854,7 +899,7 @@ export const topics = pgTable(
   ],
 );
 
-export const topicMembership = pgTable(
+export const topicMembership = defineTable(
   "topic_membership",
   {
     topicId: uuidColumn("topic_id").notNull(),
@@ -867,7 +912,7 @@ export const topicMembership = pgTable(
   ],
 );
 
-export const topicLinks = pgTable(
+export const topicLinks = defineTable(
   "topic_links",
   {
     sourceTopicId: uuidColumn("source_topic_id").notNull(),
@@ -880,7 +925,7 @@ export const topicLinks = pgTable(
   ],
 );
 
-export const topicRelated = pgTable(
+export const topicRelated = defineTable(
   "topic_related",
   {
     topicId: uuidColumn("topic_id").notNull(),
@@ -900,7 +945,7 @@ export const topicRelated = pgTable(
   ],
 );
 
-export const wikiArticles = pgTable(
+export const wikiArticles = defineTable(
   "wiki_articles",
   {
     id: uuidColumn("id").primaryKey(),
@@ -911,16 +956,16 @@ export const wikiArticles = pgTable(
     bodyHash: text("body_hash").notNull(),
     title: text("title").notNull(),
     precis: text("precis").notNull(),
-    createdAt: timestamptz("created_at").defaultNow().notNull(),
-    updatedAt: timestamptz("updated_at").defaultNow().notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
     renderRunId: uuidColumn("render_run_id"),
     addedRunId: uuidColumn("added_run_id"),
     changedRunId: uuidColumn("changed_run_id"),
     archivedRunId: uuidColumn("archived_run_id"),
     archived: boolean("archived").default(false).notNull(),
-    tags: text("tags")
-      .array()
-      .default(sql`ARRAY[]::text[]`)
+    tags: jsonArray("tags")
+      .$type<string[]>()
+      .default(sql`'[]'`)
       .notNull(),
   },
   (table) => [
@@ -940,7 +985,7 @@ export const wikiArticles = pgTable(
   ],
 );
 
-export const backlinks = pgTable(
+export const backlinks = defineTable(
   "backlinks",
   {
     sourceArticleId: uuidColumn("source_article_id").notNull(),

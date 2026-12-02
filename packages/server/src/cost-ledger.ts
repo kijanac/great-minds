@@ -34,7 +34,7 @@ export const CostLedgerLive = Layer.effect(
   CostLedger,
   Effect.map(Database, (db) => ({
     record: (entry) =>
-      db.query((d) =>
+      db.write((d) =>
         d.insert(llmCostEvents).values({
           userId:
             entry.userId === undefined

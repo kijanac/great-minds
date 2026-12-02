@@ -77,7 +77,7 @@ export const savedConversation = (
       );
     }
     const saved = yield* histories.commit({ user_id: row.userId, session_id: sessionId }, writes);
-    yield* db.query((d) =>
+    yield* db.write((d) =>
       d
         .update(sessions)
         .set({

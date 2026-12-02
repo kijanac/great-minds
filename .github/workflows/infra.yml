@@ -1,0 +1,197 @@
+# Great Minds' Exoscale stack (infra/), after Secretariat's workflow: checks on every change, a
+# reviewed plan then apply by hand, and a weekly read-only drift check. See infra/README.md.
+name: Infrastructure
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Infrastructure — {0}', inputs.operation) || github.event_name == 'schedule' && 'Infrastructure — drift check' || 'Infrastructure — checks' }}
+
+on:
+  pull_request:
+    paths: ['infra/**', 'ops/*', '.github/workflows/infra.yml']
+  push:
+    branches: [main]
+    paths: ['infra/**', 'ops/*', '.github/workflows/infra.yml']
+  # Weekly read-only plan: fails when Exoscale no longer matches the code.
+  schedule:
+    - cron: '37 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Create a plan, or apply a reviewed saved plan'
+        type: choice
+        options: [plan, apply]
+        default: plan
+        required: true
+      plan_run_id:
+        description: 'Apply only: successful "Infrastructure — plan" run ID'
+        type: string
+        default: ''
+      approved_plan_sha256:
+        description: 'Apply only: plan SHA-256 from that run summary'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# State locks also protect state. Never cancel an active operation.
+concurrency:
+  group: infra-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 'exoscale' || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: infra
+
+env:
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: '0'
+  TF_WORKSPACE: default
+
+jobs:
+  checks:
+    name: Credential-free checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: '1.13.2'
+          tofu_wrapper: false
+      # This key only reads the shared module's bucket: no state or infrastructure key.
+      - name: Validate without a backend or infrastructure credentials
+        env:
+          TF_VAR_state_passphrase: synthetic-test-passphrase-not-used-for-real-state-0000000000000000
+          AWS_ACCESS_KEY_ID: ${{ secrets.MODULE_READ_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MODULE_READ_SECRET }}
+          AWS_REGION: ch-dk-2
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: |
+          set -euo pipefail
+          unset EXOSCALE_API_KEY EXOSCALE_API_SECRET TF_ENCRYPTION TF_LOG TF_LOG_PATH
+          tofu init -backend=false -input=false -lockfile=readonly -no-color
+          tofu fmt -check -recursive
+          tofu validate -no-color
+          python3 -I -c "import json; json.load(open('ci-policy.json'))"
+
+  operate:
+    name: Exoscale ${{ inputs.operation || 'drift check' }}
+    needs: checks
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: '1.13.2'
+          tofu_wrapper: false
+      - name: Authenticate the plan run being applied
+        if: inputs.operation == 'apply'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER_RUN_ID: ${{ inputs.plan_run_id }}
+          APPROVED_SHA256: ${{ inputs.approved_plan_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$PRODUCER_RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid plan run ID.' >&2; exit 1; }
+          [[ "$APPROVED_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || { echo 'Invalid plan SHA-256.' >&2; exit 1; }
+          producer="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRODUCER_RUN_ID" \
+            --jq '[.repository.full_name, .path, .head_sha, .head_branch, .event, .status, .conclusion, .display_title] | @tsv')"
+          expected="$(printf '%s\t%s\t%s\tmain\tworkflow_dispatch\tcompleted\tsuccess\tInfrastructure — plan' \
+            "$GITHUB_REPOSITORY" '.github/workflows/infra.yml' "$GITHUB_SHA")"
+          [[ "$producer" == "$expected" ]] || { echo 'Apply needs a successful manual main plan of this workflow and commit.' >&2; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.operation == 'apply'
+        with:
+          name: infra-plan
+          path: infra/.plan
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.plan_run_id }}
+      - name: Plan, or verify and apply the saved plan
+        env:
+          OPERATION: ${{ inputs.operation || 'drift' }}
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_SHA256: ${{ inputs.approved_plan_sha256 }}
+          STATE_BUCKET: ${{ secrets.INFRA_STATE_BUCKET }}
+          TF_VAR_state_passphrase: ${{ secrets.INFRA_STATE_PASSPHRASE }}
+          # One restricted Exoscale key serves both the provider and the SOS backend.
+          EXOSCALE_API_KEY: ${{ secrets.INFRA_API_KEY }}
+          EXOSCALE_API_SECRET: ${{ secrets.INFRA_API_SECRET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.INFRA_API_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.INFRA_API_SECRET }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          unset TF_ENCRYPTION TF_LOG TF_LOG_PATH TF_CLI_CONFIG_FILE
+          unset AWS_PROFILE AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE AWS_SESSION_TOKEN
+          unset AWS_ENDPOINT_URL AWS_ENDPOINT_URL_S3 AWS_S3_ENDPOINT
+          unset EXOSCALE_CONFIG EXOSCALE_ACCOUNT EXOSCALE_KEY EXOSCALE_SECRET
+          unset EXOSCALE_API_KEY_ID EXOSCALE_API_SECRET_KEY CLOUDSTACK_KEY CLOUDSTACK_SECRET CLOUDSTACK_API_KEY CLOUDSTACK_API_SECRET
+          while IFS= read -r name; do
+            case "$name" in TF_CLI_ARGS*) unset "$name" ;; esac
+          done < <(compgen -e)
+          # AWS_REGION also controls the shared module's S3 getter at init.
+          export AWS_EC2_METADATA_DISABLED=true TF_WORKSPACE=default AWS_REGION=ch-dk-2
+          case "$OPERATION" in plan|apply|drift) ;; *) echo 'Invalid operation.' >&2; exit 1 ;; esac
+          for name in STATE_BUCKET TF_VAR_state_passphrase EXOSCALE_API_KEY EXOSCALE_API_SECRET; do
+            [[ -n "${!name}" ]] || { echo "Missing $name configuration." >&2; exit 1; }
+          done
+          if [[ "$OPERATION" == apply ]]; then
+            [[ "$(cat .plan/source.sha)" == "$GITHUB_SHA" ]] || { echo 'Source changed; review a new plan.' >&2; exit 1; }
+            [[ "$(sha256sum .plan/great-minds.tfplan | cut -d ' ' -f1)" == "${APPROVED_SHA256,,}" ]] || { echo 'Plan digest mismatch.' >&2; exit 1; }
+          fi
+          # State history is the recovery path: refuse to run if versioning is off.
+          versioning="$(aws --endpoint-url https://sos-ch-dk-2.exo.io --region ch-dk-2 s3api get-bucket-versioning \
+            --bucket "$STATE_BUCKET" --query Status --output text)"
+          [[ "$versioning" == Enabled ]] || { echo 'State bucket versioning must be Enabled.' >&2; exit 1; }
+          tofu init -input=false -lockfile=readonly -no-color -backend-config="bucket=$STATE_BUCKET"
+          if [[ "$OPERATION" == drift ]]; then
+            # Exit code 2 means the plan found differences; nothing is saved or applied.
+            status=0
+            tofu plan -input=false -no-color -lock-timeout=60s -detailed-exitcode || status=$?
+            if [[ "$status" == 2 ]]; then
+              echo 'Exoscale differs from the code. Read the plan above, then fix the code or the resource.' | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            fi
+            exit "$status"
+          elif [[ "$OPERATION" == plan ]]; then
+            mkdir -p .plan
+            tofu plan -input=false -no-color -lock-timeout=60s -out=.plan/great-minds.tfplan
+            printf '%s\n' "$GITHUB_SHA" > .plan/source.sha
+            digest="$(sha256sum .plan/great-minds.tfplan | cut -d ' ' -f1)"
+            {
+              echo '## Review the plan above before applying'
+              printf 'Source commit: `%s`\n\nPlan run ID: `%s`\n\nPlan SHA-256: `%s`\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$digest"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            current_main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+            [[ "$current_main_sha" == "$GITHUB_SHA" ]] || { echo 'main advanced; create and review a new plan.' >&2; exit 1; }
+            if ! tofu apply -input=false -no-color -lock-timeout=60s .plan/great-minds.tfplan; then
+              echo 'Apply may have partially changed infrastructure or state. Reconcile before retrying.' >&2
+              exit 1
+            fi
+            echo 'Applied the reviewed saved plan.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.operation == 'plan'
+        with:
+          name: infra-plan
+          path: |
+            infra/.plan/great-minds.tfplan
+            infra/.plan/source.sha
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          include-hidden-files: true
+      - name: Remove local plan copy
+        if: always()
+        run: rm -rf -- .plan

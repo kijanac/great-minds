@@ -96,8 +96,8 @@ beforeEach(async () => {
   await run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((tx) => tx.delete(users));
-      yield* db.query((tx) =>
+      yield* db.write((tx) => tx.delete(users));
+      yield* db.write((tx) =>
         tx.insert(users).values({ id: id.user, email: "lifetimes@example.invalid" }),
       );
       yield* db.transaction((tx) =>

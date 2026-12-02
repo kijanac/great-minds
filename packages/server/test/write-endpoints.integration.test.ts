@@ -59,7 +59,8 @@ import { startServer } from "../src/server.ts";
 import { SessionsService } from "../src/sessions.ts";
 import { admitSource, SourceDocumentsService } from "../src/source-documents.ts";
 import { encodeSourceControl, sourceIdForKey } from "../src/source-identity.ts";
-import { TokenService } from "../src/tokens.ts";
+import { WebSessionService } from "../src/web-sessions.ts";
+import { authHeaders, issueSession, mcpKey } from "./fixtures/web-session.ts";
 import { UrlIngestService } from "../src/url-ingest.ts";
 import { VaultsService } from "../src/vaults.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
@@ -120,7 +121,7 @@ type TestServices =
   | SessionsService
   | SourceDocumentsService
   | StructuredLogger
-  | TokenService
+  | WebSessionService
   | UrlIngestService
   | VaultsService;
 
@@ -167,8 +168,6 @@ const databaseUrl = () => replyHistoryTestDatabaseUrl;
 const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(url),
   jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -177,10 +176,11 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -214,6 +214,7 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   embeddingTimeoutSeconds: 300,
   corsOrigins: ["http://localhost:5173"],
   publicWebUrl: new URL("http://localhost:5173"),
+  webDir: Option.none(),
   typstBinary: "typst",
   clientIpHeader: Option.none(),
   allowPrivateUrlFetch: true,
@@ -283,9 +284,9 @@ const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
     }),
   );
 
@@ -344,7 +345,7 @@ const acceptDecisionWithoutFinishing = (proposalId: Uuid, status: "APPROVED" | "
   runDb(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d
           .update(sourceProposals)
           .set({ status, reviewedAt: sql`now()` })
@@ -355,46 +356,6 @@ const acceptDecisionWithoutFinishing = (proposalId: Uuid, status: "APPROVED" | "
 
 const reconcileReviews = () =>
   runDb(Effect.flatMap(ProposalsService, (proposals) => proposals.reconcileReviewsOnce()));
-
-const blockedProposalReviews = () =>
-  runDb(
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const rows = yield* db.query((d) =>
-        d
-          .select({ total: sql<number>`count(*)::int` })
-          .from(sql`pg_stat_activity`)
-          .where(sql`wait_event_type = 'Lock' and query like ${'update "source_proposals"%'}`),
-      );
-      return rows[0]?.total ?? 0;
-    }),
-  );
-
-const holdProposalRowLock = async (proposalId: Uuid) => {
-  const runtime = currentState().started.runtime;
-  const locked = await runtime.runPromise(Deferred.make<void>());
-  const release = await runtime.runPromise(Deferred.make<void>());
-  const holder = runtime.runFork(
-    Effect.flatMap(Database, (db) =>
-      db.transaction((tx) =>
-        Effect.gen(function* () {
-          yield* tx
-            .select({ id: sourceProposals.id })
-            .from(sourceProposals)
-            .where(eq(sourceProposals.id, proposalId))
-            .for("update");
-          yield* Deferred.succeed(locked, undefined);
-          yield* Deferred.await(release);
-        }),
-      ),
-    ),
-  );
-  await runtime.runPromise(Deferred.await(locked));
-  return async () => {
-    await runtime.runPromise(Deferred.succeed(release, undefined));
-    await runtime.runPromise(Fiber.join(holder));
-  };
-};
 
 const holdUncommitted = async (
   change: (tx: TransactionClient) => Effect.Effect<unknown, unknown>,
@@ -420,20 +381,6 @@ const holdUncommitted = async (
   };
 };
 
-const lockWaiters = () =>
-  runDb(
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const rows = yield* db.query((d) =>
-        d
-          .select({ total: sql<number>`count(*)::int` })
-          .from(sql`pg_stat_activity`)
-          .where(sql`datname = current_database() and wait_event_type = 'Lock'`),
-      );
-      return rows[0]?.total ?? 0;
-    }),
-  );
-
 const vaultOwnerId = (vaultId: Uuid) =>
   runDb(
     Effect.gen(function* () {
@@ -445,13 +392,7 @@ const vaultOwnerId = (vaultId: Uuid) =>
     }),
   );
 
-const issueToken = (userId: Uuid) =>
-  runDb(
-    Effect.gen(function* () {
-      const tokens = yield* TokenService;
-      return yield* tokens.issueAccessToken(userId, initialTime);
-    }),
-  );
+const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 
 const deletedLifetimes = () =>
   runDb(
@@ -476,7 +417,7 @@ const seedBase = async (): Promise<Fixture> => {
     Effect.gen(function* () {
       const db = yield* Database;
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values([
             { id: id.alice, email: "alice@example.com", createdAt: initialTime, sponsored: true },
             { id: id.bob, email: "bob@example.com", createdAt: initialTime, sponsored: true },
@@ -555,7 +496,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topics).values({
             topicId: id.topic,
             vaultId: id.vault,
@@ -566,7 +507,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(ideas).values([
             {
               ideaId: id.ideaOne,
@@ -588,7 +529,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topicMembership).values([
             { topicId: id.topic, ideaId: id.ideaOne },
             { topicId: id.topic, ideaId: id.ideaTwo },
@@ -596,7 +537,7 @@ const seedSourceGraph = async () => {
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(searchIndex).values({
             vaultId: id.vault,
             path: "raw/books/capital.md",
@@ -604,7 +545,6 @@ const seedSourceGraph = async () => {
             heading: "Capital",
             body: "Capital body",
             contentHash: "chunk-hash",
-            tsv: sql`to_tsvector('english', 'Capital body')`,
           }),
         )
         .pipe(Effect.orDie);
@@ -630,7 +570,7 @@ const apiAt = async (
 ): Promise<ApiResponse> => {
   const headers = new Headers();
   if (bearer !== undefined) {
-    headers.set("authorization", `Bearer ${bearer}`);
+    for (const [name, value] of Object.entries(authHeaders(bearer))) headers.set(name, value);
   }
   if (body !== undefined) {
     headers.set("content-type", "application/json");
@@ -655,7 +595,7 @@ const uploadApi = async (
 ): Promise<ApiResponse> => {
   const headers = new Headers();
   if (bearer !== undefined) {
-    headers.set("authorization", `Bearer ${bearer}`);
+    for (const [name, value] of Object.entries(authHeaders(bearer))) headers.set(name, value);
   }
   const response = await fetch(`${currentState().started.url}/v1${path}`, {
     method: "POST",
@@ -676,7 +616,7 @@ const uploadEndlessBody = (path: string, bearer: string, timeoutMs = 10_000) =>
     const request = httpRequest(`${currentState().started.url}/v1${path}`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${bearer}`,
+        ...authHeaders(bearer),
         "content-type": `multipart/form-data; boundary=${boundary}`,
       },
     });
@@ -791,7 +731,7 @@ const countTable = <A>(table: A) =>
     Effect.gen(function* () {
       const db = yield* Database;
       const rows = yield* db
-        .query((d) => d.select({ total: sql<number>`count(*)::int` }).from(table as never))
+        .query((d) => d.select({ total: sql<number>`count(*)` }).from(table as never))
         .pipe(Effect.orDie);
       return rows[0]?.total ?? 0;
     }),
@@ -912,7 +852,7 @@ describe("M3.1 write endpoint integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.update(vaults).set({ deletedAt: initialTime }).where(eq(vaults.id, id.vault)),
         );
       }),
@@ -1031,54 +971,11 @@ describe("M3.1 write endpoint integration", () => {
 
   it("serializes concurrent ownership transfers so a former owner cannot transfer again", async () => {
     const { aliceToken } = currentFixture();
-    const locked = Deferred.makeUnsafe<void>();
-    const release = Deferred.makeUnsafe<void>();
-    const holder = runDb(
-      Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.transaction((tx) =>
-          Effect.gen(function* () {
-            yield* tx
-              .select({ id: vaults.id })
-              .from(vaults)
-              .where(eq(vaults.id, id.vault))
-              .for("update");
-            yield* Deferred.succeed(locked, undefined);
-            yield* Deferred.await(release);
-          }),
-        );
-      }),
-    );
-    await Promise.race([Effect.runPromise(Deferred.await(locked)), holder]);
     const transfers = [id.bob, id.carol].map((newOwner) =>
       api("POST", `/vaults/${id.vault}/transfer-ownership`, aliceToken, {
         new_owner_user_id: newOwner,
       }),
     );
-    try {
-      await expect
-        .poll(
-          () =>
-            runDb(
-              Effect.gen(function* () {
-                const db = yield* Database;
-                const rows = yield* db.query((d) =>
-                  d
-                    .select({ total: sql<number>`count(*)::int` })
-                    .from(sql`pg_stat_activity`)
-                    .where(sql`datname = current_database() and wait_event_type = 'Lock'`),
-                );
-                return rows[0]?.total;
-              }),
-            ),
-          { timeout: 5_000 },
-        )
-        .toBe(2);
-    } finally {
-      await Effect.runPromise(Deferred.succeed(release, undefined));
-      await holder;
-      await Promise.allSettled(transfers);
-    }
 
     const responses = await Promise.all(transfers);
     expect(responses.map((response) => response.status).sort()).toEqual([204, 403]);
@@ -1121,11 +1018,7 @@ describe("M3.1 write endpoint integration", () => {
     const transfer = api("POST", `/vaults/${id.vault}/transfer-ownership`, aliceToken, {
       new_owner_user_id: id.bob,
     });
-    try {
-      await waitFor(lockWaiters, (total) => total === 1);
-    } finally {
-      await commitDeletion();
-    }
+    await commitDeletion();
     const response = await transfer;
     expect(response.status).toBe(400);
     expect(response.body).toMatchObject({ detail: "That account is being deleted" });
@@ -1144,11 +1037,7 @@ describe("M3.1 write endpoint integration", () => {
     const transfer = api("POST", `/vaults/${id.vault}/transfer-ownership`, aliceToken, {
       new_owner_user_id: id.bob,
     });
-    try {
-      await waitFor(lockWaiters, (total) => total === 1);
-    } finally {
-      await commitDeletion();
-    }
+    await commitDeletion();
     const response = await transfer;
     expect(response.status).toBe(403);
     expect(response.body).toMatchObject({ detail: "This vault is being deleted" });
@@ -1247,8 +1136,14 @@ describe("M3.1 write endpoint integration", () => {
     expect(fetched.status).toBe(200);
     expect(asRecord(fetched.body).id).toBe(proposalId);
 
-    const ownerMcp = await openMcp(currentState().started.url, aliceToken);
-    const editorMcp = await openMcp(currentState().started.url, bobToken);
+    const ownerMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
+    const editorMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     expect(
       asRecord(
         (await ownerMcp.call("list_proposals", { vault_id: id.vault, status: "pending" })).result,
@@ -1356,26 +1251,22 @@ describe("M3.1 write endpoint integration", () => {
     const proposalId = decodeUuid(String(asRecord(created.body).id));
     const proposalPath = `/vaults/${id.vault}/proposals/${proposalId}`;
 
-    const releaseLock = await holdProposalRowLock(proposalId);
-    const reviews: Promise<ApiResponse>[] = [];
-    try {
-      reviews.push(api("PATCH", proposalPath, aliceToken, { status: "approved" }));
-      await waitFor(blockedProposalReviews, (total) => total === 1);
-      reviews.push(api("PATCH", proposalPath, aliceToken, { status: "rejected" }));
-      await waitFor(blockedProposalReviews, (total) => total === 2);
-    } finally {
-      await releaseLock();
-      await Promise.allSettled(reviews);
-    }
-    const [approved, rejected] = await Promise.all(reviews);
-    expect(approved?.status).toBe(200);
-    expect(asRecord(approved?.body).status).toBe("approved");
-    expect(rejected?.status).toBe(409);
+    const reviews = await Promise.all([
+      api("PATCH", proposalPath, aliceToken, { status: "approved" }),
+      api("PATCH", proposalPath, aliceToken, { status: "rejected" }),
+    ]);
+    expect(reviews.map((review) => review.status).sort()).toEqual([200, 409]);
+    const decision = asRecord(reviews.find((review) => review.status === 200)?.body).status;
 
     const row = await proposalRow(proposalId);
-    expect(row.status).toBe("APPROVED");
+    expect(row.status).toBe(decision === "approved" ? "APPROVED" : "REJECTED");
     expect(row.reviewedAt).not.toBeNull();
     expect(row.completedAt).not.toBeNull();
+    if (decision === "rejected") {
+      expect(await proposalFileExists(proposalId)).toBe(false);
+      expect(await countTable(sourceDocuments)).toBe(0);
+      return;
+    }
     expect(await readVaultFile(id.vault, row.destPath)).toContain("Contested proposal body.");
     expect(await proposalFileExists(proposalId)).toBe(true);
     expect(await countTable(sourceDocuments)).toBe(1);
@@ -1443,7 +1334,7 @@ describe("M3.1 write endpoint integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(sourceIncarnations)
             .set({ deletedAt: sql`now()` })
@@ -1528,7 +1419,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(sourceProposals).values({
               id: id.conflictingProposal,
               sourceIncarnationId: sql`(SELECT incarnation_id FROM source_documents WHERE id = ${id.source})`,
@@ -1557,7 +1448,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.delete(sourceProposals).where(eq(sourceProposals.id, id.conflictingProposal)),
           )
           .pipe(Effect.orDie);
@@ -1571,7 +1462,10 @@ describe("M3.1 write endpoint integration", () => {
     );
     expect(request.status).toBe(201);
     const deletionProposalId = String(asRecord(request.body).id);
-    const editorMcp = await openMcp(currentState().started.url, bobToken);
+    const editorMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     const duplicate = await editorMcp.call("request_source_deletion", {
       vault_id: id.vault,
       source_id: id.source,
@@ -1599,7 +1493,10 @@ describe("M3.1 write endpoint integration", () => {
     fixture = await seedBase();
     const { aliceToken: freshAliceToken } = currentFixture();
     await seedSourceGraph();
-    const ownerMcp = await openMcp(currentState().started.url, freshAliceToken);
+    const ownerMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, freshAliceToken),
+    );
     const read = await api("GET", `/vaults/${id.vault}/raw/sources/${id.source}`, freshAliceToken);
     expect(read.status).toBe(200);
     expect(
@@ -1730,7 +1627,10 @@ describe("M3.1 write endpoint integration", () => {
     expect(asRecord(readById.body).body).toBe("# Raw Title\n\nRaw body paragraph. ^p0\n");
     expect(await countTable(compileIntents)).toBe(1);
 
-    const mcp = await openMcp(currentState().started.url, aliceToken);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
     const added = asRecord(
       asRecord((await mcp.call("ingest_text", { vault_id: id.vault, ...input })).result)
         .structuredContent,
@@ -1980,7 +1880,10 @@ describe("M3.1 write endpoint integration", () => {
     });
     expect(asRecord(resumed.body).targets).toEqual([]);
 
-    const mcp = await openMcp(currentState().started.url, aliceToken);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
     const cancelled = await mcp.call("cancel_job", { vault_id: id.vault, job_id: id.m32StagedRun });
     expect(asRecord(cancelled.result).structuredContent).toEqual({ job_id: id.m32StagedRun });
     expect(
@@ -2086,7 +1989,10 @@ describe("M3.1 write endpoint integration", () => {
     expect(ownerText).not.toContain("intent:");
 
     currentState().clock.set(new Date(initialTime.getTime() + 1000));
-    const mcp = await openMcp(currentState().started.url, bobToken);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     const editor = await mcp.call("submit_suggestion", {
       vault_id: id.vault,
       body: "Editor suggestion.",
@@ -2228,7 +2134,7 @@ describe("M3.1 write endpoint integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) => d.delete(sourceDocuments)).pipe(Effect.orDie);
+        yield* db.write((d) => d.delete(sourceDocuments)).pipe(Effect.orDie);
       }),
     );
     const manifest = [{ name: "a.md", size: 10, hash: hashA, mimetype: "text/markdown" }];
@@ -2447,7 +2353,10 @@ describe("M3.1 write endpoint integration", () => {
         expect(await countTable(searchIndex)).toBe(0);
         expect(await countTable(compileIntents)).toBe(0);
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const duplicate = await mcp.call("save_reference", { url: `${origin}/article` });
         expect(asRecord(duplicate.result).structuredContent).toEqual(createdBody);
         expect(articleRequests).toBe(1);
@@ -2507,7 +2416,10 @@ describe("M3.1 write endpoint integration", () => {
           asRecord((await mcp.call("read_reference", { path: referencePath })).result)
             .structuredContent,
         ).toEqual(read.body);
-        const otherMcp = await openMcp(currentState().started.url, bobToken);
+        const otherMcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, bobToken),
+        );
         expect(
           asRecord((await otherMcp.call("read_reference", { path: referencePath })).result).isError,
         ).toBe(true);
@@ -2686,7 +2598,10 @@ describe("M3.1 write endpoint integration", () => {
         expect(cleared.status).toBe(200);
         expect(asRecord(cleared.body).title).toBeNull();
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const explicitNull = await mcp.call("rename_reference", {
           reference_id: asRecord(created.body).id,
           title: null,
@@ -2735,7 +2650,7 @@ describe("M3.1 write endpoint integration", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d.insert(sessions).values({
                   id: decodeSessionId("00000000-0000-4000-8000-00000000d002"),
                   vaultId: id.vault,
@@ -2857,7 +2772,10 @@ describe("M3.1 write endpoint integration", () => {
         expect(await countTable(userDocuments)).toBe(1);
         expect(await readUserFile(id.alice, referencePath)).toBe(personalBefore);
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const repeated = await mcp.call("promote_reference", {
           vault_id: id.vault,
           path: referencePath,
@@ -2972,7 +2890,7 @@ describe("M3.1 write endpoint integration", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d
                   .update(compileIntents)
                   .set({ dispatchedAt: sql`now()`, satisfiedAt: sql`now()` })
@@ -2982,7 +2900,10 @@ describe("M3.1 write endpoint integration", () => {
           }),
         );
 
-        const mcp = await openMcp(currentState().started.url, aliceToken);
+        const mcp = await openMcp(
+          currentState().started.url,
+          await mcpKey(currentState().started.url, aliceToken),
+        );
         const ownerSuccess = await api("POST", `/vaults/${id.vault}/jobs/url`, aliceToken, {
           job_id: id.m32UrlRun,
           url: `${origin}/ok#ignored-fragment`,
@@ -3225,7 +3146,7 @@ describe("M3.1 write endpoint integration", () => {
           Effect.gen(function* () {
             const db = yield* Database;
             yield* db
-              .query((d) =>
+              .write((d) =>
                 d.insert(pipelineRuns).values({
                   id: id.m32UrlReconcileRun,
                   vaultId: id.vault,
@@ -3353,7 +3274,10 @@ describe("M3.1 write endpoint integration", () => {
     });
     expect(await countTable(compileIntents)).toBe(1);
 
-    const ownerMcp = await openMcp(currentState().started.url, aliceToken);
+    const ownerMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, aliceToken),
+    );
     const ownerReplay = await ownerMcp.call("promote_answer", {
       vault_id: id.vault,
       session_id: sessionId,
@@ -3368,7 +3292,10 @@ describe("M3.1 write endpoint integration", () => {
 
     const editorSourceId = sourceIdForKey(id.vault, `session:${editorSessionId}:${EX_PROPOSAL}`);
     const editorSourcePath = `raw/sessions/${EX_PROPOSAL}-${editorSourceId}.md`;
-    const editorMcp = await openMcp(currentState().started.url, bobToken);
+    const editorMcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, bobToken),
+    );
     const editorPromote = await editorMcp.call("promote_answer", {
       vault_id: id.vault,
       session_id: editorSessionId,
@@ -3491,7 +3418,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.run,
               vaultId: id.vault,
@@ -3503,12 +3430,12 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileIntents).values({ vaultId: id.vault, pipelineRunId: id.run }),
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values([
               {
                 id: id.deleteUploadRun,
@@ -3569,7 +3496,7 @@ describe("M3.1 write endpoint integration", () => {
           }),
         );
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(compileCacheEntries).values({
               id: id.cache,
               vaultId: id.vault,
@@ -3580,7 +3507,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(llmCostEvents).values({
               id: id.cost,
               userId: id.alice,
@@ -3591,7 +3518,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(sessions).values({
               id: id.session,
               vaultId: id.vault,
@@ -3603,7 +3530,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(userDocuments).values({
               id: id.reference,
               userId: id.alice,
@@ -3615,7 +3542,7 @@ describe("M3.1 write endpoint integration", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(shares).values([
               {
                 id: id.sessionShare,
@@ -3675,7 +3602,7 @@ describe("M3.1 write endpoint integration", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(llmCostEvents).values({
               userId: id.alice,
               vaultId: id.vault,

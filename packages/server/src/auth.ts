@@ -4,12 +4,15 @@ import {
   apiKeys,
   authCodes,
   Database,
-  refreshTokens,
+  localOwner as localOwnerRow,
+  signInLinks,
   type TransactionClient,
   users,
 } from "@great-minds/database";
 import {
+  credentialName,
   Email,
+  Forbidden,
   NotFound,
   ServiceUnavailable,
   TooManyRequests,
@@ -21,17 +24,16 @@ import type {
   ApiKeyWithSecret,
   AuthContext,
   Permission,
-  TokenPair,
+  SignInLink,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, gt, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, ne, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
-import { generateApiKey, generateAuthCode, generateRefreshToken, sha256Hex } from "./crypto.ts";
+import { generateApiKey, generateAuthCode, generateSecret, sha256Hex } from "./crypto.ts";
 import { Mailer } from "./mailer.ts";
-import { TokenService } from "./tokens.ts";
 import { ensureDefaultVault } from "./vaults.ts";
 
 type UserRow = typeof users.$inferSelect;
@@ -42,10 +44,14 @@ type AuthServiceShape = {
     email: Email,
     clientAddress: string | null,
   ) => Effect.Effect<void, ServiceUnavailable | TooManyRequests>;
-  readonly verifyCode: (email: Email, code: string) => Effect.Effect<TokenPair, Unauthorized>;
+  readonly verifyCode: (email: Email, code: string) => Effect.Effect<Uuid, Unauthorized>;
+  readonly confirmCode: (
+    userId: Uuid,
+    code: string,
+  ) => Effect.Effect<void, Forbidden | Unauthorized>;
   readonly issueSignInCode: (email: Email) => Effect.Effect<string>;
-  readonly refresh: (refreshToken: string) => Effect.Effect<TokenPair, Unauthorized>;
-  readonly issueTokenPair: (userId: Uuid) => Effect.Effect<TokenPair, Unauthorized>;
+  readonly createSignInLink: (userId: Uuid) => Effect.Effect<SignInLink>;
+  readonly redeemSignInLink: (code: string) => Effect.Effect<Uuid, Unauthorized>;
   readonly authenticateBearer: (token: string) => Effect.Effect<AuthContext, Unauthorized>;
   readonly createApiKey: (
     userId: Uuid,
@@ -53,10 +59,18 @@ type AuthServiceShape = {
     grant?: KeyGrant,
   ) => Effect.Effect<ApiKeyWithSecret>;
   readonly ensureUser: (email: Email) => Effect.Effect<Uuid, Unauthorized>;
+  readonly localOwner: Effect.Effect<AuthContext, Unauthorized>;
+  readonly setLocalOwner: (
+    email: Option.Option<Email>,
+  ) => Effect.Effect<LocalOwnerChange, Unauthorized>;
   readonly findUser: (email: Email) => Effect.Effect<Option.Option<Uuid>>;
   readonly setSponsored: (userId: Uuid, sponsored: boolean) => Effect.Effect<void>;
   readonly listUsers: () => Effect.Effect<
-    ReadonlyArray<{ readonly email: string; readonly sponsored: boolean; readonly createdAt: Date }>
+    ReadonlyArray<{
+      readonly email: string | null;
+      readonly sponsored: boolean;
+      readonly createdAt: Date;
+    }>
   >;
   readonly listApiKeys: (userId: Uuid) => Effect.Effect<readonly ApiKey[]>;
   readonly revokeApiKey: (userId: Uuid, keyId: Uuid) => Effect.Effect<void, NotFound>;
@@ -67,20 +81,23 @@ export class AuthService extends Context.Service<AuthService, AuthServiceShape>(
   "@great-minds/server/AuthService",
 ) {}
 
+export const LocalConnection = Context.Reference<boolean>("@great-minds/server/LocalConnection", {
+  defaultValue: () => false,
+});
+
 const normalizeEmail = (email: Email): Email =>
   Schema.decodeUnknownSync(Email)(email.trim().toLowerCase());
 
-const asEmail = (value: string): Email => value as Email;
+const asEmail = (value: string | null): Email | null => value as Email | null;
+
+type LocalOwnerChange = {
+  readonly userId: Uuid;
+  readonly replaced: Option.Option<{ readonly email: string | null }>;
+};
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60 * 1000);
 
-const addDays = (date: Date, days: number) => new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
-
-const tokenPair = (accessToken: string, refreshToken: string): TokenPair => ({
-  access_token: accessToken,
-  refresh_token: refreshToken,
-  token_type: "bearer",
-});
+const SIGN_IN_LINK_MINUTES = 2;
 
 const apiKeyResponse = (row: ApiKeyRow): ApiKey => ({
   id: row.id,
@@ -186,9 +203,6 @@ const sendRefusal = (
   });
 };
 
-const lockSignInCodes = (tx: TransactionClient, key: string) =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`sign-in-codes:${key}`}, 0))`);
-
 const recentSends = (tx: TransactionClient, scope: SQL, since: Date) =>
   tx
     .select({ createdAt: authCodes.createdAt })
@@ -202,8 +216,7 @@ const requireActiveUser = (tx: TransactionClient, userId: Uuid) =>
     const rows = yield* tx
       .select({ deletedAt: users.deletedAt })
       .from(users)
-      .where(eq(users.id, userId))
-      .for("share");
+      .where(eq(users.id, userId));
     const user = rows[0];
     if (user === undefined) return yield* new Unauthorized({ detail: "Invalid credentials" });
     if (user.deletedAt !== null) {
@@ -218,7 +231,6 @@ export const AuthServiceLive = Layer.effect(
     const config = yield* AppConfig;
     const clock = yield* ClockService;
     const mailer = yield* Mailer;
-    const tokens = yield* TokenService;
 
     const resolveApiKey = (rawKey: string) =>
       db
@@ -265,7 +277,7 @@ export const AuthServiceLive = Layer.effect(
       Effect.gen(function* () {
         const rawKey = yield* generateApiKey;
         const rows = yield* db
-          .query((d) =>
+          .write((d) =>
             d
               .insert(apiKeys)
               .values({
@@ -309,6 +321,15 @@ export const AuthServiceLive = Layer.effect(
         return userId;
       });
 
+    const createUserWithoutEmail = Effect.gen(function* () {
+      const userId = Uuid.make(randomUUID(), { disableChecks: true });
+      yield* db
+        .write((d) => d.insert(users).values({ id: userId, email: null }))
+        .pipe(Effect.orDie);
+      yield* ensureDefaultVault(db, userId, null);
+      return userId;
+    });
+
     const findUser = (emailInput: Email) =>
       db
         .query((d) =>
@@ -320,24 +341,37 @@ export const AuthServiceLive = Layer.effect(
         )
         .pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]?.id)));
 
-    const issueTokenPair = (userId: Uuid) =>
+    const consumeCode = (tx: TransactionClient, email: Email, code: string, now: Date) =>
       Effect.gen(function* () {
-        const now = yield* clock.now;
-        return yield* db.transaction((tx) =>
-          Effect.gen(function* () {
-            yield* requireActiveUser(tx, userId);
-            const accessToken = yield* tokens.issueAccessToken(userId, now);
-            const refreshToken = yield* generateRefreshToken;
-            yield* tx.insert(refreshTokens).values({
-              id: Uuid.make(randomUUID(), { disableChecks: true }),
-              userId,
-              tokenHash: sha256Hex(refreshToken),
-              expiresAt: addDays(now, config.jwtRefreshExpiryDays),
-              revoked: false,
-            });
-            return tokenPair(accessToken, refreshToken);
-          }),
-        );
+        const active = yield* tx
+          .select()
+          .from(authCodes)
+          .where(
+            and(
+              eq(authCodes.email, email),
+              eq(authCodes.used, false),
+              gt(authCodes.expiresAt, now),
+            ),
+          )
+          .orderBy(desc(authCodes.createdAt))
+          .limit(1);
+        const current = active[0];
+        if (current === undefined) return Result.fail("Invalid or expired code");
+        if (current.codeHash !== sha256Hex(code)) {
+          const failedAttempts = current.failedAttempts + 1;
+          const remaining = signInCodePolicy.wrongGuessesPerCode - failedAttempts;
+          yield* tx
+            .update(authCodes)
+            .set({ failedAttempts, used: remaining <= 0 })
+            .where(eq(authCodes.id, current.id));
+          return Result.fail(
+            remaining <= 0
+              ? "Too many incorrect attempts. Request a new code."
+              : `Incorrect code. ${plural(remaining, "attempt")} left.`,
+          );
+        }
+        yield* tx.update(authCodes).set({ used: true }).where(eq(authCodes.id, current.id));
+        return Result.succeed(undefined);
       });
 
     const storeCode = (
@@ -384,8 +418,6 @@ export const AuthServiceLive = Layer.effect(
           const now = yield* clock.now;
           yield* db.transaction((tx) =>
             Effect.gen(function* () {
-              if (clientAddress !== null) yield* lockSignInCodes(tx, `client:${clientAddress}`);
-              yield* lockSignInCodes(tx, `email:${email}`);
               const emailSends = yield* recentSends(
                 tx,
                 eq(authCodes.email, email),
@@ -416,110 +448,73 @@ export const AuthServiceLive = Layer.effect(
           const now = yield* clock.now;
           const result = yield* db.transaction((tx) =>
             Effect.gen(function* () {
-              const active = yield* tx
-                .select()
-                .from(authCodes)
-                .where(
-                  and(
-                    eq(authCodes.email, email),
-                    eq(authCodes.used, false),
-                    gt(authCodes.expiresAt, now),
-                  ),
-                )
-                .orderBy(desc(authCodes.createdAt))
-                .limit(1)
-                .for("update");
-              const current = active[0];
-              if (current === undefined) {
-                return Result.fail("Invalid or expired code");
-              }
-              if (current.codeHash !== sha256Hex(code)) {
-                const failedAttempts = current.failedAttempts + 1;
-                const remaining = signInCodePolicy.wrongGuessesPerCode - failedAttempts;
-                yield* tx
-                  .update(authCodes)
-                  .set({ failedAttempts, used: remaining <= 0 })
-                  .where(eq(authCodes.id, current.id));
-                return Result.fail(
-                  remaining <= 0
-                    ? "Too many incorrect attempts. Request a new code."
-                    : `Incorrect code. ${plural(remaining, "attempt")} left.`,
-                );
-              }
-              yield* tx.update(authCodes).set({ used: true }).where(eq(authCodes.id, current.id));
-
+              const consumed = yield* consumeCode(tx, email, code, now);
+              if (Result.isFailure(consumed)) return consumed;
               return Result.succeed(yield* userIdFor(tx, email));
             }),
           );
           if (Result.isFailure(result)) {
             return yield* new Unauthorized({ detail: result.failure });
           }
-          const pair = yield* issueTokenPair(result.success);
+          yield* db.transaction((tx) => requireActiveUser(tx, result.success));
           yield* ensureDefaultVault(db, result.success, email);
-          return pair;
+          return result.success;
         }),
-      refresh: (refreshToken) =>
+      confirmCode: (userId, code) =>
         Effect.gen(function* () {
           const now = yield* clock.now;
-          return yield* db.transaction((tx) =>
-            Effect.gen(function* () {
-              const matches = yield* tx
-                .update(refreshTokens)
-                .set({ revoked: true })
-                .where(
-                  and(
-                    eq(refreshTokens.tokenHash, sha256Hex(refreshToken)),
-                    eq(refreshTokens.revoked, false),
-                    gt(refreshTokens.expiresAt, now),
-                  ),
-                )
-                .returning({ userId: refreshTokens.userId });
-              const match = matches[0];
-              if (match === undefined) {
-                return yield* new Unauthorized({
-                  detail: "Invalid or expired refresh token",
-                });
-              }
-              yield* requireActiveUser(tx, match.userId);
-              const accessToken = yield* tokens.issueAccessToken(match.userId, now);
-              const nextRefreshToken = yield* generateRefreshToken;
-              yield* tx.insert(refreshTokens).values({
-                id: Uuid.make(randomUUID(), { disableChecks: true }),
-                userId: match.userId,
-                tokenHash: sha256Hex(nextRefreshToken),
-                expiresAt: addDays(now, config.jwtRefreshExpiryDays),
-                revoked: false,
-              });
-              return tokenPair(accessToken, nextRefreshToken);
-            }),
-          );
+          const rows = yield* db
+            .query((d) => d.select({ email: users.email }).from(users).where(eq(users.id, userId)))
+            .pipe(Effect.orDie);
+          const email = asEmail(rows[0]?.email ?? null);
+          if (email === null)
+            return yield* new Forbidden({
+              detail: "This account has no email address. Confirm with a passkey instead.",
+            });
+          const consumed = yield* db.transaction((tx) => consumeCode(tx, email, code, now));
+          if (Result.isFailure(consumed))
+            return yield* new Unauthorized({ detail: consumed.failure });
         }),
-      issueTokenPair,
+      createSignInLink: (userId) =>
+        Effect.gen(function* () {
+          const code = yield* generateSecret;
+          const expiresAt = addMinutes(yield* clock.now, SIGN_IN_LINK_MINUTES);
+          yield* db
+            .write((d) =>
+              d.insert(signInLinks).values({
+                id: Uuid.make(randomUUID(), { disableChecks: true }),
+                userId,
+                codeHash: sha256Hex(code),
+                expiresAt,
+              }),
+            )
+            .pipe(Effect.orDie);
+          const url = new URL("/login", config.publicWebUrl);
+          url.hash = new URLSearchParams({ link: code }).toString();
+          return { url: url.href, expires_at: expiresAt };
+        }),
+      redeemSignInLink: (code) =>
+        Effect.gen(function* () {
+          const now = yield* clock.now;
+          const redeemed = yield* db
+            .write((d) =>
+              d
+                .delete(signInLinks)
+                .where(
+                  and(eq(signInLinks.codeHash, sha256Hex(code)), gt(signInLinks.expiresAt, now)),
+                )
+                .returning({ userId: signInLinks.userId }),
+            )
+            .pipe(Effect.orDie);
+          const link = redeemed[0];
+          if (link === undefined)
+            return yield* new Unauthorized({
+              detail: "This sign-in link has expired or was already used. Run gm open again.",
+            });
+          return link.userId;
+        }),
       authenticateBearer: (token) =>
         Effect.gen(function* () {
-          const jwtResult = yield* Effect.result(tokens.verifyAccessToken(token));
-          if (Result.isSuccess(jwtResult)) {
-            const userRows = yield* db
-              .query((d) =>
-                d
-                  .select()
-                  .from(users)
-                  .where(and(eq(users.id, jwtResult.success), isNull(users.deletedAt)))
-                  .limit(1),
-              )
-              .pipe(Effect.orDie);
-            const user = userRows[0];
-            if (user !== undefined) {
-              return {
-                user_id: user.id,
-                email: asEmail(user.email),
-                credential_kind: "jwt",
-                sponsored: user.sponsored,
-                key_scope: null,
-              };
-            }
-          }
-
           const apiKeyRows = yield* resolveApiKey(token);
           const apiKeyUser = apiKeyRows[0];
           const now = yield* clock.now;
@@ -532,7 +527,7 @@ export const AuthServiceLive = Layer.effect(
               now.getTime() - apiKeyUser.lastUsedAt.getTime() > LAST_USED_RESOLUTION_MS
             )
               yield* db
-                .query((d) =>
+                .write((d) =>
                   d
                     .update(apiKeys)
                     .set({ lastUsedAt: now })
@@ -544,8 +539,9 @@ export const AuthServiceLive = Layer.effect(
               email: asEmail(apiKeyUser.email),
               credential_kind: "api_key",
               sponsored: apiKeyUser.sponsored,
-              key_scope: {
-                key_id: apiKeyUser.keyId,
+              key_id: apiKeyUser.keyId,
+              session_id: null,
+              scope: {
                 vault_ids: apiKeyUser.vaultIds,
                 can_ask: apiKeyUser.canAsk,
                 can_change: apiKeyUser.canChange,
@@ -556,9 +552,64 @@ export const AuthServiceLive = Layer.effect(
         }),
       createApiKey,
       ensureUser,
+      localOwner: Effect.gen(function* () {
+        const rows = yield* db
+          .query((d) =>
+            d
+              .select({ id: users.id, email: users.email, sponsored: users.sponsored })
+              .from(localOwnerRow)
+              .innerJoin(users, eq(users.id, localOwnerRow.userId))
+              .where(isNull(users.deletedAt)),
+          )
+          .pipe(Effect.orDie);
+        const owner = rows[0];
+        if (owner === undefined)
+          return yield* new Unauthorized({
+            detail: "This server has no local owner. Run great-minds init on this computer.",
+          });
+        return {
+          user_id: owner.id,
+          email: asEmail(owner.email),
+          credential_kind: "local",
+          sponsored: owner.sponsored,
+          key_id: null,
+          session_id: null,
+          scope: null,
+        };
+      }),
+      setLocalOwner: (email) =>
+        Effect.gen(function* () {
+          const [current] = yield* db
+            .query((d) =>
+              d
+                .select({ userId: localOwnerRow.userId })
+                .from(localOwnerRow)
+                .innerJoin(users, eq(users.id, localOwnerRow.userId))
+                .where(isNull(users.deletedAt)),
+            )
+            .pipe(Effect.orDie);
+          const userId = Option.isSome(email)
+            ? yield* ensureUser(email.value)
+            : (current?.userId ?? (yield* createUserWithoutEmail));
+          const replaced = yield* db.transaction((tx) =>
+            Effect.gen(function* () {
+              const previous = yield* tx
+                .select({ email: users.email })
+                .from(localOwnerRow)
+                .innerJoin(users, eq(users.id, localOwnerRow.userId))
+                .where(ne(users.id, userId));
+              yield* tx
+                .insert(localOwnerRow)
+                .values({ id: 1, userId })
+                .onConflictDoUpdate({ target: localOwnerRow.id, set: { userId } });
+              return previous;
+            }),
+          );
+          return { userId, replaced: Option.fromNullishOr(replaced[0]) };
+        }),
       setSponsored: (userId, sponsored) =>
         db
-          .query((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))
+          .write((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))
           .pipe(Effect.asVoid, Effect.orDie),
       listUsers: () =>
         db
@@ -591,7 +642,7 @@ export const AuthServiceLive = Layer.effect(
       revokeApiKey: (userId, keyId) =>
         Effect.gen(function* () {
           const rows = yield* db
-            .query((d) =>
+            .write((d) =>
               d
                 .update(apiKeys)
                 .set({ revoked: true })
@@ -606,7 +657,7 @@ export const AuthServiceLive = Layer.effect(
       purgeSignInCodesOnce: () =>
         Effect.gen(function* () {
           const now = yield* clock.now;
-          const purged = yield* db.query((d) =>
+          const purged = yield* db.write((d) =>
             d
               .delete(authCodes)
               .where(
@@ -617,7 +668,13 @@ export const AuthServiceLive = Layer.effect(
               )
               .returning({ id: authCodes.id }),
           );
-          return purged.length;
+          const lapsed = yield* db.write((d) =>
+            d
+              .delete(signInLinks)
+              .where(lt(signInLinks.expiresAt, now))
+              .returning({ id: signInLinks.id }),
+          );
+          return purged.length + lapsed.length;
         }),
     } satisfies AuthServiceShape;
   }),
@@ -634,13 +691,16 @@ export const SignInCodeRetentionLoopLive = Layer.effectDiscard(
 );
 
 export const keyRefusal = (current: AuthContext, permission: Permission) => {
-  const scope = current.key_scope;
+  const scope = current.scope;
   if (scope === null) return undefined;
   if (permission === "account")
-    return "API keys can't do this. Sign in to Great Minds in a browser instead.";
-  if (permission === "ask" && !scope.can_ask) return "This API key can't ask questions.";
+    return current.credential_kind === "oauth"
+      ? "Apps signed in with OAuth can't do this. Sign in to Great Minds in a browser instead."
+      : "API keys can't do this. Sign in to Great Minds in a browser instead.";
+  if (permission === "ask" && !scope.can_ask)
+    return `${credentialName(current)} can't ask questions.`;
   if (permission === "change" && !scope.can_change)
-    return "This API key can't add documents or make changes.";
+    return `${credentialName(current)} can't add documents or make changes.`;
   return undefined;
 };
 

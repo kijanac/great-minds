@@ -1,8 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
-export const inUuidArray = (column: AnyPgColumn, ids: readonly string[]): SQL =>
-  sql`${column} = any(${sql.param(ids)}::uuid[])`;
+import type { AnyColumn } from "./columns.ts";
+
+export const inUuidArray = (column: AnyColumn, ids: readonly string[]): SQL =>
+  sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
 
 export const uuidPairs = (left: readonly string[], right: readonly string[]): SQL =>
-  sql`select * from unnest(${sql.param(left)}::uuid[], ${sql.param(right)}::uuid[])`;
+  sql`select l.value, r.value from json_each(${JSON.stringify(left)}) l join json_each(${JSON.stringify(right)}) r on r.key = l.key`;

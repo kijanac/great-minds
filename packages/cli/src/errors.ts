@@ -4,7 +4,13 @@ const detail = (error: string | null) => (error === null ? "" : `: ${error}`);
 
 export class NotSignedIn extends Data.TaggedError("NotSignedIn")<{}> {
   override get message() {
-    return "not signed in: run gm login, or set GM_API_KEY";
+    return "not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init, then great-minds serve)";
+  }
+}
+
+export class ServerNeeded extends Data.TaggedError("ServerNeeded")<{}> {
+  override get message() {
+    return "which server? pass --url <server API URL> (such as https://example.com/v1) or set GM_API_URL";
   }
 }
 
@@ -86,6 +92,38 @@ export class LoginExpired extends Data.TaggedError("LoginExpired")<{}> {
   }
 }
 
+export class DeviceSignInUnavailable extends Data.TaggedError("DeviceSignInUnavailable")<{
+  readonly url: string;
+  readonly detail: string;
+}> {
+  override get message() {
+    return `${this.url} could not start a browser sign-in (${this.detail}). On a server without its web app, create a key there with great-minds keys create and run gm login --with-token`;
+  }
+}
+
+export class SignInEnded extends Data.TaggedError("SignInEnded")<{ readonly url: string }> {
+  override get message() {
+    return `the sign-in to ${this.url} has ended (revoked, or unused for 90 days); run gm login again`;
+  }
+}
+
+export class SignInRenewalFailed extends Data.TaggedError("SignInRenewalFailed")<{
+  readonly url: string;
+  readonly detail: string;
+}> {
+  override get message() {
+    return `could not renew the sign-in to ${this.url} (${this.detail}); try again`;
+  }
+}
+
+export class SignInNotRevoked extends Data.TaggedError("SignInNotRevoked")<{
+  readonly reason: string;
+}> {
+  override get message() {
+    return `could not sign out on the server (${this.reason}); the sign-in is still saved, so run gm logout again`;
+  }
+}
+
 export class ApiCallFailed extends Data.TaggedError("ApiCallFailed")<{
   readonly status: number;
   readonly body: string;
@@ -139,5 +177,25 @@ export class RunStopped extends Data.TaggedError("RunStopped")<{
 }> {
   override get message() {
     return `${this.headline}${detail(this.error)}`;
+  }
+}
+
+export class TokenNotApiKey extends Data.TaggedError("TokenNotApiKey")<{}> {
+  override get message() {
+    return "that token is not an API key; create one in Settings (or with great-minds keys create) and pass it on stdin";
+  }
+}
+
+export class TokenRejected extends Data.TaggedError("TokenRejected")<{ readonly url: string }> {
+  override get message() {
+    return `${this.url} did not accept that API key`;
+  }
+}
+
+export class McpRelayFailed extends Data.TaggedError("McpRelayFailed")<{
+  readonly detail: string;
+}> {
+  override get message() {
+    return this.detail;
   }
 }

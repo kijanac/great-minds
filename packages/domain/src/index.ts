@@ -83,17 +83,10 @@ export const VerifyCodeInput = Schema.Struct({
 });
 export type VerifyCodeInput = typeof VerifyCodeInput.Type;
 
-export const RefreshInput = Schema.Struct({
-  refresh_token: Schema.String,
+export const ConfirmCodeInput = Schema.Struct({
+  code: Schema.String,
 });
-export type RefreshInput = typeof RefreshInput.Type;
-
-export const TokenPair = Schema.Struct({
-  access_token: Schema.String,
-  refresh_token: Schema.String,
-  token_type: Schema.Literal("bearer"),
-});
-export type TokenPair = typeof TokenPair.Type;
+export type ConfirmCodeInput = typeof ConfirmCodeInput.Type;
 
 export const Base64Url = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/)));
 export type Base64Url = typeof Base64Url.Type;
@@ -289,63 +282,81 @@ export type ApiKeyWithSecret = typeof ApiKeyWithSecret.Type;
 export const SignInMethods = Schema.Struct({ email: Schema.Boolean });
 export type SignInMethods = typeof SignInMethods.Type;
 
-export const CliLoginStart = Schema.Struct({
-  computer: Schema.String.pipe(Schema.check(Schema.isMaxLength(100))),
+export const SignInLink = Schema.Struct({ url: Schema.String, expires_at: IsoDateTime });
+export type SignInLink = typeof SignInLink.Type;
+
+export const SignInLinkCode = Schema.Struct({
+  code: Schema.String.pipe(Schema.check(Schema.isMaxLength(100))),
 });
-export type CliLoginStart = typeof CliLoginStart.Type;
+export type SignInLinkCode = typeof SignInLinkCode.Type;
 
-export const CliLoginStarted = Schema.Struct({
-  device_code: Schema.String,
-  user_code: Schema.String,
-  verification_url: Schema.String,
-  verification_url_complete: Schema.String,
-  interval_seconds: Schema.Int,
-  expires_at: IsoDateTime,
+export const OAuthRequest = Schema.Struct({
+  client_name: Schema.NullOr(Schema.String),
+  redirect_host: Schema.NullOr(Schema.String),
+  user_code: Schema.NullOr(Schema.String),
+  computer: Schema.NullOr(Schema.String),
+  can_ask: Schema.Boolean,
+  can_change: Schema.Boolean,
 });
-export type CliLoginStarted = typeof CliLoginStarted.Type;
+export type OAuthRequest = typeof OAuthRequest.Type;
 
-export const CliLoginPoll = Schema.Struct({ device_code: Schema.String });
-export type CliLoginPoll = typeof CliLoginPoll.Type;
-
-export const CliLoginPollResult = Schema.Union([
-  Schema.Struct({ status: Schema.Literals(["pending", "denied", "expired"] as const) }),
-  Schema.Struct({ status: Schema.Literal("approved"), email: Email, api_key: ApiKeyWithSecret }),
-]);
-export type CliLoginPollResult = typeof CliLoginPollResult.Type;
-
-export const CliLoginCode = Schema.Struct({
-  user_code: Schema.String.pipe(Schema.check(Schema.isMaxLength(20))),
+export const OAuthConnection = Schema.Struct({
+  grant_id: Schema.String,
+  client_name: Schema.NullOr(Schema.String),
+  computer: Schema.NullOr(Schema.String),
+  can_ask: Schema.Boolean,
+  can_change: Schema.Boolean,
+  created_at: IsoDateTime,
+  last_used_at: Schema.NullOr(IsoDateTime),
 });
-export type CliLoginCode = typeof CliLoginCode.Type;
+export type OAuthConnection = typeof OAuthConnection.Type;
 
-export const CliLoginRequest = Schema.Struct({
-  user_code: Schema.String,
-  computer: Schema.String,
-  email: Email,
-  expires_at: IsoDateTime,
+export const WebSession = Schema.Struct({
+  id: Uuid,
+  browser: Schema.String,
+  created_at: IsoDateTime,
+  last_used_at: IsoDateTime,
+  current: Schema.Boolean,
 });
-export type CliLoginRequest = typeof CliLoginRequest.Type;
+export type WebSession = typeof WebSession.Type;
+
+export const WebSessions = Schema.Struct({
+  sessions: Schema.Array(WebSession),
+  confirmed_until: Schema.NullOr(IsoDateTime),
+});
+export type WebSessions = typeof WebSessions.Type;
+
+export const OAuthDecision = Schema.Struct({ approve: Schema.Boolean });
+export type OAuthDecision = typeof OAuthDecision.Type;
+
+export const OAuthDecided = Schema.Struct({ redirect_to: Schema.String });
+export type OAuthDecided = typeof OAuthDecided.Type;
 
 export const AccountDeleteRequest = Schema.Struct({
   confirm: Schema.Literal("DELETE"),
 });
 export type AccountDeleteRequest = typeof AccountDeleteRequest.Type;
 
-export const CredentialKind = Schema.Literals(["jwt", "api_key"] as const);
+export const CredentialKind = Schema.Literals(["session", "api_key", "local", "oauth"] as const);
 export type CredentialKind = typeof CredentialKind.Type;
 
 export const AuthContext = Schema.Struct({
   user_id: Uuid,
-  email: Email,
+  email: Schema.NullOr(Email),
   credential_kind: CredentialKind,
   sponsored: Schema.Boolean,
-  key_scope: Schema.NullOr(Schema.Struct({ key_id: Uuid, ...KeyScope.fields })),
+  key_id: Schema.NullOr(Uuid),
+  session_id: Schema.NullOr(Uuid),
+  scope: Schema.NullOr(KeyScope),
 });
 export type AuthContext = typeof AuthContext.Type;
 
+export const credentialName = (current: AuthContext) =>
+  current.credential_kind === "oauth" ? "This app's sign-in" : "This API key";
+
 export const Me = Schema.Struct({
   user_id: Uuid,
-  email: Email,
+  email: Schema.NullOr(Email),
   can_use_models: Schema.Boolean,
   key: Schema.NullOr(Schema.Struct({ key_id: Uuid, ...KeyScope.fields })),
 });
@@ -441,7 +452,7 @@ export type VaultConfigUpdate = typeof VaultConfigUpdate.Type;
 
 export const MemberWithEmail = Schema.Struct({
   user_id: Uuid,
-  email: Email,
+  email: Schema.NullOr(Email),
   role: MemberRole,
 });
 export type MemberWithEmail = typeof MemberWithEmail.Type;
@@ -1597,7 +1608,11 @@ const TooManyRequestsResponse = TooManyRequests.pipe(
 );
 
 const ValidationErrors = [ValidationResponse] as const;
-const UnauthorizedValidationErrors = [UnauthorizedResponse, ValidationResponse] as const;
+const UnauthorizedForbiddenValidationErrors = [
+  UnauthorizedResponse,
+  ForbiddenResponse,
+  ValidationResponse,
+] as const;
 const NotFoundValidationErrors = [NotFoundResponse, ValidationResponse] as const;
 const ForbiddenValidationErrors = [ForbiddenResponse, ValidationResponse] as const;
 const ForbiddenNotFoundValidationErrors = [
@@ -1684,14 +1699,36 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
   }),
   HttpApiEndpoint.post("verifyCode", "/auth/verify-code", {
     payload: VerifyCodeInput,
-    success: TokenPair,
-    error: UnauthorizedValidationErrors,
+    success: HttpApiSchema.NoContent,
+    error: UnauthorizedForbiddenValidationErrors,
   }),
-  HttpApiEndpoint.post("refresh", "/auth/refresh", {
-    payload: RefreshInput,
-    success: TokenPair,
-    error: UnauthorizedValidationErrors,
-  }),
+  HttpApiEndpoint.post("logout", "/auth/logout", {
+    success: HttpApiSchema.NoContent,
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.get("listWebSessions", "/auth/sessions", {
+    success: WebSessions,
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.delete("revokeWebSession", "/auth/sessions/:id", {
+    params: { id: Uuid },
+    success: HttpApiSchema.NoContent,
+    error: ForbiddenNotFoundValidationErrors,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.post("revokeOtherWebSessions", "/auth/sessions/sign-out-others", {
+    success: HttpApiSchema.NoContent,
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.post("confirmPasskey", "/auth/confirm/passkey", {
+    payload: PasskeyAuthentication,
+    success: HttpApiSchema.NoContent,
+    error: [UnauthorizedResponse, ForbiddenResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.post("confirmCode", "/auth/confirm/code", {
+    payload: ConfirmCodeInput,
+    success: HttpApiSchema.NoContent,
+    error: [UnauthorizedResponse, ForbiddenResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.post("passkeyRegisterOptions", "/auth/passkeys/register-options", {
     success: PasskeyRegistrationOptions,
     error: ForbiddenResponse,
@@ -1706,8 +1743,8 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
   }),
   HttpApiEndpoint.post("verifyPasskey", "/auth/passkeys/verify", {
     payload: PasskeyAuthentication,
-    success: TokenPair,
-    error: UnauthorizedValidationErrors,
+    success: HttpApiSchema.NoContent,
+    error: UnauthorizedForbiddenValidationErrors,
   }),
   HttpApiEndpoint.get("listPasskeys", "/auth/passkeys", {
     success: Passkeys,
@@ -1734,34 +1771,38 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
     success: HttpApiSchema.NoContent,
     error: NotFoundValidationErrors,
   }).middleware(AuthMiddleware),
+  HttpApiEndpoint.get("listConnections", "/auth/connections", {
+    success: Schema.Array(OAuthConnection),
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.delete("revokeConnection", "/auth/connections/:grant_id", {
+    params: { grant_id: Schema.String },
+    success: HttpApiSchema.NoContent,
+    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.get("signInMethods", "/auth/methods", {
     success: SignInMethods,
   }),
-  HttpApiEndpoint.post("startCliLogin", "/auth/cli/start", {
-    payload: CliLoginStart,
-    success: CliLoginStarted,
-    error: [TooManyRequestsResponse, ValidationResponse] as const,
-  }),
-  HttpApiEndpoint.post("pollCliLogin", "/auth/cli/token", {
-    payload: CliLoginPoll,
-    success: CliLoginPollResult,
-    error: NotFoundValidationErrors,
-  }),
-  HttpApiEndpoint.get("getCliLogin", "/auth/cli/request", {
-    query: CliLoginCode,
-    success: CliLoginRequest,
+  HttpApiEndpoint.post("createSignInLink", "/auth/links", {
+    success: SignInLink.pipe(HttpApiSchema.status("Created")),
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.get("getOAuthRequest", "/auth/oauth/:uid/request", {
+    params: { uid: Schema.String },
+    success: OAuthRequest,
     error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
   }).middleware(AuthMiddleware),
-  HttpApiEndpoint.post("approveCliLogin", "/auth/cli/approve", {
-    payload: CliLoginCode,
+  HttpApiEndpoint.post("decideOAuthRequest", "/auth/oauth/:uid/decision", {
+    params: { uid: Schema.String },
+    payload: OAuthDecision,
+    success: OAuthDecided,
+    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.post("redeemSignInLink", "/auth/links/redeem", {
+    payload: SignInLinkCode,
     success: HttpApiSchema.NoContent,
-    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
-  }).middleware(AuthMiddleware),
-  HttpApiEndpoint.post("denyCliLogin", "/auth/cli/deny", {
-    payload: CliLoginCode,
-    success: HttpApiSchema.NoContent,
-    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
-  }).middleware(AuthMiddleware),
+    error: UnauthorizedForbiddenValidationErrors,
+  }),
   HttpApiEndpoint.get("getMe", "/auth/me", {
     success: Me,
   }).middleware(AuthMiddleware),
@@ -2341,23 +2382,29 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   health: "public",
   requestCode: "public",
   verifyCode: "public",
-  refresh: "public",
   passkeyAuthenticationOptions: "public",
   verifyPasskey: "public",
-  startCliLogin: "public",
   signInMethods: "public",
-  pollCliLogin: "public",
+  redeemSignInLink: "public",
   resolveShare: "public",
+  logout: "account",
+  listWebSessions: "account",
+  revokeWebSession: "account",
+  revokeOtherWebSessions: "account",
+  confirmPasskey: "account",
+  confirmCode: "account",
   passkeyRegisterOptions: "account",
   registerPasskey: "account",
   listPasskeys: "account",
   deletePasskey: "account",
   createApiKey: "account",
+  createSignInLink: "account",
+  getOAuthRequest: "account",
+  listConnections: "account",
+  revokeConnection: "account",
+  decideOAuthRequest: "account",
   listApiKeys: "account",
   deleteApiKey: "read",
-  getCliLogin: "account",
-  approveCliLogin: "account",
-  denyCliLogin: "account",
   getMe: "read",
   deleteMe: "account",
   inviteVaultMember: "account",

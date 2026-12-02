@@ -39,8 +39,6 @@ export const isTimeoutError = (error: unknown): boolean => {
   return "name" in error && error.name === "TimeoutError";
 };
 
-export const vectorLiteral = (embedding: readonly number[]) => `[${embedding.join(",")}]`;
-
 export const searchQueryInput = (query: string) =>
   `Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:${query}`;
 

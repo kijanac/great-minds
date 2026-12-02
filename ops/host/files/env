@@ -1,0 +1,17 @@
+DATABASE_URL=sqlite:/data/vault.sqlite
+DATA_DIR=/data
+HOST=127.0.0.1
+PORT=8787
+STORAGE_BACKEND=s3
+S3_ENDPOINT=https://sos-ch-dk-2.exo.io
+S3_REGION=ch-dk-2
+S3_BUCKET=soclib-great-minds-content
+PUBLIC_WEB_URL=https://greatmind.dev
+CORS_ORIGINS=https://greatmind.dev,https://www.greatmind.dev
+WEBAUTHN_RP_ID=greatmind.dev
+WEBAUTHN_RP_NAME=Great Minds
+WEBAUTHN_ORIGINS=https://greatmind.dev,https://www.greatmind.dev
+CLIENT_IP_HEADER=x-forwarded-for
+OPENROUTER_API_URL=https://openrouter.ai/api/v1
+COMPILE_ENRICH_CONCURRENCY=30
+COMPILE_WRITE_CONCURRENCY=10

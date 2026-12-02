@@ -57,7 +57,8 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { AuthService, keyRefusal, modelRefusal } from "./auth.ts";
+import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "./auth.ts";
+import { OAuth } from "./oauth.ts";
 import { AppConfig } from "./config.ts";
 import { DocumentsService } from "./documents.ts";
 import { JobsService } from "./jobs.ts";
@@ -606,21 +607,34 @@ const KeyPermissions = McpServer.middleware((effect, { target }) =>
   }),
 );
 
-const unauthorized = HttpServerResponse.jsonUnsafe(
-  { detail: "Sign in with a Great Minds API key: Authorization: Bearer <key>" },
-  { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="great-minds"' } },
-);
-
 const BearerAuth = HttpRouter.middleware<{ provides: CurrentAuth }>()(
   Effect.gen(function* () {
     const auth = yield* AuthService;
+    const oauth = yield* OAuth;
+    const unauthorized = HttpServerResponse.jsonUnsafe(
+      {
+        detail:
+          "Sign in to Great Minds through your MCP client, or send an API key as a bearer token",
+      },
+      {
+        status: 401,
+        headers: {
+          "WWW-Authenticate": `Bearer realm="great-minds", resource_metadata="${oauth.resourceMetadataUrl}", scope="read ask change"`,
+        },
+      },
+    );
+    const authenticate = (token: string) =>
+      auth.authenticateBearer(token).pipe(Effect.catch(() => oauth.authenticate(token, "mcp")));
     return (effect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const header = request.headers["authorization"] ?? "";
         const token = /^Bearer\s+(.+)$/i.exec(header)?.[1];
-        if (token === undefined) return unauthorized;
-        const current = yield* Effect.result(auth.authenticateBearer(token.trim()));
+        const local = header === "" && (yield* LocalConnection);
+        if (token === undefined && !local) return unauthorized;
+        const current = yield* Effect.result(
+          token === undefined ? auth.localOwner : authenticate(token.trim()),
+        );
         if (current._tag === "Failure") return unauthorized;
         return yield* Effect.provideService(effect, CurrentAuth, current.success);
       });

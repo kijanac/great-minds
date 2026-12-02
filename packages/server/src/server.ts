@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { connect } from "node:net";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import {
@@ -12,18 +13,31 @@ import {
   GreatMindsApi,
   type Permission,
   ServiceUnavailable,
+  Unauthorized,
   Validation,
   type DomainError,
   type Uuid,
 } from "@great-minds/domain";
-import ipaddr from "ipaddr.js";
-import { Cause, Context, Effect, Layer, ManagedRuntime, Option, Redacted, Stream } from "effect";
+import {
+  Cause,
+  Context,
+  Data,
+  Effect,
+  FileSystem,
+  Layer,
+  ManagedRuntime,
+  Option,
+  Path,
+  Redacted,
+  Stream,
+} from "effect";
 import {
   HttpMiddleware,
   HttpRouter,
   HttpServer,
   HttpServerRequest,
   HttpServerResponse,
+  HttpStaticServer,
 } from "effect/http";
 import { NetAddress } from "effect/net";
 import * as Multipart from "effect/http/Multipart";
@@ -33,8 +47,8 @@ import { HttpApiSchemaError } from "effect/http-api/HttpApiError";
 
 import { AppLayerLive, type AppLayerServices } from "./app-layer.ts";
 import { AttentionService } from "./attention.ts";
-import { AuthService, keyRefusal, modelRefusal } from "./auth.ts";
-import { CliLogins } from "./cli-logins.ts";
+import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "./auth.ts";
+import { clientAddress } from "./client-address.ts";
 import { Mailer } from "./mailer.ts";
 import { AppConfig } from "./config.ts";
 import { CostsService } from "./costs.ts";
@@ -45,6 +59,7 @@ import { IngestService } from "./ingest.ts";
 import { JobsService } from "./jobs.ts";
 import { StructuredLogger } from "./logging.ts";
 import { McpRoutesLive } from "./mcp.ts";
+import { OAuth } from "./oauth.ts";
 import { PasskeysService } from "./passkeys.ts";
 import { ProposalsService } from "./proposals.ts";
 import { QueryService } from "./query.ts";
@@ -57,6 +72,12 @@ import { UrlIngestService } from "./url-ingest.ts";
 import { SourcesService } from "./sources.ts";
 import { UserDocumentsService } from "./user-documents.ts";
 import { VaultAccessService, VaultsService } from "./vaults.ts";
+import {
+  browserLabel,
+  crossSiteRefusal,
+  sessionCookieName,
+  WebSessionService,
+} from "./web-sessions.ts";
 import { WikiService } from "./wiki.ts";
 
 type RuntimeServices = AppLayerServices | HttpServer.HttpServer;
@@ -65,7 +86,14 @@ type StartServerOptions = {
   readonly layer?: Layer.Layer<AppLayerServices, unknown, never>;
   readonly host?: string;
   readonly port?: number;
+  readonly localSocket?: string;
 };
+
+class LocalSocketInUse extends Data.TaggedError("LocalSocketInUse")<{ readonly path: string }> {
+  override get message() {
+    return `${this.path} is in use by another server, or is not a socket`;
+  }
+}
 
 type StartedServer = {
   readonly server: Server;
@@ -83,6 +111,30 @@ const asUser = <I, S, A, E, R>(
   Effect.gen(function* () {
     const current = yield* CurrentAuth;
     return yield* run(yield* service, current.user_id);
+  });
+
+const signIn = <E, R>(verified: Effect.Effect<Uuid, E, R>) =>
+  Effect.gen(function* () {
+    const config = yield* AppConfig;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const refusal = crossSiteRefusal(request, config.publicWebUrl);
+    if (refusal !== undefined) return yield* refusal;
+    const userId = yield* verified;
+    const sessions = yield* WebSessionService;
+    const token = yield* sessions.create(userId, browserLabel(request.headers["user-agent"]));
+    yield* sessions.setCookie(token);
+  });
+
+const confirmSession = <E, R>(verified: Effect.Effect<Uuid, E, R>) =>
+  Effect.gen(function* () {
+    const current = yield* CurrentAuth;
+    if (current.session_id === null)
+      return yield* new Forbidden({ detail: "Only a browser sign-in can be confirmed." });
+    const userId = yield* verified;
+    if (userId !== current.user_id)
+      return yield* new Unauthorized({ detail: "That passkey belongs to a different account." });
+    const sessions = yield* WebSessionService;
+    yield* sessions.confirm(current.session_id);
   });
 
 const jsonResponse = (status: number, body: unknown) =>
@@ -177,37 +229,46 @@ const permissions = new Map<string, Permission>(Object.entries(endpointPermissio
 
 const AuthMiddlewareLive = Layer.effect(
   AuthMiddleware,
-  Effect.map(AuthService, (auth) => ({
-    bearer: (httpEffect, { credential, endpoint }) =>
+  Effect.gen(function* () {
+    const auth = yield* AuthService;
+    const oauth = yield* OAuth;
+    const sessions = yield* WebSessionService;
+    const config = yield* AppConfig;
+    const cookieName = sessionCookieName(config.publicWebUrl);
+    const fromSession = (request: HttpServerRequest.HttpServerRequest, token: string) =>
       Effect.gen(function* () {
-        const current = yield* auth.authenticateBearer(Redacted.value(credential));
-        const refusal =
-          keyRefusal(current, permissions.get(endpoint.identifier) ?? "account") ??
-          (modelEndpoints.has(endpoint.identifier as EndpointName)
-            ? modelRefusal(current)
-            : undefined);
-        if (refusal !== undefined) return yield* new Forbidden({ detail: refusal });
-        return yield* Effect.provideService(httpEffect, CurrentAuth, current);
-      }),
-  })),
+        const refusal = crossSiteRefusal(request, config.publicWebUrl);
+        if (refusal !== undefined) return yield* refusal;
+        return yield* sessions.authenticate(token);
+      });
+    return {
+      bearer: (httpEffect, { credential, endpoint }) =>
+        Effect.gen(function* () {
+          const token = Redacted.value(credential);
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const cookie = request.cookies[cookieName] ?? "";
+          const local = yield* LocalConnection;
+          const current =
+            token !== ""
+              ? yield* auth
+                  .authenticateBearer(token)
+                  .pipe(Effect.catch(() => oauth.authenticate(token, "api")))
+              : cookie !== ""
+                ? yield* fromSession(request, cookie)
+                : local
+                  ? yield* auth.localOwner
+                  : yield* new Unauthorized({ detail: "Invalid credentials" });
+          const refusal =
+            keyRefusal(current, permissions.get(endpoint.identifier) ?? "account") ??
+            (modelEndpoints.has(endpoint.identifier as EndpointName)
+              ? modelRefusal(current)
+              : undefined);
+          if (refusal !== undefined) return yield* new Forbidden({ detail: refusal });
+          return yield* Effect.provideService(httpEffect, CurrentAuth, current);
+        }),
+    };
+  }),
 );
-
-const throttleAddress = (raw: string) => {
-  const candidate = raw.trim();
-  if (!ipaddr.isValid(candidate)) return null;
-  const address = ipaddr.process(candidate);
-  if (address.kind() === "ipv4") return address.toString();
-  return `${address.toNormalizedString().split(":").slice(0, 4).join(":")}::/64`;
-};
-
-const signInClientAddress = (
-  request: HttpServerRequest.HttpServerRequest,
-  header: Option.Option<string>,
-) => {
-  const forwarded = Option.flatMap(header, (name) => Option.fromNullishOr(request.headers[name]));
-  const raw = Option.orElse(forwarded, () => request.remoteAddress);
-  return Option.match(raw, { onNone: () => null, onSome: throttleAddress });
-};
 
 const MetaHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "meta", (handlers) =>
   handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
@@ -220,19 +281,52 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
         const auth = yield* AuthService;
         const config = yield* AppConfig;
         const request = yield* HttpServerRequest.HttpServerRequest;
-        yield* auth.requestCode(payload.email, signInClientAddress(request, config.clientIpHeader));
+        yield* auth.requestCode(payload.email, clientAddress(request, config.clientIpHeader));
       }),
     )
     .handle("verifyCode", ({ payload }) =>
+      signIn(Effect.flatMap(AuthService, (auth) => auth.verifyCode(payload.email, payload.code))),
+    )
+    .handle("logout", () =>
       Effect.gen(function* () {
-        const auth = yield* AuthService;
-        return yield* auth.verifyCode(payload.email, payload.code);
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        if (current.session_id !== null) yield* sessions.end(current.session_id);
+        yield* sessions.clearCookie;
       }),
     )
-    .handle("refresh", ({ payload }) =>
+    .handle("listWebSessions", () =>
+      Effect.gen(function* () {
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        return yield* sessions.list(current.user_id, current.session_id);
+      }),
+    )
+    .handle("revokeWebSession", ({ params }) =>
+      Effect.gen(function* () {
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        yield* sessions.revoke(current.user_id, current.session_id, params.id);
+        if (params.id === current.session_id) yield* sessions.clearCookie;
+      }),
+    )
+    .handle("revokeOtherWebSessions", () =>
+      Effect.gen(function* () {
+        const sessions = yield* WebSessionService;
+        const current = yield* CurrentAuth;
+        yield* sessions.revokeOthers(current.user_id, current.session_id);
+      }),
+    )
+    .handle("confirmPasskey", ({ payload }) =>
+      confirmSession(Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload))),
+    )
+    .handle("confirmCode", ({ payload }) =>
       Effect.gen(function* () {
         const auth = yield* AuthService;
-        return yield* auth.refresh(payload.refresh_token);
+        const current = yield* CurrentAuth;
+        yield* confirmSession(
+          auth.confirmCode(current.user_id, payload.code).pipe(Effect.as(current.user_id)),
+        );
       }),
     )
     .handle("passkeyRegisterOptions", () =>
@@ -256,16 +350,43 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       }),
     )
     .handle("verifyPasskey", ({ payload }) =>
-      Effect.gen(function* () {
-        const passkeys = yield* PasskeysService;
-        return yield* passkeys.verify(payload);
-      }),
+      signIn(Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload))),
     )
     .handle("listPasskeys", () =>
       asUser(PasskeysService, (passkeys, userId) => passkeys.list(userId)),
     )
     .handle("deletePasskey", ({ params }) =>
       asUser(PasskeysService, (passkeys, userId) => passkeys.delete(userId, params.id)),
+    )
+    .handle("createSignInLink", () =>
+      asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
+    )
+    .handle("listConnections", () => asUser(OAuth, (oauth, userId) => oauth.connections(userId)))
+    .handle("revokeConnection", ({ params }) =>
+      asUser(OAuth, (oauth, userId) => oauth.revoke(userId, params.grant_id)),
+    )
+    .handle("getOAuthRequest", ({ params }) =>
+      Effect.gen(function* () {
+        const oauth = yield* OAuth;
+        return yield* oauth.describe(params.uid, yield* HttpServerRequest.HttpServerRequest);
+      }),
+    )
+    .handle("decideOAuthRequest", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const oauth = yield* OAuth;
+        const current = yield* CurrentAuth;
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const redirectTo = yield* oauth.decide(
+          params.uid,
+          request,
+          current.user_id,
+          payload.approve,
+        );
+        return { redirect_to: redirectTo };
+      }),
+    )
+    .handle("redeemSignInLink", ({ payload }) =>
+      signIn(Effect.flatMap(AuthService, (auth) => auth.redeemSignInLink(payload.code))),
     )
     .handle("createApiKey", ({ payload }) =>
       asUser(AuthService, (auth, userId) =>
@@ -281,8 +402,13 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
     .handle("deleteApiKey", ({ params }) =>
       Effect.gen(function* () {
         const current = yield* CurrentAuth;
-        if (current.key_scope !== null && current.key_scope.key_id !== params.key_id)
-          return yield* new Forbidden({ detail: "An API key can only revoke itself." });
+        if (current.scope !== null && current.key_id !== params.key_id)
+          return yield* new Forbidden({
+            detail:
+              current.credential_kind === "oauth"
+                ? "Apps signed in with OAuth can't revoke API keys."
+                : "An API key can only revoke itself.",
+          });
         const auth = yield* AuthService;
         yield* auth.revokeApiKey(current.user_id, params.key_id);
       }),
@@ -292,44 +418,16 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
         user_id: current.user_id,
         email: current.email,
         can_use_models: modelRefusal(current) === undefined,
-        key: current.key_scope,
+        key:
+          current.key_id === null || current.scope === null
+            ? null
+            : { key_id: current.key_id, ...current.scope },
       })),
     )
     .handle("deleteMe", () =>
       asUser(VaultsService, (vaultsService, userId) => vaultsService.deleteAccount(userId)),
     )
-    .handle("signInMethods", () => Effect.map(Mailer, (mailer) => ({ email: mailer.configured })))
-    .handle("startCliLogin", ({ payload }) =>
-      Effect.gen(function* () {
-        const logins = yield* CliLogins;
-        const config = yield* AppConfig;
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        return yield* logins.start(
-          payload.computer,
-          signInClientAddress(request, config.clientIpHeader),
-        );
-      }),
-    )
-    .handle("pollCliLogin", ({ payload }) =>
-      Effect.flatMap(CliLogins, (logins) => logins.poll(payload.device_code)),
-    )
-    .handle("getCliLogin", ({ query }) =>
-      Effect.gen(function* () {
-        const current = yield* CurrentAuth;
-        const logins = yield* CliLogins;
-        return yield* logins.describe(current.email, query.user_code);
-      }),
-    )
-    .handle("approveCliLogin", ({ payload }) =>
-      Effect.gen(function* () {
-        const current = yield* CurrentAuth;
-        const logins = yield* CliLogins;
-        yield* logins.approve(current.user_id, payload.user_code);
-      }),
-    )
-    .handle("denyCliLogin", ({ payload }) =>
-      Effect.flatMap(CliLogins, (logins) => logins.deny(payload.user_code)),
-    ),
+    .handle("signInMethods", () => Effect.map(Mailer, (mailer) => ({ email: mailer.configured }))),
 );
 
 const RefsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "refs", (handlers) =>
@@ -815,13 +913,28 @@ const ApiGroupsLive = Layer.mergeAll(
 
 const ApiLive = HttpApiBuilder.layer(MountedGreatMindsApi).pipe(Layer.provide(ApiGroupsLive));
 
-const AppRoutesLive = Layer.mergeAll(
-  StreamHeadersLive,
-  HttpRouter.add("GET", "/health", healthResponse),
-  HttpRouter.add("GET", "/", healthResponse),
-  ApiLive,
-  McpRoutesLive,
-);
+const webAppRoutes = (root: string) =>
+  Layer.mergeAll(
+    HttpStaticServer.layer({ root, spa: true, cacheControl: "no-cache" }),
+    HttpStaticServer.layer({
+      root: `${root}/_app/immutable`,
+      prefix: "/_app/immutable",
+      cacheControl: "public, max-age=31536000, immutable",
+    }),
+  );
+
+const appRoutes = (webDir: Option.Option<string>) =>
+  Layer.mergeAll(
+    StreamHeadersLive,
+    HttpRouter.add("GET", "/health", healthResponse),
+    Option.match(webDir, {
+      onNone: () => HttpRouter.add("GET", "/", healthResponse),
+      onSome: webAppRoutes,
+    }),
+    ApiLive,
+    McpRoutesLive,
+    Layer.unwrap(Effect.map(OAuth, (oauth) => oauth.routes)),
+  );
 
 const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
   const appLayer = options.layer ?? AppLayerLive;
@@ -836,7 +949,7 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
   const serveLayer = Layer.unwrap(
     Effect.gen(function* () {
       const config = yield* AppConfig;
-      const httpEffect = yield* HttpRouter.toHttpEffect(AppRoutesLive);
+      const httpEffect = yield* HttpRouter.toHttpEffect(appRoutes(config.webDir));
       // The browser talks to this API cross-origin from the static frontend, so it
       // needs CORS preflight handling and Allow-Origin headers. Mirrors the Python
       // config: credentialed, all methods, the headers the client actually sends.
@@ -848,14 +961,23 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
         credentials: true,
         maxAge: 86_400,
       });
-      return HttpServer.serve()(
-        cors(
-          Effect.matchCauseEffect(httpEffect, {
-            onFailure: handleHttpCause,
-            onSuccess: Effect.succeed,
-          }),
-        ),
+      const app = cors(
+        Effect.matchCauseEffect(httpEffect, {
+          onFailure: handleHttpCause,
+          onSuccess: Effect.succeed,
+        }),
       );
+      if (options.localSocket !== undefined) {
+        const logger = yield* StructuredLogger;
+        const path = options.localSocket;
+        yield* serveLocal(path, app).pipe(
+          Effect.tap(() => logger.info("server.local_socket_listening", { path })),
+          Effect.catch((error) =>
+            logger.warn("server.local_socket_unavailable", { path, error: String(error) }),
+          ),
+        );
+      }
+      return HttpServer.serve()(app);
     }),
   );
 
@@ -864,6 +986,35 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
     Layer.provideMerge(appLayer),
   ) as Layer.Layer<RuntimeServices, unknown, never>;
 };
+
+const listening = (path: string) =>
+  Effect.callback<boolean>((resume) => {
+    const socket = connect(path);
+    socket.once("connect", () => {
+      socket.destroy();
+      resume(Effect.succeed(true));
+    });
+    socket.once("error", () => resume(Effect.succeed(false)));
+  });
+
+const serveLocal = <E, R>(
+  path: string,
+  app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    yield* fs.makeDirectory(paths.dirname(path), { recursive: true, mode: 0o700 });
+    const existing = yield* Effect.option(fs.stat(path));
+    if (Option.isSome(existing)) {
+      if (existing.value.type !== "Socket" || (yield* listening(path)))
+        return yield* new LocalSocketInUse({ path });
+      yield* fs.remove(path);
+    }
+    const local = yield* NodeHttpServer.make(createServer, { path });
+    yield* fs.chmod(path, 0o600);
+    yield* local.serve(Effect.provideService(app, LocalConnection, true));
+  });
 
 const formatUrl = (address: NetAddress.SocketAddress) =>
   NetAddress.formatUrlUnsafe(

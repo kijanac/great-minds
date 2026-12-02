@@ -25,7 +25,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ClockLive } from "../src/clock.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { PgClientLive } from "../src/db.ts";
+import { SqliteConnectionLive } from "../src/db.ts";
 import { EmbeddingsService } from "../src/embeddings.ts";
 import { LanguageModel, type CompleteInput, type ModelCompletion } from "../src/llm.ts";
 import { StructuredLogger } from "../src/logging.ts";
@@ -61,8 +61,6 @@ const dataDir = await mkdtemp(join(tmpdir(), "gm-themes-pipeline-"));
 const config: AppConfigShape = {
   databaseUrl: Redacted.make(replyHistoryTestDatabaseUrl),
   jwtSecret: Redacted.make("themes-pipeline-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -71,10 +69,11 @@ const config: AppConfigShape = {
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://example.invalid",
   providers: new Map(),
@@ -108,6 +107,7 @@ const config: AppConfigShape = {
   embeddingTimeoutSeconds: 300,
   corsOrigins: [],
   publicWebUrl: new URL("http://localhost:5173"),
+  webDir: Option.none(),
   typstBinary: "typst",
   clientIpHeader: Option.none(),
   allowPrivateUrlFetch: false,
@@ -210,7 +210,7 @@ const LoggerLive = Layer.succeed(StructuredLogger, {
 });
 const BaseLive = Layer.mergeAll(
   DatabaseLive.pipe(
-    Layer.provide(PgClientLive),
+    Layer.provide(SqliteConnectionLive),
     Layer.provideMerge(Layer.succeed(AppConfig, config)),
   ),
   ClockLive,
@@ -236,7 +236,7 @@ const compile = (runId: Uuid) =>
   run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d.insert(pipelineRuns).values({
           id: runId,
           vaultId: id.vault,
@@ -291,6 +291,7 @@ const rows = () =>
               topicId: wikiArticles.topicId,
               path: wikiArticles.filePath,
               precis: wikiArticles.precis,
+              updatedAt: wikiArticles.updatedAt,
             })
             .from(wikiArticles),
         ),
@@ -311,8 +312,8 @@ describe("the themes Update pipeline", () => {
     await run(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) => d.delete(users));
-        yield* db.query((d) =>
+        yield* db.write((d) => d.delete(users));
+        yield* db.write((d) =>
           d.insert(users).values({ id: id.user, email: "themes@example.com" }),
         );
         yield* db.transaction((tx) =>
@@ -470,7 +471,7 @@ describe("the themes Update pipeline", () => {
     await run(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.insert(pipelineRuns).values({
             id: id.run,
             vaultId: id.vault,
@@ -498,12 +499,15 @@ describe("the themes Update pipeline", () => {
   it("asks nothing again and keeps the same articles when nothing changed", async () => {
     const first = await compile(id.run);
     const before = new Map(files);
+    const written = (await rows()).articles;
     calls.length = 0;
     embedded.length = 0;
     const again = await compile(id.rerun);
     expect(calls).toHaveLength(0);
     expect(embedded).toEqual([]);
-    expect((await rows()).backlinks).toHaveLength(1);
+    const after = await rows();
+    expect(after.backlinks).toHaveLength(1);
+    expect(after.articles).toEqual(written);
     expect(again).toEqual(first);
     expect(files.get("wiki/alpha.md")).toBe(before.get("wiki/alpha.md"));
     expect(files.get("wiki/beta.md")).toBe(before.get("wiki/beta.md"));

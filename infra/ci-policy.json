@@ -1,0 +1,52 @@
+{
+  "default-service-strategy": "deny",
+  "services": {
+    "sos": {
+      "type": "rules",
+      "rules": [
+        {
+          "action": "allow",
+          "expression": "parameters.bucket == 'soclib-tofu-state-prod' && operation == 'get-bucket-versioning'"
+        },
+        {
+          "action": "allow",
+          "expression": "parameters.bucket == 'soclib-tofu-state-prod' && operation == 'list-objects' && parameters.prefix.startsWith('great-minds/')"
+        },
+        {
+          "action": "allow",
+          "expression": "parameters.bucket == 'soclib-tofu-state-prod' && operation in ['get-object', 'put-object'] && parameters.key.startsWith('great-minds/') && (operation != 'put-object' || !parameters.key.endsWith('.tflock') || ('if-none-match' in headers && headers['if-none-match'] == '*'))"
+        },
+        {
+          "action": "allow",
+          "expression": "parameters.bucket == 'soclib-tofu-state-prod' && operation == 'delete-object' && parameters.key.startsWith('great-minds/') && parameters.key.endsWith('.tflock') && (!has(parameters.version_id) || parameters.version_id == null || parameters.version_id == '')"
+        },
+        {
+          "action": "allow",
+          "expression": "parameters.bucket == 'soclib-ops-artifacts' && operation == 'get-object'"
+        },
+        {
+          "action": "allow",
+          "expression": "parameters.bucket in ['soclib-great-minds-content', 'soclib-great-minds-backups', 'soclib-great-minds-releases'] && operation in ['get-bucket-acl', 'get-bucket-lifecycle-configuration', 'get-bucket-versioning', 'get-bucket-cors', 'get-bucket-policy', 'get-bucket-location', 'list-objects']"
+        }
+      ]
+    },
+    "compute": {
+      "type": "rules",
+      "rules": [
+        {
+          "action": "allow",
+          "expression": "operation in ['list-zones', 'get-operation', 'list-instances', 'get-instance', 'list-instance-types', 'get-instance-type', 'get-template', 'list-security-groups', 'get-security-group', 'get-reverse-dns-instance']"
+        }
+      ]
+    },
+    "iam": {
+      "type": "rules",
+      "rules": [
+        {
+          "action": "allow",
+          "expression": "operation in ['list-iam-roles', 'get-iam-role']"
+        }
+      ]
+    }
+  }
+}

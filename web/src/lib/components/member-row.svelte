@@ -18,13 +18,14 @@
   } = $props();
 
   const isAssignableRole = Schema.is(AssignableMemberRole);
+  const name = $derived(member.email ?? "local account");
 </script>
 
 <div
   class="grid grid-cols-[minmax(0,1fr)_6rem_2rem] items-center gap-2 rounded-sm px-3 py-2 hover:bg-ink-raised"
 >
   <span class="min-w-0 font-mono text-[length:var(--text-small)] break-all text-warm-dim"
-    >{member.email}</span
+    >{name}</span
   >
   {#if member.role === "owner"}
     <span
@@ -39,7 +40,7 @@
     >
       <Select.Trigger
         size="sm"
-        aria-label={`Role for ${member.email}`}
+        aria-label={`Role for ${name}`}
         class="h-8 w-24 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
       >
         {member.role}
@@ -54,7 +55,7 @@
       variant="ghost"
       size="icon"
       onclick={() => void onRemove()}
-      aria-label={`remove ${member.email}`}
+      aria-label={`remove ${name}`}
       class="text-warm-ghost hover:bg-destructive/10 hover:text-destructive"
     >
       <X size={14} />

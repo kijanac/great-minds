@@ -11,7 +11,6 @@ const fetchRequest = vi.fn<typeof fetch>();
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("vault_id", id);
-  localStorage.setItem("access_token", "fixture");
   fetchRequest.mockReset();
   vi.stubGlobal("fetch", fetchRequest);
 });

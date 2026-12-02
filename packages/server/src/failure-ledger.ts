@@ -1,4 +1,9 @@
-import { compileCacheEntries, type Database } from "@great-minds/database";
+import {
+  compileCacheEntries,
+  type Database,
+  type DrizzleClient,
+  type TransactionClient,
+} from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -54,35 +59,28 @@ export const failedAttempts = (
     );
 
 export const recordFailure = (
-  db: Database["Service"],
+  client: DrizzleClient | TransactionClient,
   vaultId: Uuid,
   phase: string,
   key: string,
   failure: { readonly reason: string; readonly message: string },
 ) =>
-  db
-    .query((d) =>
-      d
-        .insert(compileCacheEntries)
-        .values({
-          vaultId,
-          phase: `failed:${phase}`,
-          cacheKey: key,
-          value: { attempts: 1, reason: failure.reason, message: failure.message },
-        })
-        .onConflictDoUpdate({
-          target: [
-            compileCacheEntries.vaultId,
-            compileCacheEntries.phase,
-            compileCacheEntries.cacheKey,
-          ],
-          set: {
-            value: sql`jsonb_build_object(
-              'attempts', coalesce((${compileCacheEntries.value} ->> 'attempts')::int, 0) + 1,
-              'reason', ${failure.reason}::text,
-              'message', ${failure.message}::text
-            )`,
-          },
-        }),
-    )
+  client
+    .insert(compileCacheEntries)
+    .values({
+      vaultId,
+      phase: `failed:${phase}`,
+      cacheKey: key,
+      value: { attempts: 1, reason: failure.reason, message: failure.message },
+    })
+    .onConflictDoUpdate({
+      target: [
+        compileCacheEntries.vaultId,
+        compileCacheEntries.phase,
+        compileCacheEntries.cacheKey,
+      ],
+      set: {
+        value: sql`json_object('attempts', coalesce(${compileCacheEntries.value} ->> 'attempts', 0) + 1, 'reason', ${failure.reason}, 'message', ${failure.message})`,
+      },
+    })
     .pipe(Effect.asVoid);

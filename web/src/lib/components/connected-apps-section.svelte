@@ -1,0 +1,115 @@
+<script lang="ts">
+  import type { OAuthConnection } from "@great-minds/domain";
+  import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+
+  import { api, run } from "#lib/api/app.ts";
+  import AccessRow from "#lib/components/access-row.svelte";
+  import SettingsSection from "#lib/components/settings-section.svelte";
+  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
+  import {
+    DESTRUCTIVE_ACTION_CLASS,
+    DIALOG_DESCRIPTION_CLASS,
+    POPOVER_SURFACE_CLASS,
+    SETTINGS_EMPTY_CLASS,
+    SETTINGS_LIST_CLASS,
+  } from "#lib/control-styles.ts";
+  import { accessText, formatShortDate } from "#lib/utils.ts";
+
+  const queryClient = useQueryClient();
+  const connectionsQuery = createQuery(() => ({
+    queryKey: ["connections"],
+    queryFn: () => run(api.auth.listConnections({})),
+  }));
+  const revoke = createMutation(() => ({
+    mutationFn: (grantId: string) =>
+      run(api.auth.revokeConnection({ params: { grant_id: grantId } })),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["connections"] });
+    },
+  }));
+
+  let confirmOpen = $state(false);
+  let selected = $state<OAuthConnection | null>(null);
+
+  const connections = $derived(connectionsQuery.data ?? []);
+
+  const nameOf = (connection: OAuthConnection) =>
+    connection.computer === null
+      ? (connection.client_name ?? "An app")
+      : `${connection.client_name ?? "An app"} on ${connection.computer}`;
+
+  const summaryOf = (connection: OAuthConnection) =>
+    connection.last_used_at === null
+      ? "never used"
+      : `last used ${formatShortDate(connection.last_used_at)}`;
+
+  const detailsOf = (connection: OAuthConnection) => [
+    { label: "access", value: accessText(connection) },
+    { label: "vaults", value: "all vaults" },
+    { label: "approved", value: formatShortDate(connection.created_at) },
+  ];
+
+  function askToRevoke(connection: OAuthConnection): void {
+    selected = connection;
+    confirmOpen = true;
+  }
+
+  async function confirmRevoke(): Promise<void> {
+    if (selected === null || revoke.isPending) return;
+    await revoke.mutateAsync(selected.grant_id);
+    confirmOpen = false;
+    selected = null;
+  }
+</script>
+
+<SettingsSection title="Connected apps">
+  {#if connectionsQuery.isLoading && connections.length === 0}
+    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
+  {:else if connections.length === 0}
+    <p class={SETTINGS_EMPTY_CLASS}>no apps signed in</p>
+  {:else}
+    <ul class={SETTINGS_LIST_CLASS}>
+      {#each connections as connection (connection.grant_id)}
+        <AccessRow
+          name={nameOf(connection)}
+          summary={summaryOf(connection)}
+          details={detailsOf(connection)}
+          removeText="sign out"
+          onRemove={() => askToRevoke(connection)}
+        />
+      {/each}
+    </ul>
+  {/if}
+</SettingsSection>
+
+<AlertDialog.Root bind:open={confirmOpen}>
+  <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>
+    <AlertDialog.Header>
+      <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
+        Sign this app out?
+      </AlertDialog.Title>
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
+        {selected === null ? "This app" : nameOf(selected)} will be signed out at once and will need to
+        be approved again to reach your vaults.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel
+        disabled={revoke.isPending}
+        class="font-mono text-[length:var(--text-chrome)] tracking-[0.08em]"
+      >
+        keep signed in
+      </AlertDialog.Cancel>
+      <AlertDialog.Action
+        disabled={revoke.isPending}
+        onclick={(event) => {
+          event.preventDefault();
+          void confirmRevoke();
+        }}
+        class={DESTRUCTIVE_ACTION_CLASS}
+      >
+        {revoke.isPending ? "signing out…" : "sign out"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

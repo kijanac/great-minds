@@ -28,7 +28,8 @@ import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { snapshotSse } from "../src/snapshot-sse.ts";
 import { startServer } from "../src/server.ts";
-import { TokenService } from "../src/tokens.ts";
+import { WebSessionService } from "../src/web-sessions.ts";
+import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import { resetWorkflowQueue } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 
@@ -48,7 +49,7 @@ const ids = {
   articleBeta: uuid("00000000-0000-4000-8000-000000060402"),
 } as const;
 
-type Services = AppConfig | Database | ClockService | StructuredLogger | TokenService;
+type Services = AppConfig | Database | ClockService | StructuredLogger | WebSessionService;
 type State = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
   readonly dataDir: string;
@@ -72,8 +73,6 @@ const databaseUrl = () => {
 const config = (dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(databaseUrl()),
   jwtSecret: Redacted.make("jobs-http-test-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -82,10 +81,11 @@ const config = (dataDir: string): AppConfigShape => ({
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.some(Redacted.make("test-openrouter-key")),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -119,6 +119,7 @@ const config = (dataDir: string): AppConfigShape => ({
   embeddingTimeoutSeconds: 300,
   corsOrigins: ["http://localhost:5173"],
   publicWebUrl: new URL("http://localhost:5173"),
+  webDir: Option.none(),
   typstBinary: "typst",
   clientIpHeader: Option.none(),
   allowPrivateUrlFetch: false,
@@ -129,7 +130,7 @@ const config = (dataDir: string): AppConfigShape => ({
 const run = <A>(effect: Effect.Effect<A, unknown, Services>) =>
   current().started.runtime.runPromise(effect);
 
-const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+const auth = authHeaders;
 
 const request = (path: string, token: string, init?: RequestInit) =>
   fetch(`${current().started.url}${path}`, {
@@ -147,11 +148,11 @@ const seed = () =>
   run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(users).values([
             { id: ids.alice, email: "jobs-alice@example.test", createdAt: now, sponsored: true },
             { id: ids.bob, email: "jobs-bob@example.test", createdAt: now, sponsored: true },
@@ -183,7 +184,7 @@ const seed = () =>
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(topics).values([
             {
               topicId: ids.topicAlpha,
@@ -209,7 +210,7 @@ const seed = () =>
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(wikiArticles).values([
             {
               id: ids.articleAlpha,
@@ -239,21 +240,21 @@ const seed = () =>
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d
             .insert(backlinks)
             .values({ sourceArticleId: ids.articleAlpha, targetArticleId: ids.articleBeta }),
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d
             .insert(topicLinks)
             .values({ sourceTopicId: ids.topicBeta, targetTopicId: ids.topicAlpha }),
         )
         .pipe(Effect.orDie);
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(llmCostEvents).values([
             {
               userId: ids.alice,
@@ -297,8 +298,8 @@ beforeEach(async () => {
   state = { started, dataDir, aliceToken: "", bobToken: "" };
   await seed();
   const [aliceToken, bobToken] = await Promise.all([
-    run(Effect.flatMap(TokenService, (tokens) => tokens.issueAccessToken(ids.alice, now))),
-    run(Effect.flatMap(TokenService, (tokens) => tokens.issueAccessToken(ids.bob, now))),
+    run(issueSession(ids.alice)),
+    run(issueSession(ids.bob)),
   ]);
   state = { started, dataDir, aliceToken, bobToken };
 });
@@ -396,7 +397,7 @@ describe("compile and job HTTP routes", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -550,7 +551,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -577,7 +578,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -596,7 +597,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d
               .update(pipelineRuns)
               .set({
@@ -632,7 +633,7 @@ describe("job progress SSE", () => {
     await run(
       Effect.flatMap(Database, (db) =>
         db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -665,7 +666,7 @@ describe("job progress SSE", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(vaultMemberships).values({
               id: bobMembership,
               vaultId: ids.vault,
@@ -676,7 +677,7 @@ describe("job progress SSE", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
               vaultId: ids.vault,
@@ -701,7 +702,7 @@ describe("job progress SSE", () => {
     await wait(180);
     await run(
       Effect.flatMap(Database, (db) =>
-        db.query((d) => d.delete(vaultMemberships).where(eq(vaultMemberships.id, bobMembership))),
+        db.write((d) => d.delete(vaultMemberships).where(eq(vaultMemberships.id, bobMembership))),
       ),
     );
     expect(parseSse(await body).map((event) => event.event)).toEqual(["connected", "message"]);

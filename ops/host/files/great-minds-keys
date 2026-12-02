@@ -1,0 +1,53 @@
+#!/usr/bin/python3 -I
+# Derives every credential file the host needs from the server's one storage key, which an
+# administrator puts in /etc/great-minds/env.secrets as S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY.
+# Writes each file atomically, 0600, only when its content changes; prints the files it wrote.
+# Run by the server role on every pull. Without the key it writes nothing.
+import json
+import os
+import tempfile
+
+SECRETS = "/etc/great-minds/env.secrets"
+
+
+def read_env(path):
+    values = {}
+    with open(path) as source:
+        for line in source:
+            line = line.rstrip("\n")
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, value = line.split("=", 1)
+            values[name] = value
+    return values
+
+
+def write(path, content):
+    try:
+        with open(path) as current:
+            if current.read() == content:
+                return
+    except FileNotFoundError:
+        pass
+    directory = os.path.dirname(path)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=directory, prefix=".keys.")
+    try:
+        with os.fdopen(fd, "w") as target:
+            target.write(content)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    print(path)
+
+
+secrets = read_env(SECRETS)
+key = secrets.get("S3_ACCESS_KEY_ID", "")
+secret = secrets.get("S3_SECRET_ACCESS_KEY", "")
+if key and secret:
+    credential = json.dumps(key + ":" + secret)
+    write("/etc/great-minds/litestream.env", f"LITESTREAM_ACCESS_KEY_ID={key}\nLITESTREAM_SECRET_ACCESS_KEY={secret}\n")
+    write("/etc/great-minds/pull.conf", f"user = {credential}\n")
+    write("/etc/ship/artifacts.conf", f"user = {credential}\n")

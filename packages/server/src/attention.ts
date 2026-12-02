@@ -8,7 +8,7 @@ import {
 } from "@great-minds/database";
 import { type AttentionReport, Forbidden, type Uuid } from "@great-minds/domain";
 import { and, asc, count, desc, eq, gt, isNull, lte, ne, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
 
 import { LEFT_OUT_MESSAGE, UNSEARCHABLE_MESSAGE } from "./pipeline-runs.ts";

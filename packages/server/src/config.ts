@@ -1,7 +1,7 @@
 import { Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-export type StorageBackend = "local" | "r2";
+export type StorageBackend = "local" | "s3";
 
 export type ProviderKind = "openrouter" | "openai";
 
@@ -17,8 +17,6 @@ export type ModelPrice = { readonly inputPerMillion: number; readonly outputPerM
 export type AppConfigShape = {
   readonly databaseUrl: Redacted.Redacted<string>;
   readonly jwtSecret: Redacted.Redacted<string>;
-  readonly jwtAccessExpiryMinutes: number;
-  readonly jwtRefreshExpiryDays: number;
   readonly authCodeExpiryMinutes: number;
   readonly webauthnRpId: string;
   readonly webauthnOrigins: readonly string[];
@@ -27,10 +25,11 @@ export type AppConfigShape = {
   readonly resendFromEmail: Option.Option<string>;
   readonly dataDir: string;
   readonly storageBackend: StorageBackend;
-  readonly r2AccountId: Option.Option<string>;
-  readonly r2AccessKeyId: Option.Option<Redacted.Redacted<string>>;
-  readonly r2SecretAccessKey: Option.Option<Redacted.Redacted<string>>;
-  readonly r2BucketName: Option.Option<string>;
+  readonly s3Endpoint: Option.Option<string>;
+  readonly s3Region: Option.Option<string>;
+  readonly s3AccessKeyId: Option.Option<Redacted.Redacted<string>>;
+  readonly s3SecretAccessKey: Option.Option<Redacted.Redacted<string>>;
+  readonly s3Bucket: Option.Option<string>;
   readonly openRouterApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly openRouterApiUrl: string;
   readonly providers: ReadonlyMap<string, Provider>;
@@ -64,6 +63,7 @@ export type AppConfigShape = {
   readonly embeddingTimeoutSeconds: number;
   readonly corsOrigins: readonly string[];
   readonly publicWebUrl: URL;
+  readonly webDir: Option.Option<string>;
   readonly typstBinary: string;
   readonly clientIpHeader: Option.Option<string>;
   readonly allowPrivateUrlFetch: boolean;
@@ -179,8 +179,6 @@ const modelPrices = commaList("MODEL_PRICES", "").pipe(
 const appConfig = Config.all({
   databaseUrl: redactedNonEmpty("DATABASE_URL"),
   jwtSecret: redactedNonEmpty("JWT_SECRET"),
-  jwtAccessExpiryMinutes: positiveInt("JWT_ACCESS_EXPIRY_MINUTES").pipe(Config.withDefault(30)),
-  jwtRefreshExpiryDays: positiveInt("JWT_REFRESH_EXPIRY_DAYS").pipe(Config.withDefault(60)),
   authCodeExpiryMinutes: positiveInt("AUTH_CODE_EXPIRY_MINUTES").pipe(Config.withDefault(10)),
   webauthnRpId: nonEmptyString("WEBAUTHN_RP_ID").pipe(Config.withDefault("localhost")),
   webauthnOrigins: commaList("WEBAUTHN_ORIGINS", "http://localhost:5173"),
@@ -188,13 +186,14 @@ const appConfig = Config.all({
   resendApiKey: Config.option(redactedNonEmpty("RESEND_API_KEY")),
   resendFromEmail: Config.option(nonEmptyString("RESEND_FROM_EMAIL")),
   dataDir: nonEmptyString("DATA_DIR").pipe(Config.withDefault("/data")),
-  storageBackend: Config.Literals(["local", "r2"] as const, "STORAGE_BACKEND").pipe(
+  storageBackend: Config.Literals(["local", "s3"] as const, "STORAGE_BACKEND").pipe(
     Config.withDefault("local" as const),
   ),
-  r2AccountId: Config.option(nonEmptyString("R2_ACCOUNT_ID")),
-  r2AccessKeyId: Config.option(redactedNonEmpty("R2_ACCESS_KEY_ID")),
-  r2SecretAccessKey: Config.option(redactedNonEmpty("R2_SECRET_ACCESS_KEY")),
-  r2BucketName: Config.option(nonEmptyString("R2_BUCKET_NAME")),
+  s3Endpoint: Config.option(nonEmptyString("S3_ENDPOINT")),
+  s3Region: Config.option(nonEmptyString("S3_REGION")),
+  s3AccessKeyId: Config.option(redactedNonEmpty("S3_ACCESS_KEY_ID")),
+  s3SecretAccessKey: Config.option(redactedNonEmpty("S3_SECRET_ACCESS_KEY")),
+  s3Bucket: Config.option(nonEmptyString("S3_BUCKET")),
   openRouterApiKey: Config.option(redactedNonEmpty("OPENROUTER_API_KEY")),
   openRouterApiUrl: nonEmptyString("OPENROUTER_API_URL").pipe(
     Config.withDefault("https://openrouter.ai/api/v1"),
@@ -242,6 +241,7 @@ const appConfig = Config.all({
   publicWebUrl: Config.URL("PUBLIC_WEB_URL").pipe(
     Config.withDefault(new URL("http://localhost:5173")),
   ),
+  webDir: Config.option(nonEmptyString("WEB_DIR")),
   typstBinary: nonEmptyString("TYPST_BINARY").pipe(Config.withDefault("typst")),
   clientIpHeader: Config.option(
     nonEmptyString("CLIENT_IP_HEADER").pipe(Config.map((name) => name.trim().toLowerCase())),
@@ -261,16 +261,17 @@ const appConfig = Config.all({
       return Effect.succeed(config);
     }
     if (
-      Option.isSome(config.r2AccountId) &&
-      Option.isSome(config.r2AccessKeyId) &&
-      Option.isSome(config.r2SecretAccessKey) &&
-      Option.isSome(config.r2BucketName)
+      Option.isSome(config.s3Endpoint) &&
+      Option.isSome(config.s3Region) &&
+      Option.isSome(config.s3AccessKeyId) &&
+      Option.isSome(config.s3SecretAccessKey) &&
+      Option.isSome(config.s3Bucket)
     ) {
       return Effect.succeed(config);
     }
     return Effect.fail(
       configError(
-        "STORAGE_BACKEND=r2 requires R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME",
+        "STORAGE_BACKEND=s3 requires S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and S3_BUCKET",
       ),
     );
   }),

@@ -35,6 +35,7 @@
     type VaultConfigFormSubmit,
   } from "#lib/components/vault-config-form.svelte";
   import {
+    DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SELECT_CONTENT_CLASS,
     SELECT_ITEM_CLASS,
@@ -342,9 +343,7 @@
                   <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
                     Delete this vault?
                   </AlertDialog.Title>
-                  <AlertDialog.Description
-                    class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
-                  >
+                  <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
                     This permanently deletes all documents and articles for everyone in the vault.
                     Members keep their own conversations, read only. This cannot be undone. Type
                     <span class="text-destructive">delete</span> to confirm.
@@ -361,7 +360,7 @@
                         void confirmDelete();
                       }
                     }}
-                    class="h-8 rounded-sm border-destructive/60 bg-transparent px-3 font-mono text-[length:var(--text-small)] text-destructive caret-destructive placeholder:text-warm-ghost focus-visible:border-destructive focus-visible:ring-0 dark:bg-transparent"
+                    class="h-8 rounded-sm border-destructive/60 bg-transparent px-3 font-mono text-[length:var(--text-small)] text-destructive caret-destructive placeholder:text-interactive-dim focus-visible:border-destructive focus-visible:ring-0 dark:bg-transparent"
                     placeholder="delete"
                   />
                   {#if deleteError}

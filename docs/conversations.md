@@ -5,7 +5,7 @@
 | Fact | Authority |
 | --- | --- |
 | Accepted questions, attempts, saved answers, sources, follow-up context, origin/cutoff | Versioned JSONL in `users/<user_id>/conversations/<session_id>.jsonl` |
-| Access, operation status/progress, acknowledged history receipt | PostgreSQL |
+| Access, operation status/progress, acknowledged history receipt | The server's SQLite file |
 | Unfinished generation | Effect workflow journal and `users/<user_id>/operations/replies/<reply_id>.json` |
 | Markdown and PDF | Derived publications, never a second transcript authority |
 
@@ -71,7 +71,7 @@ pnpm --prefix web exec vitest run --config vite.config.ts
 pnpm run typecheck
 ```
 
-The server runner owns a UUID-named disposable PostgreSQL instance, verifies its purpose marker, and removes its containers/volumes. Never point destructive tests at an ambient database. Full mode installs pinned fonts and copies the pinned compiler from Docker on Linux; other hosts must supply Typst 0.15.1 through `TYPST_BINARY`. Focused server paths can replace `--all`. Live model smoke tests are disabled by this runner.
+The server runner migrates a template SQLite file in a fresh temporary directory, gives each test worker its own copy, and removes the directory afterwards. Never point destructive tests at an ambient database. Full mode installs pinned fonts and copies the pinned compiler from Docker on Linux; other hosts must supply Typst 0.15.1 through `TYPST_BINARY`. Focused server paths can replace `--all`. Live model smoke tests are disabled by this runner.
 
 ## Cutover boundary
 

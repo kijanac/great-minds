@@ -13,7 +13,6 @@
     "@aws-sdk/client-s3": "3.1164.0",
     "@aws-sdk/s3-request-presigner": "3.1164.0",
     "@effect/platform-node": "4.1.2",
-    "@effect/sql-pg": "4.1.2",
     "@great-minds/database": "workspace:*",
     "@great-minds/domain": "workspace:*",
     "@simplewebauthn/server": "14.1.0",
@@ -23,10 +22,10 @@
     "fs-native-extensions": "1.5.3",
     "github-slugger": "2.0.0",
     "ipaddr.js": "2.5.0",
-    "jose": "6.2.16",
     "jsdom": "29.1.1",
     "mdast-util-to-string": "4.0.0",
     "officeparser": "8.7.0",
+    "oidc-provider": "9.15.1",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "remark-stringify": "11.0.0",
@@ -37,6 +36,7 @@
   },
   "devDependencies": {
     "@types/jsdom": "28.0.3",
-    "@types/mdast": "4.0.4"
+    "@types/mdast": "4.0.4",
+    "@types/oidc-provider": "9.15.0"
   }
 }

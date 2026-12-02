@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   Database,
   DatabaseLive,
-  layerPgClient,
   logMigrationResult,
-  migrateDatabase,
+  VaultMigration,
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
@@ -20,13 +21,12 @@ import { makeAppLayers } from "./app-layer.ts";
 import { AuthService, AuthServiceLive } from "./auth.ts";
 import { ClockLive, ClockService } from "./clock.ts";
 import { AppConfig, AppConfigLive } from "./config.ts";
-import { PgClientLive } from "./db.ts";
+import { SqliteConnectionLive, vaultFileLayer } from "./db.ts";
 import { errorDetails } from "./error-details.ts";
 import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
 import { openServer } from "./server.ts";
 import { ensureStorageReady } from "./storage.ts";
-import { TokenServiceLive } from "./tokens.ts";
 
 class UserNotFound extends Data.TaggedError("UserNotFound")<{ readonly email: string }> {
   override get message() {
@@ -44,10 +44,9 @@ const logEvent = (body: Record<string, unknown>) =>
   Effect.sync(() => console.log(JSON.stringify(body)));
 
 const migrate = (databaseUrl: Redacted.Redacted<string>) =>
-  migrateDatabase.pipe(
-    Effect.provide(DatabaseLive.pipe(Layer.provide(layerPgClient({ url: databaseUrl })))),
-    Effect.tap((result) => Effect.sync(() => logMigrationResult(result))),
-  );
+  Effect.gen(function* () {
+    logMigrationResult(yield* VaultMigration);
+  }).pipe(Effect.provide(vaultFileLayer(databaseUrl)));
 
 const serve = Effect.gen(function* () {
   const config = yield* AppConfig;
@@ -55,7 +54,15 @@ const serve = Effect.gen(function* () {
   yield* ensureStorageReady(config);
   yield* logEvent({ event: "storage_ready", backend: config.storageBackend });
   const layers = makeAppLayers({ config: Layer.succeed(AppConfig, config) });
-  const url = yield* openServer({ layer: Layer.mergeAll(layers.app, layers.reconcilerLoop) });
+  const configDir = yield* Config.option(Config.NonEmptyString("GM_CONFIG_DIR"));
+  const localSocket = join(
+    Option.getOrElse(configDir, () => join(homedir(), ".config", "great-minds")),
+    "server.sock",
+  );
+  const url = yield* openServer({
+    layer: Layer.mergeAll(layers.app, layers.reconcilerLoop),
+    localSocket,
+  });
   yield* logEvent({ event: "server_listening", url });
   yield* Effect.never;
 }).pipe(
@@ -73,15 +80,13 @@ const serve = Effect.gen(function* () {
 );
 
 const AdminBase = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provide(PgClientLive)),
+  DatabaseLive.pipe(Layer.provide(SqliteConnectionLive)),
   ClockLive,
   StructuredLoggerLive,
 ).pipe(Layer.provideMerge(AppConfigLive));
 
 const AdminLive = AuthServiceLive.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(MailerLive, TokenServiceLive).pipe(Layer.provideMerge(AdminBase)),
-  ),
+  Layer.provideMerge(MailerLive.pipe(Layer.provideMerge(AdminBase))),
 );
 
 const existingUser = (email: Email) =>
@@ -183,6 +188,37 @@ const usersCreateCommand = Command.make(
     }).pipe(Effect.provide(AdminLive)),
 ).pipe(Command.withDescription("Create a user (if new) with their default vault"));
 
+const initCommand = Command.make(
+  "init",
+  {
+    email: emailFlag.pipe(
+      Flag.withDescription(
+        "Make the user with this email (created if new) the local owner; without it, an account with no email",
+      ),
+      Flag.optional,
+    ),
+    sponsored: sponsoredFlag,
+  },
+  ({ email, sponsored }) =>
+    Effect.gen(function* () {
+      const auth = yield* AuthService;
+      const change = yield* auth.setLocalOwner(email);
+      if (sponsored) yield* auth.setSponsored(change.userId, true);
+      const owner = Option.getOrElse(email, () => "this server's local account");
+      if (Option.isSome(change.replaced))
+        yield* Console.error(
+          `${change.replaced.value.email ?? "The previous account"} is no longer this server's local owner.`,
+        );
+      yield* Console.log(
+        `${owner} owns this server locally: gm on this computer uses it without signing in.`,
+      );
+    }).pipe(Effect.provide(AdminLive)),
+).pipe(
+  Command.withDescription(
+    "Set this server's local owner, used by gm on the same computer without signing in",
+  ),
+);
+
 const sponsorCommand = (sponsored: boolean) =>
   Command.make(sponsored ? "sponsor" : "unsponsor", { email: emailFlag }, ({ email }) =>
     Effect.gen(function* () {
@@ -216,7 +252,7 @@ const usersListCommand = Command.make("list", { json: jsonFlag }, ({ json }) =>
       );
     for (const user of users)
       yield* Console.log(
-        `${user.sponsored ? "sponsored  " : "-          "}${day(user.createdAt)}  ${user.email}`,
+        `${user.sponsored ? "sponsored  " : "-          "}${day(user.createdAt)}  ${user.email ?? "(no email)"}`,
       );
   }).pipe(Effect.provide(AdminLive)),
 ).pipe(Command.withDescription("List users and whether each is sponsored"));
@@ -341,6 +377,7 @@ const greatMinds = Command.make("great-minds").pipe(
   Command.withSubcommands([
     serveCommand,
     migrateCommand,
+    initCommand,
     Command.make("users").pipe(
       Command.withDescription("Manage users"),
       Command.withSubcommands([

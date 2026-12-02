@@ -4,7 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
 import { buildArticles } from "./compile-articles.ts";
-import { makeAskRunner, type Progress } from "./compile-asks.ts";
+import { makeAskRunner } from "./compile-asks.ts";
 import {
   THEMES_ABSTRACT_STEP_LABELS,
   THEMES_RENDER_STEP_LABELS,
@@ -26,7 +26,7 @@ import type { AppConfigShape } from "./config.ts";
 import type { EmbeddingsService } from "./embeddings.ts";
 import type { LanguageModel } from "./llm.ts";
 import type { StructuredLogger } from "./logging.ts";
-import { progressSteps, type PipelineRunsService } from "./pipeline-runs.ts";
+import { progressStepper, type PipelineRunsService } from "./pipeline-runs.ts";
 import { loadPrompt } from "./prompts.ts";
 import type { ContentStorage } from "./storage.ts";
 import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
@@ -111,53 +111,12 @@ export const makeThemesPipeline = (options: {
           Effect.map((text) => text.replaceAll("{vault_focus}", () => focus)),
         );
     });
-  const stepper = (runId: Uuid, phase: string, labels: Record<string, string>) => {
-    const counts: Record<string, readonly [number, number]> = {};
-    const completed = new Set<string>();
-    let active = "";
-    let written = -1;
-    const start = (step: string) =>
-      Effect.suspend(() => {
-        if (active !== "") completed.add(active);
-        active = step;
-        written = -1;
-        return pipeline.updateProgress(
-          runId,
-          phase,
-          "progress",
-          progressSteps(labels, active, { completed, counts }),
-        );
-      });
-    const progress: Progress = (step, done, total) =>
-      Effect.suspend(() => {
-        counts[step] = [done, total];
-        if (step !== active) return Effect.void;
-        if (done !== total && written >= 0 && done - written < Math.max(1, total / 100))
-          return Effect.void;
-        written = done;
-        return pipeline.updateProgress(
-          runId,
-          phase,
-          "progress",
-          progressSteps(labels, active, { completed, counts }),
-        );
-      });
-    const finish = Effect.suspend(() =>
-      pipeline.updateProgress(
-        runId,
-        phase,
-        "completed",
-        progressSteps(labels, active, { completed: new Set(Object.keys(labels)), counts }),
-      ),
-    );
-    return { start, progress, finish };
-  };
 
   const abstract = (vaultId: Uuid, runId: Uuid) =>
     Effect.gen(function* () {
       const runner = yield* runnerFor(vaultId, runId);
       const prompt = yield* promptsFor(vaultId);
-      const steps = stepper(runId, "abstract", THEMES_ABSTRACT_STEP_LABELS);
+      const steps = progressStepper(pipeline, runId, "abstract", THEMES_ABSTRACT_STEP_LABELS);
       const themeSettings = {
         model: config.mapModel,
         temperature: Option.getOrUndefined(config.mapTemperature),
@@ -278,14 +237,14 @@ export const makeThemesPipeline = (options: {
         .filter((topic) => !kept.has(topic.topicId) && taken.has(topic.slug))
         .map((topic) => topic.topicId);
       if (vacated.length > 0)
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .update(topics)
-            .set({ slug: sql`'~' || ${topics.topicId}::text` })
+            .set({ slug: sql`'~' || ${topics.topicId}` })
             .where(inArray(topics.topicId, vacated)),
         );
       if (validated.length > 0)
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d
             .insert(topics)
             .values(
@@ -318,7 +277,7 @@ export const makeThemesPipeline = (options: {
     Effect.gen(function* () {
       const runner = yield* runnerFor(vaultId, runId);
       const prompt = yield* promptsFor(vaultId);
-      const steps = stepper(runId, "render", THEMES_RENDER_STEP_LABELS);
+      const steps = progressStepper(pipeline, runId, "render", THEMES_RENDER_STEP_LABELS);
       yield* steps.start("write_articles");
       const written = yield* writeArticles(
         { db, runner },
@@ -389,7 +348,7 @@ export const makeThemesPipeline = (options: {
       }
       const ids = validated.map((topic) => topic.topicId);
       if (ids.length > 0)
-        yield* db.query((d) => d.delete(topicLinks).where(inArray(topicLinks.sourceTopicId, ids)));
+        yield* db.write((d) => d.delete(topicLinks).where(inArray(topicLinks.sourceTopicId, ids)));
       const edges = new Map<string, { sourceTopicId: Uuid; targetTopicId: Uuid }>();
       for (const [source, links] of linked.linksOf)
         for (const link of links)
@@ -398,7 +357,7 @@ export const makeThemesPipeline = (options: {
               sourceTopicId: source,
               targetTopicId: link.target,
             });
-      if (edges.size > 0) yield* db.query((d) => d.insert(topicLinks).values([...edges.values()]));
+      if (edges.size > 0) yield* db.write((d) => d.insert(topicLinks).values([...edges.values()]));
       const pages =
         ids.length === 0
           ? []
@@ -411,7 +370,7 @@ export const makeThemesPipeline = (options: {
       const pageOf = new Map(pages.map((page) => [page.topicId, page.id]));
       const rewritten = pages.filter((page) => live.has(page.topicId)).map((page) => page.id);
       if (rewritten.length > 0)
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.delete(backlinks).where(inArray(backlinks.sourceArticleId, rewritten)),
         );
       const pageEdges = placed.flatMap((edge) => {
@@ -421,7 +380,7 @@ export const makeThemesPipeline = (options: {
           ? []
           : [{ sourceArticleId, targetArticleId }];
       });
-      if (pageEdges.length > 0) yield* db.query((d) => d.insert(backlinks).values(pageEdges));
+      if (pageEdges.length > 0) yield* db.write((d) => d.insert(backlinks).values(pageEdges));
       yield* warn(
         runId,
         "write_articles",

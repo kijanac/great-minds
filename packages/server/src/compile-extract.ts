@@ -9,20 +9,20 @@ import {
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
-import type { PgInsertValue } from "drizzle-orm/pg-core";
+import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
 
 import type { ClockService } from "./clock.ts";
 import { EXTRACT_STEP_LABELS } from "./compile-contract.ts";
-import type { AppConfigShape, ReasoningEffort } from "./config.ts";
+import type { AppConfigShape } from "./config.ts";
 import { contentHash, promptContentHash } from "./crypto.ts";
-import { type EmbeddingsService, isTimeoutError, vectorLiteral } from "./embeddings.ts";
+import { type EmbeddingsService, isTimeoutError } from "./embeddings.ts";
 import { errorDetails as describeError } from "./error-details.ts";
-import { type LanguageModel, type LlmMessage, stripJsonFence } from "./llm.ts";
+import { type LanguageModel, stripJsonFence } from "./llm.ts";
 import { recordPrompt } from "./llm-costs.ts";
 import type { StructuredLogger } from "./logging.ts";
 import { markdownParagraphs } from "./markdown.ts";
-import { progressSteps, type PipelineRunsService } from "./pipeline-runs.ts";
+import { progressStepper, type PipelineRunsService } from "./pipeline-runs.ts";
 import { loadPrompt } from "./prompts.ts";
 import { formatUuid7, type RandomBytesService } from "./random.ts";
 import type { SourceDocumentsService } from "./source-documents.ts";
@@ -49,6 +49,8 @@ class MalformedCompileCache extends Data.TaggedError("MalformedCompileCache")<{
   readonly message: string;
   readonly issue?: Schema.SchemaError["issue"];
 }> {}
+
+const EXTRACT_ATTEMPTS = 2;
 
 const errorDetails = (error: unknown): { readonly errorType: string; readonly message: string } => {
   if (
@@ -131,7 +133,6 @@ type SourceCard = typeof SourceCard.Type;
 const ExtractCache = Schema.Struct({ sourceCard: SourceCard }).pipe(
   Schema.encodeKeys({ sourceCard: "source_card" }),
 );
-type ExtractCacheValue = typeof ExtractCache.Type;
 
 export const extractResponseFormat = (config: VaultConfigFile) => {
   const extrasProperties = Object.fromEntries(
@@ -239,74 +240,6 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
     return formatUuid7(timestamp, bytes);
   });
 
-  const jsonCall: JsonCall = (input) =>
-    Effect.gen(function* () {
-      const totalAttempts = (input.maxParseRetries ?? 1) + 1;
-      for (let attempt = 1; ; attempt += 1) {
-        const completion = yield* languageModel.complete({
-          model: input.model,
-          messages: input.messages,
-          temperature: Option.getOrUndefined(input.temperature),
-          reasoningEffort: input.reasoningEffort,
-          responseFormat: input.responseFormat,
-          requestProfile: "compile",
-        });
-        yield* db.query((d) =>
-          d.insert(llmCostEvents).values({
-            userId: sql`(select ${vaults.ownerId} from ${vaults} where ${vaults.id} = ${input.vaultId})`,
-            vaultId: input.vaultId,
-            eventType: "compile",
-            phase: input.phase,
-            model: input.model,
-            promptHash: input.promptHash,
-            runId: input.runId,
-            correlationId: `compile-${input.runId}`,
-            promptTokens: completion.usage?.promptTokens ?? null,
-            completionTokens: completion.usage?.completionTokens ?? null,
-            costUsd: completion.usage?.cost?.toFixed(6) ?? "0.000000",
-            generationId: completion.generationId ?? null,
-          }),
-        );
-        if (completion.finishReason === "length") {
-          return yield* new MalformedLlmOutput({
-            message: `${input.model} output hit the token limit (finish_reason=length) and was truncated — the request is too large for a single completion`,
-          });
-        }
-        const decoded = yield* Effect.result(
-          Schema.decodeEffect(Schema.fromJsonString(input.schema))(
-            stripJsonFence(completion.text.trim()),
-          ),
-        );
-        if (decoded._tag === "Success") return decoded.success;
-        const error = new MalformedLlmOutput({
-          message: `${input.phase} response does not match its contract`,
-          issue: decoded.failure.issue,
-        });
-        if (attempt === totalAttempts) return yield* error;
-        const details = errorDetails(error);
-        yield* logger.warn("json_llm_parse_retry", {
-          run_id: input.runId,
-          model: input.model,
-          attempt,
-          max_attempts: totalAttempts,
-          error_type: details.errorType,
-          error: details.message,
-          ...input.logFields,
-        });
-      }
-    });
-
-  const putCache = (vaultId: Uuid, cacheKey: string, value: ExtractCacheValue) =>
-    Effect.gen(function* () {
-      const encoded = yield* Schema.encodeEffect(ExtractCache)(value).pipe(Effect.orDie);
-      yield* db.query((d) =>
-        d
-          .insert(compileCacheEntries)
-          .values({ vaultId, phase: "extract", cacheKey, value: encoded })
-          .onConflictDoNothing(),
-      );
-    });
-
   const getCache = (vaultId: Uuid, cacheKey: string) =>
     Effect.gen(function* () {
       const [row] = yield* db.query((d) =>
@@ -354,14 +287,104 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           .orderBy(asc(sourceDocuments.filePath)),
       );
 
-      yield* pipeline.updateProgress(
-        runId,
-        "extract",
-        "progress",
-        progressSteps(EXTRACT_STEP_LABELS, "extract_cards", {
-          counts: { extract_cards: [0, documents.length] },
-        }),
-      );
+      const steps = progressStepper(pipeline, runId, "extract", EXTRACT_STEP_LABELS);
+      yield* steps.start("extract_cards", documents.length);
+
+      const extractCard = (document: SourceRow, body: string, cacheKey: string) =>
+        Effect.gen(function* () {
+          for (let attempt = 1; ; attempt += 1) {
+            const completion = yield* languageModel.complete({
+              model: config.extractModel,
+              messages: [
+                { role: "user", content: renderedTemplate.replace("{doc_content}", () => body) },
+              ],
+              temperature: Option.getOrUndefined(config.extractTemperature),
+              reasoningEffort: Option.getOrUndefined(config.extractReasoningEffort),
+              responseFormat,
+              requestProfile: "compile",
+            });
+            const cost = {
+              userId: sql`(select ${vaults.ownerId} from ${vaults} where ${vaults.id} = ${vaultId})`,
+              vaultId,
+              eventType: "compile",
+              phase: "extract",
+              model: config.extractModel,
+              promptHash,
+              runId,
+              correlationId: `compile-${runId}`,
+              promptTokens: completion.usage?.promptTokens ?? null,
+              completionTokens: completion.usage?.completionTokens ?? null,
+              costUsd: completion.usage?.cost?.toFixed(6) ?? "0.000000",
+              generationId: completion.generationId ?? null,
+            };
+            const truncated = completion.finishReason === "length";
+            const answer = yield* Effect.result(
+              truncated
+                ? Effect.fail(
+                    new MalformedLlmOutput({
+                      message: `${config.extractModel} output hit the token limit (finish_reason=length) and was truncated — the request is too large for a single completion`,
+                    }),
+                  )
+                : Schema.decodeEffect(Schema.fromJsonString(ExtractResponse))(
+                    stripJsonFence(completion.text.trim()),
+                  ).pipe(
+                    Effect.mapError(
+                      (error) =>
+                        new MalformedLlmOutput({
+                          message: "extract response does not match its contract",
+                          issue: error.issue,
+                        }),
+                    ),
+                  ),
+            );
+            if (answer._tag === "Success") {
+              const sourceCard = yield* buildSourceCard(
+                answer.success,
+                document.id,
+                vaultConfig.kinds,
+                body,
+                mintUuid7,
+              );
+              const value = yield* Schema.encodeEffect(ExtractCache)({ sourceCard }).pipe(
+                Effect.orDie,
+              );
+              yield* db.transaction((tx) =>
+                Effect.gen(function* () {
+                  yield* tx.insert(llmCostEvents).values(cost);
+                  yield* tx
+                    .insert(compileCacheEntries)
+                    .values({ vaultId, phase: "extract", cacheKey, value })
+                    .onConflictDoNothing();
+                }),
+              );
+              return sourceCard;
+            }
+            if (truncated || attempt === EXTRACT_ATTEMPTS) {
+              yield* db.transaction((tx) =>
+                Effect.gen(function* () {
+                  yield* tx.insert(llmCostEvents).values(cost);
+                  yield* recordFailure(tx, vaultId, "extract", cacheKey, {
+                    reason: "malformed",
+                    message: answer.failure.message,
+                  });
+                }),
+              );
+              return yield* answer.failure;
+            }
+            yield* db.write((d) => d.insert(llmCostEvents).values(cost));
+            const details = errorDetails(answer.failure);
+            yield* logger.warn("json_llm_parse_retry", {
+              run_id: runId,
+              model: config.extractModel,
+              attempt,
+              max_attempts: EXTRACT_ATTEMPTS,
+              error_type: details.errorType,
+              error: details.message,
+              document_id: document.id,
+              path: document.filePath,
+            });
+          }
+        });
 
       const ready: { readonly document: SourceRow; readonly card: SourceCard }[] = [];
       let documentsCompleted = 0;
@@ -389,43 +412,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
                   }
                   const source = yield* sourceRegistry.readCurrent(document);
                   if (source === undefined) return;
-                  const body = source.body;
-                  const data = yield* jsonCall({
-                    vaultId,
-                    runId,
-                    phase: "extract",
-                    promptHash,
-                    model: config.extractModel,
-                    messages: [
-                      {
-                        role: "user",
-                        content: renderedTemplate.replace("{doc_content}", () => body),
-                      },
-                    ],
-                    temperature: config.extractTemperature,
-                    reasoningEffort: Option.getOrUndefined(config.extractReasoningEffort),
-                    responseFormat,
-                    schema: ExtractResponse,
-                    logFields: { document_id: document.id, path: document.filePath },
-                  }).pipe(
-                    Effect.tapError((error) =>
-                      error instanceof MalformedLlmOutput
-                        ? recordFailure(db, vaultId, "extract", cacheKey, {
-                            reason: "malformed",
-                            message: error.message,
-                          })
-                        : Effect.void,
-                    ),
-                  );
-                  const card = yield* buildSourceCard(
-                    data,
-                    document.id,
-                    vaultConfig.kinds,
-                    body,
-                    mintUuid7,
-                  );
-                  cached = { sourceCard: card };
-                  yield* putCache(vaultId, cacheKey, cached);
+                  cached = { sourceCard: yield* extractCard(document, source.body, cacheKey) };
                 }
                 if (cached.sourceCard.documentId !== document.id)
                   return yield* new MalformedCompileCache({
@@ -449,14 +436,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
               });
             }
             documentsCompleted += 1;
-            yield* pipeline.updateProgress(
-              runId,
-              "extract",
-              "progress",
-              progressSteps(EXTRACT_STEP_LABELS, "extract_cards", {
-                counts: { extract_cards: [documentsCompleted, documents.length] },
-              }),
-            );
+            yield* steps.progress("extract_cards", documentsCompleted, documents.length);
           }),
         { concurrency: config.compileEnrichConcurrency, discard: true },
       );
@@ -495,18 +475,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         card.ideas.filter((idea) => !existing.has(idea.ideaId)).map((idea) => ({ document, idea })),
       );
 
-      yield* pipeline.updateProgress(
-        runId,
-        "extract",
-        "progress",
-        progressSteps(EXTRACT_STEP_LABELS, "embed_ideas", {
-          completed: new Set(["extract_cards"]),
-          counts: {
-            extract_cards: [documents.length, documents.length],
-            embed_ideas: [0, embeddingInputs.length],
-          },
-        }),
-      );
+      yield* steps.start("embed_ideas", embeddingInputs.length);
 
       let embeddedCount = 0;
       let skippedCount = 0;
@@ -549,7 +518,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
             kind: idea.kind,
             label: idea.label,
             description: idea.description,
-            embedding: sql`${vectorLiteral(embedding)}::vector`,
+            embedding,
             embeddingModel: config.embeddingModel,
           });
           byDocument.set(document, rows);
@@ -583,18 +552,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           );
         }
         embeddedCount += paired.length;
-        yield* pipeline.updateProgress(
-          runId,
-          "extract",
-          "progress",
-          progressSteps(EXTRACT_STEP_LABELS, "embed_ideas", {
-            completed: new Set(["extract_cards"]),
-            counts: {
-              extract_cards: [documents.length, documents.length],
-              embed_ideas: [embeddedCount, embeddingInputs.length],
-            },
-          }),
-        );
+        yield* steps.progress("embed_ideas", embeddedCount, embeddingInputs.length);
       }
 
       if (skippedCount > 0) {
@@ -715,12 +673,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
                   .where(
                     and(
                       eq(sourceDocuments.id, document.id),
-                      sql`(${sourceDocuments.title}, ${sourceDocuments.precis}, ${sourceDocuments.author},
-                        ${sourceDocuments.publishedDate}, ${sourceDocuments.genre},
-                        to_jsonb(${sourceDocuments.tags}), ${sourceDocuments.derivedExtras})
-                        is distinct from (${card.title}::text, ${card.precis}::text, ${card.author}::text,
-                        ${card.publishedDate}::text, ${card.genre}::text,
-                        ${JSON.stringify(card.tags)}::jsonb, ${JSON.stringify(card.derivedExtras)}::jsonb)`,
+                      sql`(${sourceDocuments.title}, ${sourceDocuments.precis}, ${sourceDocuments.author}, ${sourceDocuments.publishedDate}, ${sourceDocuments.genre}, ${sourceDocuments.tags}, ${sourceDocuments.derivedExtras}) is not (${card.title}, ${card.precis}, ${card.author}, ${card.publishedDate}, ${card.genre}, ${JSON.stringify(card.tags)}, ${JSON.stringify(card.derivedExtras)})`,
                     ),
                   );
               }),
@@ -728,18 +681,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         { concurrency: READ_CONCURRENCY, discard: true },
       );
 
-      yield* pipeline.updateProgress(
-        runId,
-        "extract",
-        "completed",
-        progressSteps(EXTRACT_STEP_LABELS, "embed_ideas", {
-          completed: new Set(Object.keys(EXTRACT_STEP_LABELS)),
-          counts: {
-            extract_cards: [documents.length, documents.length],
-            embed_ideas: [embeddedCount, embeddingInputs.length],
-          },
-        }),
-      );
+      yield* steps.finish;
     });
 
   return extract;
@@ -865,18 +807,3 @@ const buildSourceCard = (
       ideas: parsedIdeas,
     } satisfies SourceCard;
   });
-
-type JsonCall = <A>(input: {
-  readonly vaultId: Uuid;
-  readonly runId: Uuid;
-  readonly phase: string;
-  readonly promptHash: string;
-  readonly model: string;
-  readonly messages: readonly LlmMessage[];
-  readonly temperature: Option.Option<number>;
-  readonly reasoningEffort?: ReasoningEffort;
-  readonly responseFormat: Record<string, unknown>;
-  readonly schema: Schema.Decoder<A>;
-  readonly maxParseRetries?: number;
-  readonly logFields?: Record<string, string | number>;
-}) => Effect.Effect<A, unknown>;

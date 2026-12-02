@@ -4,7 +4,7 @@ import * as ClusterWorkflowEngine from "effect/cluster/ClusterWorkflowEngine";
 import type * as ShardingConfig from "effect/cluster/ShardingConfig";
 import * as SingleRunner from "effect/cluster/SingleRunner";
 
-/** Single-node durable workflow engine backed by the application's Postgres. */
+/** Single-node durable workflow engine backed by the vault file. */
 export const makeWorkflowEngine = (
   shardingConfig?: Partial<ShardingConfig.ShardingConfig["Service"]>,
 ) =>

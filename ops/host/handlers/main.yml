@@ -1,0 +1,39 @@
+# In this order: systemd reads changed units before anything restarts with them.
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  listen: [reload systemd, restart app, restart litestream]
+
+# Only a running app is restarted: on a new server the first release starts it. The deploy holds
+# this lock while it swaps a release.
+- name: Restart the app if it is running
+  ansible.builtin.shell: |
+    systemctl is-active --quiet great-minds || exit 0
+    flock -w 900 /run/great-minds-deploy.lock systemctl restart great-minds
+  listen: restart app
+  changed_when: true
+
+- name: The app answers again
+  ansible.builtin.shell: |
+    systemctl is-active --quiet great-minds || exit 0
+    for _ in $(seq 1 45); do
+      [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/health)" = 200 ] && exit 0
+      sleep 4
+    done
+    exit 1
+  listen: restart app
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Restart Litestream if it is running
+  ansible.builtin.shell: |
+    systemctl is-active --quiet litestream || exit 0
+    systemctl restart litestream
+  listen: restart litestream
+  changed_when: true
+
+- name: Reload Caddy
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: reloaded
+  listen: reload caddy

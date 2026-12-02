@@ -5,6 +5,7 @@ import {
   anchors,
   Database,
   ideas,
+  sourceDocuments,
   topicCandidates,
   topicProposals,
   users,
@@ -12,6 +13,7 @@ import {
   vaults,
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
+import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -58,6 +60,7 @@ const settings = {
 };
 
 const calls: CompleteInput[] = [];
+let beforeReply = (_input: CompleteInput): Effect.Effect<void> => Effect.void;
 const titleOf = (input: CompleteInput) =>
   /## Doc: (.*)/.exec(String(input.messages[0]?.content))?.[1] ?? "";
 const reply = (input: CompleteInput): ModelCompletion => {
@@ -86,7 +89,11 @@ const reply = (input: CompleteInput): ModelCompletion => {
 };
 const languageModel = {
   streamChat: () => Stream.empty,
-  complete: (input: CompleteInput) => Effect.sync(() => reply(input)),
+  complete: (input: CompleteInput) =>
+    Effect.andThen(
+      beforeReply(input),
+      Effect.sync(() => reply(input)),
+    ),
 };
 const unit = (axis: number) =>
   Array.from({ length: 1024 }, (_unused, index) => (index === axis ? 1 : 0));
@@ -122,11 +129,12 @@ const build = (runId: Uuid) =>
 
 beforeEach(async () => {
   calls.length = 0;
+  beforeReply = () => Effect.void;
   await runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(users));
-      yield* db.query((d) => d.insert(users).values({ id: id.user, email: "themes@example.com" }));
+      yield* db.write((d) => d.delete(users));
+      yield* db.write((d) => d.insert(users).values({ id: id.user, email: "themes@example.com" }));
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Themes", ownerId: id.user });
@@ -199,12 +207,39 @@ describe("themes from per-document topics", () => {
     );
   });
 
+  it("stores no topics for a document deleted while its question was out", async () => {
+    const deleted = documents[2]!;
+    beforeReply = (input) =>
+      titleOf(input) === deleted.title
+        ? Effect.promise(() =>
+            runHistoryDatabase(
+              Effect.flatMap(Database, (db) =>
+                db.write((d) =>
+                  d.delete(sourceDocuments).where(eq(sourceDocuments.id, deleted.id)),
+                ),
+              ),
+            ),
+          )
+        : Effect.void;
+    const first = await build(id.run);
+    expect(first.proposed.newTopics).toBe(2);
+    const stored = await runHistoryDatabase(
+      Effect.gen(function* () {
+        const db = yield* Database;
+        return yield* db.query((d) => d.select().from(topicProposals));
+      }),
+    );
+    expect(new Set(stored.map((row) => row.documentId))).toEqual(
+      new Set([documents[0]?.id, documents[1]?.id]),
+    );
+  });
+
   it("drops a document's old topics when its proposal question changes", async () => {
     await build(id.run);
     await runHistoryDatabase(
       Effect.gen(function* () {
         const db = yield* Database;
-        yield* db.query((d) =>
+        yield* db.write((d) =>
           d.insert(anchors).values({
             ideaId: documents[2]?.idea ?? id.run,
             position: 1,

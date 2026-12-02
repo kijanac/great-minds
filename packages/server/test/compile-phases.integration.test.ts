@@ -33,7 +33,7 @@ import { AppConfig, type AppConfigShape } from "../src/config.ts";
 import { DEFAULT_RENDER_MODEL } from "../src/config.ts";
 import { ClockLive } from "../src/clock.ts";
 import { bodyContentHash, contentHash, fileContentHash, promptContentHash } from "../src/crypto.ts";
-import { PgClientLive } from "../src/db.ts";
+import { SqliteConnectionLive } from "../src/db.ts";
 import { EmbeddingBatchFailed, EmbeddingsService } from "../src/embeddings.ts";
 import {
   LanguageModel,
@@ -76,8 +76,6 @@ const dataDir = await mkdtemp(join(tmpdir(), "gm-compile-phases-"));
 const config: AppConfigShape = {
   databaseUrl: Redacted.make(replyHistoryTestDatabaseUrl),
   jwtSecret: Redacted.make("compile-phase-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -86,10 +84,11 @@ const config: AppConfigShape = {
   resendFromEmail: Option.none(),
   dataDir,
   storageBackend: "local",
-  r2AccountId: Option.none(),
-  r2AccessKeyId: Option.none(),
-  r2SecretAccessKey: Option.none(),
-  r2BucketName: Option.none(),
+  s3Endpoint: Option.none(),
+  s3Region: Option.none(),
+  s3AccessKeyId: Option.none(),
+  s3SecretAccessKey: Option.none(),
+  s3Bucket: Option.none(),
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://example.invalid",
   providers: new Map(),
@@ -123,6 +122,7 @@ const config: AppConfigShape = {
   embeddingTimeoutSeconds: 300,
   corsOrigins: [],
   publicWebUrl: new URL("http://localhost:5173"),
+  webDir: Option.none(),
   typstBinary: "typst",
   clientIpHeader: Option.none(),
   allowPrivateUrlFetch: false,
@@ -179,7 +179,7 @@ const StorageLive = Layer.succeed(ContentStorage, {
 
 const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provide(PgClientLive), Layer.provideMerge(ConfigLive)),
+  DatabaseLive.pipe(Layer.provide(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
   ClockLive,
   RandomBytesLive,
 );
@@ -235,10 +235,10 @@ const seedBase = () =>
   run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.query((d) => d.delete(users)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
       yield* db
-        .query((d) => d.insert(users).values({ id: id.user, email: "phases@example.com" }))
+        .write((d) => d.insert(users).values({ id: id.user, email: "phases@example.com" }))
         .pipe(Effect.orDie);
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
@@ -251,7 +251,7 @@ const seedBase = () =>
         }),
       );
       yield* db
-        .query((d) =>
+        .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.run,
             vaultId: id.vault,
@@ -305,7 +305,7 @@ const seedSourceAndIdeas = async () => {
   await run(
     Effect.gen(function* () {
       const db = yield* Database;
-      yield* db.query((d) =>
+      yield* db.write((d) =>
         d.insert(ideas).values(
           [id.ideaA, id.ideaB, id.ideaC].map((ideaId, index) => ({
             ideaId,
@@ -683,7 +683,7 @@ describe("M4.3a deterministic compile phases", () => {
       .replace("{vault_enriched_fields}", "");
     await run(
       Effect.flatMap(Database, (db) =>
-        db.query((d) =>
+        db.write((d) =>
           d.insert(compileCacheEntries).values({
             vaultId: id.vault,
             phase: "extract",
@@ -1000,13 +1000,15 @@ describe("M4.3a deterministic compile phases", () => {
         return yield* db
           .query((d) =>
             d
-              .select({
-                chunkIndex: searchIndex.chunkIndex,
-                marker: sql<number>`(${searchIndex.embedding}::real[])[2]`,
-              })
+              .select({ chunkIndex: searchIndex.chunkIndex, embedding: searchIndex.embedding })
               .from(searchIndex),
           )
-          .pipe(Effect.orDie);
+          .pipe(
+            Effect.orDie,
+            Effect.map((rows) =>
+              rows.map((row) => ({ chunkIndex: row.chunkIndex, marker: row.embedding?.[1] })),
+            ),
+          );
       }),
     );
     expect(indexed.map((row) => row.chunkIndex).toSorted((left, right) => left - right)).toEqual([
@@ -1072,29 +1074,66 @@ describe("M4.3a deterministic compile phases", () => {
     expect(files.get(path)).toBe(rewritten);
     const settled = await registry();
     expect(settled).toEqual([{ etag: "etag-two", updatedAt: expect.any(Date) }]);
-    const anchorVersions = () =>
+    await run(
+      Effect.flatMap(Database, (db) =>
+        db
+          .write((d) =>
+            Effect.forEach(
+              [
+                sql`create table anchor_writes (n integer)`,
+                sql`create trigger anchor_inserted after insert on anchors begin insert into anchor_writes values (1); end`,
+                sql`create trigger anchor_updated after update on anchors begin insert into anchor_writes values (1); end`,
+                sql`create trigger anchor_deleted after delete on anchors begin insert into anchor_writes values (1); end`,
+              ],
+              (statement) => d.run(statement),
+            ),
+          )
+          .pipe(Effect.orDie),
+      ),
+    );
+    const anchorState = () =>
       run(
         Effect.flatMap(Database, (db) =>
-          db
-            .query((d) => d.select({ version: sql<string>`xmin::text` }).from(anchors))
-            .pipe(Effect.orDie),
+          Effect.all([
+            db.query((d) => d.select().from(anchors)),
+            db.query((d) =>
+              d.all<{ writes: number }>(sql`select count(*) as writes from anchor_writes`),
+            ),
+          ]).pipe(Effect.orDie),
         ),
       );
-    const versions = await anchorVersions();
-    expect(versions).toHaveLength(1);
+    const before = await anchorState();
+    expect(before[0]).toHaveLength(1);
 
     storageReads.length = 0;
     await run(ingest);
     expect(storageReads).toEqual([]);
     await run(extract);
     expect(await registry()).toEqual(settled);
-    expect(await anchorVersions()).toEqual(versions);
+    expect(await anchorState()).toEqual(before);
     storageReads.length = 0;
     embeddingRequests.length = 0;
     await run(ingest);
     expect(storageReads).toEqual([]);
     expect(embeddingRequests).toEqual([]);
     expect(await registry()).toEqual(settled);
+    await run(
+      Effect.flatMap(Database, (db) =>
+        db
+          .write((d) =>
+            Effect.forEach(
+              [
+                sql`drop trigger anchor_inserted`,
+                sql`drop trigger anchor_updated`,
+                sql`drop trigger anchor_deleted`,
+                sql`drop table anchor_writes`,
+              ],
+              (statement) => d.run(statement),
+            ),
+          )
+          .pipe(Effect.orDie),
+      ),
+    );
   });
 
   it("ingest withholds the ETag for a timed-out embedding batch so the next run re-indexes it", async () => {
@@ -1382,7 +1421,7 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(ideas).values({
               ideaId: id.ideaA,
               vaultId: id.vault,
@@ -1394,7 +1433,7 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(searchIndex).values({
               vaultId: id.vault,
               path: oldPath,
@@ -1402,7 +1441,6 @@ describe("M4.3a deterministic compile phases", () => {
               heading: "Original",
               body: "Old indexed body",
               contentHash: "old-chunk-hash",
-              tsv: sql`to_tsvector('english', 'Old indexed body')`,
             }),
           )
           .pipe(Effect.orDie);
@@ -1493,7 +1531,7 @@ describe("M4.3a deterministic compile phases", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(topics).values(
               validated.map((topic) => ({
                 topicId: topic.topicId,
@@ -1545,7 +1583,7 @@ describe("M4.3a deterministic compile phases", () => {
       Effect.gen(function* () {
         const db = yield* Database;
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(topics).values([
               {
                 topicId: id.topicA,
@@ -1573,7 +1611,7 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(wikiArticles).values({
               id: id.articleA,
               vaultId: id.vault,
@@ -1587,10 +1625,10 @@ describe("M4.3a deterministic compile phases", () => {
           )
           .pipe(Effect.orDie);
         yield* db
-          .query((d) => d.insert(topicMembership).values({ topicId: id.topicA, ideaId: id.ideaA }))
+          .write((d) => d.insert(topicMembership).values({ topicId: id.topicA, ideaId: id.ideaA }))
           .pipe(Effect.orDie);
         yield* db
-          .query((d) =>
+          .write((d) =>
             d.insert(topicLinks).values({ sourceTopicId: id.topicB, targetTopicId: id.topicA }),
           )
           .pipe(Effect.orDie);

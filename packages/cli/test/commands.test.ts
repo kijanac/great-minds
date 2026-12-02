@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
+import * as Stdio from "effect/Stdio";
 import { citationsOf, SessionId, SessionExportSelection, Uuid } from "@great-minds/domain";
 import {
   Cause,
@@ -16,6 +17,7 @@ import {
   Layer,
   Option,
   Schema,
+  Stream,
 } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -28,12 +30,13 @@ import {
   listConversations,
   deleteConversation,
   login,
+  loginWithToken,
   logout,
   readDocument,
   update,
 } from "../src/commands.ts";
 import { CliFetch } from "../src/connection.ts";
-import { Credentials, CredentialsLive } from "../src/credentials.ts";
+import { Credentials, CredentialsLive, type SavedCredentials } from "../src/credentials.ts";
 
 const apiUrl = "https://test.local/v1";
 const otherUrl = "https://other.local/v1";
@@ -88,6 +91,7 @@ let requests: Recorded[] = [];
 let stdout: string[] = [];
 let stderr: string[] = [];
 let route: (request: Recorded) => Response = () => json(404, {});
+let stdin = "";
 
 const fakeFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
@@ -114,18 +118,19 @@ const layer = (env: Record<string, string>) =>
       Layer.provide(
         Layer.mergeAll(
           NodeServices.layer,
+          Layer.succeed(CliFetch, fakeFetch),
           ConfigProvider.layer(ConfigProvider.fromUnknown({ GM_CONFIG_DIR: directory, ...env })),
         ),
       ),
     ),
     Layer.succeed(CliFetch, fakeFetch),
     NodeServices.layer,
+    Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(stdin)) }),
   );
 
-const exit = <A, E>(
-  effect: Effect.Effect<A, E, Credentials | CliFetch | FileSystem.FileSystem>,
-  env: Record<string, string> = {},
-) =>
+type CliServices = Credentials | CliFetch | FileSystem.FileSystem | Stdio.Stdio;
+
+const exit = <A, E>(effect: Effect.Effect<A, E, CliServices>, env: Record<string, string> = {}) =>
   Effect.runPromise(
     Effect.exit(effect).pipe(
       Effect.provideService(Console.Console, capture),
@@ -133,7 +138,7 @@ const exit = <A, E>(
     ),
   );
 const run = async <A, E>(
-  effect: Effect.Effect<A, E, Credentials | CliFetch | FileSystem.FileSystem>,
+  effect: Effect.Effect<A, E, CliServices>,
   env: Record<string, string> = {},
 ) => {
   const result = await exit(effect, env);
@@ -141,7 +146,7 @@ const run = async <A, E>(
   return result.value;
 };
 const failureTag = async <A, E>(
-  effect: Effect.Effect<A, E, Credentials | CliFetch | FileSystem.FileSystem>,
+  effect: Effect.Effect<A, E, CliServices>,
   env: Record<string, string> = {},
 ) => {
   const result = await exit(effect, env);
@@ -156,52 +161,76 @@ const failureTag = async <A, E>(
 };
 
 const credentialsFile = () => join(directory, "credentials.json");
+const save = (saved: SavedCredentials) =>
+  run(Effect.flatMap(Credentials, (credentials) => credentials.save(saved)));
 const saveCredentials = (saved: {
   readonly api_url: string;
   readonly api_key: string;
   readonly api_key_id: Uuid | null;
   readonly vault_id: Uuid | null;
-}) => run(Effect.flatMap(Credentials, (credentials) => credentials.save(saved)));
+}) =>
+  save({
+    api_url: saved.api_url,
+    vault_id: saved.vault_id,
+    credential: { kind: "api_key", key: saved.api_key, key_id: saved.api_key_id },
+  });
+const saveSignIn = (saved: {
+  readonly api_url: string;
+  readonly refresh_token: string;
+  readonly expires_at: number;
+  readonly vault_id: Uuid | null;
+}) =>
+  save({
+    api_url: saved.api_url,
+    vault_id: saved.vault_id,
+    credential: {
+      kind: "oauth",
+      access_token: "at_saved",
+      refresh_token: saved.refresh_token,
+      expires_at: saved.expires_at,
+    },
+  });
 const savedFile = async () => JSON.parse(await readFile(credentialsFile(), "utf8"));
+const form = (request: Recorded) => new URLSearchParams(request.body);
+const tokens = (suffix: string) =>
+  json(200, {
+    access_token: `at_${suffix}`,
+    refresh_token: `rt_${suffix}`,
+    expires_in: 3600,
+    token_type: "Bearer",
+  });
 let polls = 0;
 const signInRoutes =
-  (onDeleteOld: () => Response, approval: "approved" | "denied" | "expired" = "approved") =>
+  (onRevoke: () => Response, approval: "approved" | "denied" | "expired" = "approved") =>
   (request: Recorded) => {
-    if (request.path === "/v1/auth/cli/start")
+    if (request.path === "/v1/oauth/device/auth")
       return json(200, {
         device_code: "device-1",
         user_code: "WDJB-MJHT",
-        verification_url: "https://example.test/cli",
-        verification_url_complete: "https://example.test/cli?code=WDJB-MJHT",
-        interval_seconds: 0,
-        expires_at: now,
+        verification_uri: "https://example.test/v1/oauth/device",
+        verification_uri_complete: "https://example.test/v1/oauth/device?user_code=WDJB-MJHT",
+        expires_in: 600,
+        interval: 0,
       });
-    if (request.path === "/v1/auth/cli/token") {
+    if (request.path === "/v1/oauth/token") {
       polls += 1;
-      if (polls < 2) return json(200, { status: "pending" });
-      if (approval !== "approved") return json(200, { status: approval });
-      return json(200, {
-        status: "approved",
-        email: "reader@example.com",
-        api_key: {
-          id: keyId,
-          label: "gm CLI (test)",
-          created_at: now,
-          revoked: false,
-          vault_ids: null,
-          can_ask: true,
-          can_change: true,
-          expires_at: null,
-          last_used_at: null,
-          raw_key: "gm_new",
-        },
-      });
+      if (polls < 2) return json(400, { error: "authorization_pending" });
+      if (approval === "denied") return json(400, { error: "access_denied" });
+      if (approval === "expired") return json(400, { error: "expired_token" });
+      return tokens("new");
     }
-    if (request.method === "DELETE" && request.path === `/v1/auth/api-keys/${oldKeyId}`)
-      return onDeleteOld();
+    if (request.path === "/v1/auth/me")
+      return json(200, {
+        user_id: vaultId,
+        email: "reader@example.com",
+        can_use_models: true,
+        key: null,
+      });
+    if (request.path === "/v1/oauth/token/revocation") return onRevoke();
     return json(404, {});
   };
 const signIn = (url: string) => login({ url: Option.some(url) });
+const revoked = () => new Response(null, { status: 200 });
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "gm-cli-"));
@@ -210,64 +239,185 @@ beforeEach(async () => {
   stderr = [];
   route = () => json(404, {});
   polls = 0;
+  stdin = "";
 });
 
 afterEach(() => rm(directory, { recursive: true, force: true }));
 
 describe("gm login", () => {
-  it("saves only its own key, owner-readable, keeps the vault and revokes the key it replaces", async () => {
-    await saveCredentials({
+  it("needs a server the first time, then remembers it", async () => {
+    expect(await failureTag(login({ url: Option.none() }))).toBe("ServerNeeded");
+    expect(requests).toEqual([]);
+    route = signInRoutes(revoked);
+    await run(signIn(apiUrl));
+    await run(login({ url: Option.none() }));
+    expect(await savedFile()).toMatchObject({ api_url: apiUrl });
+  });
+
+  it("saves the sign-in owner-readable, keeps the vault and signs out the sign-in it replaces", async () => {
+    await saveSignIn({
       api_url: apiUrl,
-      api_key: "gm_old",
-      api_key_id: oldKeyId,
+      refresh_token: "rt_old",
+      expires_at: 0,
       vault_id: vaultId,
     });
-    route = signInRoutes(noContent);
+    route = signInRoutes(revoked);
     await run(signIn(apiUrl));
 
     expect(requests.map((request) => request.path)).toEqual([
-      "/v1/auth/cli/start",
-      "/v1/auth/cli/token",
-      "/v1/auth/cli/token",
-      `/v1/auth/api-keys/${oldKeyId}`,
+      "/v1/oauth/device/auth",
+      "/v1/oauth/token",
+      "/v1/oauth/token",
+      "/v1/auth/me",
+      "/v1/oauth/token/revocation",
     ]);
-    expect(requests[3]).toMatchObject({ method: "DELETE", auth: "Bearer gm_new" });
-    expect(stderr.join("\n")).toContain("https://example.test/cli?code=WDJB-MJHT");
+    expect(Object.fromEntries(form(requests[0]!))).toMatchObject({
+      client_id: "gm-cli",
+      scope: "read ask change",
+    });
+    expect(form(requests[1]!).get("grant_type")).toBe(
+      "urn:ietf:params:oauth:grant-type:device_code",
+    );
+    expect(requests[3]).toMatchObject({ auth: "Bearer at_new" });
+    expect(form(requests[4]!).get("token")).toBe("rt_old");
+    expect(stderr.join("\n")).toContain("https://example.test/v1/oauth/device?user_code=WDJB-MJHT");
     expect((await stat(credentialsFile())).mode & 0o777).toBe(0o600);
     expect(await savedFile()).toEqual({
       api_url: apiUrl,
-      api_key: "gm_new",
-      api_key_id: keyId,
       vault_id: vaultId,
+      credential: {
+        kind: "oauth",
+        access_token: "at_new",
+        refresh_token: "rt_new",
+        expires_at: expect.any(Number),
+      },
     });
   });
 
   it("stops with a named error when the browser cancels or the code expires", async () => {
-    route = signInRoutes(noContent, "denied");
+    route = signInRoutes(revoked, "denied");
     expect(await failureTag(signIn(apiUrl))).toBe("LoginCancelled");
     polls = 0;
-    route = signInRoutes(noContent, "expired");
+    route = signInRoutes(revoked, "expired");
     expect(await failureTag(signIn(apiUrl))).toBe("LoginExpired");
     await expect(stat(credentialsFile())).rejects.toThrow();
   });
 
-  it("still signs in when the old key cannot be revoked, and names the key left to revoke", async () => {
+  it("explains how to sign in with a key when the server cannot start a browser sign-in", async () => {
+    route = () => new Response("not found", { status: 404 });
+    const result = await exit(signIn(apiUrl));
+    expect(Exit.isFailure(result) && String(result.cause)).toContain("gm login --with-token");
+  });
+
+  it("leaves an API key saved before alone and names it", async () => {
     await saveCredentials({
       api_url: apiUrl,
       api_key: "gm_old",
       api_key_id: oldKeyId,
       vault_id: null,
     });
-    route = signInRoutes(() => json(503, { _tag: "ServiceUnavailable", detail: "busy" }));
+    route = signInRoutes(revoked);
     await run(signIn(apiUrl));
 
-    expect(await savedFile()).toMatchObject({ api_key: "gm_new", api_key_id: keyId });
+    expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+    expect(await savedFile()).toMatchObject({ credential: { kind: "oauth" } });
     expect(stderr.some((line) => line.includes(oldKeyId))).toBe(true);
   });
 });
 
+describe("a saved sign-in", () => {
+  const vaults = (request: Recorded) =>
+    request.path === "/v1/oauth/token"
+      ? tokens("renewed")
+      : request.path === "/v1/vaults"
+        ? oneVault()
+        : json(404, {});
+  const listVaults = callApi({ method: "GET", path: "/vaults", data: Option.none() });
+
+  it("is renewed once when it is about to expire, even by commands running at once", async () => {
+    await saveSignIn({ api_url: apiUrl, refresh_token: "rt_old", expires_at: 0, vault_id: null });
+    route = vaults;
+    await Promise.all([run(listVaults), run(listVaults)]);
+
+    const renewals = requests.filter((request) => request.path === "/v1/oauth/token");
+    expect(renewals).toHaveLength(1);
+    expect(Object.fromEntries(form(renewals[0]!))).toMatchObject({
+      grant_type: "refresh_token",
+      refresh_token: "rt_old",
+      client_id: "gm-cli",
+    });
+    const reads = requests.filter((request) => request.path === "/v1/vaults");
+    expect(reads.map((request) => request.auth)).toEqual([
+      "Bearer at_renewed",
+      "Bearer at_renewed",
+    ]);
+    expect(await savedFile()).toMatchObject({ credential: { refresh_token: "rt_renewed" } });
+    await expect(stat(join(directory, "credentials.lock"))).rejects.toThrow();
+  });
+
+  it("is used as is until it is about to expire", async () => {
+    await saveSignIn({
+      api_url: apiUrl,
+      refresh_token: "rt_old",
+      expires_at: Date.now() + 10 * 60 * 1000,
+      vault_id: null,
+    });
+    route = vaults;
+    await run(listVaults);
+    expect(requests.map((request) => [request.path, request.auth])).toEqual([
+      ["/v1/vaults", "Bearer at_saved"],
+    ]);
+  });
+
+  it("ends with a named error once the server has revoked it", async () => {
+    await saveSignIn({ api_url: apiUrl, refresh_token: "rt_old", expires_at: 0, vault_id: null });
+    route = () => json(400, { error: "invalid_grant" });
+    expect(await failureTag(listVaults)).toBe("SignInEnded");
+  });
+});
+
+describe("gm login --with-token", () => {
+  const me = (key: unknown) => () =>
+    json(200, { user_id: vaultId, email: "reader@example.com", can_use_models: true, key });
+  const scope = { key_id: keyId, vault_ids: null, can_ask: true, can_change: false };
+
+  it("checks the key with the server, saves it and names the key it replaces", async () => {
+    await saveCredentials({
+      api_url: apiUrl,
+      api_key: "gm_old",
+      api_key_id: oldKeyId,
+      vault_id: vaultId,
+    });
+    stdin = "gm_pasted\n";
+    route = me(scope);
+    await run(loginWithToken({ url: Option.none() }));
+    expect(requests).toEqual([
+      { method: "GET", path: "/v1/auth/me", auth: "Bearer gm_pasted", body: "" },
+    ]);
+    expect(await savedFile()).toEqual({
+      api_url: apiUrl,
+      vault_id: vaultId,
+      credential: { kind: "api_key", key: "gm_pasted", key_id: keyId },
+    });
+    expect(stderr.join("\n")).toContain(oldKeyId);
+  });
+
+  it("refuses what is not an API key and a key the server rejects, saving nothing", async () => {
+    stdin = "eyJhbGciOi.session.token";
+    expect(await failureTag(loginWithToken({ url: Option.some(apiUrl) }))).toBe("TokenNotApiKey");
+    expect(requests).toEqual([]);
+    stdin = "gm_session_shaped";
+    route = me(null);
+    expect(await failureTag(loginWithToken({ url: Option.some(apiUrl) }))).toBe("TokenNotApiKey");
+    stdin = "gm_revoked";
+    route = () => json(401, { _tag: "Unauthorized", detail: "Invalid credentials" });
+    expect(await failureTag(loginWithToken({ url: Option.some(apiUrl) }))).toBe("TokenRejected");
+    await expect(stat(credentialsFile())).rejects.toThrow();
+  });
+});
+
 describe("gm logout", () => {
-  it("revokes the saved key and removes it", async () => {
+  it("revokes a saved key and removes it", async () => {
     await saveCredentials({
       api_url: apiUrl,
       api_key: "gm_saved",
@@ -282,7 +432,19 @@ describe("gm logout", () => {
     await expect(stat(credentialsFile())).rejects.toThrow();
   });
 
-  it("keeps the key and fails when revoking fails, so it can be retried", async () => {
+  it("revokes a saved sign-in and removes it", async () => {
+    await saveSignIn({ api_url: apiUrl, refresh_token: "rt_saved", expires_at: 0, vault_id: null });
+    route = revoked;
+    await run(logout());
+    expect(requests.map((request) => request.path)).toEqual(["/v1/oauth/token/revocation"]);
+    expect(Object.fromEntries(form(requests[0]!))).toMatchObject({
+      token: "rt_saved",
+      client_id: "gm-cli",
+    });
+    await expect(stat(credentialsFile())).rejects.toThrow();
+  });
+
+  it("keeps what it could not revoke and fails, so it can be retried", async () => {
     await saveCredentials({
       api_url: apiUrl,
       api_key: "gm_saved",
@@ -291,7 +453,10 @@ describe("gm logout", () => {
     });
     route = () => json(503, { _tag: "ServiceUnavailable", detail: "busy" });
     expect(await failureTag(logout())).toBe("KeyNotRevoked");
-    expect(await savedFile()).toMatchObject({ api_key_id: oldKeyId });
+    expect(await savedFile()).toMatchObject({ credential: { key_id: oldKeyId } });
+    await saveSignIn({ api_url: apiUrl, refresh_token: "rt_saved", expires_at: 0, vault_id: null });
+    expect(await failureTag(logout())).toBe("SignInNotRevoked");
+    expect(await savedFile()).toMatchObject({ credential: { refresh_token: "rt_saved" } });
   });
 });
 
@@ -301,9 +466,9 @@ describe("credentials", () => {
     await run(logout());
     await expect(stat(credentialsFile())).rejects.toThrow();
     await writeFile(credentialsFile(), "{broken", { mode: 0o600 });
-    route = signInRoutes(noContent);
+    route = signInRoutes(revoked);
     await run(signIn(apiUrl));
-    expect(await savedFile()).toMatchObject({ api_key: "gm_new" });
+    expect(await savedFile()).toMatchObject({ credential: { access_token: "at_new" } });
   });
 
   it("a saved key and vault stay with their own server", async () => {
@@ -329,9 +494,9 @@ describe("credentials", () => {
     ).toBe("NotSignedIn");
     expect(requests).toEqual([]);
 
-    route = signInRoutes(noContent);
+    route = signInRoutes(revoked);
     await run(signIn(otherUrl));
-    expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+    expect(requests.some((request) => request.path === "/v1/oauth/token/revocation")).toBe(false);
     expect(await savedFile()).toMatchObject({ api_url: otherUrl, vault_id: null });
   });
 
@@ -810,6 +975,8 @@ describe("the gm command", { timeout: 30_000 }, () => {
     expect(gm(["nonsense"]).status).toBe(1);
     const failed = gm(["runs"]);
     expect(failed.status).toBe(1);
-    expect(failed.stderr.trim()).toBe("gm: not signed in: run gm login, or set GM_API_KEY");
+    expect(failed.stderr.trim()).toBe(
+      "gm: not signed in: run gm login --url <server API URL>, set GM_API_KEY and GM_API_URL, or run a Great Minds server on this computer (great-minds init, then great-minds serve)",
+    );
   });
 });

@@ -137,27 +137,46 @@ return the body described in the response section.
 ### Authentication requirement
 
 Every endpoint in the reference is marked with **Auth: required** or
-**Auth: none**. Endpoints requiring auth accept either a JWT access token or
-an API key in the `Authorization` header (see [Authentication](#authentication)).
+**Auth: none**. Endpoints requiring auth accept a browser session cookie, or an
+API key or OAuth access token in the `Authorization` header (see
+[Authentication](#authentication)).
 
 ## Authentication
 
-### Bearer tokens
+### Credentials
 
-All authenticated endpoints accept the token in the standard bearer header:
+Four credential kinds are accepted, and the server distinguishes them
+internally (see the `credential_kind` note in [Shares](#shares)):
+
+1. **Browser sessions**, set as a cookie by the email code, passkey and
+   sign-in link flows (below). The cookie is `__Host-gm_session` when the web
+   app is served over HTTPS and `gm_session` otherwise; it is `HttpOnly`,
+   `SameSite=Lax` and never readable by page scripts. A session ends after 30
+   days, or after 14 days without use, whichever comes first.
+2. **API keys** created under `POST /v1/auth/api-keys`. API keys are opaque
+   strings prefixed with `gm_` and do not expire; revoke them with
+   `DELETE /v1/auth/api-keys/:key_id`.
+3. **OAuth access tokens** issued by the server's authorization server to the
+   command line (device flow) and MCP clients; see [OAuth](#oauth).
+4. **The local owner**, for requests over the server's owner socket.
+
+API keys and OAuth tokens are sent in the standard bearer header:
 
 ```
 Authorization: Bearer <token>
 ```
 
-Two credential kinds are accepted, and the server distinguishes them
-internally (see the `credential_kind` note in [Shares](#shares)):
+When a request carries both, the bearer token is used. API keys and OAuth
+tokens are limited credentials: they carry the same scope (which vaults,
+whether they can ask, whether they can make changes) and cannot use account
+endpoints (API keys, passkeys, signed-in browsers, account deletion, vault
+membership), which need a browser session.
 
-1. **JWT access tokens** obtained from the code flow or passkey flow
-   (below). These expire and are refreshed with the refresh token.
-2. **API keys** created under `POST /v1/auth/api-keys`. API keys are opaque
-   strings prefixed with `gm_` and do not expire; revoke them with
-   `DELETE /v1/auth/api-keys/:key_id`.
+A state-changing request (anything but `GET`, `HEAD` and `OPTIONS`) that
+authenticates with the session cookie, or that signs in, must come from the
+web app itself: it is refused with `403 Forbidden` when its `Sec-Fetch-Site`
+header is anything but `same-origin` or `none`, or, when that header is
+absent, when its `Origin` differs from the web app's origin.
 
 If the header is missing, empty, or the token is not valid, the server
 returns `401 Unauthorized` (for example
@@ -216,8 +235,8 @@ Example:
 
 Auth: none.
 
-Exchanges a code for a token pair. The first time a given email verifies a
-code, a user account is created. The code is single-use and expires. Only
+Exchanges a code for a browser session. The first time a given email
+verifies a code, a user account is created. The code is single-use and expires. Only
 one concurrent verification can consume it. Each code accepts five wrong
 guesses; the fifth invalidates it, and the caller must request a new code.
 
@@ -228,52 +247,76 @@ Request body (`VerifyCodeInput`):
 | `email` | `Email` | yes | Address the code was sent to. |
 | `code` | `string` | yes | The one-time code. |
 
-Response: `200` with a `TokenPair`:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `access_token` | `string` | JWT access token; use as the bearer token. |
-| `refresh_token` | `string` | Opaque refresh token; exchange it via `/auth/refresh`. |
-| `token_type` | `"bearer"` | Always `"bearer"`. |
-
-Example:
-
-```json
-{
-  "access_token": "eyJhbGciOi...",
-  "refresh_token": "f7c2...",
-  "token_type": "bearer"
-}
-```
+Response: `204 No Content` with a `Set-Cookie` header carrying the session.
 
 Errors: `401 Unauthorized` (`"Invalid or expired code"`,
 `"Incorrect code. 4 attempts left."` and so on,
 `"Too many incorrect attempts. Request a new code."`, or
 `"This account is being deleted"`), `422 Validation`.
 
-#### POST /v1/auth/refresh
+### Signed-in browsers
 
-Auth: none.
+#### GET /v1/auth/sessions
 
-Exchanges a refresh token for a new token pair. The presented refresh token
-is revoked and a new one is issued in the same transaction (rotation).
-Concurrent reuse of the presented token receives `401 Unauthorized`.
+Auth: required (not an API key or OAuth token).
 
-Request body (`RefreshInput`):
+Lists the account's signed-in browsers, newest use first.
 
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `refresh_token` | `string` | yes | A previously issued refresh token. |
+Response: `200` with `WebSessions`:
 
-Response: `200` with a `TokenPair` (same shape as above).
+| Field | Type | Description |
+| --- | --- | --- |
+| `sessions` | array | `{ id, browser, created_at, last_used_at, current }` entries. `browser` is a label such as `"Firefox on macOS"`; `current` marks the browser making the request. |
+| `confirmed_until` | ISO 8601 or `null` | Until when this browser may sign others out without confirming again. |
 
-Errors: `401 Unauthorized` (invalid or expired refresh token, or the account
-is being deleted), `422 Validation`.
+Errors: `401 Unauthorized`, `403 Forbidden` (API key or OAuth token).
 
-A browser shares one stored session across tabs. The web client renews it
-under a browser-wide lock (the Web Locks API), so tabs that find the access
-token expired at the same moment send a single refresh request and the others
-use its result.
+#### POST /v1/auth/confirm/passkey
+
+#### POST /v1/auth/confirm/code
+
+Auth: browser session.
+
+Confirms it's still the account holder, with a passkey assertion (same body as
+`POST /v1/auth/passkeys/verify`) or an email code (`{ "code": "123456" }`, sent
+with `POST /v1/auth/request-code`). Signing in also confirms. A confirmation
+lasts ten minutes.
+
+Response: `204 No Content`.
+
+Errors: `401 Unauthorized` (wrong code or passkey, or a passkey of another
+account), `403 Forbidden` (not a browser session, or an account with no email
+for the code form), `422 Validation`.
+
+#### DELETE /v1/auth/sessions/:id
+
+Auth: browser session.
+
+Signs a browser out. Signing out another browser needs a confirmation from the
+last ten minutes; signing out the current browser does not, and also clears its
+cookie.
+
+Response: `204 No Content`.
+
+Errors: `403 Forbidden` (not confirmed), `404 NotFound`, `422 Validation`.
+
+#### POST /v1/auth/sessions/sign-out-others
+
+Auth: browser session.
+
+Signs every other browser out. Needs a confirmation from the last ten minutes.
+
+Response: `204 No Content`.
+
+Errors: `403 Forbidden` (not confirmed).
+
+#### POST /v1/auth/logout
+
+Auth: required.
+
+Ends the current browser session and clears its cookie.
+
+Response: `204 No Content`.
 
 ### Passkey authentication
 
@@ -282,7 +325,7 @@ base64url-encoded binary values.
 
 #### POST /v1/auth/passkeys/register-options
 
-Auth: JWT session required. API keys are not accepted.
+Auth: Browser session required. API keys are not accepted.
 
 Starts passkey registration for the authenticated user.
 
@@ -308,7 +351,7 @@ Errors: `401 Unauthorized`, `403 Forbidden` (API-key authentication).
 
 #### POST /v1/auth/passkeys/register
 
-Auth: JWT session required. API keys are not accepted.
+Auth: Browser session required. API keys are not accepted.
 
 Completes passkey registration. Sends the authenticator's response to the
 server; the passkey is stored for the authenticated user.
@@ -364,7 +407,7 @@ Errors: none.
 
 Auth: none.
 
-Completes passkey authentication and returns a token pair. If the passkey
+Completes passkey authentication and starts a browser session. If the passkey
 belongs to an existing user, that user is authenticated; otherwise a new
 account is created and the passkey is registered.
 
@@ -379,7 +422,7 @@ Request body (`PasskeyAuthentication`):
 | `authenticatorAttachment` | string (optional) | `"cross-platform"` or `"platform"`. |
 | `clientExtensionResults` | object | Same shape as registration. |
 
-Response: `200` with a `TokenPair`.
+Response: `204 No Content` with a `Set-Cookie` header carrying the session.
 
 Errors: `401 Unauthorized` (signature verification failed), `422 Validation`.
 
@@ -405,6 +448,118 @@ Path parameters: `id` (`Uuid`).
 Response: `204 No Content`.
 
 Errors: `404 NotFound`, `422 Validation`.
+
+### OAuth
+
+The server runs its own OAuth 2.0 authorization server (oidc-provider) at
+`/v1/oauth`, for the `gm` command line and MCP clients.
+
+- **Scopes:** `read`, `ask`, `change`. `read` is always granted; `ask` and
+  `change` only when requested. They limit the token like an API key's
+  `can_ask` / `can_change`.
+- **Response types:** only `code` (no implicit or hybrid flows).
+- **Lifetimes:** access tokens last one hour. Refresh tokens rotate on every
+  use and expire after 90 days unused, so a sign-in lasts until it is revoked or
+  left unused for 90 days. Replaying a rotated refresh token revokes the
+  sign-in.
+- **Audiences:** tokens for the command line are issued for `<origin>/v1` and
+  are accepted by the whole API, including `/v1/mcp`. Tokens for MCP clients are
+  issued for `<origin>/v1/mcp` and are accepted only there.
+- **Discovery:** `GET /.well-known/oauth-authorization-server/v1/oauth`
+  (RFC 8414) and `/v1/oauth/.well-known/openid-configuration` list the
+  registration (RFC 7591), authorization (code + PKCE S256), device
+  authorization (RFC 8628), token, revocation (RFC 7009) and JWKS endpoints.
+  `GET /.well-known/oauth-protected-resource/v1/mcp` and `/v1` (RFC 9728)
+  describe the two resources. An unsigned `/v1/mcp` request returns `401` with
+  `WWW-Authenticate: Bearer realm="great-minds", resource_metadata="…", scope="read ask change"`.
+- **Command line:** the public client `gm-cli` uses the device flow. `POST
+  /v1/oauth/device/auth` with `client_id=gm-cli`, `scope`, and optionally
+  `computer` (up to 100 characters, shown on the approval page) returns a user
+  code and `verification_uri_complete`. The verification page hands the code
+  to the web app's approval page; afterwards the browser lands on the web
+  app's `/cli` page with `status=approved`, `cancelled` or
+  `error&reason=not_found|expired|used`. Starting registrations and device
+  sign-ins is limited to 30 per hour per network (`429`).
+- **Approval:** authorization and device sign-ins redirect the browser to the
+  web app's `/oauth` page, which shows the client, the code and computer (device
+  flow) or return address (code flow), and the access requested. The page calls:
+
+#### GET /v1/auth/oauth/:uid/request
+
+Auth: session. Requires the interaction cookie set by the authorization request
+in the same browser.
+
+Response: `200` with `{ "client_name": string | null, "redirect_host": string | null,
+"user_code": string | null, "computer": string | null, "can_ask": boolean,
+"can_change": boolean }`.
+
+Errors: `403 Forbidden` (limited credential), `404 NotFound` (expired, or started in another browser).
+
+#### POST /v1/auth/oauth/:uid/decision
+
+Auth: session, with the same interaction cookie.
+
+Request: `{ "approve": boolean }`.
+
+Response: `200` with `{ "redirect_to": "<authorization server resume URL>" }`;
+the browser follows it back to the client with a code (or to `/cli`), or with
+`access_denied`.
+
+Errors: `403 Forbidden` (limited credential, or the request belongs to another
+account), `404 NotFound`.
+
+#### GET /v1/auth/connections
+
+Auth: session (not a limited credential).
+
+Response: `200` with the signed-in apps (connected apps) of the caller, newest
+first: `[{ "grant_id": string, "client_name": string | null, "computer": string |
+null, "can_ask": boolean, "can_change": boolean, "created_at": "<timestamp>",
+"last_used_at": "<timestamp>" | null }]`. `last_used_at` is updated at most once
+a minute. A sign-in unused for 90 days is removed.
+
+Errors: `401 Unauthorized`, `403 Forbidden` (limited credential).
+
+#### DELETE /v1/auth/connections/:grant_id
+
+Auth: session (not a limited credential).
+
+Revokes the sign-in: its grant, access and refresh tokens are deleted, so the
+app is signed out at once.
+
+Response: `204`.
+
+Errors: `401 Unauthorized`, `403 Forbidden` (limited credential), `404 NotFound`
+(not one of the caller's apps).
+
+Signing keys are generated on first start and stored in the vault database,
+encrypted with a key derived from `JWT_SECRET`; cookie keys are derived from it
+too.
+
+### Sign-in links
+
+A signed-in session can create a single-use link that signs a browser in
+as the same account; `gm open` uses this. API keys cannot create links.
+
+#### POST /v1/auth/links
+
+Auth: session or local owner (not an API key).
+
+Response: `201` with `{ "url": "<web app>/login#link=<code>", "expires_at": "<timestamp>" }`.
+The link works once and expires after two minutes. Only a hash of the
+code is stored.
+
+Errors: `401 Unauthorized`, `403 Forbidden` (API key).
+
+#### POST /v1/auth/links/redeem
+
+Auth: none.
+
+Request: `{ "code": "<code from the link>" }`.
+
+Response: `204 No Content` with a session cookie, as from the email code flow.
+
+Errors: `401 Unauthorized` (expired, already used or unknown), `422 Validation`.
 
 ### API keys
 
@@ -484,7 +639,7 @@ those members. This cannot be undone.
 
 The deletion is recorded first, in the same transaction that marks every vault
 the user owns at that moment as being deleted. From then on the account cannot
-sign in, refresh, or use existing tokens or API keys, and its vaults are
+sign in or use existing sessions, tokens or API keys, and its vaults are
 inaccessible. Stored content and rows are then removed; if that cleanup is
 interrupted, a background reconciler finishes it. Ownership transfers are
 ordered against the deletion: a vault transferred to the user before the
@@ -2421,7 +2576,7 @@ Auth: required (session credential).
 Returns the active share for a session or reference, creating it if there is
 none. A subject has at most one active share per user, so repeating the request
 returns the same `token`; a different `include_annotations` updates that share
-in place. Share creation requires a JWT session credential; API keys cannot
+in place. Share creation requires a browser session; API keys cannot
 create shares (the server returns `403 Forbidden`).
 
 Request body (`ShareCreate`):
@@ -2536,21 +2691,8 @@ on every request:
 Authorization: Bearer <api_key>
 ```
 
-For one-off interactive use you can also obtain a JWT via the code flow:
-
-```
-curl -sS -X POST "$BASE/v1/auth/request-code" \
-  -H "Content-Type: application/json" \
-  -d '{"email": "you@example.com"}'
-
-curl -sS -X POST "$BASE/v1/auth/verify-code" \
-  -H "Content-Type: application/json" \
-  -d '{"email": "you@example.com", "code": "123456"}'
-```
-
-The response to `verify-code` contains `access_token` (use as the bearer
-token) and `refresh_token` (exchange via `POST /v1/auth/refresh` when the
-access token expires).
+For interactive use from a terminal, `gm login` signs in through the OAuth
+device flow and keeps its own tokens.
 
 ### Listing vaults
 

@@ -23,7 +23,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Result, Schema } from "effect";
+import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
 import {
@@ -49,7 +49,7 @@ import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
 import { likePattern } from "./source-query.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
-import { keyVaultIds, VaultAccessService } from "./vaults.ts";
+import { credentialVaultIds, credentialVaults, VaultAccessService } from "./vaults.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 const sessionUuid = Schema.decodeSync(Uuid);
@@ -276,8 +276,7 @@ const makeSessions = Effect.gen(function* () {
                 eq(sessions.vaultId, row.vaultId),
                 eq(sessions.userId, row.userId),
               ),
-            )
-            .for("share");
+            );
           if (current === undefined) return yield* new NotFound({ detail: "Session not found" });
           yield* confirmReceipt(current, history);
           const live = yield* tx
@@ -560,7 +559,7 @@ const makeSessions = Effect.gen(function* () {
         const where = and(eq(sessions.vaultId, vaultId), eq(sessions.userId, userId));
         const counts = yield* db.query((d) =>
           d
-            .select({ total: sql<number>`count(*)::int` })
+            .select({ total: sql<number>`count(*)` })
             .from(sessions)
             .where(where),
         );
@@ -578,7 +577,7 @@ const makeSessions = Effect.gen(function* () {
       }),
     listAccountSessions: (userId, params) =>
       Effect.gen(function* () {
-        const keyVaults = yield* keyVaultIds;
+        const keyVaults = yield* credentialVaultIds;
         const term = params.search?.trim() ?? "";
         const pattern = likePattern(term);
         const owned = and(
@@ -630,17 +629,22 @@ const makeSessions = Effect.gen(function* () {
       }),
     deleteConversation: (userId, sessionId) =>
       Effect.gen(function* () {
-        const keyVaults = yield* keyVaultIds;
+        const limited = yield* credentialVaults;
         const removed = yield* db.transaction((tx) =>
           Effect.gen(function* () {
             const [root] = yield* tx
               .select({ id: sessions.id, vaultId: sessions.vaultId })
               .from(sessions)
-              .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
-              .for("update");
+              .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
             if (root === undefined) return yield* new NotFound({ detail: "Session not found" });
-            if (keyVaults !== null && !keyVaults.includes(root.vaultId))
-              return yield* new Forbidden({ detail: "This API key can't reach this vault." });
+            if (
+              Option.isSome(limited) &&
+              limited.value.ids !== null &&
+              !limited.value.ids.includes(root.vaultId)
+            )
+              return yield* new Forbidden({
+                detail: `${limited.value.name} can't reach this vault.`,
+              });
             const ids = [root.id];
             for (let frontier = ids; frontier.length > 0;) {
               const notes = yield* tx
@@ -652,8 +656,7 @@ const makeSessions = Effect.gen(function* () {
                     sql`${sessions.origin}->>'kind' = 'answer'`,
                     inArray(sql`${sessions.origin}->>'session_id'`, frontier),
                   ),
-                )
-                .for("update");
+                );
               frontier = notes.map((note) => note.id).filter((id) => !ids.includes(id));
               ids.push(...frontier);
             }

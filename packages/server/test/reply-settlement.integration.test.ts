@@ -465,7 +465,7 @@ describe("durable settlement", () => {
       }),
     ));
 
-  it("enforces receipt and pending-payload constraints in PostgreSQL", () =>
+  it("enforces receipt and pending-payload constraints in the database", () =>
     withSettlement((f) =>
       Effect.gen(function* () {
         const originalSession = yield* f.session();
@@ -477,8 +477,8 @@ describe("durable settlement", () => {
           [2, "z".repeat(64)],
         ] as const) {
           const result = yield* Effect.exit(
-            f.db.query((db) =>
-              db.execute(
+            f.db.write((db) =>
+              db.run(
                 sql`UPDATE sessions SET history_seq = ${seq}, history_sha256 = ${hash} WHERE vault_id = ${f.vaultId}`,
               ),
             ),

@@ -1,15 +1,17 @@
-import * as PgDrizzle from "drizzle-orm/effect-postgres";
+import { SqliteClient } from "@effect/sql-sqlite-node/SqliteClient";
 import {
   EffectDrizzleError,
   EffectDrizzleQueryError,
   EffectTransactionRollbackError,
 } from "drizzle-orm/effect-core/errors";
-import { Context, Effect, Layer } from "effect";
+import * as SqliteDrizzle from "drizzle-orm/effect-sqlite-node";
+import { Context, Effect, Layer, Option } from "effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
 
-import { drizzleCodecs } from "./pg-types.ts";
+import { VaultReader } from "./sqlite-client.ts";
 
-export type DrizzleClient = Effect.Success<ReturnType<typeof PgDrizzle.makeWithDefaults>>;
+export type DrizzleClient = Effect.Success<ReturnType<typeof SqliteDrizzle.makeWithDefaults>>;
 export type TransactionClient = Parameters<Parameters<DrizzleClient["transaction"]>[0]>[0];
 export type DatabaseInfraError =
   | SqlError
@@ -32,27 +34,55 @@ const stripInfraErrors = <A, E, R>(
     R
   >;
 
+export type ReadClient = Pick<
+  DrizzleClient,
+  "select" | "selectDistinct" | "$count" | "$with" | "query" | "all" | "get" | "values"
+>;
+
 type DatabaseShape = {
   readonly query: <A, R>(
+    f: (db: ReadClient) => Effect.Effect<A, DatabaseInfraError, R>,
+  ) => Effect.Effect<A, never, R>;
+  readonly write: <A, R>(
     f: (db: DrizzleClient) => Effect.Effect<A, DatabaseInfraError, R>,
   ) => Effect.Effect<A, never, R>;
   readonly transaction: <A, E, R>(
     f: (tx: TransactionClient) => Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, Exclude<E, DatabaseInfraError>, R>;
+  readonly quantizeSearchIndex: Effect.Effect<void>;
 };
 
 export class Database extends Context.Service<Database, DatabaseShape>()(
   "@great-minds/database/Database",
 ) {}
 
+export const drizzleOn = (client: SqlClient.SqlClient) =>
+  SqliteDrizzle.makeWithDefaults().pipe(
+    Effect.provideService(SqliteClient, client as SqliteClient),
+  );
+
 export const DatabaseLive = Layer.effect(
   Database,
-  PgDrizzle.makeWithDefaults({ codecs: drizzleCodecs }).pipe(
-    Effect.map((client) => ({
-      query: <A, E, R>(f: (db: DrizzleClient) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const writer = yield* SqlClient.SqlClient;
+    const readers = yield* VaultReader;
+    const client = yield* drizzleOn(writer);
+    const reader: ReadClient = yield* drizzleOn(readers.client);
+    return {
+      query: <A, E, R>(f: (db: ReadClient) => Effect.Effect<A, E, R>) =>
+        stripInfraErrors(
+          Effect.flatMap(Effect.serviceOption(writer.transactionService), (open) =>
+            f(Option.isSome(open) ? client : reader),
+          ),
+        ),
+      write: <A, E, R>(f: (db: DrizzleClient) => Effect.Effect<A, E, R>) =>
         stripInfraErrors(f(client)),
       transaction: <A, E, R>(f: (tx: TransactionClient) => Effect.Effect<A, E, R>) =>
         stripInfraErrors(client.transaction(f)),
-    })),
-  ),
+      quantizeSearchIndex: Effect.andThen(
+        writer.unsafe("select vector_quantize('search_index', 'embedding')"),
+        readers.renew,
+      ).pipe(Effect.orDie),
+    };
+  }),
 );
