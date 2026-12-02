@@ -17,7 +17,6 @@ import {
   type DomainError,
   type Uuid,
 } from "@great-minds/domain";
-import ipaddr from "ipaddr.js";
 import {
   Cause,
   Context,
@@ -48,7 +47,7 @@ import { HttpApiSchemaError } from "effect/http-api/HttpApiError";
 import { AppLayerLive, type AppLayerServices } from "./app-layer.ts";
 import { AttentionService } from "./attention.ts";
 import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "./auth.ts";
-import { CliLogins } from "./cli-logins.ts";
+import { clientAddress } from "./client-address.ts";
 import { Mailer } from "./mailer.ts";
 import { AppConfig } from "./config.ts";
 import { CostsService } from "./costs.ts";
@@ -199,41 +198,30 @@ const permissions = new Map<string, Permission>(Object.entries(endpointPermissio
 
 const AuthMiddlewareLive = Layer.effect(
   AuthMiddleware,
-  Effect.map(AuthService, (auth) => ({
-    bearer: (httpEffect, { credential, endpoint }) =>
-      Effect.gen(function* () {
-        const token = Redacted.value(credential);
-        const current =
-          token === "" && (yield* LocalConnection)
-            ? yield* auth.localOwner
-            : yield* auth.authenticateBearer(token);
-        const refusal =
-          keyRefusal(current, permissions.get(endpoint.identifier) ?? "account") ??
-          (modelEndpoints.has(endpoint.identifier as EndpointName)
-            ? modelRefusal(current)
-            : undefined);
-        if (refusal !== undefined) return yield* new Forbidden({ detail: refusal });
-        return yield* Effect.provideService(httpEffect, CurrentAuth, current);
-      }),
-  })),
+  Effect.gen(function* () {
+    const auth = yield* AuthService;
+    const oauth = yield* OAuth;
+    return {
+      bearer: (httpEffect, { credential, endpoint }) =>
+        Effect.gen(function* () {
+          const token = Redacted.value(credential);
+          const current =
+            token === "" && (yield* LocalConnection)
+              ? yield* auth.localOwner
+              : yield* auth
+                  .authenticateBearer(token)
+                  .pipe(Effect.catch(() => oauth.authenticate(token, "api")));
+          const refusal =
+            keyRefusal(current, permissions.get(endpoint.identifier) ?? "account") ??
+            (modelEndpoints.has(endpoint.identifier as EndpointName)
+              ? modelRefusal(current)
+              : undefined);
+          if (refusal !== undefined) return yield* new Forbidden({ detail: refusal });
+          return yield* Effect.provideService(httpEffect, CurrentAuth, current);
+        }),
+    };
+  }),
 );
-
-const throttleAddress = (raw: string) => {
-  const candidate = raw.trim();
-  if (!ipaddr.isValid(candidate)) return null;
-  const address = ipaddr.process(candidate);
-  if (address.kind() === "ipv4") return address.toString();
-  return `${address.toNormalizedString().split(":").slice(0, 4).join(":")}::/64`;
-};
-
-const signInClientAddress = (
-  request: HttpServerRequest.HttpServerRequest,
-  header: Option.Option<string>,
-) => {
-  const forwarded = Option.flatMap(header, (name) => Option.fromNullishOr(request.headers[name]));
-  const raw = Option.orElse(forwarded, () => request.remoteAddress);
-  return Option.match(raw, { onNone: () => null, onSome: throttleAddress });
-};
 
 const MetaHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "meta", (handlers) =>
   handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
@@ -246,7 +234,7 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
         const auth = yield* AuthService;
         const config = yield* AppConfig;
         const request = yield* HttpServerRequest.HttpServerRequest;
-        yield* auth.requestCode(payload.email, signInClientAddress(request, config.clientIpHeader));
+        yield* auth.requestCode(payload.email, clientAddress(request, config.clientIpHeader));
       }),
     )
     .handle("verifyCode", ({ payload }) =>
@@ -333,8 +321,13 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
     .handle("deleteApiKey", ({ params }) =>
       Effect.gen(function* () {
         const current = yield* CurrentAuth;
-        if (current.key_scope !== null && current.key_scope.key_id !== params.key_id)
-          return yield* new Forbidden({ detail: "An API key can only revoke itself." });
+        if (current.scope !== null && current.key_id !== params.key_id)
+          return yield* new Forbidden({
+            detail:
+              current.credential_kind === "oauth"
+                ? "Apps signed in with OAuth can't revoke API keys."
+                : "An API key can only revoke itself.",
+          });
         const auth = yield* AuthService;
         yield* auth.revokeApiKey(current.user_id, params.key_id);
       }),
@@ -344,44 +337,16 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
         user_id: current.user_id,
         email: current.email,
         can_use_models: modelRefusal(current) === undefined,
-        key: current.key_scope,
+        key:
+          current.key_id === null || current.scope === null
+            ? null
+            : { key_id: current.key_id, ...current.scope },
       })),
     )
     .handle("deleteMe", () =>
       asUser(VaultsService, (vaultsService, userId) => vaultsService.deleteAccount(userId)),
     )
-    .handle("signInMethods", () => Effect.map(Mailer, (mailer) => ({ email: mailer.configured })))
-    .handle("startCliLogin", ({ payload }) =>
-      Effect.gen(function* () {
-        const logins = yield* CliLogins;
-        const config = yield* AppConfig;
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        return yield* logins.start(
-          payload.computer,
-          signInClientAddress(request, config.clientIpHeader),
-        );
-      }),
-    )
-    .handle("pollCliLogin", ({ payload }) =>
-      Effect.flatMap(CliLogins, (logins) => logins.poll(payload.device_code)),
-    )
-    .handle("getCliLogin", ({ query }) =>
-      Effect.gen(function* () {
-        const current = yield* CurrentAuth;
-        const logins = yield* CliLogins;
-        return yield* logins.describe(current.email, query.user_code);
-      }),
-    )
-    .handle("approveCliLogin", ({ payload }) =>
-      Effect.gen(function* () {
-        const current = yield* CurrentAuth;
-        const logins = yield* CliLogins;
-        yield* logins.approve(current.user_id, payload.user_code);
-      }),
-    )
-    .handle("denyCliLogin", ({ payload }) =>
-      Effect.flatMap(CliLogins, (logins) => logins.deny(payload.user_code)),
-    ),
+    .handle("signInMethods", () => Effect.map(Mailer, (mailer) => ({ email: mailer.configured }))),
 );
 
 const RefsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "refs", (handlers) =>

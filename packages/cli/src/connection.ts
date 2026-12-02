@@ -8,9 +8,12 @@ export class CliFetch extends Context.Service<CliFetch, typeof globalThis.fetch>
 
 export type Connection = ReturnType<typeof makeApi>;
 
-const fixedToken = (token: string | null) =>
+const tokenFrom = <E>(token: Effect.Effect<string | null, E>) =>
   Layer.succeed(TokenStore, {
-    read: Effect.succeed({ session: token === null ? null : "cli", access: token, refresh: null }),
+    read: token.pipe(
+      Effect.orDie,
+      Effect.map((access) => ({ session: access === null ? null : "cli", access, refresh: null })),
+    ),
     write: () => Effect.void,
     clear: Effect.void,
     replaceIfCurrent: () => Effect.succeed(false),
@@ -32,12 +35,12 @@ export const throughSocket = (
     },
   });
 
-export const connect = (
+export const connect = <E>(
   apiUrl: string,
-  token: string | null,
+  token: Effect.Effect<string | null, E>,
   socket: Option.Option<string> = Option.none(),
 ) =>
   Effect.gen(function* () {
     const fetch = throughSocket(yield* CliFetch, socket);
-    return makeApi({ baseUrl: apiUrl, fetch, tokens: fixedToken(token) });
+    return makeApi({ baseUrl: apiUrl, fetch, tokens: tokenFrom(token) });
   });

@@ -590,12 +590,12 @@ const BearerAuth = HttpRouter.middleware<{ provides: CurrentAuth }>()(
       {
         status: 401,
         headers: {
-          "WWW-Authenticate": `Bearer realm="great-minds", resource_metadata="${oauth.resourceMetadataUrl}"`,
+          "WWW-Authenticate": `Bearer realm="great-minds", resource_metadata="${oauth.resourceMetadataUrl}", scope="read ask change"`,
         },
       },
     );
     const authenticate = (token: string) =>
-      auth.authenticateBearer(token).pipe(Effect.catch(() => oauth.authenticate(token)));
+      auth.authenticateBearer(token).pipe(Effect.catch(() => oauth.authenticate(token, "mcp")));
     return (effect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;

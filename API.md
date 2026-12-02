@@ -150,7 +150,7 @@ All authenticated endpoints accept the token in the standard bearer header:
 Authorization: Bearer <token>
 ```
 
-Two credential kinds are accepted, and the server distinguishes them
+Three credential kinds are accepted, and the server distinguishes them
 internally (see the `credential_kind` note in [Shares](#shares)):
 
 1. **JWT access tokens** obtained from the code flow or passkey flow
@@ -158,6 +158,13 @@ internally (see the `credential_kind` note in [Shares](#shares)):
 2. **API keys** created under `POST /v1/auth/api-keys`. API keys are opaque
    strings prefixed with `gm_` and do not expire; revoke them with
    `DELETE /v1/auth/api-keys/:key_id`.
+3. **OAuth access tokens** issued by the server's authorization server to the
+   command line (device flow) and MCP clients; see [OAuth](#oauth).
+
+API keys and OAuth tokens are limited credentials: they carry the same scope
+(which vaults, whether they can ask, whether they can make changes) and cannot
+use account endpoints (API keys, passkeys, account deletion, vault membership),
+which need a browser session.
 
 If the header is missing, empty, or the token is not valid, the server
 returns `401 Unauthorized` (for example
@@ -406,29 +413,50 @@ Response: `204 No Content`.
 
 Errors: `404 NotFound`, `422 Validation`.
 
-### OAuth for MCP clients
+### OAuth
 
-`/v1/mcp` accepts OAuth access tokens issued by the server's own authorization
-server (oidc-provider), alongside API keys and sessions. These tokens are
-accepted only by `/v1/mcp`, not by the rest of the API.
+The server runs its own OAuth 2.0 authorization server (oidc-provider) at
+`/v1/oauth`, for the `gm` command line and MCP clients.
 
-- `GET /.well-known/oauth-protected-resource/v1/mcp` (RFC 9728): the resource
-  and its authorization server. An unsigned `/v1/mcp` request returns `401` with
-  `WWW-Authenticate: Bearer realm="great-minds", resource_metadata="…"`.
-- `GET /.well-known/oauth-authorization-server/v1/oauth` (RFC 8414) and
-  `/v1/oauth/.well-known/openid-configuration`: endpoints for registration
-  (RFC 7591), authorization (code + PKCE S256), token, revocation and JWKS.
-- Authorization redirects the browser to the web app's `/oauth` page, which
-  shows the client and its return address. The page calls:
+- **Scopes:** `read`, `ask`, `change`. `read` is always granted; `ask` and
+  `change` only when requested. They limit the token like an API key's
+  `can_ask` / `can_change`.
+- **Lifetimes:** access tokens last one hour. Refresh tokens rotate on every
+  use and expire after 90 days unused, so a sign-in lasts until it is revoked or
+  left unused for 90 days. Replaying a rotated refresh token revokes the
+  sign-in.
+- **Audiences:** tokens for the command line are issued for `<origin>/v1` and
+  are accepted by the whole API, including `/v1/mcp`. Tokens for MCP clients are
+  issued for `<origin>/v1/mcp` and are accepted only there.
+- **Discovery:** `GET /.well-known/oauth-authorization-server/v1/oauth`
+  (RFC 8414) and `/v1/oauth/.well-known/openid-configuration` list the
+  registration (RFC 7591), authorization (code + PKCE S256), device
+  authorization (RFC 8628), token, revocation (RFC 7009) and JWKS endpoints.
+  `GET /.well-known/oauth-protected-resource/v1/mcp` and `/v1` (RFC 9728)
+  describe the two resources. An unsigned `/v1/mcp` request returns `401` with
+  `WWW-Authenticate: Bearer realm="great-minds", resource_metadata="…", scope="read ask change"`.
+- **Command line:** the public client `gm-cli` uses the device flow. `POST
+  /v1/oauth/device/auth` with `client_id=gm-cli`, `scope`, and optionally
+  `computer` (up to 100 characters, shown on the approval page) returns a user
+  code and `verification_uri_complete`. The verification page hands the code
+  to the web app's approval page; afterwards the browser lands on the web
+  app's `/cli` page with `status=approved`, `cancelled` or
+  `error&reason=not_found|expired|used`. Starting registrations and device
+  sign-ins is limited to 30 per hour per network (`429`).
+- **Approval:** authorization and device sign-ins redirect the browser to the
+  web app's `/oauth` page, which shows the client, the code and computer (device
+  flow) or return address (code flow), and the access requested. The page calls:
 
 #### GET /v1/auth/oauth/:uid/request
 
 Auth: session. Requires the interaction cookie set by the authorization request
 in the same browser.
 
-Response: `200` with `{ "client_name": string | null, "redirect_host": string }`.
+Response: `200` with `{ "client_name": string | null, "redirect_host": string | null,
+"user_code": string | null, "computer": string | null, "can_ask": boolean,
+"can_change": boolean }`.
 
-Errors: `403 Forbidden` (API key), `404 NotFound` (expired, or started in another browser).
+Errors: `403 Forbidden` (limited credential), `404 NotFound` (expired, or started in another browser).
 
 #### POST /v1/auth/oauth/:uid/decision
 
@@ -437,11 +465,11 @@ Auth: session, with the same interaction cookie.
 Request: `{ "approve": boolean }`.
 
 Response: `200` with `{ "redirect_to": "<authorization server resume URL>" }`;
-the browser follows it back to the client with a code, or with
+the browser follows it back to the client with a code (or to `/cli`), or with
 `access_denied`.
 
-Errors: `403 Forbidden` (API key, or the request belongs to another account),
-`404 NotFound`.
+Errors: `403 Forbidden` (limited credential, or the request belongs to another
+account), `404 NotFound`.
 
 Signing keys are generated on first start and stored in the vault database,
 encrypted with a key derived from `JWT_SECRET`; cookie keys are derived from it

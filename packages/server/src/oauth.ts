@@ -25,19 +25,41 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
   type Adapter,
   type AdapterPayload,
+  type Client,
+  errors,
   type KoaContextWithOIDC,
 } from "oidc-provider";
 
 import { backgroundLoop } from "./background-loop.ts";
+import { clientAddress } from "./client-address.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
 import { StructuredLogger } from "./logging.ts";
 
 const MOUNT = "/v1/oauth";
-const RESOURCE_PATH = "/v1/mcp";
-const RESOURCE_SCOPE = "mcp";
+const API_PATH = "/v1";
+const MCP_PATH = "/v1/mcp";
+const SCOPES = ["read", "ask", "change"];
 const OIDC_SCOPES = ["openid", "offline_access"];
+const CLI_CLIENT = "gm-cli";
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+const DAY = 24 * 60 * 60;
+const UNUSED_LIMIT = 90 * DAY;
 const RETENTION_HOURS = 1;
+
+const STARTS_PER_ADDRESS = { limit: 30, windowMs: 60 * 60 * 1000 };
+const LIMITED_PATHS = new Set(["/reg", "/device/auth"]);
+
+const grantedScopes = (requested: unknown) => {
+  const asked = new Set(String(requested ?? "").split(" "));
+  return SCOPES.filter((scope) => scope === "read" || asked.has(scope));
+};
+
+const deviceFailures: Record<string, string> = {
+  NotFoundError: "not_found",
+  ExpiredError: "expired",
+  AlreadyUsedError: "used",
+};
 
 type OAuthShape = {
   readonly resourceMetadataUrl: string;
@@ -52,7 +74,10 @@ type OAuthShape = {
     userId: Uuid,
     approve: boolean,
   ) => Effect.Effect<string, NotFound | Forbidden>;
-  readonly authenticate: (token: string) => Effect.Effect<AuthContext, Unauthorized>;
+  readonly authenticate: (
+    token: string,
+    use: "api" | "mcp",
+  ) => Effect.Effect<AuthContext, Unauthorized>;
   readonly purgeOnce: Effect.Effect<number>;
 };
 
@@ -99,7 +124,15 @@ export const OAuthLive = Layer.effect(
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
     const origin = config.publicWebUrl.origin;
     const issuer = `${origin}${MOUNT}`;
-    const resource = `${origin}${RESOURCE_PATH}`;
+    const apiResource = `${origin}${API_PATH}`;
+    const mcpResource = `${origin}${MCP_PATH}`;
+    const resourceFor = (client: Client) =>
+      client.clientId === CLI_CLIENT ? apiResource : mcpResource;
+    const cliPage = (params: Record<string, string>) => {
+      const url = new URL("/cli", config.publicWebUrl);
+      for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+      return url.href;
+    };
     const sealingKey = derive(config.jwtSecret, "great-minds/oauth-signing-keys");
 
     const opened = (yield* db.query((d) => d.select().from(oauthSigningKeys)))
@@ -218,6 +251,34 @@ export const OAuthLive = Layer.effect(
         keys: [derive(config.jwtSecret, "great-minds/oauth-cookies").toString("base64url")],
       },
       scopes: OIDC_SCOPES,
+      clients: [
+        {
+          client_id: CLI_CLIENT,
+          client_name: "Great Minds CLI",
+          application_type: "native",
+          token_endpoint_auth_method: "none",
+          grant_types: [DEVICE_GRANT, "refresh_token"],
+          response_types: [],
+          redirect_uris: [],
+        },
+      ],
+      extraParams: {
+        computer: (_ctx, value) => {
+          if (value !== undefined && value.length > 100)
+            throw new errors.InvalidRequest("computer must be at most 100 characters");
+        },
+      },
+      ttl: {
+        AccessToken: 60 * 60,
+        AuthorizationCode: 60,
+        DeviceCode: 10 * 60,
+        Grant: 10 * 365 * DAY,
+        IdToken: 60 * 60,
+        Interaction: 60 * 60,
+        RefreshToken: UNUSED_LIMIT,
+        Session: 14 * DAY,
+      },
+      expiresWithSession: () => false,
       pkce: { required: () => true },
       clientBasedCORS: (_ctx, requestOrigin, client) =>
         (client.redirectUris ?? []).some((uri) => URL.parse(uri)?.origin === requestOrigin),
@@ -229,16 +290,43 @@ export const OAuthLive = Layer.effect(
       issueRefreshToken: (_ctx, client) => client.grantTypeAllowed("refresh_token"),
       features: {
         devInteractions: { enabled: false },
+        deviceFlow: {
+          enabled: true,
+          userCodeInputSource: (ctx, _form, out, err) => {
+            const reason = err === undefined ? undefined : deviceFailures[err.name];
+            ctx.redirect(
+              cliPage(
+                err?.name === "AbortedError"
+                  ? { status: "cancelled" }
+                  : out === undefined || err?.name === "NoCodeError"
+                    ? {}
+                    : { status: "error", reason: reason ?? "failed" },
+              ),
+            );
+          },
+          userCodeConfirmSource: (ctx, form) => {
+            ctx.type = "html";
+            ctx.body = `<!doctype html><html><head><meta charset="utf-8"><title>Great Minds</title></head><body>${form}<noscript><button form="op.deviceConfirmForm" type="submit">Continue</button></noscript><script>document.forms[0].submit()</script></body></html>`;
+          },
+          successSource: (ctx) => {
+            ctx.redirect(cliPage({ status: "approved" }));
+          },
+        },
         registration: { enabled: true },
         revocation: { enabled: true },
         rpInitiatedLogout: { enabled: false },
         resourceIndicators: {
           enabled: true,
-          defaultResource: () => resource,
+          defaultResource: (_ctx: KoaContextWithOIDC, client: Client) => resourceFor(client),
           useGrantedResource: () => true,
-          getResourceServerInfo: (_ctx: KoaContextWithOIDC, indicator: string) => {
-            if (indicator !== resource) throw new Error("unknown resource");
-            return { scope: RESOURCE_SCOPE, audience: resource, accessTokenFormat: "opaque" };
+          getResourceServerInfo: (_ctx: KoaContextWithOIDC, indicator: string, client: Client) => {
+            if (indicator !== resourceFor(client)) throw new errors.InvalidTarget();
+            return {
+              scope: SCOPES.join(" "),
+              audience: indicator,
+              accessTokenFormat: "opaque",
+              accessTokenTTL: 60 * 60,
+            };
           },
         },
       },
@@ -246,11 +334,43 @@ export const OAuthLive = Layer.effect(
     provider.proxy = Option.isSome(config.clientIpHeader);
     const callback = provider.callback();
 
+    const starts = new Map<string, number[]>();
+    const overLimit = (request: HttpServerRequest.HttpServerRequest, url: string) => {
+      if (request.method !== "POST" || !LIMITED_PATHS.has(url.split("?")[0] ?? "")) return false;
+      const address = clientAddress(request, config.clientIpHeader);
+      if (address === null) return false;
+      const now = Date.now();
+      const recent = (starts.get(address) ?? []).filter(
+        (at) => now - at < STARTS_PER_ADDRESS.windowMs,
+      );
+      if (recent.length >= STARTS_PER_ADDRESS.limit) return true;
+      starts.set(address, [...recent, now]);
+      return false;
+    };
+
     const serve =
       (path: (url: string) => string) => (request: HttpServerRequest.HttpServerRequest) =>
         Effect.callback<HttpServerResponse.HttpServerResponse>((resume) => {
           const { req, res } = toNode(request);
           const url = path(req.url ?? "/");
+          if (overLimit(request, url)) {
+            resume(
+              Effect.succeed(
+                HttpServerResponse.jsonUnsafe(
+                  {
+                    error: "too_many_requests",
+                    error_description:
+                      "Too many sign-in attempts from this network. Try again later.",
+                  },
+                  {
+                    status: 429,
+                    headers: { "Retry-After": String(STARTS_PER_ADDRESS.windowMs / 1000) },
+                  },
+                ),
+              ),
+            );
+            return;
+          }
           Object.assign(req, { originalUrl: `${MOUNT}${url}`, url });
           const done = () =>
             resume(Effect.succeed(HttpServerResponse.empty({ status: res.statusCode })));
@@ -259,7 +379,14 @@ export const OAuthLive = Layer.effect(
           void callback(req, res);
         });
 
-    const resourceMetadataUrl = `${origin}/.well-known/oauth-protected-resource${RESOURCE_PATH}`;
+    const resourceMetadataUrl = `${origin}/.well-known/oauth-protected-resource${MCP_PATH}`;
+    const resourceMetadata = (resource: string) =>
+      HttpServerResponse.jsonUnsafe({
+        resource,
+        authorization_servers: [issuer],
+        scopes_supported: SCOPES,
+        bearer_methods_supported: ["header"],
+      });
     const routes = Layer.mergeAll(
       HttpRouter.add(
         "*",
@@ -273,13 +400,13 @@ export const OAuthLive = Layer.effect(
       ),
       HttpRouter.add(
         "GET",
-        `/.well-known/oauth-protected-resource${RESOURCE_PATH}`,
-        HttpServerResponse.jsonUnsafe({
-          resource,
-          authorization_servers: [issuer],
-          scopes_supported: [RESOURCE_SCOPE],
-          bearer_methods_supported: ["header"],
-        }),
+        `/.well-known/oauth-protected-resource${MCP_PATH}`,
+        resourceMetadata(mcpResource),
+      ),
+      HttpRouter.add(
+        "GET",
+        `/.well-known/oauth-protected-resource${API_PATH}`,
+        resourceMetadata(apiResource),
       ),
       HttpRouter.add(
         "GET",
@@ -317,10 +444,28 @@ export const OAuthLive = Layer.effect(
         const client = yield* Effect.promise(() =>
           provider.Client.find(String(details.params.client_id)),
         );
-        const redirect = URL.parse(String(details.params.redirect_uri ?? ""));
+        const device =
+          details.deviceCode === undefined
+            ? undefined
+            : yield* Effect.promise(() =>
+                provider.DeviceCode.find(String(details.deviceCode), { ignoreExpiration: true }),
+              );
+        const redirect =
+          details.params.redirect_uri === undefined
+            ? null
+            : (URL.parse(String(details.params.redirect_uri))?.host ??
+              String(details.params.redirect_uri));
+        const granted = grantedScopes(details.params.scope);
         return {
           client_name: client?.clientName ?? null,
-          redirect_host: redirect?.host || String(details.params.redirect_uri ?? ""),
+          redirect_host: redirect,
+          user_code:
+            device === undefined
+              ? null
+              : `${device.userCode.slice(0, 4)}-${device.userCode.slice(4)}`,
+          computer: details.params.computer === undefined ? null : String(details.params.computer),
+          can_ask: granted.includes("ask"),
+          can_change: granted.includes("change"),
         };
       });
 
@@ -348,6 +493,8 @@ export const OAuthLive = Layer.effect(
           );
         return yield* Effect.promise(async () => {
           const clientId = String(details.params.client_id);
+          const client = await provider.Client.find(clientId);
+          if (client === undefined) throw new Error("client not found");
           const grant =
             (details.grantId === undefined
               ? undefined
@@ -355,7 +502,10 @@ export const OAuthLive = Layer.effect(
             new provider.Grant({ accountId: userId, clientId });
           const requested = String(details.params.scope ?? "").split(" ");
           grant.addOIDCScope(OIDC_SCOPES.filter((scope) => requested.includes(scope)));
-          grant.addResourceScope(resource, RESOURCE_SCOPE);
+          grant.addResourceScope(
+            resourceFor(client),
+            grantedScopes(details.params.scope).join(" "),
+          );
           const grantId = await grant.save();
           return provider.interactionResult(
             req,
@@ -366,11 +516,19 @@ export const OAuthLive = Layer.effect(
         });
       });
 
-    const authenticate = (token: string) =>
+    const authenticate = (token: string, use: "api" | "mcp") =>
       Effect.gen(function* () {
+        const accepted = use === "mcp" ? [apiResource, mcpResource] : [apiResource];
         const found = yield* Effect.promise(() => provider.AccessToken.find(token));
-        if (found === undefined || found.isExpired || ![found.aud].flat().includes(resource))
+        if (
+          found === undefined ||
+          found.isExpired ||
+          ![found.aud]
+            .flat()
+            .some((audience) => audience !== undefined && accepted.includes(audience))
+        )
           return yield* new Unauthorized({ detail: "Invalid credentials" });
+        const granted = new Set(String(found.scope ?? "").split(" "));
         const user = yield* activeUser(found.accountId);
         if (Option.isNone(user)) return yield* new Unauthorized({ detail: "Invalid credentials" });
         return {
@@ -378,7 +536,12 @@ export const OAuthLive = Layer.effect(
           email: user.value.email as Email | null,
           credential_kind: "oauth",
           sponsored: user.value.sponsored,
-          key_scope: null,
+          key_id: null,
+          scope: {
+            vault_ids: null,
+            can_ask: granted.has("ask"),
+            can_change: granted.has("change"),
+          },
         } satisfies AuthContext;
       });
 

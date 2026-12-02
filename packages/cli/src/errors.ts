@@ -92,6 +92,38 @@ export class LoginExpired extends Data.TaggedError("LoginExpired")<{}> {
   }
 }
 
+export class DeviceSignInUnavailable extends Data.TaggedError("DeviceSignInUnavailable")<{
+  readonly url: string;
+  readonly detail: string;
+}> {
+  override get message() {
+    return `${this.url} could not start a browser sign-in (${this.detail}). On a server without its web app, create a key there with great-minds keys create and run gm login --with-token`;
+  }
+}
+
+export class SignInEnded extends Data.TaggedError("SignInEnded")<{ readonly url: string }> {
+  override get message() {
+    return `the sign-in to ${this.url} has ended (revoked, or unused for 90 days); run gm login again`;
+  }
+}
+
+export class SignInRenewalFailed extends Data.TaggedError("SignInRenewalFailed")<{
+  readonly url: string;
+  readonly detail: string;
+}> {
+  override get message() {
+    return `could not renew the sign-in to ${this.url} (${this.detail}); try again`;
+  }
+}
+
+export class SignInNotRevoked extends Data.TaggedError("SignInNotRevoked")<{
+  readonly reason: string;
+}> {
+  override get message() {
+    return `could not sign out on the server (${this.reason}); the sign-in is still saved, so run gm logout again`;
+  }
+}
+
 export class ApiCallFailed extends Data.TaggedError("ApiCallFailed")<{
   readonly status: number;
   readonly body: string;

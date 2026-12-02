@@ -15,6 +15,7 @@ import {
 import {
   type AssignableMemberRole,
   BadRequest,
+  credentialName,
   CurrentAuth,
   Email,
   Forbidden,
@@ -298,10 +299,10 @@ const lockTransferTarget = (tx: TransactionClient, vaultId: Uuid, userId: Uuid) 
     if (target.deletedAt !== null) return yield* accountBeingDeleted();
   });
 
-const keyVaultIds = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
-  Option.isSome(current) && current.value.key_scope !== null
-    ? current.value.key_scope.vault_ids
-    : null,
+const credentialVaults = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
+  Option.isSome(current) && current.value.scope !== null
+    ? Option.some({ ids: current.value.scope.vault_ids, name: credentialName(current.value) })
+    : Option.none(),
 );
 
 const vaultMember = (
@@ -331,9 +332,13 @@ export const VaultAccessServiceLive = Layer.effect(
       detail = "Only vault members can perform this action",
     ) =>
       Effect.gen(function* () {
-        const keyVaults = yield* keyVaultIds;
-        if (keyVaults !== null && !keyVaults.includes(vaultId))
-          return yield* new Forbidden({ detail: "This API key can't reach this vault." });
+        const limited = yield* credentialVaults;
+        if (
+          Option.isSome(limited) &&
+          limited.value.ids !== null &&
+          !limited.value.ids.includes(vaultId)
+        )
+          return yield* new Forbidden({ detail: `${limited.value.name} can't reach this vault.` });
         const [row] = yield* db.query((d) => vaultMember(d, userId, vaultId));
         if (row === undefined) {
           return yield* new Forbidden({ detail });
@@ -623,19 +628,21 @@ export const VaultsServiceLive = Layer.effect(
         }),
       createVault: (userId, input) =>
         Effect.gen(function* () {
-          if ((yield* keyVaultIds) !== null)
+          const limited = yield* credentialVaults;
+          if (Option.isSome(limited) && limited.value.ids !== null)
             return yield* new Forbidden({
-              detail: "An API key limited to some vaults can't create vaults.",
+              detail: `${limited.value.name} is limited to some vaults, so it can't create vaults.`,
             });
           return yield* createVault(userId, input);
         }),
       listVaults: (userId, params) =>
         Effect.gen(function* () {
-          const keyVaults = yield* keyVaultIds;
+          const limited = yield* credentialVaults;
+          const ids = Option.isSome(limited) ? limited.value.ids : null;
           const visible = and(
             eq(vaultMemberships.userId, userId),
             isNull(vaults.deletedAt),
-            keyVaults === null ? undefined : inArray(vaults.id, [...keyVaults]),
+            ids === null ? undefined : inArray(vaults.id, [...ids]),
           );
           const countRows = yield* db.query((d) =>
             d
