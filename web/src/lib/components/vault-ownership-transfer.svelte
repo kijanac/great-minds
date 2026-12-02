@@ -6,6 +6,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as Select from "#lib/components/ui/select/index.ts";
   import {
+    DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SELECT_CONTENT_CLASS,
     SELECT_ITEM_CLASS,
@@ -68,9 +69,7 @@
       <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm"
         >Transfer ownership?</AlertDialog.Title
       >
-      <AlertDialog.Description
-        class="font-mono text-[length:var(--text-chrome)] leading-relaxed text-warm-ghost"
-      >
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
         Choose a member to become the owner of this vault. You will become an editor and lose owner
         privileges. Only the new owner can transfer it back.
       </AlertDialog.Description>
