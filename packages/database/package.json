@@ -18,11 +18,11 @@
     "generate": "drizzle-kit generate --config ../../drizzle.config.ts"
   },
   "dependencies": {
-    "@effect/sql-sqlite-node": "4.1.2",
+    "@effect/sql-sqlite-node": "4.1.7",
     "@great-minds/domain": "workspace:*",
     "@sqliteai/sqlite-vector": "1.2.0",
     "drizzle-orm": "1.0.0-rc.5-169397b",
-    "effect": "4.1.2",
-    "fs-native-extensions": "1.5.3"
+    "effect": "4.1.7",
+    "fs-native-extensions": "1.5.5"
   }
 }
