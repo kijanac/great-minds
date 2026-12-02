@@ -5,11 +5,13 @@
 
   import { auth } from "#lib/auth.svelte.ts";
   import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
+  import { useConversationMorph } from "#lib/morph.ts";
   import { clearVaultId, storeVaultId } from "#lib/vault-selection.ts";
 
   let { children } = $props();
 
   const vaults = useVaults();
+  useConversationMorph();
 
   $effect(() => {
     if (browser && auth.ready && !auth.isAuthenticated) {

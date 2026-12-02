@@ -13,9 +13,8 @@
   } = $props();
 
   const sections = [
-    { href: "/", label: "home" },
+    { href: "/", label: "workbook" },
     { href: "/library", label: "library" },
-    { href: "/workbook", label: "workbook" },
   ];
   const current = (href: string) =>
     href === "/" ? page.url.pathname === "/" : page.url.pathname.startsWith(href);

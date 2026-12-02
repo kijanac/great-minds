@@ -1,5 +1,4 @@
 <script lang="ts">
-  import OpenReferenceForm from "#lib/components/open-reference-form.svelte";
   import SourceRow from "#lib/components/source-row.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
@@ -12,30 +11,23 @@
     filtered = false,
     loading,
     error,
-    creating,
-    createError,
     hasNextPage,
     fetchingNextPage,
     onLoadMore,
     onOpen,
-    onOpenExternal,
   }: {
     items: ReferenceOverview[];
     find?: Snippet;
     filtered?: boolean;
     loading: boolean;
     error: string | null;
-    creating: boolean;
-    createError: string | null;
     hasNextPage: boolean;
     fetchingNextPage: boolean;
     onLoadMore: () => Promise<unknown>;
     onOpen: (reference: ReferenceOverview) => void;
-    onOpenExternal: (url: string) => Promise<void>;
   } = $props();
 </script>
 
-<OpenReferenceForm pending={creating} error={createError} onOpen={onOpenExternal} />
 {@render find?.()}
 
 {#if loading && items.length === 0}

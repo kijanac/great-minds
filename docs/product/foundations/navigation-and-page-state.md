@@ -6,7 +6,7 @@ Great Minds is a client-rendered single-page web app whose routes identify the c
 
 ## The simple case
 
-A signed-in owner arrives at `/`. Home shows the active vault, query input, and source controls. The owner can navigate to `/library`, `/workbook`, `/health`, or `/settings`; choose a saved session at `/sessions/{id}`; read vault content at `/doc/{path}`; read personal content at `/refs/{path}`; or observe a durable run at `/pipeline/runs/{id}`.
+A signed-in owner arrives at `/`. Home shows the active vault, query input, and source controls. The owner can navigate to `/library`, `/health`, or `/settings`, or open the conversations or readings list in place; choose a saved session at `/sessions/{id}`; read vault content at `/doc/{path}`; read personal content at `/refs/{path}`; or observe a durable run at `/pipeline/runs/{id}`.
 
 Library type, text query, and tag are query-string state. Reloading `/library?type=articles&q=capital&tag=economics` reconstructs those filters. Opening an item first uses a local preview panel without changing that URL. Choosing full screen moves to the reader route.
 
@@ -36,10 +36,7 @@ The principal scoped routes are:
 
 | Route | User-facing state it owns |
 | --- | --- |
-| `/` | idle home, optional one-time `q` and `origin` launch parameters |
-| `/workbook` | the account's conversations across every vault; the find text is not in the URL |
-| `/workbook/readings` | the account's readings and the form that opens an external article |
-| `/sessions` | redirects to `/workbook` |
+| `/` | home: the ask box (questions, and links to open as readings); optional one-time `q` and `origin` launch parameters; `list=conversations` or `list=readings` opens the account's list across every vault in place; the find text is not in the URL |
 | `/sessions/{id}` | one durable research session and its running/completed replies; optional `vault` names the vault it searches |
 | `/library` | the active vault's library; `type`, `q`, and `tag` are URL state |
 | `/doc/{path}` | one vault source or article, plus optional block hash |

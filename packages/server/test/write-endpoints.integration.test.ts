@@ -71,6 +71,7 @@ import {
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 import { seedSources } from "./fixtures/source-documents.ts";
 import { openMcp } from "./fixtures/mcp.ts";
+import { pdfDocument } from "./fixtures/pdf.ts";
 
 const initialTime = new Date("2026-07-10T12:00:00.000Z");
 const decodeUuid = Schema.decodeUnknownSync(Uuid);
@@ -2304,8 +2305,23 @@ describe("M3.1 write endpoint integration", () => {
           );
           return;
         }
-        response.writeHead(200, { "content-type": "application/pdf" });
-        response.end(Buffer.from("%PDF-1.7\nnot supported\n"));
+        if (request.url === "/paper.pdf") {
+          response.writeHead(200, { "content-type": "application/pdf" });
+          response.end(
+            pdfDocument({
+              title: "Strategic Retreat",
+              text: "A strategic retreat keeps the gains already won.",
+            }),
+          );
+          return;
+        }
+        if (request.url === "/broken.pdf") {
+          response.writeHead(200, { "content-type": "application/pdf" });
+          response.end(Buffer.from("%PDF-1.7\nnot a document\n"));
+          return;
+        }
+        response.writeHead(200, { "content-type": "application/zip" });
+        response.end(Buffer.from("PK\u0003\u0004"));
       },
       async (origin) => {
         const created = await api("POST", "/me/refs", aliceToken, {
@@ -2438,8 +2454,23 @@ describe("M3.1 write endpoint integration", () => {
         });
         expect(unsupported.status).toBe(400);
         expect(String(asRecord(unsupported.body).detail)).toContain(
-          "Unsupported URL content-type: application/pdf",
+          "Unsupported URL content-type: application/zip",
         );
+
+        const pdfCreated = await api("POST", "/me/refs", aliceToken, {
+          url: `${origin}/paper.pdf`,
+        });
+        expect(pdfCreated.status).toBe(201);
+        expect(asRecord(pdfCreated.body).title).toBe("Strategic Retreat");
+        expect(await readUserFile(id.alice, String(asRecord(pdfCreated.body).file_path))).toContain(
+          "A strategic retreat keeps the gains already won.",
+        );
+
+        const brokenPdf = await api("POST", "/me/refs", aliceToken, {
+          url: `${origin}/broken.pdf`,
+        });
+        expect(brokenPdf.status).toBe(400);
+        expect(String(asRecord(brokenPdf.body).detail)).toContain("Could not read PDF");
 
         const missingCreated = await api("POST", "/me/refs", aliceToken, {
           url: `${origin}/missing`,
@@ -3109,9 +3140,7 @@ describe("M3.1 write endpoint integration", () => {
           currentPhase: "source_ingest",
           phaseStatus: "failed",
         });
-        expect(pdfRows.runRows[0]?.error).toContain(
-          "Unsupported URL content-type: application/pdf",
-        );
+        expect(pdfRows.runRows[0]?.error).toContain("Could not read PDF");
         expect(pdfRows.sourceRows).toHaveLength(0);
         expect(pdfRows.intentRows).toHaveLength(0);
 

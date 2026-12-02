@@ -2,15 +2,22 @@
   import Search from "@lucide/svelte/icons/search";
 
   import ArticlePanel from "#lib/components/article-panel.svelte";
+  import IngestionFlow from "#lib/components/ingestion-flow.svelte";
   import LibraryContent from "#lib/components/library-content.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
   import PanelHost from "#lib/components/panel-host.svelte";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { useLibrary } from "#lib/hooks/use-library.svelte.ts";
   import { usePanelCard } from "#lib/hooks/use-panel-card.svelte.ts";
-  import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
+  import { useActiveJobs } from "#lib/hooks/use-active-job.svelte.ts";
+  import { useMe } from "#lib/hooks/use-me.svelte.ts";
+  import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
 
   const card = usePanelCard();
+  const vaults = useVaults();
+  const activeJobs = useActiveJobs();
+  const me = useMe();
+  const currentVault = $derived(vaults.data?.find((vault) => vault.id === activeVault.id) ?? null);
   const library = useLibrary(
     () => card.selectedCard,
     (sourceId) => {
@@ -78,7 +85,22 @@
     <PageHeader trailing={search} />
 
     <div class="min-h-0 flex-1 overflow-y-auto">
-      <LibraryContent {library} {actions} {updatedSinceVisit} />
+      <LibraryContent {library} {actions} {updatedSinceVisit} vaultName={currentVault?.name ?? ""}>
+        {#snippet feed()}
+          {#if currentVault && library.canUpdate}
+            <div class="mb-10 flex flex-col items-center">
+              {#key currentVault.id}
+                <IngestionFlow
+                  pipelineHref={activeJobs.href}
+                  vaultId={currentVault.id}
+                  vaultName={currentVault.name}
+                  locked={!me.canUseModels}
+                />
+              {/key}
+            </div>
+          {/if}
+        {/snippet}
+      </LibraryContent>
     </div>
   </div>
 </PanelHost>

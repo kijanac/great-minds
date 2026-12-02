@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Uuid } from "@great-minds/domain";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import type { Snippet } from "svelte";
 
   import LibraryContents from "#lib/components/library-contents.svelte";
   import VaultLibraryShelf from "#lib/components/vault-library-shelf.svelte";
@@ -21,10 +22,14 @@
     library,
     actions,
     updatedSinceVisit,
+    vaultName,
+    feed,
   }: {
     library: LibraryView;
     actions: LibraryActions;
     updatedSinceVisit: boolean;
+    vaultName: string;
+    feed?: Snippet;
   } = $props();
 
   const viewing = $derived(
@@ -41,6 +46,8 @@
 <main class="mx-auto max-w-[740px] px-4 pt-8 pb-24 md:px-10">
   {#if library.showContents}
     <LibraryContents
+      {vaultName}
+      {feed}
       articles={library.contents.data?.all ?? []}
       startHere={library.contents.data?.startHere ?? []}
       loading={library.contents.isLoading}

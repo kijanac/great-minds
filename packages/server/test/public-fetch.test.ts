@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { Response } from "undici";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { fetchPublicUrl, responseTextCapped } from "../src/public-fetch.ts";
+import { fetchPublicUrl, responseBytesCapped } from "../src/public-fetch.ts";
 
 const listeningPort = (server: Server) => {
   const address = server.address();
@@ -63,18 +63,18 @@ describe("fetchPublicUrl", () => {
   });
 });
 
-describe("responseTextCapped", () => {
+describe("responseBytesCapped", () => {
   it("returns bodies within the cap", async () => {
-    await expect(responseTextCapped(new Response("hello"), 1024)).resolves.toBe("hello");
+    expect((await responseBytesCapped(new Response("hello"), 1024)).toString()).toBe("hello");
   });
 
   it("rejects bodies over the cap", async () => {
-    await expect(responseTextCapped(new Response("x".repeat(2048)), 1024)).rejects.toThrowError(
+    await expect(responseBytesCapped(new Response("x".repeat(2048)), 1024)).rejects.toThrowError(
       /byte limit/,
     );
   });
 
-  it("returns empty text for a missing body", async () => {
-    await expect(responseTextCapped(new Response(null), 1024)).resolves.toBe("");
+  it("returns an empty body for a missing body", async () => {
+    expect(await responseBytesCapped(new Response(null), 1024)).toHaveLength(0);
   });
 });

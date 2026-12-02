@@ -20,12 +20,12 @@ import {
 import { Context, Effect, Layer } from "effect";
 import { linkRunToIntent, queueCompile } from "./compile-intents.ts";
 import { AppConfig } from "./config.ts";
-import { htmlToMarkdown, markdownWithTitle } from "./conversion.ts";
+import { htmlToMarkdown, markdownWithTitle, pdfToMarkdown } from "./conversion.ts";
 import { errorDetails } from "./error-details.ts";
 import { buildDocument, sessionExchangeDocumentInput } from "./markdown.ts";
 import { PipelineRunsService, type RunNotActive } from "./pipeline-runs.ts";
 import { ProposalsService } from "./proposals.ts";
-import { fetchAnyUrl, fetchPublicUrl, responseTextCapped } from "./public-fetch.ts";
+import { fetchAnyUrl, fetchPublicUrl, responseBytesCapped } from "./public-fetch.ts";
 import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 import {
   type CanonicalSourceUrl,
@@ -83,7 +83,7 @@ const urlResponseContentType = (contentTypeHeader: string | null) =>
   contentTypeHeader?.split(";", 1)[0]?.trim().toLowerCase() ?? "text/html";
 
 const isSupportedUrlContentType = (contentType: string) =>
-  contentType === "text/html" || contentType === "text/plain";
+  contentType === "text/html" || contentType === "text/plain" || contentType === "application/pdf";
 
 const MAX_URL_RESPONSE_BYTES = 25 * 1024 * 1024;
 
@@ -113,14 +113,26 @@ export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: 
       });
     }
     const body = yield* Effect.tryPromise({
-      try: () => responseTextCapped(response, MAX_URL_RESPONSE_BYTES),
+      try: () => responseBytesCapped(response, MAX_URL_RESPONSE_BYTES),
       catch: (error) =>
         new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
     });
-    if (contentType === "text/plain") {
-      return { url, title: null, markdown: body, author: null, published: null };
+    if (contentType === "application/pdf") {
+      const converted = yield* Effect.tryPromise({
+        try: () => pdfToMarkdown(body),
+        catch: (error) =>
+          new BadRequest({ detail: `Could not read PDF: ${errorDetails(error).message}` }),
+      });
+      if (converted.markdown === "") {
+        return yield* new BadRequest({ detail: "Could not read PDF: it has no text" });
+      }
+      return { url, ...converted };
     }
-    const converted = yield* Effect.promise(() => htmlToMarkdown(body, url));
+    const text = body.toString("utf-8");
+    if (contentType === "text/plain") {
+      return { url, title: null, markdown: text, author: null, published: null };
+    }
+    const converted = yield* Effect.promise(() => htmlToMarkdown(text, url));
     return { url, ...converted };
   }).pipe(Effect.scoped);
 

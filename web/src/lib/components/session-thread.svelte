@@ -3,7 +3,6 @@
   import { Dialog } from "bits-ui";
   import type { MemberRole } from "@great-minds/domain";
   import { tick } from "svelte";
-  import type { crossfade } from "svelte/transition";
 
   import AnswerBlock from "#lib/components/answer-block.svelte";
   import ConversationAbout from "#lib/components/conversation-about.svelte";
@@ -39,7 +38,6 @@
     onOpenTrail,
     onOpenPath,
     onLinkClick,
-    receive,
     contentsOpen = $bindable(false),
   }: {
     session: Conversation;
@@ -51,7 +49,6 @@
     onOpenTrail: (trail: ReadingTrail) => void;
     onOpenPath: (path: string, chunk: number | null) => void;
     onLinkClick: MarkdownLinkClick;
-    receive: ReturnType<typeof crossfade>[1];
     contentsOpen?: boolean;
   } = $props();
 
@@ -264,7 +261,7 @@
       <section id={`exchange-${exchange.id}`} class="scroll-mt-6">
         {#if index === 0}
           <h1
-            in:receive={{ key: "search-bar" }}
+            data-morph="conv-title"
             class="mb-3 font-serif text-[length:var(--text-title)] leading-[1.3] text-warm whitespace-pre-wrap [overflow-wrap:anywhere]"
           >
             {title(exchange.query)}

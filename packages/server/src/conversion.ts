@@ -37,6 +37,20 @@ export const markdownWithTitle = (title: string | null, markdown: string) =>
     ? compactMarkdown(`# ${title}\n\n${markdown}`)
     : markdown;
 
+export const pdfToMarkdown = async (bytes: Uint8Array): Promise<ExtractedArticle> => {
+  const { OfficeParser } = await import("officeparser");
+  const parsed = await OfficeParser.parseOffice(Buffer.from(bytes), {
+    newlineDelimiter: "\n",
+    allowRemoteAssets: false,
+  });
+  return {
+    title: nullableString(parsed.metadata.title),
+    markdown: compactMarkdown((await parsed.to("text")).value),
+    author: nullableString(parsed.metadata.author),
+    published: parsed.metadata.created?.toISOString().slice(0, 10) ?? null,
+  };
+};
+
 export const stagedFileToMarkdown = async (
   rawBytes: Uint8Array,
   filename: string,

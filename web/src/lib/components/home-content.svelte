@@ -7,29 +7,40 @@
   import Share2 from "@lucide/svelte/icons/share-2";
   import TableOfContents from "@lucide/svelte/icons/table-of-contents";
   import { onDestroy, tick, untrack } from "svelte";
-  import { cubicOut } from "svelte/easing";
-  import { crossfade, fade } from "svelte/transition";
 
   import { auth } from "#lib/auth.svelte.ts";
   import ArticlePanel from "#lib/components/article-panel.svelte";
   import AttentionIndicator from "#lib/components/attention-indicator.svelte";
   import ConversationDelete from "#lib/components/conversation-delete.svelte";
-  import IngestionFlow from "#lib/components/ingestion-flow.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
   import PanelHost from "#lib/components/panel-host.svelte";
+  import VaultRoll from "#lib/components/vault-roll.svelte";
   import VaultSwitcher from "#lib/components/vault-switcher.svelte";
   import SearchBar from "#lib/components/search-bar.svelte";
+  import ReadingsShelf from "#lib/components/readings-shelf.svelte";
+  import WorkbookConversations from "#lib/components/workbook-conversations.svelte";
+  import type { AccountConversation } from "#lib/api/sessions.ts";
   import SessionThread from "#lib/components/session-thread.svelte";
   import SessionExport from "#lib/components/session-export.svelte";
   import ShareDialog from "#lib/components/share-dialog.svelte";
   import { conversationOutline } from "#lib/citations.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { useActiveJobs } from "#lib/hooks/use-active-job.svelte.ts";
   import { unsponsoredNotice, useMe } from "#lib/hooks/use-me.svelte.ts";
   import { useAttention } from "#lib/hooks/use-attention.svelte.ts";
   import { usePanelCard } from "#lib/hooks/use-panel-card.svelte.ts";
   import { usePanelContent } from "#lib/hooks/use-panel-content.svelte.ts";
-  import { useConversationDeletion, useSessions } from "#lib/hooks/use-sessions.svelte.ts";
+  import {
+    useAccountConversations,
+    useConversationDeletion,
+  } from "#lib/hooks/use-sessions.svelte.ts";
+  import { useSettledText } from "#lib/hooks/use-settled-text.svelte.ts";
+  import { useReferences } from "#lib/hooks/use-references.svelte.ts";
+  import {
+    rememberListScroll,
+    takeListScroll,
+    useWorkbookList,
+  } from "#lib/hooks/use-workbook-list.svelte.ts";
+  import { morph } from "#lib/morph.ts";
   import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { ExportController } from "#lib/hooks/use-session-export.svelte.ts";
   import { Conversation } from "#lib/conversation.svelte.ts";
@@ -49,11 +60,32 @@
 
   const readOnly = $derived(lostVaultId !== undefined);
   const queryClient = useQueryClient();
-  const sessions = useSessions();
+  const list = useWorkbookList();
+  let find = $state("");
+  const findText = useSettledText(() => find);
+  const accountConversations = useAccountConversations(() =>
+    list.current === "conversations" ? findText.value : "",
+  );
+  const readings = useReferences(() => (list.current === "readings" ? findText.value : ""));
+  const conversationItems = $derived(
+    accountConversations.data?.pages.flatMap((page) => page.items) ?? [],
+  );
+  const place = (conversation: AccountConversation) => {
+    if (conversation.vault_name === null) return { label: "vault deleted", lost: true };
+    const member = vaults.data?.some((vault) => vault.id === conversation.vault_id) ?? true;
+    return member
+      ? { label: conversation.vault_name, lost: false }
+      : { label: `${conversation.vault_name} · read only`, lost: true };
+  };
+  function openConversation(conversation: AccountConversation) {
+    if (list.current) rememberListScroll(scroller?.scrollTop ?? 0);
+    void goto(`/sessions/${conversation.id}?vault=${conversation.vault_id}`);
+  }
+  let askBox: HTMLDivElement | null = $state(null);
+  let scroller: HTMLDivElement | null = $state(null);
   const deletion = useConversationDeletion();
   const vaults = useVaults();
   const attention = useAttention();
-  const activeJobs = useActiveJobs();
   const me = useMe();
   const initial = untrack(() => ({
     saved,
@@ -91,10 +123,6 @@
   const hasOutline = $derived(conversationOutline(session.exchanges).length > 0);
   let query = $state(initial.initialQuery ?? session.exchanges[0]?.query ?? "");
 
-  const [send, receive] = crossfade({
-    duration: 280,
-    easing: cubicOut,
-  });
   const currentVault = $derived(vaults.data?.find((vault) => vault.id === activeVault.id) ?? null);
 
   const isActive = $derived(session.phase !== "idle");
@@ -106,7 +134,6 @@
 
   function handleSessionCreated(id: SessionId) {
     goto(`/sessions/${id}`, { shallow: true, replace: true });
-    void sessions.refetch();
     void queryClient.invalidateQueries({ queryKey: ["conversations"] });
   }
 
@@ -124,9 +151,33 @@
   );
 
   function submit() {
-    if (!query.trim()) return;
-    void session.ask(query);
+    const question = query.trim();
+    if (!question || !session.canAsk) return;
+    morph({ "conv-title": askBox }, { "conv-title": '[data-morph="conv-title"]' }, async () => {
+      void session.ask(question);
+      await tick();
+    });
   }
+
+  async function openReading(url: string) {
+    try {
+      const reading = await readings.create(url);
+      await goto(`/refs/${reading.file_path}`);
+    } catch {
+      return;
+    }
+  }
+
+  $effect(() => {
+    void list.current;
+    find = "";
+  });
+
+  $effect(() => {
+    if (!scroller) return;
+    const top = takeListScroll();
+    if (top !== null) scroller.scrollTop = top;
+  });
 </script>
 
 <PanelHost open={!!card.selectedCard} onClose={card.close}>
@@ -155,7 +206,6 @@
       {:else}
         <header
           class="flex shrink-0 items-center gap-1.5 border-b border-ink-subtle bg-background/90 px-3 py-2 backdrop-blur-sm md:px-5"
-          in:fade={{ duration: 150 }}
         >
           <Button
             variant="ghost"
@@ -230,7 +280,7 @@
               error={deletion.error}
               onDelete={async () => {
                 await deletion.remove(id);
-                await goto("/workbook", { replace: true });
+                await goto("/?list=conversations", { replace: true });
               }}
             />
           {/if}
@@ -243,73 +293,89 @@
         {/if}
         <div class="h-full" hidden={publication.open}>
           {#if !isActive}
-            <div
-              class="absolute inset-0 flex flex-col items-center justify-center px-4 pb-12 md:px-10"
-              out:fade={{ duration: 150 }}
-            >
-              <div class="mb-6 flex w-full max-w-[640px] items-center justify-center gap-1.5">
-                {#if currentVault}
-                  <Button
-                    variant="outline"
-                    href="/library"
-                    aria-label={`${currentVault.name} library`}
-                    class="h-auto min-w-0 shrink rounded-sm border-ink-border px-4 py-1.5 text-left font-mono text-[length:var(--text-chrome)] tracking-[0.14em] whitespace-normal text-warm-faint hover:border-gold-dim hover:text-warm"
-                  >
-                    <span class="min-w-0 [overflow-wrap:anywhere]">{currentVault.name}</span>
-                  </Button>
-                  <AttentionIndicator
-                    status={attention.status}
-                    count={attention.adminGroups.length}
-                    onOpen={() => void goto("/attention")}
-                  />
-                {/if}
-                <VaultSwitcher />
-              </div>
-
+            <div bind:this={scroller} class="absolute inset-0 overflow-y-auto px-4 pb-24 md:px-10">
               <div
-                class="flex w-full max-w-[640px] items-center gap-3"
-                out:send={{ key: "search-bar" }}
+                class={`mx-auto grid w-full max-w-[640px] justify-items-center transition-[padding-top] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  list.current ? "pt-6" : "pt-[clamp(56px,16vh,170px)]"
+                }`}
               >
-                <div class="min-w-0 flex-1">
-                  <SearchBar
-                    bind:query
-                    phase={session.phase}
-                    onSubmit={submit}
-                    recentSessions={sessions.data?.items ?? []}
-                    sessionsLoading={sessions.isLoading}
-                    submissionFailed={session.submissionFailed}
-                    locked={!me.canUseModels}
-                    onQueryChange={session.clearSubmissionFailure}
-                    onSessionClick={(id) => void goto(`/sessions/${id}`)}
-                    onViewAllSessions={() => void goto("/workbook")}
-                  />
-                </div>
-              </div>
-              {#if !me.canUseModels}
-                <p
-                  class="w-full max-w-[640px] font-mono text-[length:var(--text-chrome)] leading-[1.7] tracking-[0.04em] text-warm-faint"
-                >
-                  {unsponsoredNotice}
-                </p>
-              {/if}
-
-              {#if currentVault?.owner_id === auth.userId}
-                <div
-                  class="flex min-h-[360px] w-full max-w-[800px] flex-col items-center justify-start pt-10"
-                >
-                  {#key currentVault.id}
-                    <IngestionFlow
-                      pipelineHref={activeJobs.href}
-                      vaultId={currentVault.id}
-                      vaultName={currentVault.name}
-                      locked={!me.canUseModels}
+                {#if currentVault}
+                  <div
+                    class="mb-3.5 flex items-center gap-2.5 font-mono text-[length:var(--text-chrome)] leading-[1.6] text-muted-foreground"
+                  >
+                    asking
+                    <a href="/library" class="tracking-[0.04em] text-gold hover:underline">
+                      <VaultRoll name={currentVault.name} />
+                    </a>
+                    <AttentionIndicator
+                      status={attention.status}
+                      count={attention.adminGroups.length}
+                      onOpen={() => void goto("/attention")}
                     />
-                  {/key}
-                </div>
-              {/if}
+                    <VaultSwitcher />
+                  </div>
+                {/if}
+
+                <SearchBar
+                  bind:query
+                  bind:find
+                  bind:box={askBox}
+                  phase={session.phase}
+                  list={list.current}
+                  hasRecent={conversationItems.length > 0}
+                  locked={!me.canUseModels}
+                  submissionFailed={session.submissionFailed}
+                  opening={readings.creating}
+                  openError={readings.createError}
+                  onSubmit={submit}
+                  onQueryChange={session.clearSubmissionFailure}
+                  onOpenList={(target) => void list.open(target)}
+                  onShowList={(target) => void list.show(target)}
+                  onCloseList={() => void list.close()}
+                  onOpenUrl={(url) => void openReading(url)}
+                >
+                  {#snippet conversations(full)}
+                    <WorkbookConversations
+                      items={conversationItems}
+                      {full}
+                      filtered={findText.value !== ""}
+                      loading={accountConversations.isLoading}
+                      error={accountConversations.isError}
+                      hasNextPage={accountConversations.hasNextPage}
+                      fetchingNextPage={accountConversations.isFetchingNextPage}
+                      deleting={deletion.pending}
+                      deleteError={deletion.error}
+                      {place}
+                      onOpen={openConversation}
+                      onDelete={(conversation) => deletion.remove(conversation.id)}
+                      onLoadMore={() => void accountConversations.fetchNextPage()}
+                      onRetry={() => void accountConversations.refetch()}
+                    />
+                  {/snippet}
+                  {#snippet readingsList()}
+                    <ReadingsShelf
+                      items={readings.items}
+                      filtered={findText.value !== ""}
+                      loading={readings.loading}
+                      error={readings.error}
+                      hasNextPage={readings.references.hasNextPage}
+                      fetchingNextPage={readings.references.isFetchingNextPage}
+                      onLoadMore={readings.references.fetchNextPage}
+                      onOpen={(reading) => void goto(`/refs/${reading.file_path}`)}
+                    />
+                  {/snippet}
+                </SearchBar>
+                {#if !me.canUseModels}
+                  <p
+                    class="mt-3 w-full font-mono text-[length:var(--text-chrome)] leading-[1.7] tracking-[0.04em] text-warm-faint"
+                  >
+                    {unsponsoredNotice}
+                  </p>
+                {/if}
+              </div>
             </div>
           {:else}
-            <div class="flex h-full min-h-0 flex-col" in:fade={{ duration: 200, delay: 100 }}>
+            <div class="flex h-full min-h-0 flex-col">
               <SessionThread
                 bind:contentsOpen
                 {session}
@@ -321,7 +387,6 @@
                 onOpenTrail={vaultLinks.openTrail}
                 onOpenPath={vaultLinks.openPath}
                 onLinkClick={vaultLinks.onLinkClick}
-                {receive}
               />
             </div>
           {/if}
