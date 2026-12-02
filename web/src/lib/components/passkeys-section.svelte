@@ -15,6 +15,7 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
+    DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SETTINGS_ACTION_CLASS,
     SETTINGS_EMPTY_CLASS,
@@ -207,9 +208,7 @@
       <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
         Delete this passkey?
       </AlertDialog.Title>
-      <AlertDialog.Description
-        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
-      >
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
         {selected?.name ?? "This passkey"} will no longer work for signing in. Other passkeys and email
         sign-in will still be available.
       </AlertDialog.Description>
