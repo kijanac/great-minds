@@ -307,6 +307,17 @@ export const OAuthRequest = Schema.Struct({
 });
 export type OAuthRequest = typeof OAuthRequest.Type;
 
+export const OAuthConnection = Schema.Struct({
+  grant_id: Schema.String,
+  client_name: Schema.NullOr(Schema.String),
+  computer: Schema.NullOr(Schema.String),
+  can_ask: Schema.Boolean,
+  can_change: Schema.Boolean,
+  created_at: IsoDateTime,
+  last_used_at: Schema.NullOr(IsoDateTime),
+});
+export type OAuthConnection = typeof OAuthConnection.Type;
+
 export const OAuthDecision = Schema.Struct({ approve: Schema.Boolean });
 export type OAuthDecision = typeof OAuthDecision.Type;
 
@@ -1710,6 +1721,15 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
     success: HttpApiSchema.NoContent,
     error: NotFoundValidationErrors,
   }).middleware(AuthMiddleware),
+  HttpApiEndpoint.get("listConnections", "/auth/connections", {
+    success: Schema.Array(OAuthConnection),
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.delete("revokeConnection", "/auth/connections/:grant_id", {
+    params: { grant_id: Schema.String },
+    success: HttpApiSchema.NoContent,
+    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.get("signInMethods", "/auth/methods", {
     success: SignInMethods,
   }),
@@ -2315,6 +2335,8 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   createApiKey: "account",
   createSignInLink: "account",
   getOAuthRequest: "account",
+  listConnections: "account",
+  revokeConnection: "account",
   decideOAuthRequest: "account",
   listApiKeys: "account",
   deleteApiKey: "read",

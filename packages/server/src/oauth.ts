@@ -9,17 +9,24 @@ import {
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
-import { Database, oauthRecords, oauthSigningKeys, users } from "@great-minds/database";
+import {
+  Database,
+  oauthConnections,
+  oauthRecords,
+  oauthSigningKeys,
+  users,
+} from "@great-minds/database";
 import {
   type AuthContext,
   type Email,
   Forbidden,
   NotFound,
+  type OAuthConnection,
   type OAuthRequest,
   Unauthorized,
   Uuid,
 } from "@great-minds/domain";
-import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
@@ -46,6 +53,7 @@ const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const DAY = 24 * 60 * 60;
 const UNUSED_LIMIT = 90 * DAY;
 const RETENTION_HOURS = 1;
+const LAST_USED_RESOLUTION_MS = 60 * 1000;
 
 const STARTS_PER_ADDRESS = { limit: 30, windowMs: 60 * 60 * 1000 };
 const LIMITED_PATHS = new Set(["/reg", "/device/auth"]);
@@ -78,6 +86,8 @@ type OAuthShape = {
     token: string,
     use: "api" | "mcp",
   ) => Effect.Effect<AuthContext, Unauthorized>;
+  readonly connections: (userId: Uuid) => Effect.Effect<readonly OAuthConnection[]>;
+  readonly revoke: (userId: Uuid, grantId: string) => Effect.Effect<void, NotFound>;
   readonly purgeOnce: Effect.Effect<number>;
 };
 
@@ -279,6 +289,7 @@ export const OAuthLive = Layer.effect(
         Session: 14 * DAY,
       },
       expiresWithSession: () => false,
+      responseTypes: ["code"],
       pkce: { required: () => true },
       clientBasedCORS: (_ctx, requestOrigin, client) =>
         (client.redirectUris ?? []).some((uri) => URL.parse(uri)?.origin === requestOrigin),
@@ -507,6 +518,24 @@ export const OAuthLive = Layer.effect(
             grantedScopes(details.params.scope).join(" "),
           );
           const grantId = await grant.save();
+          const granted = grantedScopes(details.params.scope);
+          const connection = {
+            userId,
+            clientId,
+            clientName: client.clientName ?? null,
+            computer:
+              details.params.computer === undefined ? null : String(details.params.computer),
+            canAsk: granted.includes("ask"),
+            canChange: granted.includes("change"),
+          };
+          await run(
+            db.write((d) =>
+              d
+                .insert(oauthConnections)
+                .values({ grantId, ...connection })
+                .onConflictDoUpdate({ target: oauthConnections.grantId, set: connection }),
+            ),
+          );
           return provider.interactionResult(
             req,
             res,
@@ -531,6 +560,34 @@ export const OAuthLive = Layer.effect(
         const granted = new Set(String(found.scope ?? "").split(" "));
         const user = yield* activeUser(found.accountId);
         if (Option.isNone(user)) return yield* new Unauthorized({ detail: "Invalid credentials" });
+        const grantId = found.grantId;
+        const [connection] =
+          grantId === undefined
+            ? []
+            : yield* db.query((d) =>
+                d
+                  .select({ lastUsedAt: oauthConnections.lastUsedAt })
+                  .from(oauthConnections)
+                  .where(
+                    and(
+                      eq(oauthConnections.grantId, grantId),
+                      eq(oauthConnections.userId, user.value.id),
+                    ),
+                  )
+                  .limit(1),
+              );
+        const now = yield* clock.now;
+        if (
+          connection !== undefined &&
+          (connection.lastUsedAt === null ||
+            now.getTime() - connection.lastUsedAt.getTime() > LAST_USED_RESOLUTION_MS)
+        )
+          yield* db.write((d) =>
+            d
+              .update(oauthConnections)
+              .set({ lastUsedAt: now })
+              .where(eq(oauthConnections.grantId, grantId ?? "")),
+          );
         return {
           user_id: user.value.id,
           email: user.value.email as Email | null,
@@ -545,6 +602,69 @@ export const OAuthLive = Layer.effect(
         } satisfies AuthContext;
       });
 
+    const forgetGrants = (grantIds: readonly string[]) =>
+      grantIds.length === 0
+        ? Effect.void
+        : db.transaction((tx) =>
+            Effect.gen(function* () {
+              yield* tx
+                .delete(oauthRecords)
+                .where(
+                  or(
+                    inArray(oauthRecords.grantId, [...grantIds]),
+                    and(eq(oauthRecords.model, "Grant"), inArray(oauthRecords.id, [...grantIds])),
+                  ),
+                );
+              yield* tx
+                .delete(oauthConnections)
+                .where(inArray(oauthConnections.grantId, [...grantIds]));
+            }),
+          );
+
+    const liveGrant = sql`exists (select 1 from ${oauthRecords} where ${oauthRecords.model} = 'Grant' and ${oauthRecords.id} = ${oauthConnections.grantId})`;
+
+    const connections = (userId: Uuid) =>
+      db
+        .query((d) =>
+          d
+            .select()
+            .from(oauthConnections)
+            .where(and(eq(oauthConnections.userId, userId), liveGrant))
+            .orderBy(desc(oauthConnections.createdAt)),
+        )
+        .pipe(
+          Effect.map((rows) =>
+            rows.map((row): OAuthConnection => ({
+              grant_id: row.grantId,
+              client_name: row.clientName,
+              computer: row.computer,
+              can_ask: row.canAsk,
+              can_change: row.canChange,
+              created_at: row.createdAt,
+              last_used_at: row.lastUsedAt,
+            })),
+          ),
+        );
+
+    const revoke = (userId: Uuid, grantId: string) =>
+      Effect.gen(function* () {
+        const [owned] = yield* db.query((d) =>
+          d
+            .select({ grantId: oauthConnections.grantId })
+            .from(oauthConnections)
+            .where(
+              and(
+                eq(oauthConnections.grantId, grantId),
+                eq(oauthConnections.userId, userId),
+                liveGrant,
+              ),
+            )
+            .limit(1),
+        );
+        if (owned === undefined) return yield* new NotFound({ detail: "Connected app not found" });
+        yield* forgetGrants([grantId]);
+      });
+
     const purgeOnce = Effect.gen(function* () {
       const now = yield* clock.now;
       const cutoff = new Date(now.getTime() - RETENTION_HOURS * 60 * 60 * 1000);
@@ -554,7 +674,23 @@ export const OAuthLive = Layer.effect(
           .where(lt(oauthRecords.expiresAt, cutoff))
           .returning({ id: oauthRecords.id }),
       );
-      return purged.length;
+      const unused = new Date(now.getTime() - UNUSED_LIMIT * 1000);
+      const lapsed = yield* db.query((d) =>
+        d
+          .select({ grantId: oauthConnections.grantId })
+          .from(oauthConnections)
+          .where(
+            or(
+              lt(
+                sql`coalesce(${oauthConnections.lastUsedAt}, ${oauthConnections.createdAt})`,
+                unused,
+              ),
+              sql`not ${liveGrant}`,
+            ),
+          ),
+      );
+      yield* forgetGrants(lapsed.map((row) => row.grantId));
+      return purged.length + lapsed.length;
     });
 
     return {
@@ -563,6 +699,8 @@ export const OAuthLive = Layer.effect(
       describe,
       decide,
       authenticate,
+      connections,
+      revoke,
       purgeOnce,
     } satisfies OAuthShape;
   }),

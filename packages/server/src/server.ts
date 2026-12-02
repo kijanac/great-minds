@@ -284,6 +284,10 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
     .handle("createSignInLink", () =>
       asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
     )
+    .handle("listConnections", () => asUser(OAuth, (oauth, userId) => oauth.connections(userId)))
+    .handle("revokeConnection", ({ params }) =>
+      asUser(OAuth, (oauth, userId) => oauth.revoke(userId, params.grant_id)),
+    )
     .handle("getOAuthRequest", ({ params }) =>
       Effect.gen(function* () {
         const oauth = yield* OAuth;

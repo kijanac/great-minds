@@ -112,7 +112,7 @@ const gm = Command.make("gm").pipe(
         }),
     ).pipe(
       Command.withDescription(
-        "Sign in by approving this computer in your browser (or pass a key with --with-token); saves an API key",
+        "Sign in by approving this computer in your browser, or pass an API key with --with-token",
       ),
     ),
     Command.make("mcp", {}, mcp).pipe(

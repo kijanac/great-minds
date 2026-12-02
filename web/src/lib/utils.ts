@@ -30,6 +30,11 @@ export function slugToTitle(slug: string): string {
     .join(" ");
 }
 
+export function accessText(access: { can_ask: boolean; can_change: boolean }): string {
+  if (access.can_change) return access.can_ask ? "can ask and make changes" : "can make changes";
+  return access.can_ask ? "can ask" : "read only";
+}
+
 export function formatShortDate(date: Date | null): string {
   if (date === null) return "";
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });

@@ -4,17 +4,29 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Copy from "@lucide/svelte/icons/copy";
+  import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { api, run } from "#lib/api/app.ts";
+  import AccessRow from "#lib/components/access-row.svelte";
+  import SettingsSection from "#lib/components/settings-section.svelte";
+  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import * as Select from "#lib/components/ui/select/index.ts";
-  import { SELECT_CONTENT_CLASS, SELECT_ITEM_CLASS } from "#lib/control-styles.ts";
+  import {
+    DESTRUCTIVE_ACTION_CLASS,
+    POPOVER_SURFACE_CLASS,
+    SELECT_CONTENT_CLASS,
+    SELECT_ITEM_CLASS,
+    SETTINGS_ACTION_CLASS,
+    SETTINGS_EMPTY_CLASS,
+    SETTINGS_LIST_CLASS,
+  } from "#lib/control-styles.ts";
   import { useVaults } from "#lib/hooks/use-vault.svelte.ts";
-  import { formatShortDate } from "#lib/utils.ts";
+  import { accessText, formatShortDate } from "#lib/utils.ts";
 
   const EXPIRY = [
     { value: "30", label: "In 30 days", days: 30 },
@@ -65,6 +77,20 @@
   let expiry = $state<string>("30");
   let copied = $state(false);
   let revokedOpen = $state(false);
+  let confirmOpen = $state(false);
+  let selected = $state<ApiKey | null>(null);
+
+  function askToRevoke(key: ApiKey) {
+    selected = key;
+    confirmOpen = true;
+  }
+
+  async function confirmRevoke() {
+    if (selected === null || revoke.isPending) return;
+    await revoke.mutateAsync(selected.id);
+    confirmOpen = false;
+    selected = null;
+  }
 
   const keys = $derived(keysQuery.data ?? []);
   const active = $derived(keys.filter((key) => !key.revoked));
@@ -88,28 +114,29 @@
     chosen = chosen.includes(id) ? chosen.filter((existing) => existing !== id) : [...chosen, id];
   }
 
-  function scopeText(key: ApiKey): string {
-    const reach =
-      key.vault_ids === null
-        ? "all vaults"
-        : key.vault_ids.map((id) => vaultName.get(id) ?? "a vault").join(", ");
-    const can = key.can_change ? "adds documents" : key.can_ask ? "reads and asks" : "read-only";
-    return `${reach} · ${can}`;
+  function summaryOf(key: ApiKey): string {
+    const used =
+      key.last_used_at === null ? "never used" : `last used ${formatShortDate(key.last_used_at)}`;
+    if (key.expires_at === null) return used;
+    const expiry =
+      key.expires_at.getTime() < Date.now()
+        ? "expired"
+        : `expires ${formatShortDate(key.expires_at)}`;
+    return `${used} · ${expiry}`;
   }
 
-  function useText(key: ApiKey): string {
-    const parts = [`created ${formatShortDate(key.created_at)}`];
-    parts.push(
-      key.expires_at === null
-        ? "never expires"
-        : key.expires_at.getTime() < Date.now()
-          ? "expired"
-          : `expires ${formatShortDate(key.expires_at)}`,
-    );
-    parts.push(
-      key.last_used_at === null ? "never used" : `used ${formatShortDate(key.last_used_at)}`,
-    );
-    return parts.join(" · ");
+  function detailsOf(key: ApiKey) {
+    return [
+      { label: "access", value: accessText(key) },
+      {
+        label: "vaults",
+        value:
+          key.vault_ids === null
+            ? "all vaults"
+            : key.vault_ids.map((id) => vaultName.get(id) ?? "a vault").join(", "),
+      },
+      { label: "created", value: formatShortDate(key.created_at) },
+    ];
   }
 
   async function copy(text: string) {
@@ -126,23 +153,15 @@
     "mt-4 mb-1.5 block font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost";
 </script>
 
-<section class="mt-12">
-  <div class="mb-4 flex items-center justify-between gap-4">
-    <h2
-      class="font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-    >
-      api keys
-    </h2>
+<SettingsSection title="API keys">
+  {#snippet action()}
     {#if !creating && !create.data}
-      <Button
-        variant="ghost"
-        onclick={startCreating}
-        class="h-auto rounded-sm px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint hover:bg-ink-raised hover:text-gold"
-      >
-        New key
+      <Button variant="ghost" onclick={startCreating} class={SETTINGS_ACTION_CLASS}>
+        <Plus class="size-3" />
+        new key
       </Button>
     {/if}
-  </div>
+  {/snippet}
 
   {#if create.data}
     <div class="mb-6 rounded-sm border border-gold-dim bg-gold/10 p-4">
@@ -282,72 +301,84 @@
   {/if}
 
   {#if keysQuery.isLoading && keys.length === 0}
-    <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      loading…
-    </p>
+    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
   {:else if keys.length === 0}
-    <p class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      no api keys yet
-    </p>
+    <p class={SETTINGS_EMPTY_CLASS}>no api keys yet</p>
   {:else}
-    <div class="mb-4 space-y-1">
+    <ul class={SETTINGS_LIST_CLASS}>
       {#each active as key (key.id)}
-        <div
-          class="group flex items-center justify-between gap-3 rounded-sm px-3 py-2 hover:bg-ink-raised"
-        >
-          <div class="min-w-0">
-            <div class="truncate text-[length:var(--text-small)] text-warm-dim">
-              {key.label}
-            </div>
-            <div class="truncate font-mono text-[length:var(--text-chrome)] text-warm-ghost">
-              {scopeText(key)} · {useText(key)}
-            </div>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onclick={() => revoke.mutate(key.id)}
-            disabled={revoke.isPending}
-            class="shrink-0 text-warm-ghost opacity-0 transition-opacity group-hover:opacity-100 hover:bg-transparent hover:text-red-400 focus-visible:opacity-100"
-            aria-label={`revoke ${key.label}`}
-          >
-            <X size={12} />
-          </Button>
-        </div>
+        <AccessRow
+          name={key.label}
+          summary={summaryOf(key)}
+          details={detailsOf(key)}
+          removeText="revoke key"
+          onRemove={() => askToRevoke(key)}
+        />
       {/each}
+    </ul>
 
-      {#if revoked.length > 0}
-        <Collapsible.Root bind:open={revokedOpen} class="mt-2">
-          <Collapsible.Trigger
-            class="flex h-auto items-center gap-1 rounded-none p-0 py-1 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost hover:text-warm-faint"
-          >
-            {#if revokedOpen}
-              <ChevronDown size={10} />
-            {:else}
-              <ChevronRight size={10} />
-            {/if}
-            {revoked.length} revoked
-          </Collapsible.Trigger>
-          <Collapsible.Content>
-            <div class="mt-1 space-y-1">
-              {#each revoked as key (key.id)}
-                <div class="flex items-center justify-between rounded-sm px-3 py-2 opacity-60">
-                  <span
-                    class="truncate text-[length:var(--text-small)] text-warm-ghost line-through"
-                  >
-                    {key.label}
-                  </span>
-                  <span class="shrink-0 font-mono text-[length:var(--text-chrome)] text-warm-ghost">
-                    {key.last_used_at === null
-                      ? "never used"
-                      : `last used ${formatShortDate(key.last_used_at)}`}
-                  </span>
-                </div>
-              {/each}
-            </div>
-          </Collapsible.Content>
-        </Collapsible.Root>
-      {/if}
-    </div>
+    {#if revoked.length > 0}
+      <Collapsible.Root bind:open={revokedOpen} class="mt-3">
+        <Collapsible.Trigger
+          class="flex h-auto items-center gap-1 rounded-none p-0 py-1 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost hover:text-warm-faint"
+        >
+          {#if revokedOpen}
+            <ChevronDown size={10} />
+          {:else}
+            <ChevronRight size={10} />
+          {/if}
+          {revoked.length} revoked
+        </Collapsible.Trigger>
+        <Collapsible.Content>
+          <div class="mt-1">
+            {#each revoked as key (key.id)}
+              <div class="flex items-center justify-between gap-4 py-2 opacity-60">
+                <span class="truncate text-[length:var(--text-small)] text-warm-ghost line-through">
+                  {key.label}
+                </span>
+                <span class="shrink-0 font-mono text-[length:var(--text-chrome)] text-warm-ghost">
+                  {key.last_used_at === null
+                    ? "never used"
+                    : `last used ${formatShortDate(key.last_used_at)}`}
+                </span>
+              </div>
+            {/each}
+          </div>
+        </Collapsible.Content>
+      </Collapsible.Root>
+    {/if}
   {/if}
-</section>
+</SettingsSection>
+
+<AlertDialog.Root bind:open={confirmOpen}>
+  <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>
+    <AlertDialog.Header>
+      <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
+        Revoke this key?
+      </AlertDialog.Title>
+      <AlertDialog.Description
+        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
+      >
+        {selected?.label ?? "This key"} will stop working at once. Anything using it will need a new key.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel
+        disabled={revoke.isPending}
+        class="font-mono text-[length:var(--text-chrome)] tracking-[0.08em]"
+      >
+        keep key
+      </AlertDialog.Cancel>
+      <AlertDialog.Action
+        disabled={revoke.isPending}
+        onclick={(event) => {
+          event.preventDefault();
+          void confirmRevoke();
+        }}
+        class={DESTRUCTIVE_ACTION_CLASS}
+      >
+        {revoke.isPending ? "revoking…" : "revoke key"}
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

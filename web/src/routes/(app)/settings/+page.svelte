@@ -4,11 +4,14 @@
   import Plus from "@lucide/svelte/icons/plus";
 
   import ApiKeysSection from "#lib/components/api-keys-section.svelte";
+  import ConnectedAppsSection from "#lib/components/connected-apps-section.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
   import PasskeysSection from "#lib/components/passkeys-section.svelte";
+  import SettingsSection from "#lib/components/settings-section.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { SETTINGS_ACTION_CLASS, SETTINGS_EMPTY_CLASS } from "#lib/control-styles.ts";
   import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { formatShortDate } from "#lib/utils.ts";
 
@@ -24,23 +27,18 @@
   <PageHeader title="settings" onHome={() => void goto("/")} />
 
   <div class="min-h-0 flex-1 overflow-y-auto">
-    <div class="mx-auto max-w-[740px] px-4 pt-8 pb-20 md:px-10">
-      <section>
-        <div class="mb-4 flex items-center justify-between gap-4">
-          <h2
-            class="font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-          >
-            vaults
-          </h2>
+    <div class="mx-auto flex max-w-[640px] flex-col gap-14 px-5 pt-10 pb-24 md:px-10">
+      <SettingsSection title="Vaults">
+        {#snippet action()}
           <Button
             variant="ghost"
             onclick={() => void goto("/vaults/new")}
-            class="h-auto gap-2 rounded-sm px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint hover:bg-ink-raised hover:text-gold"
+            class={SETTINGS_ACTION_CLASS}
           >
             <Plus class="size-3" />
             new vault
           </Button>
-        </div>
+        {/snippet}
 
         {#if vaults.isPending}
           <div class="space-y-1">
@@ -50,42 +48,44 @@
         {:else if vaults.isError}
           <ErrorState message="Couldn't load your vaults." onRetry={() => void vaults.refetch()} />
         {:else if list.length === 0}
-          <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-            no vaults yet
-          </p>
+          <p class={SETTINGS_EMPTY_CLASS}>no vaults yet</p>
         {:else}
-          <div class="space-y-1">
+          <ul class="divide-y divide-ink-subtle border-y border-ink-subtle">
             {#each list as vault (vault.id)}
-              <Button
-                variant="ghost"
-                onclick={() => void goto(`/vaults/${vault.id}/settings`)}
-                class="group h-auto w-full justify-between gap-4 rounded-sm px-3 py-2 hover:bg-ink-raised"
-              >
-                <span class="flex min-w-0 items-baseline gap-3">
-                  <span class="truncate font-serif text-[length:var(--text-body)] text-warm">
-                    {vault.name}
-                  </span>
-                  {#if vault.id === activeVault.id}
-                    <span
-                      class="shrink-0 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-gold-muted"
-                    >
-                      current
-                    </span>
-                  {/if}
-                </span>
-                <span
-                  class="flex shrink-0 items-center gap-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost group-hover:text-warm-faint"
+              <li>
+                <a
+                  href={`/vaults/${vault.id}/settings`}
+                  class="group flex w-full items-center justify-between gap-4 py-3 outline-none focus-visible:ring-1 focus-visible:ring-gold-dim"
                 >
-                  {formatShortDate(vault.created_at)}
-                  <ChevronRight size={11} />
-                </span>
-              </Button>
+                  <span class="flex min-w-0 items-baseline gap-3">
+                    <span
+                      class="truncate font-serif text-[length:var(--text-small)] text-warm transition-colors group-hover:text-gold"
+                    >
+                      {vault.name}
+                    </span>
+                    {#if vault.id === activeVault.id}
+                      <span
+                        class="shrink-0 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-gold-muted"
+                      >
+                        current
+                      </span>
+                    {/if}
+                  </span>
+                  <span
+                    class="flex shrink-0 items-center gap-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost group-hover:text-warm-faint"
+                  >
+                    {formatShortDate(vault.created_at)}
+                    <ChevronRight size={14} />
+                  </span>
+                </a>
+              </li>
             {/each}
-          </div>
+          </ul>
         {/if}
-      </section>
+      </SettingsSection>
 
       <PasskeysSection />
+      <ConnectedAppsSection />
       <ApiKeysSection />
     </div>
   </div>
