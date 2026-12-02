@@ -42,7 +42,7 @@ import { historyPath, HistoryStore } from "./conversation-history/store.ts";
 import { IngestService } from "./ingest.ts";
 import type { LlmMessage } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
-import { buildSessionExchangeDocument, sessionExchangePath } from "./markdown.ts";
+import { buildSessionExchangeDocument, openingSentence, sessionExchangePath } from "./markdown.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
@@ -605,6 +605,25 @@ const makeSessions = Effect.gen(function* () {
             .limit(params.limit)
             .offset(params.offset),
         );
+        const answers = yield* db.query((d) =>
+          d
+            .select({ sessionId: replies.sessionId, answer: replies.answer })
+            .from(replies)
+            .where(
+              and(
+                inArray(
+                  replies.sessionId,
+                  rows.map((row) => row.session.id),
+                ),
+                inArray(replies.status, ["completed", "stopped"]),
+                sql`${replies.answer} <> ''`,
+              ),
+            )
+            .orderBy(asc(replies.createdAt), asc(replies.id)),
+        );
+        const excerpts = new Map<SessionId, string>();
+        for (const { sessionId, answer } of answers)
+          if (!excerpts.has(sessionId)) excerpts.set(sessionId, openingSentence(answer));
         const overviews = new Map<Uuid, (row: SessionRow) => SessionOverview>();
         for (const vaultId of new Set(rows.map((row) => row.session.vaultId)))
           overviews.set(
@@ -620,7 +639,14 @@ const makeSessions = Effect.gen(function* () {
             const overview = overviews.get(session.vaultId);
             return overview === undefined
               ? []
-              : [{ ...overview(session), vault_id: session.vaultId, vault_name: vaultName }];
+              : [
+                  {
+                    ...overview(session),
+                    vault_id: session.vaultId,
+                    vault_name: vaultName,
+                    answer_excerpt: excerpts.get(session.id) || null,
+                  },
+                ];
           }),
           params,
           oneTotal(counts),

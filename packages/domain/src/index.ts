@@ -1100,6 +1100,7 @@ export const AccountConversationPage = pageOf(
     ...SessionOverview.fields,
     vault_id: Uuid,
     vault_name: Schema.NullOr(Schema.String),
+    answer_excerpt: Schema.NullOr(Schema.String),
   }),
 );
 export type AccountConversationPage = typeof AccountConversationPage.Type;

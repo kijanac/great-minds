@@ -2065,6 +2065,28 @@ describe("read-only HTTP integration", () => {
             },
           ]),
         );
+        yield* db.write((d) =>
+          d.insert(replies).values([
+            {
+              id: uuid("00000000-0000-4000-8000-000000000321"),
+              vaultId: id.vaultAlpha,
+              userId: id.alice,
+              sessionId: anchored,
+              status: "completed",
+              answer: "It claims something **private**.[^1] Then more detail follows here.",
+              request: {},
+            },
+            {
+              id: uuid("00000000-0000-4000-8000-000000000322"),
+              vaultId: id.vaultBeta,
+              userId: id.alice,
+              sessionId: inBeta,
+              status: "failed",
+              answer: "A partial answer.",
+              request: {},
+            },
+          ]),
+        );
       }),
     );
     await writeSessionFixture(id.vaultAlpha, `sessions/${anchored}.jsonl`, [
@@ -2109,12 +2131,14 @@ describe("read-only HTTP integration", () => {
         passage: { quote: "personal passage", section: 0, occurrence: 1 },
       },
       origin_title: "Workbook reference",
+      answer_excerpt: "It claims something private. Then more detail follows here.",
     });
     expect(second).toMatchObject({
       id: inBeta,
       vault_id: id.vaultBeta,
       vault_name: "Beta Vault",
       origin_title: "Beta Source",
+      answer_excerpt: null,
     });
 
     const reopened = await api(
