@@ -9,7 +9,7 @@
   import { errorMessage } from "@great-minds/client";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
-  import { POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import { DIALOG_DESCRIPTION_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
 
   let {
     subjectKind,
@@ -153,10 +153,8 @@
       <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
         {subjectKind === "reference" ? "Share reference" : "Share session"}
       </AlertDialog.Title>
-      <AlertDialog.Description
-        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
-      >
-        anyone with this link can read it
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
+        Anyone with this link can read it.
       </AlertDialog.Description>
     </AlertDialog.Header>
 

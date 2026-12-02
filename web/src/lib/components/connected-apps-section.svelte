@@ -8,6 +8,7 @@
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
+    DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SETTINGS_EMPTY_CLASS,
     SETTINGS_LIST_CLASS,
@@ -87,9 +88,7 @@
       <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
         Sign this app out?
       </AlertDialog.Title>
-      <AlertDialog.Description
-        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
-      >
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
         {selected === null ? "This app" : nameOf(selected)} will be signed out at once and will need to
         be approved again to reach your vaults.
       </AlertDialog.Description>

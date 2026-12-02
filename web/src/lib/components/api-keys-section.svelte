@@ -18,6 +18,7 @@
   import * as Select from "#lib/components/ui/select/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
+    DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SELECT_CONTENT_CLASS,
     SELECT_ITEM_CLASS,
@@ -356,9 +357,7 @@
       <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
         Revoke this key?
       </AlertDialog.Title>
-      <AlertDialog.Description
-        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
-      >
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
         {selected?.label ?? "This key"} will stop working at once. Anything using it will need a new key.
       </AlertDialog.Description>
     </AlertDialog.Header>

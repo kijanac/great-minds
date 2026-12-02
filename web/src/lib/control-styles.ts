@@ -25,3 +25,6 @@ export const SETTINGS_LIST_CLASS = "divide-y divide-ink-subtle border-y border-i
 
 export const DESTRUCTIVE_ACTION_CLASS =
   "border border-red-400/30 bg-red-400/10 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-red-400 hover:bg-red-400/20 disabled:opacity-40";
+
+export const DIALOG_DESCRIPTION_CLASS =
+  "font-serif text-[length:var(--text-small)] leading-relaxed text-warm-dim";

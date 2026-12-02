@@ -6,7 +6,7 @@
   import type { SourceDocumentSummary } from "#lib/api/sources.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
-  import { POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import { DIALOG_DESCRIPTION_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
 
   let {
     item,
@@ -82,9 +82,7 @@
         <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
           {action.title}
         </AlertDialog.Title>
-        <AlertDialog.Description
-          class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
-        >
+        <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
           {action.description}
         </AlertDialog.Description>
       </AlertDialog.Header>
