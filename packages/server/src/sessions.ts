@@ -22,7 +22,7 @@ import {
   type SessionResponse,
   Uuid,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
@@ -47,7 +47,7 @@ import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { likePattern } from "./source-query.ts";
+import { containsText } from "./source-query.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
 import { credentialVaultIds, credentialVaults, VaultAccessService } from "./vaults.ts";
 
@@ -579,20 +579,19 @@ const makeSessions = Effect.gen(function* () {
       Effect.gen(function* () {
         const keyVaults = yield* credentialVaultIds;
         const term = params.search?.trim() ?? "";
-        const pattern = likePattern(term);
         const owned = and(
           eq(sessions.userId, userId),
           keyVaults === null ? undefined : inArray(sessions.vaultId, [...keyVaults]),
           term === ""
             ? undefined
             : or(
-                ilike(sessions.query, pattern),
-                ilike(sql`${sessions.origin}->'passage'->>'quote'`, pattern),
+                containsText(sessions.query, term),
+                containsText(sql`${sessions.origin}->'passage'->>'quote'`, term),
               ),
         );
         const counts = yield* db.query((d) =>
           d
-            .select({ total: sql<number>`count(*)::int` })
+            .select({ total: sql<number>`count(*)` })
             .from(sessions)
             .where(owned),
         );

@@ -13,14 +13,14 @@ import {
   type ReferenceUpdate,
   Uuid,
 } from "@great-minds/domain";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
 import { fetchUrlMarkdown } from "./ingest.ts";
 import { type CanonicalSourceUrl, slugify } from "./source-identity.ts";
-import { likePattern } from "./source-query.ts";
+import { containsText } from "./source-query.ts";
 import { buildDocument, parseFrontmatter } from "./markdown.ts";
 import { oneTotal, pageEnvelope } from "./pagination.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
@@ -213,16 +213,15 @@ export const UserDocumentsServiceLive = Layer.effect(
       list: (userId, params) =>
         Effect.gen(function* () {
           const term = params.search?.trim() ?? "";
-          const pattern = likePattern(term);
           const matching = and(
             eq(userDocuments.userId, userId),
             term === ""
               ? undefined
               : or(
-                  ilike(userDocuments.title, pattern),
-                  ilike(userDocuments.author, pattern),
-                  ilike(userDocuments.origin, pattern),
-                  ilike(userDocuments.url, pattern),
+                  containsText(userDocuments.title, term),
+                  containsText(userDocuments.author, term),
+                  containsText(userDocuments.origin, term),
+                  containsText(userDocuments.url, term),
                 ),
           );
           const countRows = yield* db.query((d) =>

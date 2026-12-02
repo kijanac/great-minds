@@ -909,7 +909,7 @@ describe("query stream", () => {
     });
     const deleted = await fetch(`${currentState().started.url}/v1/vaults/${id.vault}`, {
       method: "DELETE",
-      headers: { authorization: `Bearer ${currentState().token}` },
+      headers: authHeaders(currentState().token),
     });
     expect(deleted.status).toBe(204);
     await vi.waitFor(async () => expect((await reply())?.status).toBe("stopped"), {

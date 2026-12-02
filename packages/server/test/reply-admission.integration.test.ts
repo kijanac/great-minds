@@ -251,7 +251,7 @@ describe("durable admission", () => {
           expect(Exit.isFailure(direct)).toBe(true);
           if (Exit.isFailure(direct))
             expect(Cause.pretty(direct.cause)).toContain(
-              "UNIQUE constraint failed: replies.vault_id, replies.session_id",
+              "UNIQUE constraint failed: replies.session_id",
             );
           expect(yield* f.allReplies()).toHaveLength(1);
         }),
