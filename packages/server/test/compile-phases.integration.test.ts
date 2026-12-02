@@ -76,8 +76,6 @@ const dataDir = await mkdtemp(join(tmpdir(), "gm-compile-phases-"));
 const config: AppConfigShape = {
   databaseUrl: Redacted.make(replyHistoryTestDatabaseUrl),
   jwtSecret: Redacted.make("compile-phase-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],

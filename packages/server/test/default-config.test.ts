@@ -41,10 +41,9 @@ const loadConfig = (env: Record<string, string>) =>
   );
 
 describe("server config defaults", () => {
-  it("uses a 60-day refresh window and local WebAuthn defaults", async () => {
+  it("uses local WebAuthn defaults", async () => {
     const config = await loadConfig({});
 
-    expect(config.jwtRefreshExpiryDays).toBe(60);
     expect(config.webauthnRpId).toBe("localhost");
     expect(config.webauthnOrigins).toEqual(["http://localhost:5173"]);
     expect(config.webauthnRpName).toBe("Great Minds");

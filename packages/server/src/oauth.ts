@@ -594,6 +594,7 @@ export const OAuthLive = Layer.effect(
           credential_kind: "oauth",
           sponsored: user.value.sponsored,
           key_id: null,
+          session_id: null,
           scope: {
             vault_ids: null,
             can_ask: granted.has("ask"),

@@ -1,24 +1,12 @@
 import { Agent } from "@effect/platform-node/Undici";
-import { makeApi, TokenStore } from "@great-minds/client";
-import { Context, Effect, Layer, Option } from "effect";
+import { makeApi } from "@great-minds/client";
+import { Context, Effect, Option } from "effect";
 
 export class CliFetch extends Context.Service<CliFetch, typeof globalThis.fetch>()(
   "@great-minds/cli/Fetch",
 ) {}
 
 export type Connection = ReturnType<typeof makeApi>;
-
-const tokenFrom = <E>(token: Effect.Effect<string | null, E>) =>
-  Layer.succeed(TokenStore, {
-    read: token.pipe(
-      Effect.orDie,
-      Effect.map((access) => ({ session: access === null ? null : "cli", access, refresh: null })),
-    ),
-    write: () => Effect.void,
-    clear: Effect.void,
-    replaceIfCurrent: () => Effect.succeed(false),
-    exclusive: (effect) => effect,
-  });
 
 export const throughSocket = (
   fetch: typeof globalThis.fetch,
@@ -42,5 +30,5 @@ export const connect = <E>(
 ) =>
   Effect.gen(function* () {
     const fetch = throughSocket(yield* CliFetch, socket);
-    return makeApi({ baseUrl: apiUrl, fetch, tokens: tokenFrom(token) });
+    return makeApi({ baseUrl: apiUrl, fetch, token: Effect.orDie(token) });
   });

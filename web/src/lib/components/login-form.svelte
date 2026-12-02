@@ -10,7 +10,8 @@
   import { onMount } from "svelte";
 
   import { api, run } from "#lib/api/app.ts";
-  import { loginWithCode, loginWithLink, loginWithTokenPair, requestCode } from "#lib/api/auth.ts";
+  import { loginWithCode, loginWithLink, requestCode } from "#lib/api/auth.ts";
+  import { auth } from "#lib/auth.svelte.ts";
   import { domainErrorDetail } from "@great-minds/client";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
@@ -41,8 +42,8 @@
       optionsJSON,
       useBrowserAutofill,
     });
-    const tokens = await run(api.auth.verifyPasskey({ payload: response }));
-    await loginWithTokenPair(tokens);
+    await run(api.auth.verifyPasskey({ payload: response }));
+    await auth.signedIn();
     await goto(next);
   }
 
@@ -59,6 +60,7 @@
       replaceState(`${page.url.pathname}${page.url.search}`, {});
       loading = true;
       void loginWithLink(link)
+        .then(() => auth.signedIn())
         .then(() => goto(next))
         .catch((reason: unknown) => {
           if (active) error = domainErrorDetail(reason) ?? "This sign-in link didn't work.";
@@ -115,6 +117,7 @@
     loading = true;
     try {
       await loginWithCode(email, code);
+      await auth.signedIn();
       await goto(next);
     } catch (reason) {
       error = domainErrorDetail(reason) ?? "Invalid or expired code.";

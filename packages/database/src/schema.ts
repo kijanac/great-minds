@@ -143,19 +143,22 @@ export const apiKeys = defineTable(
   ],
 );
 
-export const refreshTokens = defineTable(
-  "refresh_tokens",
+export const webSessions = defineTable(
+  "web_sessions",
   {
     id: uuidColumn("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
     tokenHash: varchar("token_hash", { length: 64 }).notNull(),
-    expiresAt: timestamptz("expires_at").notNull(),
-    revoked: boolean("revoked").notNull(),
+    browser: text("browser").notNull(),
     createdAt: timestamptz("created_at").default(NOW).notNull(),
+    lastUsedAt: timestamptz("last_used_at").notNull(),
+    confirmedAt: timestamptz("confirmed_at").notNull(),
+    expiresAt: timestamptz("expires_at").notNull(),
   },
   (table) => [
-    references(table.userId, users.id, "refresh_tokens_user_id_fkey", "cascade"),
-    uniqueIndex("ix_refresh_tokens_token_hash").on(table.tokenHash),
+    references(table.userId, users.id, "web_sessions_user_id_fkey", "cascade"),
+    uniqueIndex("ix_web_sessions_token_hash").on(table.tokenHash),
+    index("ix_web_sessions_user_id").on(table.userId),
   ],
 );
 

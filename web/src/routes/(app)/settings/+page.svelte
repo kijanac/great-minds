@@ -4,6 +4,7 @@
   import Plus from "@lucide/svelte/icons/plus";
 
   import ApiKeysSection from "#lib/components/api-keys-section.svelte";
+  import BrowsersSection from "#lib/components/browsers-section.svelte";
   import ConnectedAppsSection from "#lib/components/connected-apps-section.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
   import PasskeysSection from "#lib/components/passkeys-section.svelte";
@@ -85,6 +86,7 @@
       </SettingsSection>
 
       <PasskeysSection />
+      <BrowsersSection />
       <ConnectedAppsSection />
       <ApiKeysSection />
     </div>

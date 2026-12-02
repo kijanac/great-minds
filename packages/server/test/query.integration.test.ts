@@ -60,7 +60,8 @@ import {
 } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 import { seedSources } from "./fixtures/source-documents.ts";
-import { TokenService } from "../src/tokens.ts";
+import { WebSessionService } from "../src/web-sessions.ts";
+import { authHeaders, issueSession, mcpKey } from "./fixtures/web-session.ts";
 import {
   finishPart,
   makeEmbeddings,
@@ -105,7 +106,7 @@ type TestServices =
   | ReplySettlement
   | SessionsService
   | StructuredLogger
-  | TokenService
+  | WebSessionService
   | WorkflowEngine.WorkflowEngine;
 
 type TestState = {
@@ -147,8 +148,6 @@ const testConfig = (
 ): AppConfigShape => ({
   databaseUrl: Redacted.make(url),
   jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  jwtAccessExpiryMinutes: 30,
-  jwtRefreshExpiryDays: 7,
   authCodeExpiryMinutes: 10,
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
@@ -228,13 +227,7 @@ const writeUserFile = async (userId: string, path: string, content: string) => {
   await writeFile(fullPath, content, "utf8");
 };
 
-const issueToken = (userId: Uuid) =>
-  runDb(
-    Effect.gen(function* () {
-      const tokens = yield* TokenService;
-      return yield* tokens.issueAccessToken(userId, initialTime);
-    }),
-  );
+const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 
 const insertUser = (userId: Uuid, email: string) =>
   runDb(
@@ -485,7 +478,7 @@ const apiWithToken = async (path: string, body: unknown, token: string) => {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${token}`,
+      ...authHeaders(token),
     },
     body: JSON.stringify(payload),
   });
@@ -547,7 +540,7 @@ const tailReply = async (replyId: string) => {
     {
       headers: {
         accept: "text/event-stream",
-        authorization: `Bearer ${currentState().token}`,
+        ...authHeaders(currentState().token),
       },
     },
   );
@@ -562,7 +555,7 @@ const retryReply = async (replyId: string, nextReplyId = crypto.randomUUID()) =>
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${currentState().token}`,
+        ...authHeaders(currentState().token),
       },
       body: JSON.stringify({ reply_id: nextReplyId }),
     },
@@ -583,7 +576,7 @@ const readSessionEvents = async (sessionId: string) => {
 
 const getWithToken = (path: string) =>
   fetch(`${currentState().started.url}/v1${path}`, {
-    headers: { authorization: `Bearer ${currentState().token}` },
+    headers: authHeaders(currentState().token),
   });
 
 type OriginReadHit = {
@@ -634,7 +627,10 @@ describe("query stream", () => {
       streams: [{ kind: "parts", parts: [tokenPart(answer), finishPart("stop")] }],
     });
     await startHarness({ language });
-    const mcp = await openMcp(currentState().started.url, currentState().token);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, currentState().token),
+    );
     const asked = await mcp.call("ask", { vault_id: id.vault, question: "What is here?" });
     const [row] = await runDb(
       Effect.flatMap(Database, (db) => db.query((d) => d.select().from(replies))),
@@ -677,7 +673,10 @@ describe("query stream", () => {
         return response.session_id;
       }),
     );
-    const mcp = await openMcp(currentState().started.url, currentState().token);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, currentState().token),
+    );
     expect(
       (await mcp.call("stop_reply", { vault_id: id.vault, reply_id: replyId })).result,
     ).toMatchObject({ structuredContent: { reply_id: replyId } });
@@ -998,7 +997,7 @@ describe("query stream", () => {
     const privateStream = await fetch(
       `${currentState().started.url}/v1${repliesPath}/${replyId}/stream`,
       {
-        headers: { authorization: `Bearer ${bobToken}` },
+        headers: authHeaders(bobToken),
       },
     );
     expect(privateStream.status).toBe(404);
@@ -1720,7 +1719,10 @@ describe("query stream", () => {
       session: { kind: "existing", id: first.session_id },
     });
     const retryId = crypto.randomUUID();
-    const mcp = await openMcp(currentState().started.url, currentState().token);
+    const mcp = await openMcp(
+      currentState().started.url,
+      await mcpKey(currentState().started.url, currentState().token),
+    );
     const retried = await mcp.call("retry_reply", {
       vault_id: id.vault,
       reply_id: first.reply_id,
@@ -2047,7 +2049,7 @@ describe("query stream", () => {
       await fetch(`${currentState().started.url}/v1${path}/export`, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${currentState().token}`,
+          ...authHeaders(currentState().token),
           "content-type": "application/json",
         },
         body: JSON.stringify({ format: "markdown" }),
