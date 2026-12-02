@@ -13,7 +13,11 @@
   import { fetchMe, requestCode } from "#lib/api/auth.ts";
   import { auth } from "#lib/auth.svelte.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
-  import { DESTRUCTIVE_ACTION_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import {
+    DESTRUCTIVE_ACTION_CLASS,
+    DIALOG_DESCRIPTION_CLASS,
+    POPOVER_SURFACE_CLASS,
+  } from "#lib/control-styles.ts";
 
   let {
     target = $bindable(),
@@ -112,9 +116,7 @@
       <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
         {confirmed ? title : "Confirm it's you"}
       </AlertDialog.Title>
-      <AlertDialog.Description
-        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost"
-      >
+      <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
         {#if !confirmed}
           {step === "code" ? `Enter the code sent to ${email}.` : "Then we'll sign them out."}
         {:else if target?.kind === "others"}
