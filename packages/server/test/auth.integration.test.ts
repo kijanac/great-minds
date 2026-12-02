@@ -1136,6 +1136,17 @@ describe("auth HTTP integration", () => {
     });
     const mcp = await openMcp(base, access);
     expect(asRecord((await mcp.call("list_vaults", {})).result).isError).toBeFalsy();
+    const connected = await api("GET", "/auth/connections", undefined, pair.access_token);
+    expect(asArray(connected.body)).toEqual([
+      expect.objectContaining({
+        client_name: "Great Minds CLI",
+        computer: "devbox",
+        can_ask: true,
+        can_change: true,
+        last_used_at: expect.any(String),
+      }),
+    ]);
+    expect((await api("GET", "/auth/connections", undefined, access)).status).toBe(403);
 
     const renewed = await form(`${oauth}/token`, {
       grant_type: "refresh_token",
@@ -1154,6 +1165,7 @@ describe("auth HTTP integration", () => {
     expect((await api("GET", "/vaults", undefined, String(renewed.body.access_token))).status).toBe(
       401,
     );
+    expect((await api("GET", "/auth/connections", undefined, pair.access_token)).body).toEqual([]);
 
     const declined = (await start("laptop")).body;
     const other = browser();
@@ -1306,6 +1318,29 @@ describe("auth HTTP integration", () => {
       message: "This app's sign-in can't add documents or make changes.",
     });
     expect((await api("GET", "/vaults", undefined, accessToken)).status).toBe(401);
+
+    const listed = asArray(
+      (await api("GET", "/auth/connections", undefined, pair.access_token)).body,
+    ).map(asRecord);
+    expect(listed).toEqual([
+      expect.objectContaining({
+        client_name: "Test agent",
+        computer: null,
+        can_ask: true,
+        can_change: false,
+      }),
+    ]);
+    const grantId = String(listed[0]?.grant_id);
+    const stranger = await signIn("stranger@example.com");
+    expect(
+      (await api("DELETE", `/auth/connections/${grantId}`, undefined, stranger.access_token))
+        .status,
+    ).toBe(404);
+    expect(
+      (await api("DELETE", `/auth/connections/${grantId}`, undefined, pair.access_token)).status,
+    ).toBe(204);
+    expect((await api("GET", "/auth/connections", undefined, pair.access_token)).body).toEqual([]);
+    await expect(mcp.call("list_vaults", {})).rejects.toThrow("MCP HTTP 401");
   });
 
   it("lets only sponsored accounts use the server's models", async () => {

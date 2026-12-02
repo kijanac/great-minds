@@ -421,6 +421,7 @@ The server runs its own OAuth 2.0 authorization server (oidc-provider) at
 - **Scopes:** `read`, `ask`, `change`. `read` is always granted; `ask` and
   `change` only when requested. They limit the token like an API key's
   `can_ask` / `can_change`.
+- **Response types:** only `code` (no implicit or hybrid flows).
 - **Lifetimes:** access tokens last one hour. Refresh tokens rotate on every
   use and expire after 90 days unused, so a sign-in lasts until it is revoked or
   left unused for 90 days. Replaying a rotated refresh token revokes the
@@ -470,6 +471,30 @@ the browser follows it back to the client with a code (or to `/cli`), or with
 
 Errors: `403 Forbidden` (limited credential, or the request belongs to another
 account), `404 NotFound`.
+
+#### GET /v1/auth/connections
+
+Auth: session (not a limited credential).
+
+Response: `200` with the signed-in apps (connected apps) of the caller, newest
+first: `[{ "grant_id": string, "client_name": string | null, "computer": string |
+null, "can_ask": boolean, "can_change": boolean, "created_at": "<timestamp>",
+"last_used_at": "<timestamp>" | null }]`. `last_used_at` is updated at most once
+a minute. A sign-in unused for 90 days is removed.
+
+Errors: `401 Unauthorized`, `403 Forbidden` (limited credential).
+
+#### DELETE /v1/auth/connections/:grant_id
+
+Auth: session (not a limited credential).
+
+Revokes the sign-in: its grant, access and refresh tokens are deleted, so the
+app is signed out at once.
+
+Response: `204`.
+
+Errors: `401 Unauthorized`, `403 Forbidden` (limited credential), `404 NotFound`
+(not one of the caller's apps).
 
 Signing keys are generated on first start and stored in the vault database,
 encrypted with a key derived from `JWT_SECRET`; cookie keys are derived from it

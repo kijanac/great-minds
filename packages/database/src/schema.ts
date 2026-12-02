@@ -194,6 +194,25 @@ export const oauthRecords = defineTable(
   ],
 );
 
+export const oauthConnections = defineTable(
+  "oauth_connections",
+  {
+    grantId: text("grant_id").primaryKey(),
+    userId: uuidColumn("user_id").notNull(),
+    clientId: text("client_id").notNull(),
+    clientName: text("client_name"),
+    computer: text("computer"),
+    canAsk: boolean("can_ask").notNull(),
+    canChange: boolean("can_change").notNull(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    lastUsedAt: timestamptz("last_used_at"),
+  },
+  (table) => [
+    references(table.userId, users.id, "oauth_connections_user_id_fkey", "cascade"),
+    index("ix_oauth_connections_user_id").on(table.userId),
+  ],
+);
+
 export const oauthSigningKeys = defineTable(
   "oauth_signing_keys",
   {
