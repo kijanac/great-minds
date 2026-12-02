@@ -12,10 +12,10 @@ import { CredentialsLive } from "./credentials.ts";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
-const MainLive = Layer.mergeAll(
-  CredentialsLive,
-  Layer.succeed(CliFetch, (input, init) => fetch(input, init)),
-).pipe(Layer.provideMerge(NodeServices.layer));
+const MainLive = CredentialsLive.pipe(
+  Layer.provideMerge(Layer.succeed(CliFetch, (input, init) => fetch(input, init))),
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const program = runGm(process.argv.slice(2), String(version)).pipe(
   Effect.catchCause((cause) => {

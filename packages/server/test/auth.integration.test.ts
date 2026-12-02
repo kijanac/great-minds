@@ -1042,105 +1042,143 @@ describe("auth HTTP integration", () => {
     expect(refused._tag).toBe("Unauthorized");
   });
 
-  it("signs in the command line through browser approval, once, with a session only", async () => {
-    const started = await api("POST", "/auth/cli/start", { computer: "devbox" });
-    expect(started.status).toBe(200);
-    const login = asRecord(started.body);
-    const deviceCode = String(login.device_code);
-    const userCode = String(login.user_code);
-    expect(userCode).toMatch(/^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);
-    expect(String(login.verification_url_complete)).toBe(
-      `http://localhost:5173/cli?code=${userCode}`,
-    );
+  const browser = () => {
+    const jar = new Map<string, string>();
+    const go = async (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      headers.set("cookie", [...jar].map(([name, value]) => `${name}=${value}`).join("; "));
+      const response = await fetch(url, { ...init, headers, redirect: "manual" });
+      for (const line of response.headers.getSetCookie()) {
+        const [cookie = ""] = line.split(";");
+        const at = cookie.indexOf("=");
+        jar.set(cookie.slice(0, at), cookie.slice(at + 1));
+      }
+      return response;
+    };
+    const submit = async (url: string, page: Response) => {
+      const html = await page.text();
+      const action = /<form[^>]*action="([^"]+)"/.exec(html)?.[1] ?? url;
+      const fields = Object.fromEntries(
+        [...html.matchAll(/name="(\w+)" value="([^"]*)"/g)].map((match) => [match[1], match[2]]),
+      );
+      return go(new URL(action.replaceAll("&amp;", "&"), url).href, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(fields as Record<string, string>),
+      });
+    };
+    return { go, submit };
+  };
+  const form = (url: string, fields: Record<string, string>) =>
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields),
+    }).then(async (response) => ({
+      status: response.status,
+      body: asRecord(await response.json()),
+    }));
 
-    const poll = () => api("POST", "/auth/cli/token", { device_code: deviceCode });
-    expect(asRecord((await poll()).body).status).toBe("pending");
-
+  it("signs the command line in with the device flow, approved in the browser", async () => {
+    const base = currentState().started.url;
+    const oauth = `${base}/v1/oauth`;
     const pair = await signIn("cli@example.com");
-    const typed = userCode.toLowerCase().replace("-", " ");
-    const described = await api(
-      "GET",
-      `/auth/cli/request?user_code=${encodeURIComponent(typed)}`,
-      undefined,
-      pair.access_token,
-    );
-    expect(described.body).toMatchObject({
+    const asUser = { authorization: `Bearer ${pair.access_token}` };
+    const start = (computer: string) =>
+      form(`${oauth}/device/auth`, { client_id: "gm-cli", scope: "read ask change", computer });
+    const poll = (deviceCode: string) =>
+      form(`${oauth}/token`, {
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: deviceCode,
+        client_id: "gm-cli",
+      });
+
+    const started = (await start("devbox")).body;
+    const userCode = String(started.user_code);
+    expect(userCode).toMatch(/^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);
+    const link = new URL(String(started.verification_uri_complete));
+    expect(`${link.pathname}${link.search}`).toBe(`/v1/oauth/device?user_code=${userCode}`);
+    expect((await poll(String(started.device_code))).body.error).toBe("authorization_pending");
+
+    const tab = browser();
+    const entered = await tab.go(`${oauth}/device?user_code=${userCode}`);
+    const confirm = await tab.submit(`${oauth}/device`, entered);
+    const handoff = await tab.submit(`${oauth}/device`, confirm);
+    const uid =
+      /\/v1\/auth\/oauth\/([^/?]+)/.exec(handoff.headers.get("location") ?? "")?.[1] ?? "";
+    expect(uid).not.toBe("");
+    const described = await tab.go(`${base}/v1/auth/oauth/${uid}/request`, { headers: asUser });
+    expect(await described.json()).toEqual({
+      client_name: "Great Minds CLI",
+      redirect_host: null,
       user_code: userCode,
       computer: "devbox",
-      email: "cli@example.com",
+      can_ask: true,
+      can_change: true,
     });
-
-    const key = await api("POST", "/auth/api-keys", { label: "script" }, pair.access_token);
-    const rawKey = String(asRecord(key.body).raw_key);
-    const byKey = await api("POST", "/auth/cli/approve", { user_code: typed }, rawKey);
-    expect(byKey.status).toBe(403);
-
-    const approved = await api(
-      "POST",
-      "/auth/cli/approve",
-      { user_code: typed },
-      pair.access_token,
-    );
-    expect(approved.status).toBe(204);
-    const granted = asRecord((await poll()).body);
-    expect(granted).toMatchObject({ status: "approved", email: "cli@example.com" });
-    const cliKey = asRecord(granted.api_key);
-    expect(cliKey.label).toBe("gm CLI (devbox)");
-    expect((await api("GET", "/vaults", undefined, String(cliKey.raw_key))).status).toBe(200);
-    expect((await poll()).status).toBe(404);
-
-    const again = await api("POST", "/auth/cli/start", { computer: "laptop" });
-    const second = asRecord(again.body);
-    const denied = await api(
-      "POST",
-      "/auth/cli/deny",
-      { user_code: String(second.user_code) },
-      pair.access_token,
-    );
-    expect(denied.status).toBe(204);
-    const refused = await api("POST", "/auth/cli/token", {
-      device_code: String(second.device_code),
+    const decided = await tab.go(`${base}/v1/auth/oauth/${uid}/decision`, {
+      method: "POST",
+      headers: { ...asUser, "content-type": "application/json" },
+      body: JSON.stringify({ approve: true }),
     });
-    expect(asRecord(refused.body).status).toBe("denied");
+    const finished = await tab.go(String(asRecord(await decided.json()).redirect_to));
+    expect(finished.headers.get("location")).toBe("http://localhost:5173/cli?status=approved");
 
-    const third = asRecord((await api("POST", "/auth/cli/start", { computer: "old" })).body);
-    currentState().clock.set(new Date(initialTime.getTime() + 11 * 60 * 1000));
-    const late = await api(
-      "POST",
-      "/auth/cli/approve",
-      { user_code: String(third.user_code) },
-      pair.access_token,
-    );
-    expect(late.status).toBe(404);
-    const expired = await api("POST", "/auth/cli/token", {
-      device_code: String(third.device_code),
+    const granted = await poll(String(started.device_code));
+    expect(granted.status).toBe(200);
+    const access = String(granted.body.access_token);
+    const me = await api("GET", "/auth/me", undefined, access);
+    expect(me.body).toMatchObject({ email: "cli@example.com", key: null });
+    expect((await api("GET", "/vaults", undefined, access)).status).toBe(200);
+    expect((await api("POST", "/auth/api-keys", { label: "x" }, access)).body).toMatchObject({
+      detail:
+        "Apps signed in with OAuth can't do this. Sign in to Great Minds in a browser instead.",
     });
-    expect(asRecord(expired.body).status).toBe("expired");
-  });
+    const mcp = await openMcp(base, access);
+    expect(asRecord((await mcp.call("list_vaults", {})).result).isError).toBeFalsy();
 
-  it("signs a browser in once through a short-lived link, never from an API key", async () => {
-    const pair = await signIn("link@example.com");
-    const key = await api("POST", "/auth/api-keys", { label: "script" }, pair.access_token);
-    const byKey = await api("POST", "/auth/links", undefined, String(asRecord(key.body).raw_key));
-    expect(byKey.status).toBe(403);
+    const renewed = await form(`${oauth}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: String(granted.body.refresh_token),
+      client_id: "gm-cli",
+    });
+    expect(renewed.status).toBe(200);
+    expect(renewed.body.refresh_token).not.toBe(granted.body.refresh_token);
+    const replayed = await form(`${oauth}/token`, {
+      grant_type: "refresh_token",
+      refresh_token: String(granted.body.refresh_token),
+      client_id: "gm-cli",
+    });
+    expect(replayed.body.error).toBe("invalid_grant");
+    expect((await poll(String(started.device_code))).body.error).toBe("invalid_grant");
+    expect((await api("GET", "/vaults", undefined, String(renewed.body.access_token))).status).toBe(
+      401,
+    );
 
-    const created = await api("POST", "/auth/links", undefined, pair.access_token);
-    expect(created.status).toBe(201);
-    const url = new URL(String(asRecord(created.body).url));
-    expect(`${url.origin}${url.pathname}`).toBe("http://localhost:5173/login");
-    const code = new URLSearchParams(url.hash.slice(1)).get("link") ?? "";
-    expect(code.length).toBeGreaterThan(40);
+    const declined = (await start("laptop")).body;
+    const other = browser();
+    const entered2 = await other.go(`${oauth}/device?user_code=${String(declined.user_code)}`);
+    const handoff2 = await other.submit(
+      `${oauth}/device`,
+      await other.submit(`${oauth}/device`, entered2),
+    );
+    const uid2 =
+      /\/v1\/auth\/oauth\/([^/?]+)/.exec(handoff2.headers.get("location") ?? "")?.[1] ?? "";
+    const refused = await other.go(`${base}/v1/auth/oauth/${uid2}/decision`, {
+      method: "POST",
+      headers: { ...asUser, "content-type": "application/json" },
+      body: JSON.stringify({ approve: false }),
+    });
+    const cancelled = await other.go(String(asRecord(await refused.json()).redirect_to));
+    expect(cancelled.headers.get("location")).toBe("http://localhost:5173/cli?status=cancelled");
+    expect((await poll(String(declined.device_code))).body.error).toBe("access_denied");
 
-    const redeemed = await api("POST", "/auth/links/redeem", { code });
-    expect(redeemed.status).toBe(200);
-    const me = await api("GET", "/auth/me", undefined, tokenPairFrom(redeemed.body).access_token);
-    expect(asRecord(me.body).email).toBe("link@example.com");
-    expect((await api("POST", "/auth/links/redeem", { code })).status).toBe(401);
-
-    const late = asRecord((await api("POST", "/auth/links", undefined, pair.access_token)).body);
-    currentState().clock.set(new Date(initialTime.getTime() + 3 * 60 * 1000));
-    const lateCode = new URLSearchParams(new URL(String(late.url)).hash.slice(1)).get("link");
-    expect((await api("POST", "/auth/links/redeem", { code: lateCode })).status).toBe(401);
+    const third = browser();
+    const unknown = await third.go(`${oauth}/device?user_code=BBBB-BBBB`);
+    const missing = await third.submit(`${oauth}/device`, unknown);
+    expect(missing.headers.get("location")).toBe(
+      "http://localhost:5173/cli?status=error&reason=not_found",
+    );
   });
 
   it("signs an MCP client in with OAuth, approved in the browser that started it", async () => {
@@ -1202,7 +1240,7 @@ describe("auth HTTP integration", () => {
       client_id: clientId,
       response_type: "code",
       redirect_uri: callback,
-      scope: "mcp",
+      scope: "read ask",
       code_challenge: challenge,
       code_challenge_method: "S256",
       resource: "http://localhost:5173/v1/mcp",
@@ -1222,6 +1260,10 @@ describe("auth HTTP integration", () => {
     expect(await described.json()).toEqual({
       client_name: "Test agent",
       redirect_host: "127.0.0.1:18999",
+      user_code: null,
+      computer: null,
+      can_ask: true,
+      can_change: false,
     });
     const decided = await go(`${base}/v1/auth/oauth/${uid}/decision`, {
       method: "POST",
@@ -1254,6 +1296,15 @@ describe("auth HTTP integration", () => {
     const vaults = await mcp.call("list_vaults", {});
     expect(asRecord(vaults.result).isError).toBeFalsy();
     expect(JSON.stringify(vaults.result)).toContain("agent-owner@example.com");
+    const vaultId = String(
+      asArray(asRecord((await api("GET", "/vaults", undefined, pair.access_token)).body).items).map(
+        asRecord,
+      )[0]?.id,
+    );
+    expect((await mcp.call("start_update", { vault_id: vaultId })).error).toMatchObject({
+      code: -32003,
+      message: "This app's sign-in can't add documents or make changes.",
+    });
     expect((await api("GET", "/vaults", undefined, accessToken)).status).toBe(401);
   });
 

@@ -15,6 +15,15 @@
   let view = $state<View>({ kind: "loading" });
   let busy = $state(false);
 
+  const access = (request: OAuthRequest) =>
+    request.can_change
+      ? request.can_ask
+        ? "Read, ask and make changes in your vaults"
+        : "Read and make changes in your vaults"
+      : request.can_ask
+        ? "Read and ask in your vaults"
+        : "Read your vaults";
+
   const failure = (reason: unknown) =>
     domainErrorDetail(reason) ?? "Something went wrong. Start the sign-in again from your app.";
 
@@ -58,11 +67,27 @@
       <p class="text-small text-warm-faint">
         {view.request.client_name ?? "An app"} wants to use Great Minds as you.
       </p>
+      {#if view.request.user_code !== null}
+        <p class="text-small text-warm-faint">
+          Check that this code matches the one in your terminal.
+        </p>
+        <div
+          class="rounded-sm border border-gold-dim py-3 text-center font-mono text-[26px] tracking-[0.18em] text-warm"
+        >
+          {view.request.user_code}
+        </div>
+      {/if}
       <dl class="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-small">
-        <dt class="font-mono text-caption text-warm-ghost">Returns to</dt>
-        <dd class="break-all text-warm-dim">{view.request.redirect_host}</dd>
+        {#if view.request.computer !== null}
+          <dt class="font-mono text-caption text-warm-ghost">Computer</dt>
+          <dd class="break-all text-warm-dim">{view.request.computer}</dd>
+        {/if}
+        {#if view.request.redirect_host !== null}
+          <dt class="font-mono text-caption text-warm-ghost">Returns to</dt>
+          <dd class="break-all text-warm-dim">{view.request.redirect_host}</dd>
+        {/if}
         <dt class="font-mono text-caption text-warm-ghost">Access</dt>
-        <dd class="text-warm-dim">Your vaults through MCP: read, ask and make changes</dd>
+        <dd class="text-warm-dim">{access(view.request)}</dd>
       </dl>
       <div class="flex items-center gap-4">
         <button

@@ -299,7 +299,11 @@ export type SignInLinkCode = typeof SignInLinkCode.Type;
 
 export const OAuthRequest = Schema.Struct({
   client_name: Schema.NullOr(Schema.String),
-  redirect_host: Schema.String,
+  redirect_host: Schema.NullOr(Schema.String),
+  user_code: Schema.NullOr(Schema.String),
+  computer: Schema.NullOr(Schema.String),
+  can_ask: Schema.Boolean,
+  can_change: Schema.Boolean,
 });
 export type OAuthRequest = typeof OAuthRequest.Type;
 
@@ -308,47 +312,6 @@ export type OAuthDecision = typeof OAuthDecision.Type;
 
 export const OAuthDecided = Schema.Struct({ redirect_to: Schema.String });
 export type OAuthDecided = typeof OAuthDecided.Type;
-
-export const CliLoginStart = Schema.Struct({
-  computer: Schema.String.pipe(Schema.check(Schema.isMaxLength(100))),
-});
-export type CliLoginStart = typeof CliLoginStart.Type;
-
-export const CliLoginStarted = Schema.Struct({
-  device_code: Schema.String,
-  user_code: Schema.String,
-  verification_url: Schema.String,
-  verification_url_complete: Schema.String,
-  interval_seconds: Schema.Int,
-  expires_at: IsoDateTime,
-});
-export type CliLoginStarted = typeof CliLoginStarted.Type;
-
-export const CliLoginPoll = Schema.Struct({ device_code: Schema.String });
-export type CliLoginPoll = typeof CliLoginPoll.Type;
-
-export const CliLoginPollResult = Schema.Union([
-  Schema.Struct({ status: Schema.Literals(["pending", "denied", "expired"] as const) }),
-  Schema.Struct({
-    status: Schema.Literal("approved"),
-    email: Schema.NullOr(Email),
-    api_key: ApiKeyWithSecret,
-  }),
-]);
-export type CliLoginPollResult = typeof CliLoginPollResult.Type;
-
-export const CliLoginCode = Schema.Struct({
-  user_code: Schema.String.pipe(Schema.check(Schema.isMaxLength(20))),
-});
-export type CliLoginCode = typeof CliLoginCode.Type;
-
-export const CliLoginRequest = Schema.Struct({
-  user_code: Schema.String,
-  computer: Schema.String,
-  email: Schema.NullOr(Email),
-  expires_at: IsoDateTime,
-});
-export type CliLoginRequest = typeof CliLoginRequest.Type;
 
 export const AccountDeleteRequest = Schema.Struct({
   confirm: Schema.Literal("DELETE"),
@@ -363,9 +326,13 @@ export const AuthContext = Schema.Struct({
   email: Schema.NullOr(Email),
   credential_kind: CredentialKind,
   sponsored: Schema.Boolean,
-  key_scope: Schema.NullOr(Schema.Struct({ key_id: Uuid, ...KeyScope.fields })),
+  key_id: Schema.NullOr(Uuid),
+  scope: Schema.NullOr(KeyScope),
 });
 export type AuthContext = typeof AuthContext.Type;
+
+export const credentialName = (current: AuthContext) =>
+  current.credential_kind === "oauth" ? "This app's sign-in" : "This API key";
 
 export const Me = Schema.Struct({
   user_id: Uuid,
@@ -1766,31 +1733,6 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
     success: TokenPair,
     error: UnauthorizedValidationErrors,
   }),
-  HttpApiEndpoint.post("startCliLogin", "/auth/cli/start", {
-    payload: CliLoginStart,
-    success: CliLoginStarted,
-    error: [TooManyRequestsResponse, ValidationResponse] as const,
-  }),
-  HttpApiEndpoint.post("pollCliLogin", "/auth/cli/token", {
-    payload: CliLoginPoll,
-    success: CliLoginPollResult,
-    error: NotFoundValidationErrors,
-  }),
-  HttpApiEndpoint.get("getCliLogin", "/auth/cli/request", {
-    query: CliLoginCode,
-    success: CliLoginRequest,
-    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
-  }).middleware(AuthMiddleware),
-  HttpApiEndpoint.post("approveCliLogin", "/auth/cli/approve", {
-    payload: CliLoginCode,
-    success: HttpApiSchema.NoContent,
-    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
-  }).middleware(AuthMiddleware),
-  HttpApiEndpoint.post("denyCliLogin", "/auth/cli/deny", {
-    payload: CliLoginCode,
-    success: HttpApiSchema.NoContent,
-    error: [ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
-  }).middleware(AuthMiddleware),
   HttpApiEndpoint.get("getMe", "/auth/me", {
     success: Me,
   }).middleware(AuthMiddleware),
@@ -2363,10 +2305,8 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   refresh: "public",
   passkeyAuthenticationOptions: "public",
   verifyPasskey: "public",
-  startCliLogin: "public",
   signInMethods: "public",
   redeemSignInLink: "public",
-  pollCliLogin: "public",
   resolveShare: "public",
   passkeyRegisterOptions: "account",
   registerPasskey: "account",
@@ -2378,9 +2318,6 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   decideOAuthRequest: "account",
   listApiKeys: "account",
   deleteApiKey: "read",
-  getCliLogin: "account",
-  approveCliLogin: "account",
-  denyCliLogin: "account",
   getMe: "read",
   deleteMe: "account",
   inviteVaultMember: "account",

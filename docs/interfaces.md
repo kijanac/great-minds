@@ -4,7 +4,7 @@ The HTTP API is defined in `packages/domain`. The CLI uses its generated client;
 
 ## Connecting
 
-`gm` connects to the first of: `--url`/`GM_API_URL` (with `GM_API_KEY` or the key saved for that server), the server saved by `gm login`, then a Great Minds server running on this computer. `gm login` signs in through the browser; `gm login --with-token` reads an API key from standard input instead.
+`gm` connects to the first of: `--url`/`GM_API_URL` (with `GM_API_KEY` or the key saved for that server), the server saved by `gm login`, then a Great Minds server running on this computer. `gm login` signs in with the OAuth device flow: it prints a link and a code, you approve it in the browser, and it saves an access token and a refresh token (renewed automatically; the sign-in lasts until revoked or unused for 90 days). `gm logout` revokes it. A server without its web app cannot show the approval page; there, create a key with `great-minds keys create` and use `gm login --with-token`, which reads an API key from standard input.
 
 `great-minds serve` also listens on `server.sock` in the Great Minds config directory (`GM_CONFIG_DIR`, default `~/.config/great-minds`), which only the operating-system user who runs it can open. A request through that socket without credentials acts as the server's local owner, set with `great-minds init` (optionally `--email <you>`, to use an existing account or create one with that address); a request carrying a key is checked as usual. A server with no local owner refuses such requests. Network requests always need credentials.
 
@@ -12,7 +12,7 @@ With `WEB_DIR` set to a built web app (`web/dist` after `pnpm --filter web run b
 
 `gm open` opens the web app in a browser. Connected to this computer's server, or with a browser session, it opens a single-use link that signs the browser in as the same account; signed in with an API key, it opens the web app without signing in, because a key cannot grant a full browser session. It prints the link too, for machines without a browser.
 
-MCP clients can connect to `/v1/mcp` over HTTP and sign in with OAuth: an unsigned request gets a `401` naming the protected-resource metadata (`/.well-known/oauth-protected-resource/v1/mcp`, RFC 9728), which points to the authorization server at `/v1/oauth` (dynamic client registration, authorization code with PKCE, refresh and revocation). The person approves the request on the web app's `/oauth` page, in the browser that started it. A client can also send an API key, or run `gm mcp`, which relays MCP over standard input and output to whichever server `gm` is connected to.
+MCP clients can connect to `/v1/mcp` over HTTP and sign in with OAuth (scopes `read`, `ask`, `change`): an unsigned request gets a `401` naming the protected-resource metadata (`/.well-known/oauth-protected-resource/v1/mcp`, RFC 9728), which points to the authorization server at `/v1/oauth` (dynamic client registration, authorization code with PKCE, refresh and revocation). The person approves the request on the web app's `/oauth` page, in the browser that started it. A client can also send an API key, or run `gm mcp`, which relays MCP over standard input and output to whichever server `gm` is connected to.
 
 ## Reading
 

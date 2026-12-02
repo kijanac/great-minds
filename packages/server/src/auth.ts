@@ -11,6 +11,7 @@ import {
   users,
 } from "@great-minds/database";
 import {
+  credentialName,
   Email,
   NotFound,
   ServiceUnavailable,
@@ -585,7 +586,8 @@ export const AuthServiceLive = Layer.effect(
                 email: asEmail(user.email),
                 credential_kind: "jwt",
                 sponsored: user.sponsored,
-                key_scope: null,
+                key_id: null,
+                scope: null,
               };
             }
           }
@@ -614,8 +616,8 @@ export const AuthServiceLive = Layer.effect(
               email: asEmail(apiKeyUser.email),
               credential_kind: "api_key",
               sponsored: apiKeyUser.sponsored,
-              key_scope: {
-                key_id: apiKeyUser.keyId,
+              key_id: apiKeyUser.keyId,
+              scope: {
                 vault_ids: apiKeyUser.vaultIds,
                 can_ask: apiKeyUser.canAsk,
                 can_change: apiKeyUser.canChange,
@@ -646,7 +648,8 @@ export const AuthServiceLive = Layer.effect(
           email: asEmail(owner.email),
           credential_kind: "local",
           sponsored: owner.sponsored,
-          key_scope: null,
+          key_id: null,
+          scope: null,
         };
       }),
       setLocalOwner: (email) =>
@@ -763,13 +766,16 @@ export const SignInCodeRetentionLoopLive = Layer.effectDiscard(
 );
 
 export const keyRefusal = (current: AuthContext, permission: Permission) => {
-  const scope = current.key_scope;
+  const scope = current.scope;
   if (scope === null) return undefined;
   if (permission === "account")
-    return "API keys can't do this. Sign in to Great Minds in a browser instead.";
-  if (permission === "ask" && !scope.can_ask) return "This API key can't ask questions.";
+    return current.credential_kind === "oauth"
+      ? "Apps signed in with OAuth can't do this. Sign in to Great Minds in a browser instead."
+      : "API keys can't do this. Sign in to Great Minds in a browser instead.";
+  if (permission === "ask" && !scope.can_ask)
+    return `${credentialName(current)} can't ask questions.`;
   if (permission === "change" && !scope.can_change)
-    return "This API key can't add documents or make changes.";
+    return `${credentialName(current)} can't add documents or make changes.`;
   return undefined;
 };
 
