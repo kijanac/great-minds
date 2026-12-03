@@ -10,7 +10,7 @@ import {
 } from "@great-minds/database";
 import { Conflict, SessionId, type FileFingerprint, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { Cause, Context, Data, Effect, Exit, Layer, Schema } from "effect";
+import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
@@ -819,32 +819,33 @@ const makeSourceDocuments = Effect.gen(function* () {
       }),
     getById,
     titlesByPath: (vaultId, filePaths) =>
-      filePaths.length === 0
-        ? Effect.succeed(new Map())
-        : vaultFiles
-            .vault(vaultId)
-            .query((tx) =>
-              tx
-                .select({ path: sourceDocuments.filePath, title: sourceDocuments.title })
-                .from(sourceDocuments)
-                .where(
-                  and(
-                    eq(sourceDocuments.vaultId, vaultId),
-                    inArray(
-                      sourceDocuments.filePath,
-                      filePaths.map((path) => posix.normalize(path)),
+      Effect.flatMap(vaultFiles.find(vaultId), (file) =>
+        filePaths.length === 0 || Option.isNone(file)
+          ? Effect.succeed(new Map(filePaths.map((path) => [path, null] as const)))
+          : file.value
+              .query((tx) =>
+                tx
+                  .select({ path: sourceDocuments.filePath, title: sourceDocuments.title })
+                  .from(sourceDocuments)
+                  .where(
+                    and(
+                      eq(sourceDocuments.vaultId, vaultId),
+                      inArray(
+                        sourceDocuments.filePath,
+                        filePaths.map((path) => posix.normalize(path)),
+                      ),
                     ),
                   ),
-                ),
-            )
-            .pipe(
-              Effect.map((rows) => {
-                const titles = new Map(rows.map((row) => [row.path, row.title]));
-                return new Map(
-                  filePaths.map((path) => [path, titles.get(posix.normalize(path)) ?? null]),
-                );
-              }),
-            ),
+              )
+              .pipe(
+                Effect.map((rows) => {
+                  const titles = new Map(rows.map((row) => [row.path, row.title]));
+                  return new Map(
+                    filePaths.map((path) => [path, titles.get(posix.normalize(path)) ?? null]),
+                  );
+                }),
+              ),
+      ),
     deleteSource: (vaultId, sourceId, incarnationId) =>
       Effect.gen(function* () {
         const deletion = yield* vaultFiles

@@ -52,7 +52,7 @@ export const layerVaultFiles = (options: {
       const reactivity = yield* Reactivity.Reactivity;
       yield* Effect.promise(() => fs.promises.mkdir(options.directory, { recursive: true }));
 
-      const openOne = (vaultId: Uuid) =>
+      const openOne = (vaultId: Uuid, migrate: boolean) =>
         Effect.gen(function* () {
           const scope = yield* Scope.fork(outer, "sequential");
           const opened = yield* openDatabaseFile({
@@ -60,7 +60,8 @@ export const layerVaultFiles = (options: {
             kinds: ["vault"],
             readers: options.readers,
             extensions: options.extensions,
-            migrate: options.migrate,
+            migrate,
+            lock: options.migrate,
           }).pipe(
             Scope.provide(scope),
             Effect.provideService(Reactivity.Reactivity, reactivity),
@@ -70,23 +71,50 @@ export const layerVaultFiles = (options: {
           return { opened: { database, scope } satisfies Opened, migration: opened.migration };
         }).pipe(Effect.orDie);
 
-      const names = yield* Effect.promise(() => fs.promises.readdir(options.directory));
+      const listed = Effect.map(
+        Effect.promise(() => fs.promises.readdir(options.directory)),
+        (names) =>
+          names.toSorted().flatMap((name) => {
+            const match = /^(.+)\.sqlite$/.exec(name);
+            return match === null ? [] : Option.toArray(decodeVaultId(match[1]));
+          }),
+      );
+
       const initial = new Map<Uuid, Opened>();
       const migrations: Array<readonly [Uuid, MigrationResult]> = [];
-      for (const name of names.toSorted()) {
-        const match = /^(.+)\.sqlite$/.exec(name);
-        if (match === null) continue;
-        const vaultId = decodeVaultId(match[1]);
-        if (Option.isNone(vaultId)) continue;
-        const { opened, migration } = yield* openOne(vaultId.value);
-        initial.set(vaultId.value, opened);
-        migrations.push([vaultId.value, migration]);
+      for (const vaultId of yield* listed) {
+        const { opened, migration } = yield* openOne(vaultId, options.migrate);
+        initial.set(vaultId, opened);
+        migrations.push([vaultId, migration]);
       }
       const files = yield* SynchronizedRef.make(initial);
 
+      const present = (vaultId: Uuid) => fs.existsSync(vaultFileName(options.directory, vaultId));
+
+      const refresh = SynchronizedRef.modifyEffect(files, (map) =>
+        Effect.gen(function* () {
+          const onDisk = yield* listed;
+          const gone = [...map.keys()].filter((vaultId) => !onDisk.includes(vaultId));
+          const unknown = onDisk.filter((vaultId) => !map.has(vaultId));
+          if (gone.length === 0 && unknown.length === 0) return [map, map] as const;
+          const next = new Map(map);
+          for (const vaultId of gone) {
+            yield* Scope.close(map.get(vaultId)!.scope, Exit.void);
+            next.delete(vaultId);
+          }
+          for (const vaultId of unknown)
+            next.set(vaultId, (yield* openOne(vaultId, options.migrate)).opened);
+          return [next, next] as const;
+        }),
+      );
+
       const find = (vaultId: Uuid) =>
-        Effect.map(SynchronizedRef.get(files), (map) =>
-          Option.map(Option.fromNullishOr(map.get(vaultId)), (entry) => entry.database),
+        Effect.flatMap(SynchronizedRef.get(files), (map) =>
+          Effect.map(
+            map.has(vaultId) && present(vaultId) ? Effect.succeed(map) : refresh,
+            (current) =>
+              Option.map(Option.fromNullishOr(current.get(vaultId)), (entry) => entry.database),
+          ),
         );
 
       const get = (vaultId: Uuid) =>
@@ -107,19 +135,20 @@ export const layerVaultFiles = (options: {
           transaction: (f) => Effect.flatMap(get(vaultId), (db) => db.transaction(f)),
           quantizeSearchIndex: Effect.flatMap(get(vaultId), (db) => db.quantizeSearchIndex),
         }),
-        all: Effect.map(SynchronizedRef.get(files), (map) =>
-          [...map.values()].map((entry) => entry.database),
-        ),
+        all: Effect.map(refresh, (map) => [...map.values()].map((entry) => entry.database)),
         create: (vaultId) =>
-          SynchronizedRef.modifyEffect(files, (map) => {
-            const existing = map.get(vaultId);
-            if (existing !== undefined) return Effect.succeed([existing.database, map] as const);
-            return Effect.map(openOne(vaultId), ({ opened }) => {
+          SynchronizedRef.modifyEffect(files, (map) =>
+            Effect.gen(function* () {
+              const existing = map.get(vaultId);
+              if (existing !== undefined && present(vaultId))
+                return [existing.database, map] as const;
+              if (existing !== undefined) yield* Scope.close(existing.scope, Exit.void);
+              const { opened } = yield* openOne(vaultId, true);
               const next = new Map(map);
               next.set(vaultId, opened);
               return [opened.database, next] as const;
-            });
-          }),
+            }),
+          ),
         remove: (vaultId) =>
           SynchronizedRef.updateEffect(files, (map) =>
             Effect.gen(function* () {

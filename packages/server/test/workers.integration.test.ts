@@ -1,7 +1,5 @@
 import {
   compileIntents,
-  Database,
-  DatabaseLive,
   fileIngestBatches,
   fileIngestFiles,
   pipelineRuns,
@@ -9,7 +7,10 @@ import {
   users,
   vaultMemberships,
   vaults,
+  AccountDatabase,
+  VaultFiles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { TestSqliteLive } from "./fixtures/reply-history-database.ts";
+import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
 
 import {
   CompileIntentReconciler,
@@ -34,7 +35,7 @@ import { AppConfig, type AppConfigShape } from "../src/config.ts";
 import { ClockLive } from "../src/clock.ts";
 import { stagedFileToMarkdown } from "../src/conversion.ts";
 import { rawFileHash } from "../src/crypto.ts";
-import { SqliteConnectionLive } from "../src/db.ts";
+import { DatabaseConnectionLive } from "../src/db.ts";
 import { FileIngestBatches, FileIngestBatchesLive } from "../src/file-ingest-batches.ts";
 import { EmbeddingsService } from "../src/embeddings.ts";
 import { JobsService, JobsServiceLive } from "../src/jobs.ts";
@@ -116,7 +117,7 @@ const resetJournal = () =>
       for (const table of ["cluster_messages", "cluster_replies", "cluster_migrations"]) {
         yield* sql.unsafe(`drop table if exists ${table}`);
       }
-    }).pipe(Effect.provide(TestSqliteLive)),
+    }).pipe(Effect.provide(TestDatabaseLive)),
   );
 
 const config: AppConfigShape = {
@@ -290,7 +291,7 @@ const StagedUploadGatewayLive = Layer.succeed(StagedUploadGateway, {
 
 const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
+  DatabaseConnectionLive.pipe(Layer.provideMerge(ConfigLive)),
   TestLoggerLive,
   ClockLive,
   RandomBytesLive,
@@ -378,6 +379,7 @@ const RenderFailurePhasesLive = Layer.effect(
       render: (_vaultId, runId) =>
         Effect.gen(function* () {
           yield* pipeline.updateProgress(
+            id.vault,
             runId,
             "render",
             "progress",
@@ -408,7 +410,8 @@ const run = <A>(
   effect: Effect.Effect<
     A,
     unknown,
-    | Database
+    | AccountDatabase
+    | VaultFiles
     | CompileIntentReconciler
     | JobsService
     | FileIngestBatches
@@ -421,8 +424,8 @@ const run = <A>(
 
 const acceptStaged = (payload: Parameters<typeof StagedFileIngestWorkflow.execute>[0]) =>
   Effect.gen(function* () {
-    const db = yield* Database;
-    yield* db.transaction((tx) =>
+    const db = yield* testDb;
+    yield* db.vault(id.vault).transaction((tx) =>
       Effect.gen(function* () {
         const created = yield* tx
           .insert(fileIngestBatches)
@@ -540,12 +543,12 @@ const waitForRunnerExit = (child: ReturnType<typeof startResumeRunner>, timeoutM
 const seed = () =>
   run(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
-      yield* db
+      const db = yield* testDb;
+      yield* db.reset;
+      yield* db.account
         .write((d) => d.insert(users).values({ id: id.user, email: "worker@example.com" }))
         .pipe(Effect.orDie);
-      yield* db.transaction((tx) =>
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({
             id: id.vault,
@@ -561,6 +564,7 @@ const seed = () =>
         }),
       );
       yield* db
+        .vault(id.vault)
         .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.ingestRun,
@@ -631,8 +635,9 @@ describe("M4.2 durable workers", () => {
 
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -648,6 +653,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(fileIngestBatches).values({
               id: id.ingestRun,
@@ -658,7 +664,7 @@ describe("M4.2 durable workers", () => {
             }),
           )
           .pipe(Effect.orDie);
-        yield* db.transaction((tx) =>
+        yield* db.vault(id.vault).transaction((tx) =>
           Effect.gen(function* () {
             const sourceId = sourceIdForKey(id.vault, `upload:${hash}`);
             const source = yield* admitSource(tx, id.vault, sourceId, `raw/docs/${sourceId}.md`);
@@ -682,6 +688,7 @@ describe("M4.2 durable workers", () => {
         const deadline = Date.now() + 5_000;
         while (Date.now() < deadline) {
           const rows = yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(fileIngestBatches).where(eq(fileIngestBatches.id, id.ingestRun)),
             )
@@ -715,15 +722,19 @@ describe("M4.2 durable workers", () => {
 
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         const first = yield* executeStaged({
           vaultId: id.vault,
           batchId: id.ingestRun,
           pipelineRunId: id.ingestRun,
           files: [file],
         });
-        yield* db.write((d) => d.delete(compileIntents)).pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
+          .write((d) => d.delete(compileIntents))
+          .pipe(Effect.orDie);
+        yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.replayDecisionRun,
@@ -742,6 +753,7 @@ describe("M4.2 durable workers", () => {
           files: [file],
         });
         const intents = yield* db
+          .vault(id.vault)
           .query((d) =>
             d
               .select()
@@ -780,7 +792,7 @@ describe("M4.2 durable workers", () => {
     const state = await run(
       Effect.gen(function* () {
         const sources = yield* SourceDocumentsService;
-        const db = yield* Database;
+        const db = yield* testDb;
         const original = yield* sources.admit(id.vault, sourceId, path);
         yield* sources.write(original, bytes.toString(), hash);
         yield* acceptStaged(payload);
@@ -795,9 +807,9 @@ describe("M4.2 durable workers", () => {
           replacement,
           result,
           stored,
-          files: yield* db.query((tx) => tx.select().from(fileIngestFiles)),
+          files: yield* db.vault(id.vault).query((tx) => tx.select().from(fileIngestFiles)),
           source: yield* sources.getById(id.vault, sourceId),
-          intents: yield* db.query((tx) => tx.select().from(compileIntents)),
+          intents: yield* db.vault(id.vault).query((tx) => tx.select().from(compileIntents)),
         };
       }),
     );
@@ -833,8 +845,9 @@ describe("M4.2 durable workers", () => {
 
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
@@ -865,9 +878,16 @@ describe("M4.2 durable workers", () => {
         return {
           first,
           second,
-          documents: yield* db.query((d) => d.select().from(sourceDocuments)).pipe(Effect.orDie),
-          intents: yield* db.query((d) => d.select().from(compileIntents)).pipe(Effect.orDie),
+          documents: yield* db
+            .vault(id.vault)
+            .query((d) => d.select().from(sourceDocuments))
+            .pipe(Effect.orDie),
+          intents: yield* db
+            .vault(id.vault)
+            .query((d) => d.select().from(compileIntents))
+            .pipe(Effect.orDie),
           runs: yield* db
+            .vault(id.vault)
             .query((d) =>
               d
                 .select()
@@ -908,8 +928,9 @@ describe("M4.2 durable workers", () => {
   it("cancels every run coalesced onto a pending compile intent", async () => {
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -923,6 +944,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
@@ -936,6 +958,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.queuedIntent,
@@ -952,6 +975,7 @@ describe("M4.2 durable workers", () => {
         return {
           reconciled,
           runs: yield* db
+            .vault(id.vault)
             .query((d) =>
               d
                 .select()
@@ -960,6 +984,7 @@ describe("M4.2 durable workers", () => {
             )
             .pipe(Effect.orDie),
           intent: (yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(compileIntents).where(eq(compileIntents.id, id.queuedIntent)),
             )
@@ -981,8 +1006,9 @@ describe("M4.2 durable workers", () => {
 
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.cancelIngestRun,
@@ -1033,11 +1059,13 @@ describe("M4.2 durable workers", () => {
         return {
           stoppedWhilePaused,
           run: (yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.cancelIngestRun)),
             )
             .pipe(Effect.orDie))[0],
           documents: yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vault)),
             )
@@ -1071,8 +1099,9 @@ describe("M4.2 durable workers", () => {
     };
     const result = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.cancelIngestRun,
@@ -1087,6 +1116,7 @@ describe("M4.2 durable workers", () => {
         yield* executeStaged(payload, { discard: true });
         yield* Effect.promise(() => pause.started);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -1151,11 +1181,18 @@ describe("M4.2 durable workers", () => {
 
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return {
-          documents: yield* db.query((d) => d.select().from(sourceDocuments)).pipe(Effect.orDie),
-          intents: yield* db.query((d) => d.select().from(compileIntents)).pipe(Effect.orDie),
+          documents: yield* db
+            .vault(id.vault)
+            .query((d) => d.select().from(sourceDocuments))
+            .pipe(Effect.orDie),
+          intents: yield* db
+            .vault(id.vault)
+            .query((d) => d.select().from(compileIntents))
+            .pipe(Effect.orDie),
           pipeline: yield* db
+            .vault(id.vault)
             .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.ingestRun)))
             .pipe(Effect.orDie),
         };
@@ -1181,8 +1218,9 @@ describe("M4.2 durable workers", () => {
 
     const dedupe = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
@@ -1220,14 +1258,16 @@ describe("M4.2 durable workers", () => {
     expect(dedupe).toEqual({ ingested: 0, skipped: 2, failed: 0 });
     const dedupeState = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return {
           intents: yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(compileIntents).where(eq(compileIntents.pipelineRunId, id.dedupeRun)),
             )
             .pipe(Effect.orDie),
           run: yield* db
+            .vault(id.vault)
             .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.dedupeRun)))
             .pipe(Effect.orDie),
         };
@@ -1250,8 +1290,9 @@ describe("M4.2 durable workers", () => {
 
     const result = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.isolationRun,
@@ -1302,14 +1343,16 @@ describe("M4.2 durable workers", () => {
 
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return {
           documents: yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vault)),
             )
             .pipe(Effect.orDie),
           intents: yield* db
+            .vault(id.vault)
             .query((d) =>
               d
                 .select()
@@ -1318,6 +1361,7 @@ describe("M4.2 durable workers", () => {
             )
             .pipe(Effect.orDie),
           run: yield* db
+            .vault(id.vault)
             .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.isolationRun)))
             .pipe(Effect.orDie),
         };
@@ -1348,8 +1392,9 @@ describe("M4.2 durable workers", () => {
 
     const result = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.stagedFailureRun,
@@ -1392,8 +1437,9 @@ describe("M4.2 durable workers", () => {
 
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return yield* db
+          .vault(id.vault)
           .query((d) =>
             d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.stagedFailureRun)),
           )
@@ -1413,8 +1459,9 @@ describe("M4.2 durable workers", () => {
     const hash = testFingerprint("f");
     await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.resumeRun,
@@ -1443,8 +1490,9 @@ describe("M4.2 durable workers", () => {
     await waitForRunnerOutput(first, "STAGED persist journaled");
     const liveRecovered = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -1472,14 +1520,16 @@ describe("M4.2 durable workers", () => {
 
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return {
           documents: yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vault)),
             )
             .pipe(Effect.orDie),
           intents: yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(compileIntents).where(eq(compileIntents.pipelineRunId, id.resumeRun)),
             )
@@ -1494,8 +1544,9 @@ describe("M4.2 durable workers", () => {
   it("dispatches the compile workflow through the no-topics publish happy path", async () => {
     await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(compileIntents).values({ id: id.compileIntent, vaultId: id.vault }),
           )
@@ -1508,14 +1559,16 @@ describe("M4.2 durable workers", () => {
 
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return {
           intent: yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(compileIntents).where(eq(compileIntents.id, id.compileIntent)),
             )
             .pipe(Effect.orDie),
           pipeline: yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.compileIntent)),
             )
@@ -1545,8 +1598,9 @@ describe("M4.2 durable workers", () => {
   it("preserves the last render progress snapshot when a later phase seam fails", async () => {
     await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.renderFailureRun,
@@ -1582,8 +1636,9 @@ describe("M4.2 durable workers", () => {
 
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return yield* db
+          .vault(id.vault)
           .query((d) =>
             d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.renderFailureRun)),
           )
@@ -1636,8 +1691,9 @@ describe("M4.2 durable workers", () => {
   it("leaves a run that is waiting on its queued compile intent alone", async () => {
     const recovered = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.queuedRun,
@@ -1651,6 +1707,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d
               .insert(compileIntents)
@@ -1664,8 +1721,9 @@ describe("M4.2 durable workers", () => {
 
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return yield* db
+          .vault(id.vault)
           .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.queuedRun)))
           .pipe(Effect.orDie);
       }),
@@ -1676,8 +1734,9 @@ describe("M4.2 durable workers", () => {
   it("fails a run whose work record is gone with a clear lost message", async () => {
     const settled = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.zombieRun,
@@ -1696,8 +1755,9 @@ describe("M4.2 durable workers", () => {
     );
     expect(settled).toContain(id.zombieRun);
     const rows = await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(id.vault)
           .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.zombieRun)))
           .pipe(Effect.orDie),
       ),
@@ -1708,8 +1768,9 @@ describe("M4.2 durable workers", () => {
   it("leaves a run whose compile waits behind another compile in its vault alone", async () => {
     const settled = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.queuedUrlRun,
@@ -1726,6 +1787,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.queuedUrlIntent,
@@ -1739,8 +1801,9 @@ describe("M4.2 durable workers", () => {
     );
     expect(settled).not.toContain(id.queuedUrlRun);
     const rows = await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(id.vault)
           .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.queuedUrlRun)))
           .pipe(Effect.orDie),
       ),
@@ -1751,8 +1814,9 @@ describe("M4.2 durable workers", () => {
   it("dispatches a compile again when its workflow left no record", async () => {
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.maskedCompileRun,
@@ -1768,6 +1832,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.maskedCompileIntent,
@@ -1781,6 +1846,7 @@ describe("M4.2 durable workers", () => {
         const deadline = Date.now() + 10_000;
         while (Date.now() < deadline) {
           const [row] = yield* db
+            .vault(id.vault)
             .query((d) =>
               d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.maskedCompileRun)),
             )
@@ -1797,8 +1863,9 @@ describe("M4.2 durable workers", () => {
 
   it("fails a run whose compile workflow ended in failure without recording it", async () => {
     await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.deadCompileRun,
@@ -1823,8 +1890,9 @@ describe("M4.2 durable workers", () => {
     );
     const settled = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -1844,8 +1912,9 @@ describe("M4.2 durable workers", () => {
     );
     expect(settled).toContain(id.deadCompileRun);
     const rows = await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(id.vault)
           .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.deadCompileRun)))
           .pipe(Effect.orDie),
       ),
@@ -1857,8 +1926,9 @@ describe("M4.2 durable workers", () => {
   it("does not satisfy a terminal run without a compile workflow journal entry", async () => {
     const satisfied = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.terminalRun,
@@ -1872,6 +1942,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.terminalIntent,
@@ -1891,8 +1962,9 @@ describe("M4.2 durable workers", () => {
   it("keeps compile workflow terminal states stable", async () => {
     await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.terminalRun,
@@ -1919,8 +1991,9 @@ describe("M4.2 durable workers", () => {
 
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return yield* db
+          .vault(id.vault)
           .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.terminalRun)))
           .pipe(Effect.orDie);
       }),

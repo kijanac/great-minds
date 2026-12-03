@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
@@ -167,9 +167,11 @@ export const openDatabaseFile = (options: {
   readonly readers: number;
   readonly extensions: ReadonlyArray<string>;
   readonly migrate: boolean;
+  readonly lock: boolean;
 }) =>
   Effect.gen(function* () {
-    if (options.migrate) yield* lockFile(options.file);
+    yield* Effect.promise(() => fs.promises.mkdir(dirname(options.file), { recursive: true }));
+    if (options.lock) yield* lockFile(options.file);
     const vault = options.kinds.includes("vault");
     const extensions = vault ? [getExtensionPath(), ...options.extensions] : options.extensions;
     const writer = yield* makeWriter({
@@ -208,6 +210,7 @@ export const layerAccountFile = (options: {
         readers: options.readers,
         extensions: [],
         migrate: options.migrate,
+        lock: options.migrate,
       });
       const handle = yield* makeDatabaseHandle(opened.writer, opened.readers);
       return Context.make(SqlClient.SqlClient, opened.writer).pipe(

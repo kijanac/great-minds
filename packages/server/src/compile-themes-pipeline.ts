@@ -4,6 +4,7 @@ import {
   topicLinks,
   topics,
   wikiArticles,
+  type DatabaseHandle,
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -61,6 +62,7 @@ const tightFootnotes = (markdown: string) => markdown.replace(/ +(\[\^\d+\])/g, 
 
 export const makeThemesPipeline = (options: {
   readonly config: AppConfigShape;
+  readonly account: DatabaseHandle;
   readonly db: VaultHandles;
   readonly embeddings: EmbeddingsService["Service"];
   readonly languageModel: LanguageModel["Service"];
@@ -80,13 +82,13 @@ export const makeThemesPipeline = (options: {
   ) => Effect.Effect<void, unknown>;
   readonly rebuildWiki: (vaultId: Uuid, runId: Uuid) => Effect.Effect<number, unknown>;
 }) => {
-  const { config, db, embeddings, languageModel, logger, pipeline, storage } = options;
+  const { account, config, db, embeddings, languageModel, logger, pipeline, storage } = options;
   const embeddingsFor = (vaultId: Uuid, runId: Uuid, phase: string) => ({
     embed: (texts: readonly string[]) =>
       embeddings.embed(texts, { vaultId, runId, eventType: "compile", phase }),
   });
   const runnerFor = (vaultId: Uuid, runId: Uuid) =>
-    makeAskRunner({ db: db(vaultId), languageModel, logger }, { vaultId, runId });
+    makeAskRunner({ account, db: db(vaultId), languageModel, logger }, { vaultId, runId });
   const warn = (vaultId: Uuid, runId: Uuid, phase: string, failures: Failures, message: string) =>
     Effect.gen(function* () {
       if (failures.failed.length > 0)

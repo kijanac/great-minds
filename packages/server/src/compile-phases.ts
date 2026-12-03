@@ -11,6 +11,7 @@ import {
   topics,
   uuidPairs,
   wikiArticles,
+  AccountDatabase,
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
@@ -145,6 +146,7 @@ export const CompilePhasesLive = Layer.effect(
   Effect.gen(function* () {
     const config = yield* AppConfig;
     const vaultFiles = yield* VaultFiles;
+    const account = yield* AccountDatabase;
     const embeddings = yield* EmbeddingsService;
     const languageModel = yield* LanguageModel;
     const logger = yield* StructuredLogger;
@@ -620,6 +622,7 @@ export const CompilePhasesLive = Layer.effect(
       });
 
     const extract = makeCompileExtract({
+      account,
       config,
       db: vaultFiles.vault,
       embeddings,
@@ -632,6 +635,7 @@ export const CompilePhasesLive = Layer.effect(
       clock,
     });
     const themesPipeline = makeThemesPipeline({
+      account,
       config,
       db: vaultFiles.vault,
       embeddings,

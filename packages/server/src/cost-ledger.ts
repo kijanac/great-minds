@@ -1,4 +1,12 @@
-import { AccountDatabase, llmCostEvents, users, VaultFiles, vaults } from "@great-minds/database";
+import {
+  AccountDatabase,
+  type DatabaseHandle,
+  llmCostEvents,
+  users,
+  type VaultDatabase,
+  VaultFiles,
+  vaults,
+} from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -29,6 +37,25 @@ export class CostLedger extends Context.Service<CostLedger, CostLedgerShape>()(
 // A call can finish after its account is deleted; its cost row then saves with no user.
 export const existingUser = (userId: Uuid) =>
   sql<Uuid | null>`(select ${users.id} from ${users} where ${eq(users.id, userId)})`;
+
+export const ownerOf = (db: VaultDatabase) =>
+  Effect.map(
+    db.query((d) =>
+      d.select({ ownerId: vaults.ownerId }).from(vaults).where(eq(vaults.id, db.vaultId)),
+    ),
+    (rows) => rows[0]?.ownerId ?? null,
+  );
+
+export const insertCost = (
+  account: DatabaseHandle,
+  owner: Uuid | null,
+  values: Omit<typeof llmCostEvents.$inferInsert, "userId">,
+) =>
+  account.write((d) =>
+    d
+      .insert(llmCostEvents)
+      .values({ ...values, userId: owner === null ? null : existingUser(owner) }),
+  );
 
 export const vaultOwnerId = (vaultFiles: VaultFiles["Service"], vaultId: Uuid) =>
   Effect.map(

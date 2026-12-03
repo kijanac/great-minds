@@ -1,7 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { DatabaseLive } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { Effect, Layer, Schema } from "effect";
 
@@ -14,7 +13,7 @@ import {
 } from "../../src/compile-intents.ts";
 import { CompilePhaseFailed, EXTRACT_STEP_LABELS } from "../../src/compile-contract.ts";
 import { CompilePhases } from "../../src/compile-phases.ts";
-import { SqliteConnectionLive } from "../../src/db.ts";
+import { DatabaseConnectionLive } from "../../src/db.ts";
 import { StructuredLoggerLive } from "../../src/logging.ts";
 import {
   PipelineRunsService,
@@ -66,6 +65,7 @@ const PhasesLive = Layer.effect(
                     message: "resume seam",
                   });
                   yield* pipeline.updateProgress(
+                    vaultId,
                     pipelineRunId,
                     "extract",
                     "failed",
@@ -90,7 +90,7 @@ const PhasesLive = Layer.effect(
 );
 
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(AppConfigLive)),
+  DatabaseConnectionLive.pipe(Layer.provideMerge(AppConfigLive)),
   ClockLive,
   StructuredLoggerLive,
 );

@@ -857,20 +857,26 @@ export const VaultsServiceLive = Layer.effect(
           const inviter = (yield* emailsOf([userId])).get(userId) ?? "A Great Minds user";
           const role = input.role ?? "editor";
           const invitee = normalizeEmail(input.email);
-          const target = yield* ensureUser(invitee);
-          if (target.deletedAt !== null) return yield* accountBeingDeleted();
-          yield* (yield* vaultFiles.get(vaultId)).write((d) =>
-            d
-              .insert(vaultMemberships)
-              .values({
-                id: Uuid.make(randomUUID(), { disableChecks: true }),
-                vaultId,
-                userId: target.id,
-                role: roleToDb(role),
-              })
-              .onConflictDoNothing({
-                target: [vaultMemberships.vaultId, vaultMemberships.userId],
-              }),
+          const vaultDb = yield* vaultFiles.get(vaultId);
+          const target = yield* account.transaction(() =>
+            Effect.gen(function* () {
+              const target = yield* ensureUser(invitee);
+              if (target.deletedAt !== null) return yield* accountBeingDeleted();
+              yield* vaultDb.write((d) =>
+                d
+                  .insert(vaultMemberships)
+                  .values({
+                    id: Uuid.make(randomUUID(), { disableChecks: true }),
+                    vaultId,
+                    userId: target.id,
+                    role: roleToDb(role),
+                  })
+                  .onConflictDoNothing({
+                    target: [vaultMemberships.vaultId, vaultMemberships.userId],
+                  }),
+              );
+              return target;
+            }),
           );
           yield* mailer
             .send({
@@ -962,41 +968,43 @@ export const VaultsServiceLive = Layer.effect(
         ),
       transferOwnership: (userId, vaultId, input) =>
         Effect.flatMap(ownedFile(vaultId), (db) =>
-          db.transaction((tx) =>
-            Effect.gen(function* () {
-              const vault = yield* lockOwnedVault(tx, userId, vaultId);
-              if (input.new_owner_user_id === vault.ownerId) {
-                return yield* new BadRequest({
-                  detail: "Cannot transfer ownership to the current owner",
-                });
-              }
-              yield* lockTransferTarget(tx, vaultId, input.new_owner_user_id);
-              const [target] = yield* account.query((d) =>
-                d
-                  .select({ deletedAt: users.deletedAt })
-                  .from(users)
-                  .where(eq(users.id, input.new_owner_user_id)),
-              );
-              if (target === undefined) {
-                return yield* new BadRequest({
-                  detail: `User ${input.new_owner_user_id} is not a member of vault ${vaultId}`,
-                });
-              }
-              if (target.deletedAt !== null) return yield* accountBeingDeleted();
-              yield* tx
-                .update(vaults)
-                .set({ ownerId: input.new_owner_user_id })
-                .where(eq(vaults.id, vaultId));
-              yield* tx
-                .update(vaultMemberships)
-                .set({ role: "EDITOR" })
-                .where(
-                  and(
-                    eq(vaultMemberships.vaultId, vaultId),
-                    eq(vaultMemberships.userId, vault.ownerId),
-                  ),
+          account.transaction(() =>
+            db.transaction((tx) =>
+              Effect.gen(function* () {
+                const vault = yield* lockOwnedVault(tx, userId, vaultId);
+                if (input.new_owner_user_id === vault.ownerId) {
+                  return yield* new BadRequest({
+                    detail: "Cannot transfer ownership to the current owner",
+                  });
+                }
+                yield* lockTransferTarget(tx, vaultId, input.new_owner_user_id);
+                const [target] = yield* account.query((d) =>
+                  d
+                    .select({ deletedAt: users.deletedAt })
+                    .from(users)
+                    .where(eq(users.id, input.new_owner_user_id)),
                 );
-            }),
+                if (target === undefined) {
+                  return yield* new BadRequest({
+                    detail: `User ${input.new_owner_user_id} is not a member of vault ${vaultId}`,
+                  });
+                }
+                if (target.deletedAt !== null) return yield* accountBeingDeleted();
+                yield* tx
+                  .update(vaults)
+                  .set({ ownerId: input.new_owner_user_id })
+                  .where(eq(vaults.id, vaultId));
+                yield* tx
+                  .update(vaultMemberships)
+                  .set({ role: "EDITOR" })
+                  .where(
+                    and(
+                      eq(vaultMemberships.vaultId, vaultId),
+                      eq(vaultMemberships.userId, vault.ownerId),
+                    ),
+                  );
+              }),
+            ),
           ),
         ),
       deleteVault: (userId, vaultId) =>

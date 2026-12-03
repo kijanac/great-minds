@@ -490,24 +490,22 @@ export const ProposalsServiceLive = Layer.effect(
               .from(sourceProposals)
               .where(where),
           );
-          const rows = yield* vaultFiles
-            .vault(vaultId)
-            .query((d) =>
-              d
-                .select({
-                  proposal: sourceProposals,
-                  sourceDeletedAt: sourceIncarnations.deletedAt,
-                })
-                .from(sourceProposals)
-                .leftJoin(
-                  sourceIncarnations,
-                  eq(sourceIncarnations.id, sourceProposals.sourceIncarnationId),
-                )
-                .where(where)
-                .orderBy(desc(sourceProposals.createdAt))
-                .limit(query.limit)
-                .offset(query.offset),
-            );
+          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
+            d
+              .select({
+                proposal: sourceProposals,
+                sourceDeletedAt: sourceIncarnations.deletedAt,
+              })
+              .from(sourceProposals)
+              .leftJoin(
+                sourceIncarnations,
+                eq(sourceIncarnations.id, sourceProposals.sourceIncarnationId),
+              )
+              .where(where)
+              .orderBy(desc(sourceProposals.createdAt))
+              .limit(query.limit)
+              .offset(query.offset),
+          );
           return pageEnvelope(rows.map(proposalOverview), query, oneTotal(countRows));
         }),
       get: (userId, vaultId, proposalId) =>

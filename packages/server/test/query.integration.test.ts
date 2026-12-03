@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import {
   authCodes,
   backlinks,
-  Database,
   llmCostEvents,
   prompts,
   replies,
@@ -15,7 +14,10 @@ import {
   vaultMemberships,
   vaults,
   wikiArticles,
+  AccountDatabase,
+  VaultFiles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import {
   CreateReplyRequest,
   CreateReplyResponse,
@@ -99,7 +101,8 @@ const EX_BRANCH_BTW_2 = "00000000-0000-4000-8000-000000000311";
 
 type TestServices =
   | AppConfig
-  | Database
+  | AccountDatabase
+  | VaultFiles
   | ClockService
   | RepliesService
   | ReplyAdmission
@@ -208,10 +211,10 @@ const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
 const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
+      const db = yield* testDb;
+      yield* db.account.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.account.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.reset;
     }),
   );
 
@@ -232,8 +235,8 @@ const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 const insertUser = (userId: Uuid, email: string) =>
   runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db
+      const db = yield* testDb;
+      yield* db.account
         .write((d) =>
           d.insert(users).values({ id: userId, email, createdAt: initialTime, sponsored: true }),
         )
@@ -314,8 +317,8 @@ const startLiveHarness = async () => {
 const seedFixtures = async (webSearch: boolean) => {
   await runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db
+      const db = yield* testDb;
+      yield* db.account
         .write((d) =>
           d.insert(users).values({
             id: id.alice,
@@ -325,7 +328,7 @@ const seedFixtures = async (webSearch: boolean) => {
           }),
         )
         .pipe(Effect.orDie);
-      yield* db.transaction((tx) =>
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({
             id: id.vault,
@@ -342,6 +345,7 @@ const seedFixtures = async (webSearch: boolean) => {
         }),
       );
       yield* db
+        .vault(id.vault)
         .write((d) =>
           d.insert(topics).values([
             {
@@ -364,6 +368,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(id.vault)
         .write((d) =>
           d.insert(wikiArticles).values([
             {
@@ -392,6 +397,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(id.vault)
         .write((d) =>
           d.insert(backlinks).values([
             { sourceArticleId: id.articleAlpha, targetArticleId: id.articleBeta },
@@ -400,6 +406,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(id.vault)
         .transaction((tx) =>
           seedSources(tx, {
             id: id.source,
@@ -417,6 +424,7 @@ const seedFixtures = async (webSearch: boolean) => {
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(id.vault)
         .write((d) =>
           d.insert(searchIndex).values([
             {
@@ -633,7 +641,7 @@ describe("query stream", () => {
     );
     const asked = await mcp.call("ask", { vault_id: id.vault, question: "What is here?" });
     const [row] = await runDb(
-      Effect.flatMap(Database, (db) => db.query((d) => d.select().from(replies))),
+      Effect.flatMap(testDb, (db) => db.account.query((d) => d.select().from(replies))),
     );
     assert(row?.status === "completed");
     expect(asked.result).toMatchObject({
@@ -725,8 +733,8 @@ describe("query stream", () => {
       await vi.waitFor(
         async () => {
           const rows = await runDb(
-            Effect.flatMap(Database, (db) =>
-              db.query((d) =>
+            Effect.flatMap(testDb, (db) =>
+              db.account.query((d) =>
                 d
                   .select()
                   .from(replies)
@@ -894,8 +902,8 @@ describe("query stream", () => {
     const reply = async () =>
       (
         await runDb(
-          Effect.flatMap(Database, (db) =>
-            db.query((d) =>
+          Effect.flatMap(testDb, (db) =>
+            db.account.query((d) =>
               d
                 .select()
                 .from(replies)
@@ -983,10 +991,10 @@ describe("query stream", () => {
       await waiting;
       const frozen = await runDb(
         Effect.gen(function* () {
-          const db = yield* Database;
+          const db = yield* testDb;
           const settlement = yield* ReplySettlement;
           yield* settlement.begin(replyId, { ...completion(), answer: "Frozen answer" });
-          return (yield* db.query((d) =>
+          return (yield* db.account.query((d) =>
             d.select().from(replies).where(eq(replies.id, replyId)),
           ))[0];
         }),
@@ -997,8 +1005,8 @@ describe("query stream", () => {
       expect(interrupted).toBe(true);
       const current = await runDb(
         Effect.gen(function* () {
-          const db = yield* Database;
-          return (yield* db.query((d) =>
+          const db = yield* testDb;
+          return (yield* db.account.query((d) =>
             d.select().from(replies).where(eq(replies.id, replyId)),
           ))[0];
         }),
@@ -1028,9 +1036,9 @@ describe("query stream", () => {
     });
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         const service = yield* RepliesService;
-        yield* db.write((d) =>
+        yield* db.account.write((d) =>
           d
             .update(replies)
             .set({ status: "running", stopRequested: true })
@@ -1046,8 +1054,8 @@ describe("query stream", () => {
     expect((await api(`${repliesPath}/${crypto.randomUUID()}/stop`, {})).response.status).toBe(404);
     await insertUser(id.bob, "stop-bob@example.com");
     await runDb(
-      Effect.flatMap(Database, (db) =>
-        db.write((d) =>
+      Effect.flatMap(testDb, (db) =>
+        db.vault(id.vault).write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
             vaultId: id.vault,
@@ -1079,8 +1087,8 @@ describe("query stream", () => {
       Effect.gen(function* () {
         const admission = yield* ReplyAdmission;
         const service = yield* RepliesService;
-        const db = yield* Database;
-        yield* db.write((d) =>
+        const db = yield* testDb;
+        yield* db.vault(id.vault).write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
             vaultId: id.vault,
@@ -1098,7 +1106,7 @@ describe("query stream", () => {
             session: { kind: "new", idempotency_key: "revoke-private-stream" },
           }),
         );
-        yield* db.write((d) =>
+        yield* db.account.write((d) =>
           d
             .update(replies)
             .set({ answer: "Progress must stay private" })
@@ -1109,16 +1117,18 @@ describe("query stream", () => {
           stream.pipe(
             Stream.tap((event) =>
               event.event === "connected"
-                ? db.write((d) =>
-                    d
-                      .delete(vaultMemberships)
-                      .where(
-                        and(
-                          eq(vaultMemberships.userId, id.bob),
-                          eq(vaultMemberships.vaultId, id.vault),
+                ? db
+                    .vault(id.vault)
+                    .write((d) =>
+                      d
+                        .delete(vaultMemberships)
+                        .where(
+                          and(
+                            eq(vaultMemberships.userId, id.bob),
+                            eq(vaultMemberships.vaultId, id.vault),
+                          ),
                         ),
-                      ),
-                  )
+                    )
                 : Effect.void,
             ),
           ),
@@ -1208,9 +1218,9 @@ describe("query stream", () => {
     const accepted = await runDb(
       Effect.gen(function* () {
         const admission = yield* ReplyAdmission;
-        const db = yield* Database;
+        const db = yield* testDb;
         const result = yield* admission.accept(id.alice, id.vault, input);
-        yield* db.write((d) =>
+        yield* db.account.write((d) =>
           d
             .update(replies)
             .set({ dispatchedAt: initialTime })
@@ -1940,8 +1950,8 @@ describe("query stream", () => {
       .poll(() =>
         runDb(
           Effect.gen(function* () {
-            const db = yield* Database;
-            return yield* db
+            const db = yield* testDb;
+            return yield* db.account
               .query((d) => d.select({ id: llmCostEvents.id }).from(llmCostEvents))
               .pipe(Effect.orDie);
           }),
@@ -1950,13 +1960,14 @@ describe("query stream", () => {
       .toHaveLength(1);
     const recorded = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return {
-          events: yield* db.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie),
+          events: yield* db.account.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie),
           prompts: yield* db
+            .vault(id.vault)
             .query((d) => d.select().from(prompts).where(eq(prompts.hash, systemPromptHash)))
             .pipe(Effect.orDie),
-          reply: yield* db
+          reply: yield* db.account
             .query((d) =>
               d
                 .select()
@@ -2246,9 +2257,13 @@ describe("query stream", () => {
     await startHarness({ language, embeddings });
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) => d.delete(searchIndex)).pipe(Effect.orDie);
+        const db = yield* testDb;
         yield* db
+          .vault(id.vault)
+          .write((d) => d.delete(searchIndex))
+          .pipe(Effect.orDie);
+        yield* db
+          .vault(id.vault)
           .write((d) =>
             d.insert(searchIndex).values([
               {
@@ -2279,7 +2294,7 @@ describe("query stream", () => {
             ]),
           )
           .pipe(Effect.orDie);
-        yield* db.quantizeSearchIndex;
+        yield* db.vault(id.vault).quantizeSearchIndex;
       }),
     );
 
@@ -2342,18 +2357,26 @@ describe("query stream", () => {
     }>`select rowid, distance from vector_quantize_scan('search_index', 'embedding', ${probe}, 10) order by distance, rowid`;
     const [before, fromReaders, fromWriter] = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) => d.delete(searchIndex));
-        yield* db.write((d) =>
-          d
-            .insert(searchIndex)
-            .values(Array.from({ length: 200 }, (_, index) => row(index, unit()))),
-        );
-        yield* db.quantizeSearchIndex;
-        const before = yield* db.query((d) => d.all(scan));
-        yield* db.write((d) => d.insert(searchIndex).values(row(200, vector1024([1]))));
-        yield* db.quantizeSearchIndex;
-        return [before, yield* db.query((d) => d.all(scan)), yield* db.write((d) => d.all(scan))];
+        const db = yield* testDb;
+        yield* db.vault(id.vault).write((d) => d.delete(searchIndex));
+        yield* db
+          .vault(id.vault)
+          .write((d) =>
+            d
+              .insert(searchIndex)
+              .values(Array.from({ length: 200 }, (_, index) => row(index, unit()))),
+          );
+        yield* db.vault(id.vault).quantizeSearchIndex;
+        const before = yield* db.vault(id.vault).query((d) => d.all(scan));
+        yield* db
+          .vault(id.vault)
+          .write((d) => d.insert(searchIndex).values(row(200, vector1024([1]))));
+        yield* db.vault(id.vault).quantizeSearchIndex;
+        return [
+          before,
+          yield* db.vault(id.vault).query((d) => d.all(scan)),
+          yield* db.vault(id.vault).write((d) => d.all(scan)),
+        ];
       }),
     );
 
@@ -2729,8 +2752,10 @@ describe("query stream", () => {
       .poll(() =>
         runDb(
           Effect.gen(function* () {
-            const db = yield* Database;
-            return yield* db.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie);
+            const db = yield* testDb;
+            return yield* db.account
+              .query((d) => d.select().from(llmCostEvents))
+              .pipe(Effect.orDie);
           }),
         ),
       )
@@ -2755,8 +2780,8 @@ describe("query stream", () => {
     expect(costs.lookups).toEqual([]);
     const rows = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie);
+        const db = yield* testDb;
+        return yield* db.account.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie);
       }),
     );
     expect(rows).toHaveLength(0);
@@ -2820,8 +2845,8 @@ describe("query stream", () => {
       expect(snapshots.at(-1)?.answer.length).toBeGreaterThan(0);
       const rows = await runDb(
         Effect.gen(function* () {
-          const db = yield* Database;
-          return yield* db.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie);
+          const db = yield* testDb;
+          return yield* db.account.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie);
         }),
       );
       expect(rows.length).toBeGreaterThanOrEqual(1);

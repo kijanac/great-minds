@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Database } from "@great-minds/database";
+import {
+  vaultMemberships,
+  vaults,
+  type AccountDatabase,
+  type VaultFiles,
+} from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { CreateReplyRequest, Uuid } from "@great-minds/domain";
 import { Effect, Result, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -22,8 +28,9 @@ import {
 } from "./fixtures/reply-history-database.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/reply-resume-runner.ts", import.meta.url));
-const runSql = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
-  runHistoryDatabase(effect);
+const runSql = <A>(
+  effect: Effect.Effect<A, unknown, SqlClient.SqlClient | AccountDatabase | VaultFiles>,
+) => runHistoryDatabase(effect);
 type Mode =
   | "pause"
   | "resume"
@@ -124,17 +131,19 @@ const withReply = async (
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO users (id, email) VALUES (${userId}, ${`${userId}@reply-history.test`})`;
-        yield* sql.withTransaction(
+        const db = yield* testDb;
+        yield* db.vault(vaultId).transaction((tx) =>
           Effect.gen(function* () {
-            yield* sql`INSERT INTO vaults (id, name, owner_id) VALUES (${vaultId}, 'Reply resume', ${userId})`;
-            yield* sql`INSERT INTO vault_memberships (id, vault_id, user_id, role) VALUES (${randomUUID()}, ${vaultId}, ${userId}, 'EDITOR')`;
+            yield* tx.insert(vaults).values({ id: vaultId, name: "Reply resume", ownerId: userId });
+            yield* tx
+              .insert(vaultMemberships)
+              .values({ id: Uuid.make(randomUUID()), vaultId, userId, role: "EDITOR" });
           }),
         );
-        const db = yield* Database;
         const access = yield* VaultAccessService.pipe(Effect.provide(VaultAccessServiceLive));
         const histories = makeHistoryStore(yield* openLocalConditionalObjectStore(storageRoot));
         const admission = makeReplyAdmission(
-          db,
+          db.account,
           histories,
           { now: Effect.sync(() => new Date()) },
           { bytes: (size) => Effect.sync(() => new Uint8Array(randomBytes(size))) },
@@ -178,8 +187,7 @@ const withReply = async (
     await Promise.all(children.map(killRunner));
     await runSql(
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`DELETE FROM users WHERE id = ${userId}`;
+        yield* (yield* testDb).reset;
       }),
     );
     await rm(storageRoot, { recursive: true, force: true });

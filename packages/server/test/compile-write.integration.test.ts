@@ -2,13 +2,13 @@ import { readFile } from "node:fs/promises";
 
 import {
   anchors,
-  Database,
   ideas,
   sourceDocuments,
   users,
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
@@ -77,12 +77,17 @@ const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => 
 const write = (runId: Uuid) =>
   runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
+      const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { db, languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
-      return yield* writeArticles({ db, runner }, id.vault, [article], settings);
+      return yield* writeArticles(
+        { db: db.vault(id.vault), runner },
+        id.vault,
+        [article],
+        settings,
+      );
     }),
   );
 
@@ -92,10 +97,12 @@ beforeEach(async () => {
     "# Liquidationism\n\nThe liquidators gave up the underground [^2] and lost [^9]. Lenin held on [^1] [^2].";
   await runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(users));
-      yield* db.write((d) => d.insert(users).values({ id: id.user, email: "write@example.com" }));
-      yield* db.transaction((tx) =>
+      const db = yield* testDb;
+      yield* db.reset;
+      yield* db.account.write((d) =>
+        d.insert(users).values({ id: id.user, email: "write@example.com" }),
+      );
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Write", ownerId: id.user });
           yield* tx
@@ -181,13 +188,15 @@ describe("writing articles", () => {
     await write(runs[0] ?? id.article);
     await runHistoryDatabase(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) =>
-          d
-            .update(sourceDocuments)
-            .set({ filePath: "raw/moved/liquidators.md" })
-            .where(eq(sourceDocuments.id, id.document)),
-        );
+        const db = yield* testDb;
+        yield* db
+          .vault(id.vault)
+          .write((d) =>
+            d
+              .update(sourceDocuments)
+              .set({ filePath: "raw/moved/liquidators.md" })
+              .where(eq(sourceDocuments.id, id.document)),
+          );
       }),
     );
     calls.length = 0;
@@ -230,13 +239,13 @@ describe("writing articles", () => {
 
     const changed = await runHistoryDatabase(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         const runner = yield* makeAskRunner(
-          { db, languageModel, logger },
+          { account: db.account, db: db.vault(id.vault), languageModel, logger },
           { vaultId: id.vault, runId: runs[3] ?? id.article },
         );
         return yield* writeArticles(
-          { db, runner },
+          { db: db.vault(id.vault), runner },
           id.vault,
           [{ ...article, description: "The fight to keep the illegal party, revised." }],
           settings,
@@ -255,12 +264,17 @@ describe("writing articles", () => {
     for (const attempt of [0, 1, 2, 3]) {
       const result = await runHistoryDatabase(
         Effect.gen(function* () {
-          const db = yield* Database;
+          const db = yield* testDb;
           const runner = yield* makeAskRunner(
-            { db, languageModel: failing, logger },
+            { account: db.account, db: db.vault(id.vault), languageModel: failing, logger },
             { vaultId: id.vault, runId: runs[attempt] ?? id.article },
           );
-          return yield* writeArticles({ db, runner }, id.vault, [article], settings);
+          return yield* writeArticles(
+            { db: db.vault(id.vault), runner },
+            id.vault,
+            [article],
+            settings,
+          );
         }),
       );
       expect(result.failedArticles).toEqual({

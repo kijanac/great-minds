@@ -1,10 +1,12 @@
 import {
-  Database,
   sourceIncarnations,
   users,
   vaultMemberships,
   vaults,
+  type AccountDatabase,
+  type VaultFiles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect";
@@ -70,7 +72,11 @@ const SourcesLive = SourceDocumentsServiceLive.pipe(
   ),
 );
 const run = <A>(
-  effect: Effect.Effect<A, unknown, Database | SourceDocumentsService | Scope.Scope>,
+  effect: Effect.Effect<
+    A,
+    unknown,
+    AccountDatabase | VaultFiles | SourceDocumentsService | Scope.Scope
+  >,
 ) => runHistoryDatabase(effect.pipe(Effect.provide(SourcesLive)));
 const publish = (body: string) =>
   Effect.gen(function* () {
@@ -82,10 +88,12 @@ const publish = (body: string) =>
     return document;
   });
 const lifetimes = Effect.gen(function* () {
-  const db = yield* Database;
-  return yield* db.query((tx) =>
-    tx.select().from(sourceIncarnations).where(eq(sourceIncarnations.sourceId, id.source)),
-  );
+  const db = yield* testDb;
+  return yield* db
+    .vault(id.vault)
+    .query((tx) =>
+      tx.select().from(sourceIncarnations).where(eq(sourceIncarnations.sourceId, id.source)),
+    );
 });
 
 beforeEach(async () => {
@@ -95,12 +103,12 @@ beforeEach(async () => {
   afterWrite = () => Effect.void;
   await run(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((tx) => tx.delete(users));
-      yield* db.write((tx) =>
+      const db = yield* testDb;
+      yield* db.reset;
+      yield* db.account.write((tx) =>
         tx.insert(users).values({ id: id.user, email: "lifetimes@example.invalid" }),
       );
-      yield* db.transaction((tx) =>
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx
             .insert(vaults)

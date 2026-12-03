@@ -1,11 +1,11 @@
 import {
   compileCacheEntries,
-  Database,
   llmCostEvents,
   users,
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
@@ -56,9 +56,9 @@ const withRunner = <A, E>(
 ) =>
   runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
+      const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { db, languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
       return yield* use(runner);
@@ -68,12 +68,14 @@ const withRunner = <A, E>(
 const rows = () =>
   runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
+      const db = yield* testDb;
       return {
-        saved: yield* db.query((d) =>
-          d.select().from(compileCacheEntries).where(eq(compileCacheEntries.vaultId, id.vault)),
-        ),
-        costs: yield* db.query((d) =>
+        saved: yield* db
+          .vault(id.vault)
+          .query((d) =>
+            d.select().from(compileCacheEntries).where(eq(compileCacheEntries.vaultId, id.vault)),
+          ),
+        costs: yield* db.account.query((d) =>
           d.select().from(llmCostEvents).where(eq(llmCostEvents.vaultId, id.vault)),
         ),
       };
@@ -89,11 +91,13 @@ beforeEach(async () => {
   });
   await runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(llmCostEvents));
-      yield* db.write((d) => d.delete(users));
-      yield* db.write((d) => d.insert(users).values({ id: id.user, email: "asks@example.com" }));
-      yield* db.transaction((tx) =>
+      const db = yield* testDb;
+      yield* db.account.write((d) => d.delete(llmCostEvents));
+      yield* db.reset;
+      yield* db.account.write((d) =>
+        d.insert(users).values({ id: id.user, email: "asks@example.com" }),
+      );
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Asks", ownerId: id.user });
           yield* tx
@@ -121,8 +125,8 @@ describe("saved model questions", () => {
   it("asks again when a saved answer no longer reads, and replaces it", async () => {
     await withRunner(id.run, (runner) => runner.ask(question("Is A part of B?")));
     await runHistoryDatabase(
-      Effect.flatMap(Database, (db) =>
-        db.write((d) =>
+      Effect.flatMap(testDb, (db) =>
+        db.vault(id.vault).write((d) =>
           d
             .update(compileCacheEntries)
             .set({ value: { verdict: "perhaps" } })

@@ -6,7 +6,6 @@ import {
   authCodes,
   backlinks,
   compileIntents,
-  Database,
   llmCostEvents,
   pipelineRuns,
   topicLinks,
@@ -15,7 +14,11 @@ import {
   vaultMemberships,
   vaults,
   wikiArticles,
+  type AccountDatabase,
+  type VaultFiles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
+import { onlyVault } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
@@ -49,7 +52,13 @@ const ids = {
   articleBeta: uuid("00000000-0000-4000-8000-000000060402"),
 } as const;
 
-type Services = AppConfig | Database | ClockService | StructuredLogger | WebSessionService;
+type Services =
+  | AppConfig
+  | AccountDatabase
+  | VaultFiles
+  | ClockService
+  | StructuredLogger
+  | WebSessionService;
 type State = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
   readonly dataDir: string;
@@ -147,11 +156,11 @@ const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resol
 const seed = () =>
   run(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
-      yield* db
+      const db = yield* testDb;
+      yield* db.account.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.account.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
+      yield* db.reset;
+      yield* db.account
         .write((d) =>
           d.insert(users).values([
             { id: ids.alice, email: "jobs-alice@example.test", createdAt: now, sponsored: true },
@@ -159,31 +168,41 @@ const seed = () =>
           ]),
         )
         .pipe(Effect.orDie);
-      yield* db.transaction((tx) =>
-        Effect.gen(function* () {
-          yield* tx.insert(vaults).values([
-            { id: ids.vault, ownerId: ids.alice, name: "Jobs Vault", createdAt: now },
-            { id: ids.otherVault, ownerId: ids.bob, name: "Other Vault", createdAt: now },
-          ]);
-          yield* tx.insert(vaultMemberships).values([
-            {
-              id: uuid("00000000-0000-4000-8000-000000060501"),
-              vaultId: ids.vault,
-              userId: ids.alice,
-              role: "EDITOR",
-              createdAt: now,
-            },
-            {
-              id: uuid("00000000-0000-4000-8000-000000060502"),
-              vaultId: ids.otherVault,
-              userId: ids.bob,
-              role: "EDITOR",
-              createdAt: now,
-            },
-          ]);
-        }),
+      yield* Effect.forEach(
+        [ids.vault, ids.otherVault],
+        (vaultId) =>
+          db.vault(vaultId).transaction((tx) =>
+            Effect.gen(function* () {
+              yield* tx.insert(vaults).values(
+                onlyVault(vaultId, [
+                  { id: ids.vault, ownerId: ids.alice, name: "Jobs Vault", createdAt: now },
+                  { id: ids.otherVault, ownerId: ids.bob, name: "Other Vault", createdAt: now },
+                ]),
+              );
+              yield* tx.insert(vaultMemberships).values(
+                onlyVault(vaultId, [
+                  {
+                    id: uuid("00000000-0000-4000-8000-000000060501"),
+                    vaultId: ids.vault,
+                    userId: ids.alice,
+                    role: "EDITOR" as const,
+                    createdAt: now,
+                  },
+                  {
+                    id: uuid("00000000-0000-4000-8000-000000060502"),
+                    vaultId: ids.otherVault,
+                    userId: ids.bob,
+                    role: "EDITOR" as const,
+                    createdAt: now,
+                  },
+                ]),
+              );
+            }),
+          ),
+        { discard: true },
       );
       yield* db
+        .vault(ids.vault)
         .write((d) =>
           d.insert(topics).values([
             {
@@ -210,6 +229,7 @@ const seed = () =>
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(ids.vault)
         .write((d) =>
           d.insert(wikiArticles).values([
             {
@@ -240,6 +260,7 @@ const seed = () =>
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(ids.vault)
         .write((d) =>
           d
             .insert(backlinks)
@@ -247,13 +268,14 @@ const seed = () =>
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(ids.vault)
         .write((d) =>
           d
             .insert(topicLinks)
             .values({ sourceTopicId: ids.topicBeta, targetTopicId: ids.topicAlpha }),
         )
         .pipe(Effect.orDie);
-      yield* db
+      yield* db.account
         .write((d) =>
           d.insert(llmCostEvents).values([
             {
@@ -368,10 +390,16 @@ describe("compile and job HTTP routes", () => {
 
     const stored = await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         return {
-          runs: yield* db.query((d) => d.select().from(pipelineRuns)).pipe(Effect.orDie),
-          intents: yield* db.query((d) => d.select().from(compileIntents)).pipe(Effect.orDie),
+          runs: yield* db
+            .vault(ids.vault)
+            .query((d) => d.select().from(pipelineRuns))
+            .pipe(Effect.orDie),
+          intents: yield* db
+            .vault(ids.vault)
+            .query((d) => d.select().from(compileIntents))
+            .pipe(Effect.orDie),
         };
       }),
     );
@@ -395,8 +423,9 @@ describe("compile and job HTTP routes", () => {
 
   it("cancels idempotently without clobbering terminal state or revealing foreign runs", async () => {
     await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(ids.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
@@ -442,8 +471,9 @@ describe("compile and job HTTP routes", () => {
     );
     expect(missing.status).toBe(204);
     const row = await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(ids.vault)
           .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, ids.run)))
           .pipe(Effect.orDie),
       ),
@@ -549,8 +579,9 @@ describe("job progress SSE", () => {
 
   it("streams current-state transitions through terminal in exact protocol order", async () => {
     await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(ids.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
@@ -576,8 +607,9 @@ describe("job progress SSE", () => {
     const body = response.text();
     await wait(180);
     await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(ids.vault)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -595,8 +627,9 @@ describe("job progress SSE", () => {
     );
     await wait(180);
     await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(ids.vault)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -631,8 +664,9 @@ describe("job progress SSE", () => {
 
   it("reconnects to a terminal run with snapshot-first one-shot closure", async () => {
     await run(
-      Effect.flatMap(Database, (db) =>
+      Effect.flatMap(testDb, (db) =>
         db
+          .vault(ids.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
@@ -664,8 +698,9 @@ describe("job progress SSE", () => {
     const bobMembership = uuid("00000000-0000-4000-8000-000000060503");
     await run(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(ids.vault)
           .write((d) =>
             d.insert(vaultMemberships).values({
               id: bobMembership,
@@ -677,6 +712,7 @@ describe("job progress SSE", () => {
           )
           .pipe(Effect.orDie);
         yield* db
+          .vault(ids.vault)
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
@@ -701,8 +737,10 @@ describe("job progress SSE", () => {
     const body = response.text();
     await wait(180);
     await run(
-      Effect.flatMap(Database, (db) =>
-        db.write((d) => d.delete(vaultMemberships).where(eq(vaultMemberships.id, bobMembership))),
+      Effect.flatMap(testDb, (db) =>
+        db
+          .vault(ids.vault)
+          .write((d) => d.delete(vaultMemberships).where(eq(vaultMemberships.id, bobMembership))),
       ),
     );
     expect(parseSse(await body).map((event) => event.event)).toEqual(["connected", "message"]);

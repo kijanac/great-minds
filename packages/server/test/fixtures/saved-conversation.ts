@@ -1,4 +1,5 @@
-import { Database, sessions } from "@great-minds/database";
+import { sessions } from "@great-minds/database";
+import { testDb } from "./test-db.ts";
 import { SessionId, SessionOrigin, ThinkingSource, Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -26,9 +27,9 @@ export const savedConversation = (
   context: { readonly session_id: SessionId; readonly reply_id: Uuid } | null = null,
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* testDb;
     const histories = yield* HistoryStore;
-    const rows = yield* db.query((d) =>
+    const rows = yield* db.account.query((d) =>
       d
         .select()
         .from(sessions)
@@ -77,7 +78,7 @@ export const savedConversation = (
       );
     }
     const saved = yield* histories.commit({ user_id: row.userId, session_id: sessionId }, writes);
-    yield* db.write((d) =>
+    yield* db.account.write((d) =>
       d
         .update(sessions)
         .set({
