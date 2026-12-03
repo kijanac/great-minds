@@ -1,5 +1,5 @@
 import {
-  Database,
+  VaultFiles,
   fileIngestBatches,
   fileIngestFiles,
   sourceDocuments,
@@ -75,7 +75,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
     success: StagedFileIngestPersistResult,
     error: RunNotActive,
     execute: Effect.gen(function* () {
-      const db = yield* Database;
+      const vaultFiles = yield* VaultFiles;
       const stagedStorage = yield* StagedStorage;
       const sourceDocumentsService = yield* SourceDocumentsService;
       const pipeline = yield* PipelineRunsService;
@@ -85,14 +85,16 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       const runId = payload.pipelineRunId;
       const total = payload.files.length;
 
-      const existingRows = yield* db.query((d) =>
-        d
-          .select({ path: sourceDocuments.filePath, hash: sourceDocuments.fileHash })
-          .from(sourceDocuments)
-          .where(eq(sourceDocuments.vaultId, vaultId)),
-      );
+      const existingRows = yield* vaultFiles
+        .vault(vaultId)
+        .query((d) =>
+          d
+            .select({ path: sourceDocuments.filePath, hash: sourceDocuments.fileHash })
+            .from(sourceDocuments)
+            .where(eq(sourceDocuments.vaultId, vaultId)),
+        );
       const existingHashes = new Map(existingRows.map((row) => [row.path, row.hash]));
-      const admittedFiles = yield* db.query((d) =>
+      const admittedFiles = yield* vaultFiles.vault(vaultId).query((d) =>
         d
           .select({
             hash: fileIngestFiles.hash,
@@ -104,6 +106,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       const admissions = new Map(admittedFiles.map((file) => [file.hash, file.incarnationId]));
 
       yield* pipeline.updateProgress(
+        vaultId,
         runId,
         "source_ingest",
         "started",
@@ -112,6 +115,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         }),
       );
       yield* pipeline.updateProgress(
+        vaultId,
         runId,
         "source_ingest",
         "progress",
@@ -190,7 +194,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           continue;
         }
         const { content, file, source } = result.value;
-        yield* pipeline.requireActive(runId);
+        yield* pipeline.requireActive(vaultId, runId);
         const written = yield* Effect.result(
           sourceDocumentsService.write(source, content, file.hash),
         );
@@ -207,6 +211,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         else ingested += 1;
         seen.add(source.id);
         yield* pipeline.updateProgress(
+          vaultId,
           runId,
           "source_ingest",
           "progress",
@@ -220,6 +225,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       }
 
       yield* pipeline.updateProgress(
+        vaultId,
         runId,
         "source_ingest",
         "progress",
@@ -236,7 +242,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         .filter((file) => !failedHashes.has(file.hash))
         .map((file) => file.hash);
       if (completedHashes.length > 0) {
-        yield* db.write((d) =>
+        yield* vaultFiles.vault(vaultId).write((d) =>
           d
             .update(fileIngestFiles)
             .set({ status: "completed", completedAt: sql`now()`, updatedAt: sql`now()` })
@@ -252,7 +258,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       yield* Effect.forEach(
         failures,
         (failure) =>
-          db.write((d) =>
+          vaultFiles.vault(vaultId).write((d) =>
             d
               .update(fileIngestFiles)
               .set({
@@ -281,7 +287,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       name: "staged-file-ingest-finalize",
       success: StagedFileIngestWorkflow.successSchema,
       execute: Effect.gen(function* () {
-        const db = yield* Database;
+        const vaultFiles = yield* VaultFiles;
         const stagedStorage = yield* StagedStorage;
         const pipeline = yield* PipelineRunsService;
         const logger = yield* StructuredLogger;
@@ -310,7 +316,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
 
         const nothingAdded = failed > 0 && ingested + skipped === 0;
         if (failed > 0 && !nothingAdded)
-          yield* pipeline.recordWarning(runId, {
+          yield* pipeline.recordWarning(vaultId, runId, {
             phase: "read_files",
             message: `of ${total} files could not be added`,
             count: failed,
@@ -320,6 +326,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           const error = `${failed} of ${total} files could not be ingested`;
           const detail = failures.map((failure) => `${failure.name}: ${failure.error}`).join("; ");
           yield* pipeline.updateProgress(
+            payload.vaultId,
             runId,
             "source_ingest",
             "failed",
@@ -336,13 +343,14 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           );
         } else {
           if (ingested > 0)
-            yield* db.transaction((tx) =>
+            yield* vaultFiles.vault(vaultId).transaction((tx) =>
               Effect.gen(function* () {
                 const intent = yield* queueCompile(tx, vaultId, runId);
                 yield* linkRunToIntent(tx, runId, intent.id);
               }),
             );
           yield* pipeline.updateProgress(
+            vaultId,
             runId,
             "source_ingest",
             "completed",
@@ -354,9 +362,9 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
               },
             }),
           );
-          if (ingested === 0) yield* pipeline.complete(runId);
+          if (ingested === 0) yield* pipeline.complete(vaultId, runId);
         }
-        yield* db.write((d) =>
+        yield* vaultFiles.vault(vaultId).write((d) =>
           d
             .update(fileIngestBatches)
             .set({
@@ -375,7 +383,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
 
   const failRun = <E>(step: "persist" | "finalize", cause: Cause.Cause<E>) =>
     Effect.gen(function* () {
-      const db = yield* Database;
+      const vaultFiles = yield* VaultFiles;
       const pipeline = yield* PipelineRunsService;
       const logger = yield* StructuredLogger;
       const error = causeDetails(cause);
@@ -388,6 +396,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         error_message: error.message,
       });
       yield* pipeline.updateProgress(
+        payload.vaultId,
         payload.pipelineRunId,
         "source_ingest",
         "failed",
@@ -397,7 +406,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         }),
         formatted,
       );
-      yield* db.write((d) =>
+      yield* vaultFiles.vault(payload.vaultId).write((d) =>
         d
           .update(fileIngestBatches)
           .set({
@@ -413,7 +422,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
             ),
           ),
       );
-      yield* db.write((d) =>
+      yield* vaultFiles.vault(payload.vaultId).write((d) =>
         d
           .update(fileIngestFiles)
           .set({

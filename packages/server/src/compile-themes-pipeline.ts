@@ -1,4 +1,10 @@
-import { backlinks, type Database, topicLinks, topics, wikiArticles } from "@great-minds/database";
+import {
+  backlinks,
+  type VaultHandles,
+  topicLinks,
+  topics,
+  wikiArticles,
+} from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
@@ -55,7 +61,7 @@ const tightFootnotes = (markdown: string) => markdown.replace(/ +(\[\^\d+\])/g, 
 
 export const makeThemesPipeline = (options: {
   readonly config: AppConfigShape;
-  readonly db: Database["Service"];
+  readonly db: VaultHandles;
   readonly embeddings: EmbeddingsService["Service"];
   readonly languageModel: LanguageModel["Service"];
   readonly logger: StructuredLogger["Service"];
@@ -80,18 +86,18 @@ export const makeThemesPipeline = (options: {
       embeddings.embed(texts, { vaultId, runId, eventType: "compile", phase }),
   });
   const runnerFor = (vaultId: Uuid, runId: Uuid) =>
-    makeAskRunner({ db, languageModel, logger }, { vaultId, runId });
-  const warn = (runId: Uuid, phase: string, failures: Failures, message: string) =>
+    makeAskRunner({ db: db(vaultId), languageModel, logger }, { vaultId, runId });
+  const warn = (vaultId: Uuid, runId: Uuid, phase: string, failures: Failures, message: string) =>
     Effect.gen(function* () {
       if (failures.failed.length > 0)
-        yield* pipeline.recordWarning(runId, {
+        yield* pipeline.recordWarning(vaultId, runId, {
           phase,
           message,
           count: failures.failed.length,
           items: failures.failed,
         });
       if (failures.setAside.length > 0)
-        yield* pipeline.recordWarning(runId, {
+        yield* pipeline.recordWarning(vaultId, runId, {
           phase,
           message: `${message}: ${SET_ASIDE_MESSAGE}`,
           count: failures.setAside.length,
@@ -116,7 +122,13 @@ export const makeThemesPipeline = (options: {
     Effect.gen(function* () {
       const runner = yield* runnerFor(vaultId, runId);
       const prompt = yield* promptsFor(vaultId);
-      const steps = progressStepper(pipeline, runId, "abstract", THEMES_ABSTRACT_STEP_LABELS);
+      const steps = progressStepper(
+        pipeline,
+        vaultId,
+        runId,
+        "abstract",
+        THEMES_ABSTRACT_STEP_LABELS,
+      );
       const themeSettings = {
         model: config.mapModel,
         temperature: Option.getOrUndefined(config.mapTemperature),
@@ -128,19 +140,24 @@ export const makeThemesPipeline = (options: {
         progress: steps.progress,
       };
       yield* steps.start("propose_topics");
-      const library = yield* loadLibrary(db, vaultId);
+      const library = yield* loadLibrary(db(vaultId), vaultId);
       const proposed = yield* proposeTopics(
-        { db, embeddings: embeddingsFor(vaultId, runId, "embed:topics"), runner },
+        { db: db(vaultId), embeddings: embeddingsFor(vaultId, runId, "embed:topics"), runner },
         vaultId,
         library,
         themeSettings,
       );
       yield* steps.start("group_topics");
-      yield* pairCandidates(db, vaultId);
-      const blocks = yield* loadBlocks(db, vaultId, library);
-      const grouped = yield* groupThemes({ db, runner }, vaultId, blocks, themeSettings);
+      yield* pairCandidates(db(vaultId), vaultId);
+      const blocks = yield* loadBlocks(db(vaultId), vaultId, library);
+      const grouped = yield* groupThemes(
+        { db: db(vaultId), runner },
+        vaultId,
+        blocks,
+        themeSettings,
+      );
       yield* steps.start("build_articles");
-      const built = yield* buildArticles({ db, runner }, blocks, grouped.themes, {
+      const built = yield* buildArticles({ db: db(vaultId), runner }, blocks, grouped.themes, {
         model: config.mapModel,
         temperature: Option.getOrUndefined(config.mapTemperature),
         reasoningEffort: Option.getOrUndefined(config.mapReasoningEffort),
@@ -151,12 +168,14 @@ export const makeThemesPipeline = (options: {
         progress: steps.progress,
       });
       yield* warn(
+        vaultId,
         runId,
         "propose_topics",
         proposed.failedDocuments,
         "documents could not be read for topics",
       );
       yield* warn(
+        vaultId,
         runId,
         "build_articles",
         {
@@ -166,7 +185,7 @@ export const makeThemesPipeline = (options: {
         "grouping questions failed",
       );
 
-      const existing = yield* db.query((d) =>
+      const existing = yield* db(vaultId).query((d) =>
         d
           .select({
             topicId: topics.topicId,
@@ -199,7 +218,7 @@ export const makeThemesPipeline = (options: {
         (topic) => !kept.has(topic.topicId) && topic.status !== "archived",
       );
       const successors = yield* pickSuccessors(
-        { db, runner },
+        { db: db(vaultId), runner },
         retiring
           .filter((topic) => !articleOfTheme.has(topic.topicId))
           .map((topic) => ({
@@ -217,6 +236,7 @@ export const makeThemesPipeline = (options: {
         },
       );
       yield* warn(
+        vaultId,
         runId,
         "build_articles",
         successors.failedQuestions,
@@ -237,14 +257,14 @@ export const makeThemesPipeline = (options: {
         .filter((topic) => !kept.has(topic.topicId) && taken.has(topic.slug))
         .map((topic) => topic.topicId);
       if (vacated.length > 0)
-        yield* db.write((d) =>
+        yield* db(vaultId).write((d) =>
           d
             .update(topics)
             .set({ slug: sql`'~' || ${topics.topicId}` })
             .where(inArray(topics.topicId, vacated)),
         );
       if (validated.length > 0)
-        yield* db.write((d) =>
+        yield* db(vaultId).write((d) =>
           d
             .insert(topics)
             .values(
@@ -277,10 +297,10 @@ export const makeThemesPipeline = (options: {
     Effect.gen(function* () {
       const runner = yield* runnerFor(vaultId, runId);
       const prompt = yield* promptsFor(vaultId);
-      const steps = progressStepper(pipeline, runId, "render", THEMES_RENDER_STEP_LABELS);
+      const steps = progressStepper(pipeline, vaultId, runId, "render", THEMES_RENDER_STEP_LABELS);
       yield* steps.start("write_articles");
       const written = yield* writeArticles(
-        { db, runner },
+        { db: db(vaultId), runner },
         vaultId,
         validated.map((topic) => ({
           id: topic.topicId,
@@ -348,7 +368,9 @@ export const makeThemesPipeline = (options: {
       }
       const ids = validated.map((topic) => topic.topicId);
       if (ids.length > 0)
-        yield* db.write((d) => d.delete(topicLinks).where(inArray(topicLinks.sourceTopicId, ids)));
+        yield* db(vaultId).write((d) =>
+          d.delete(topicLinks).where(inArray(topicLinks.sourceTopicId, ids)),
+        );
       const edges = new Map<string, { sourceTopicId: Uuid; targetTopicId: Uuid }>();
       for (const [source, links] of linked.linksOf)
         for (const link of links)
@@ -357,11 +379,12 @@ export const makeThemesPipeline = (options: {
               sourceTopicId: source,
               targetTopicId: link.target,
             });
-      if (edges.size > 0) yield* db.write((d) => d.insert(topicLinks).values([...edges.values()]));
+      if (edges.size > 0)
+        yield* db(vaultId).write((d) => d.insert(topicLinks).values([...edges.values()]));
       const pages =
         ids.length === 0
           ? []
-          : yield* db.query((d) =>
+          : yield* db(vaultId).query((d) =>
               d
                 .select({ id: wikiArticles.id, topicId: wikiArticles.topicId })
                 .from(wikiArticles)
@@ -370,7 +393,7 @@ export const makeThemesPipeline = (options: {
       const pageOf = new Map(pages.map((page) => [page.topicId, page.id]));
       const rewritten = pages.filter((page) => live.has(page.topicId)).map((page) => page.id);
       if (rewritten.length > 0)
-        yield* db.write((d) =>
+        yield* db(vaultId).write((d) =>
           d.delete(backlinks).where(inArray(backlinks.sourceArticleId, rewritten)),
         );
       const pageEdges = placed.flatMap((edge) => {
@@ -380,14 +403,16 @@ export const makeThemesPipeline = (options: {
           ? []
           : [{ sourceArticleId, targetArticleId }];
       });
-      if (pageEdges.length > 0) yield* db.write((d) => d.insert(backlinks).values(pageEdges));
+      if (pageEdges.length > 0)
+        yield* db(vaultId).write((d) => d.insert(backlinks).values(pageEdges));
       yield* warn(
+        vaultId,
         runId,
         "write_articles",
         written.failedArticles,
         `of ${validated.length} articles could not be written`,
       );
-      yield* warn(runId, "link_articles", linked.failedQuestions, "link questions failed");
+      yield* warn(vaultId, runId, "link_articles", linked.failedQuestions, "link questions failed");
       yield* options.rebuildWiki(vaultId, runId);
       yield* steps.finish;
     });

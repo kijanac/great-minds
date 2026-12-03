@@ -1,4 +1,10 @@
-import { anchors, type Database, ideas, inUuidArray, sourceDocuments } from "@great-minds/database";
+import {
+  anchors,
+  type VaultDatabase,
+  ideas,
+  inUuidArray,
+  sourceDocuments,
+} from "@great-minds/database";
 import { passageId, type Uuid } from "@great-minds/domain";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -109,7 +115,7 @@ export const withFootnotes = (body: string, numbered: readonly Numbered[]) => {
 };
 
 export const writeArticles = (
-  dependencies: { readonly db: Database["Service"]; readonly runner: AskRunner },
+  dependencies: { readonly db: VaultDatabase; readonly runner: AskRunner },
   vaultId: Uuid,
   articles: readonly ArticleContent[],
   settings: WriterSettings,

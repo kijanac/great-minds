@@ -1,5 +1,5 @@
 import {
-  Database,
+  VaultFiles,
   ideas,
   inUuidArray,
   type DatabaseInfraError,
@@ -144,7 +144,7 @@ export const CompilePhasesLive = Layer.effect(
   CompilePhases,
   Effect.gen(function* () {
     const config = yield* AppConfig;
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const embeddings = yield* EmbeddingsService;
     const languageModel = yield* LanguageModel;
     const logger = yield* StructuredLogger;
@@ -160,7 +160,7 @@ export const CompilePhasesLive = Layer.effect(
         const found =
           scope === "raw" ? yield* sourceRegistry.discover(vaultId) : { sources: [], setAside: [] };
         if (found.setAside.length > 0)
-          yield* pipeline.recordWarning(runId, {
+          yield* pipeline.recordWarning(vaultId, runId, {
             phase: "ingest",
             message: LEFT_OUT_MESSAGE,
             count: found.setAside.length,
@@ -182,10 +182,11 @@ export const CompilePhasesLive = Layer.effect(
         ) =>
           document.kind === "source"
             ? sourceRegistry.withCurrent(document.source, mutate)
-            : db.transaction((tx) => mutate(tx).pipe(Effect.as(true)));
+            : vaultFiles.vault(vaultId).transaction((tx) => mutate(tx).pipe(Effect.as(true)));
         const reportProgress = (done: number) =>
           scope === "raw"
             ? pipeline.updateProgress(
+                vaultId,
                 runId,
                 "ingest",
                 "progress",
@@ -202,7 +203,7 @@ export const CompilePhasesLive = Layer.effect(
         let indexedChunks = 0;
         for (let start = 0; start < files.length; start += 100) {
           const batch = files.slice(start, start + 100);
-          const indexed = yield* db.query((d) =>
+          const indexed = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({
                 path: searchIndex.path,
@@ -277,8 +278,12 @@ export const CompilePhasesLive = Layer.effect(
           for (const document of documents) {
             if (
               document.changed.length > 0 &&
-              (yield* failedAttempts(db, vaultId, "embed:search", failureKey(document))) >=
-                SET_ASIDE_AFTER
+              (yield* failedAttempts(
+                vaultFiles.vault(vaultId),
+                vaultId,
+                "embed:search",
+                failureKey(document),
+              )) >= SET_ASIDE_AFTER
             ) {
               unindexed.add(document);
               setAsideSearch.push(document.file.path);
@@ -341,7 +346,7 @@ export const CompilePhasesLive = Layer.effect(
               unindexed.add(piece.document);
               if (!recordedFailures.has(piece.document)) {
                 recordedFailures.add(piece.document);
-                yield* db.write((d) =>
+                yield* vaultFiles.vault(vaultId).write((d) =>
                   recordFailure(d, vaultId, "embed:search", failureKey(piece.document), {
                     reason: "timeout",
                     message: details.message,
@@ -433,22 +438,24 @@ export const CompilePhasesLive = Layer.effect(
         }
 
         if (scope === "wiki") {
-          yield* db.write((tx) =>
-            tx
-              .delete(searchIndex)
-              .where(
-                and(
-                  eq(searchIndex.vaultId, vaultId),
-                  like(searchIndex.path, `${prefix}%`),
-                  indexedPaths.length === 0
-                    ? undefined
-                    : notInArray(searchIndex.path, indexedPaths),
+          yield* vaultFiles
+            .vault(vaultId)
+            .write((tx) =>
+              tx
+                .delete(searchIndex)
+                .where(
+                  and(
+                    eq(searchIndex.vaultId, vaultId),
+                    like(searchIndex.path, `${prefix}%`),
+                    indexedPaths.length === 0
+                      ? undefined
+                      : notInArray(searchIndex.path, indexedPaths),
+                  ),
                 ),
-              ),
-          );
+            );
         }
         if (timedOut.length > 0)
-          yield* pipeline.recordWarning(runId, {
+          yield* pipeline.recordWarning(vaultId, runId, {
             phase: scope === "raw" ? "ingest" : "publish",
             message:
               "documents not yet searchable (embedding timed out); the next Update retries them",
@@ -456,13 +463,13 @@ export const CompilePhasesLive = Layer.effect(
             items: timedOut,
           });
         if (setAsideSearch.length > 0)
-          yield* pipeline.recordWarning(runId, {
+          yield* pipeline.recordWarning(vaultId, runId, {
             phase: scope === "raw" ? "ingest" : "publish",
             message: UNSEARCHABLE_MESSAGE,
             count: setAsideSearch.length,
             items: setAsideSearch.toSorted(),
           });
-        yield* db.quantizeSearchIndex;
+        yield* vaultFiles.vault(vaultId).quantizeSearchIndex;
         return indexedChunks;
       });
 
@@ -476,7 +483,7 @@ export const CompilePhasesLive = Layer.effect(
         const tags = [...output.tags];
         const path = `wiki/${topic.slug}.md`;
         const precis = openingSentence(output.body) || topic.description;
-        const previousRows = yield* db.query((d) =>
+        const previousRows = yield* vaultFiles.vault(vaultId).query((d) =>
           d
             .select({
               filePath: wikiArticles.filePath,
@@ -504,7 +511,7 @@ export const CompilePhasesLive = Layer.effect(
         const fileHash = fileContentHash(content);
         const rewritten = added || previousPath !== path || previous.fileHash !== fileHash;
         if (rewritten) yield* storage.writeText(vaultOwner(vaultId), path, content);
-        yield* db.write((d) =>
+        yield* vaultFiles.vault(vaultId).write((d) =>
           d
             .insert(wikiArticles)
             .values({
@@ -546,7 +553,7 @@ export const CompilePhasesLive = Layer.effect(
         ) {
           yield* storage.deletePath(vaultOwner(vaultId), previousPath);
         }
-        yield* db.write((d) =>
+        yield* vaultFiles.vault(vaultId).write((d) =>
           d
             .update(topics)
             .set({
@@ -565,7 +572,7 @@ export const CompilePhasesLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         for (const transition of transitions) {
-          yield* db.write((d) =>
+          yield* vaultFiles.vault(vaultId).write((d) =>
             d
               .update(topics)
               .set({
@@ -593,7 +600,7 @@ export const CompilePhasesLive = Layer.effect(
             serializeFrontmatter(frontmatter, parsed.body),
           );
           yield* storage.deletePath(vaultOwner(vaultId), wikiPath);
-          yield* db.write((d) =>
+          yield* vaultFiles.vault(vaultId).write((d) =>
             d
               .update(wikiArticles)
               .set({
@@ -614,7 +621,7 @@ export const CompilePhasesLive = Layer.effect(
 
     const extract = makeCompileExtract({
       config,
-      db,
+      db: vaultFiles.vault,
       embeddings,
       languageModel,
       logger,
@@ -626,7 +633,7 @@ export const CompilePhasesLive = Layer.effect(
     });
     const themesPipeline = makeThemesPipeline({
       config,
-      db,
+      db: vaultFiles.vault,
       embeddings,
       languageModel,
       logger,
@@ -642,6 +649,7 @@ export const CompilePhasesLive = Layer.effect(
       ingest: (vaultId, runId) =>
         Effect.gen(function* () {
           yield* pipeline.updateProgress(
+            vaultId,
             runId,
             "ingest",
             "progress",
@@ -649,6 +657,7 @@ export const CompilePhasesLive = Layer.effect(
           );
           yield* rebuildSearchScope(vaultId, runId, "raw");
           yield* pipeline.updateProgress(
+            vaultId,
             runId,
             "ingest",
             "completed",
@@ -663,6 +672,7 @@ export const CompilePhasesLive = Layer.effect(
         Effect.gen(function* () {
           if (validated.length === 0) {
             yield* pipeline.updateProgress(
+              vaultId,
               runId,
               "derive",
               "completed",
@@ -673,6 +683,7 @@ export const CompilePhasesLive = Layer.effect(
             return;
           }
           yield* pipeline.updateProgress(
+            vaultId,
             runId,
             "derive",
             "progress",
@@ -680,7 +691,7 @@ export const CompilePhasesLive = Layer.effect(
               counts: { find_related: [0, validated.length] },
             }),
           );
-          const documentOfIdea = yield* db.transaction((tx) =>
+          const documentOfIdea = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
               const requested = [...new Set(validated.flatMap((topic) => topic.subsumedIdeaIds))];
               const sources =
@@ -768,7 +779,7 @@ export const CompilePhasesLive = Layer.effect(
               )
               .slice(0, config.compileDeriveRelatedLimit);
           });
-          yield* db.write((d) =>
+          yield* vaultFiles.vault(vaultId).write((d) =>
             d.delete(topicRelated).where(
               inUuidArray(
                 topicRelated.topicId,
@@ -777,10 +788,15 @@ export const CompilePhasesLive = Layer.effect(
             ),
           );
           for (let offset = 0; offset < relatedRows.length; offset += SEARCH_WRITE_BATCH)
-            yield* db.write((d) =>
-              d.insert(topicRelated).values(relatedRows.slice(offset, offset + SEARCH_WRITE_BATCH)),
-            );
+            yield* vaultFiles
+              .vault(vaultId)
+              .write((d) =>
+                d
+                  .insert(topicRelated)
+                  .values(relatedRows.slice(offset, offset + SEARCH_WRITE_BATCH)),
+              );
           yield* pipeline.updateProgress(
+            vaultId,
             runId,
             "derive",
             "completed",
@@ -791,16 +807,18 @@ export const CompilePhasesLive = Layer.effect(
           );
         }),
       render: themesPipeline.render,
-      publish: (_vaultId, runId) =>
+      publish: (vaultId, runId) =>
         Effect.gen(function* () {
           yield* pipeline.updateProgress(
+            vaultId,
             runId,
             "publish",
             "progress",
             progressSteps(PUBLISH_STEP_LABELS, "finalize_compile"),
           );
-          yield* pipeline.recordOutcome(runId);
+          yield* pipeline.recordOutcome(vaultId, runId);
           yield* pipeline.updateProgress(
+            vaultId,
             runId,
             "publish",
             "completed",
@@ -808,7 +826,7 @@ export const CompilePhasesLive = Layer.effect(
               completed: new Set(Object.keys(PUBLISH_STEP_LABELS)),
             }),
           );
-          yield* pipeline.complete(runId);
+          yield* pipeline.complete(vaultId, runId);
         }),
     } satisfies CompilePhasesShape;
   }),

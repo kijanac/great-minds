@@ -1,4 +1,4 @@
-import { Database, llmCostEvents, users, vaults } from "@great-minds/database";
+import { AccountDatabase, llmCostEvents, users, VaultFiles, vaults } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -30,27 +30,47 @@ export class CostLedger extends Context.Service<CostLedger, CostLedgerShape>()(
 export const existingUser = (userId: Uuid) =>
   sql<Uuid | null>`(select ${users.id} from ${users} where ${eq(users.id, userId)})`;
 
+export const vaultOwnerId = (vaultFiles: VaultFiles["Service"], vaultId: Uuid) =>
+  Effect.map(
+    Effect.flatMap(vaultFiles.find(vaultId), (found) =>
+      found._tag === "None"
+        ? Effect.succeed([])
+        : found.value.query((d) =>
+            d.select({ ownerId: vaults.ownerId }).from(vaults).where(eq(vaults.id, vaultId)),
+          ),
+    ),
+    (rows) => rows[0]?.ownerId ?? null,
+  );
+
 export const CostLedgerLive = Layer.effect(
   CostLedger,
-  Effect.map(Database, (db) => ({
-    record: (entry) =>
-      db.write((d) =>
-        d.insert(llmCostEvents).values({
-          userId:
+  Effect.gen(function* () {
+    const db = yield* AccountDatabase;
+    const vaultFiles = yield* VaultFiles;
+    return {
+      record: (entry) =>
+        Effect.gen(function* () {
+          const owner =
             entry.userId === undefined
-              ? sql`(select ${vaults.ownerId} from ${vaults} where ${eq(vaults.id, entry.vaultId)})`
-              : existingUser(entry.userId),
-          vaultId: entry.vaultId,
-          eventType: entry.eventType,
-          phase: entry.phase,
-          model: entry.model,
-          runId: entry.runId ?? null,
-          correlationId:
-            entry.correlationId ?? (entry.runId === undefined ? null : `compile-${entry.runId}`),
-          promptTokens: entry.promptTokens ?? null,
-          completionTokens: null,
-          costUsd: entry.costUsd.toFixed(6),
+              ? yield* vaultOwnerId(vaultFiles, entry.vaultId)
+              : entry.userId;
+          yield* db.write((d) =>
+            d.insert(llmCostEvents).values({
+              userId: owner === null ? null : existingUser(owner),
+              vaultId: entry.vaultId,
+              eventType: entry.eventType,
+              phase: entry.phase,
+              model: entry.model,
+              runId: entry.runId ?? null,
+              correlationId:
+                entry.correlationId ??
+                (entry.runId === undefined ? null : `compile-${entry.runId}`),
+              promptTokens: entry.promptTokens ?? null,
+              completionTokens: null,
+              costUsd: entry.costUsd.toFixed(6),
+            }),
+          );
         }),
-      ),
-  })),
+    } satisfies CostLedgerShape;
+  }),
 );

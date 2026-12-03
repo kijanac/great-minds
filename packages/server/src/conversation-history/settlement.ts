@@ -1,4 +1,4 @@
-import { Database, type TransactionClient, replies, sessions } from "@great-minds/database";
+import { AccountDatabase, type TransactionClient, replies, sessions } from "@great-minds/database";
 import type { ThinkingSource, Uuid } from "@great-minds/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Result, Schema } from "effect";
@@ -67,7 +67,7 @@ export class ReplySettlement extends Context.Service<ReplySettlement, ReplySettl
 export const ReplySettlementLive = Layer.effect(
   ReplySettlement,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
     const clock = yield* ClockService;
     return makeReplySettlement(db, histories, clock);
@@ -128,7 +128,7 @@ export const stoppedMessages = (
 };
 
 export const makeReplySettlement = (
-  db: Database["Service"],
+  db: AccountDatabase["Service"],
   histories: HistoryStoreShape,
   clock: ClockService["Service"],
 ) => {

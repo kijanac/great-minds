@@ -1,6 +1,7 @@
 import {
   compileIntents,
-  Database,
+  VaultFiles,
+  type VaultDatabase,
   pipelineRuns,
   vaults,
   type TransactionClient,
@@ -92,7 +93,7 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
       // the next phase boundary.
       execute: Effect.gen(function* () {
         const pipeline = yield* PipelineRunsService;
-        yield* pipeline.requireActive(payload.pipelineRunId);
+        yield* pipeline.requireActive(payload.vaultId, payload.pipelineRunId);
         return yield* execute;
       }).pipe(
         Effect.catchCause((cause) =>
@@ -112,7 +113,11 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
               error_type: failure.errorType,
               error_message: failure.message,
             });
-            yield* pipeline.failPreservingProgress(payload.pipelineRunId, formatted);
+            yield* pipeline.failPreservingProgress(
+              payload.vaultId,
+              payload.pipelineRunId,
+              formatted,
+            );
             return yield* failure;
           }),
         ),
@@ -139,12 +144,12 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
   return phases;
 });
 
-export const cancelCompileWorkflow = (intentId: Uuid) =>
+export const cancelCompileWorkflow = (vaultId: Uuid, intentId: Uuid) =>
   Effect.gen(function* () {
     const pipeline = yield* PipelineRunsService;
     const engine = yield* WorkflowEngine.WorkflowEngine;
-    yield* pipeline.cancelCompileIntent(intentId);
-    const run = yield* pipeline.runOfIntent(intentId);
+    yield* pipeline.cancelCompileIntent(vaultId, intentId);
+    const run = yield* pipeline.runOfIntent(vaultId, intentId);
     if (run === undefined) return;
     yield* engine.interruptUnsafe(
       CompileWorkflow,
@@ -174,115 +179,118 @@ type Dispatch = {
 export const CompileIntentReconcilerLive = Layer.effect(
   CompileIntentReconciler,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
 
-    const markSatisfied = Effect.gen(function* () {
-      const terminal = yield* db.query((d) =>
-        d
-          .select({
-            intentId: compileIntents.id,
-            vaultId: compileIntents.vaultId,
-            pipelineRunId: pipelineRuns.id,
-          })
-          .from(compileIntents)
-          .innerJoin(pipelineRuns, eq(pipelineRuns.id, compileIntents.pipelineRunId))
-          .where(
-            and(
-              isNotNull(compileIntents.dispatchedAt),
-              isNull(compileIntents.satisfiedAt),
-              inArray(pipelineRuns.status, ["completed", "failed", "cancelled"]),
-            ),
-          )
-          .limit(200),
-      );
-      const finished: Uuid[] = [];
-      for (const row of terminal) {
-        const executionId = yield* CompileWorkflow.executionId({
-          intentId: row.intentId,
-          vaultId: row.vaultId,
-          pipelineRunId: row.pipelineRunId,
-        });
-        const result = yield* CompileWorkflow.poll(executionId);
-        if (Option.isSome(result) && result.value._tag === "Complete") finished.push(row.intentId);
-      }
-      if (finished.length > 0) {
-        yield* db.write((d) =>
-          d
-            .update(compileIntents)
-            .set({ satisfiedAt: sql`now()` })
-            .where(inArray(compileIntents.id, finished)),
-        );
-      }
-      return finished.length;
-    });
-
-    const pendingDispatches = db.transaction((tx) =>
+    const markSatisfied = (db: VaultDatabase) =>
       Effect.gen(function* () {
-        const pending = yield* tx
-          .select({
-            id: compileIntents.id,
-            vaultId: compileIntents.vaultId,
-            pipelineRunId: compileIntents.pipelineRunId,
-          })
-          .from(compileIntents)
-          .where(
-            and(
-              isNull(compileIntents.dispatchedAt),
-              notExists(
-                tx
-                  .select({ id: vaults.id })
-                  .from(vaults)
-                  .where(and(eq(vaults.id, compileIntents.vaultId), isNotNull(vaults.deletedAt))),
-              ),
-            ),
-          )
-          .orderBy(asc(compileIntents.createdAt))
-          .limit(100);
-        const dispatches: Dispatch[] = [];
-        for (const intent of pending) {
-          const active = yield* tx
-            .select({ id: pipelineRuns.id })
-            .from(pipelineRuns)
+        const terminal = yield* db.query((d) =>
+          d
+            .select({
+              intentId: compileIntents.id,
+              vaultId: compileIntents.vaultId,
+              pipelineRunId: pipelineRuns.id,
+            })
+            .from(compileIntents)
+            .innerJoin(pipelineRuns, eq(pipelineRuns.id, compileIntents.pipelineRunId))
             .where(
               and(
-                eq(pipelineRuns.vaultId, intent.vaultId),
-                eq(pipelineRuns.activeTaskType, "compile"),
-                isActiveRun,
+                isNotNull(compileIntents.dispatchedAt),
+                isNull(compileIntents.satisfiedAt),
+                inArray(pipelineRuns.status, ["completed", "failed", "cancelled"]),
               ),
             )
-            .limit(1);
-          if (active.length > 0) {
-            continue;
-          }
-          const runId = intent.pipelineRunId ?? intent.id;
-          if (intent.pipelineRunId === null) {
-            yield* tx
-              .insert(pipelineRuns)
-              .values({
-                id: runId,
-                vaultId: intent.vaultId,
-                trigger: "manual",
-                status: "pending",
-                currentPhase: "",
-                phaseStatus: "",
-                compileIntentId: intent.id,
-              })
-              .onConflictDoNothing({ target: pipelineRuns.id });
-            yield* tx
-              .update(compileIntents)
-              .set({ pipelineRunId: runId })
-              .where(eq(compileIntents.id, intent.id));
-          }
-          dispatches.push({
-            intentId: intent.id,
-            vaultId: intent.vaultId,
-            pipelineRunId: runId,
+            .limit(200),
+        );
+        const finished: Uuid[] = [];
+        for (const row of terminal) {
+          const executionId = yield* CompileWorkflow.executionId({
+            intentId: row.intentId,
+            vaultId: row.vaultId,
+            pipelineRunId: row.pipelineRunId,
           });
+          const result = yield* CompileWorkflow.poll(executionId);
+          if (Option.isSome(result) && result.value._tag === "Complete")
+            finished.push(row.intentId);
         }
-        return dispatches;
-      }),
-    );
+        if (finished.length > 0) {
+          yield* db.write((d) =>
+            d
+              .update(compileIntents)
+              .set({ satisfiedAt: sql`now()` })
+              .where(inArray(compileIntents.id, finished)),
+          );
+        }
+        return finished.length;
+      });
+
+    const pendingDispatches = (db: VaultDatabase) =>
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          const pending = yield* tx
+            .select({
+              id: compileIntents.id,
+              vaultId: compileIntents.vaultId,
+              pipelineRunId: compileIntents.pipelineRunId,
+            })
+            .from(compileIntents)
+            .where(
+              and(
+                isNull(compileIntents.dispatchedAt),
+                notExists(
+                  tx
+                    .select({ id: vaults.id })
+                    .from(vaults)
+                    .where(and(eq(vaults.id, compileIntents.vaultId), isNotNull(vaults.deletedAt))),
+                ),
+              ),
+            )
+            .orderBy(asc(compileIntents.createdAt))
+            .limit(100);
+          const dispatches: Dispatch[] = [];
+          for (const intent of pending) {
+            const active = yield* tx
+              .select({ id: pipelineRuns.id })
+              .from(pipelineRuns)
+              .where(
+                and(
+                  eq(pipelineRuns.vaultId, intent.vaultId),
+                  eq(pipelineRuns.activeTaskType, "compile"),
+                  isActiveRun,
+                ),
+              )
+              .limit(1);
+            if (active.length > 0) {
+              continue;
+            }
+            const runId = intent.pipelineRunId ?? intent.id;
+            if (intent.pipelineRunId === null) {
+              yield* tx
+                .insert(pipelineRuns)
+                .values({
+                  id: runId,
+                  vaultId: intent.vaultId,
+                  trigger: "manual",
+                  status: "pending",
+                  currentPhase: "",
+                  phaseStatus: "",
+                  compileIntentId: intent.id,
+                })
+                .onConflictDoNothing({ target: pipelineRuns.id });
+              yield* tx
+                .update(compileIntents)
+                .set({ pipelineRunId: runId })
+                .where(eq(compileIntents.id, intent.id));
+            }
+            dispatches.push({
+              intentId: intent.id,
+              vaultId: intent.vaultId,
+              pipelineRunId: runId,
+            });
+          }
+          return dispatches;
+        }),
+      );
 
     const dispatch = (item: Dispatch) =>
       Effect.gen(function* () {
@@ -294,6 +302,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
           },
           { discard: true },
         );
+        const db = vaultFiles.vault(item.vaultId);
         yield* db.write((d) =>
           d
             .update(compileIntents)
@@ -320,10 +329,18 @@ export const CompileIntentReconcilerLive = Layer.effect(
     return {
       reconcileOnce: () =>
         Effect.gen(function* () {
-          const satisfied = yield* markSatisfied;
-          const dispatches = yield* pendingDispatches;
-          yield* Effect.forEach(dispatches, dispatch, { concurrency: config.pipelineConcurrency });
-          return { satisfied, dispatched: dispatches.length };
+          const files = yield* vaultFiles.all;
+          let satisfied = 0;
+          let dispatched = 0;
+          for (const db of files) {
+            satisfied += yield* markSatisfied(db);
+            const dispatches = yield* pendingDispatches(db);
+            yield* Effect.forEach(dispatches, dispatch, {
+              concurrency: config.pipelineConcurrency,
+            });
+            dispatched += dispatches.length;
+          }
+          return { satisfied, dispatched };
         }),
     } satisfies CompileIntentReconcilerShape;
   }),

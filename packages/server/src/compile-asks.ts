@@ -1,6 +1,6 @@
 import {
   compileCacheEntries,
-  type Database,
+  type VaultDatabase,
   llmCostEvents,
   type TransactionClient,
   vaults,
@@ -75,7 +75,7 @@ export const askKey = (request: AskRequest<unknown, unknown>) =>
 
 export const makeAskRunner = (
   dependencies: {
-    readonly db: Database["Service"];
+    readonly db: VaultDatabase;
     readonly languageModel: LanguageModel["Service"];
     readonly logger: StructuredLogger["Service"];
   },

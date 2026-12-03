@@ -125,7 +125,7 @@ if (mode === "cancel") {
         }
         throw new Error("extract activity did not start");
       });
-      yield* cancelCompileWorkflow(intentId);
+      yield* cancelCompileWorkflow(vaultId, intentId);
       return executionId;
     }).pipe(Effect.provide(MainLive)),
   );

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Database, users, webSessions } from "@great-minds/database";
+import { AccountDatabase, users, webSessions } from "@great-minds/database";
 import {
   Forbidden,
   NotFound,
@@ -110,7 +110,7 @@ const notConfirmed = () =>
 export const WebSessionServiceLive = Layer.effect(
   WebSessionService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const clock = yield* ClockService;
     const config = yield* AppConfig;
     const cookieName = sessionCookieName(config.publicWebUrl);

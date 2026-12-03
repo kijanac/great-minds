@@ -1,4 +1,12 @@
-import { Database, replies, sessions, shares, userDocuments, vaults } from "@great-minds/database";
+import {
+  AccountDatabase,
+  replies,
+  sessions,
+  shares,
+  userDocuments,
+  vaults,
+  VaultFiles,
+} from "@great-minds/database";
 import {
   BadRequest,
   citationsOf,
@@ -144,7 +152,8 @@ const questionOf = (history: ConversationHistory, attempt: SettledOrPendingAttem
 };
 
 const makeSessions = Effect.gen(function* () {
-  const db = yield* Database;
+  const db = yield* AccountDatabase;
+  const vaultFiles = yield* VaultFiles;
   const access = yield* VaultAccessService;
   const histories = yield* HistoryStore;
   const logger = yield* StructuredLogger;
@@ -595,16 +604,28 @@ const makeSessions = Effect.gen(function* () {
             .from(sessions)
             .where(owned),
         );
-        const rows = yield* db.query((d) =>
+        const sessionRows = yield* db.query((d) =>
           d
-            .select({ session: sessions, vaultName: vaults.name })
+            .select()
             .from(sessions)
-            .leftJoin(vaults, eq(vaults.id, sessions.vaultId))
             .where(owned)
             .orderBy(desc(sessions.updatedAt), desc(sessions.id))
             .limit(params.limit)
             .offset(params.offset),
         );
+        const vaultNames = new Map<Uuid, string>();
+        for (const vaultId of new Set(sessionRows.map((row) => row.vaultId))) {
+          const file = yield* vaultFiles.find(vaultId);
+          if (Option.isNone(file)) continue;
+          const [vault] = yield* file.value.query((d) =>
+            d.select({ name: vaults.name }).from(vaults).where(eq(vaults.id, vaultId)),
+          );
+          if (vault !== undefined) vaultNames.set(vaultId, vault.name);
+        }
+        const rows = sessionRows.map((session) => ({
+          session,
+          vaultName: vaultNames.get(session.vaultId) ?? null,
+        }));
         const answers = yield* db.query((d) =>
           d
             .select({ sessionId: replies.sessionId, answer: replies.answer })

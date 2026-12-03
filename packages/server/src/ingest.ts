@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 
-import { Database } from "@great-minds/database";
+import { VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
   Conflict,
@@ -165,7 +165,7 @@ const sourcePathWithId = (filePath: string, sourceId: Uuid) => {
 export const IngestServiceLive = Layer.effect(
   IngestService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
     const access = yield* VaultAccessService;
     const sourceDocumentsWrite = yield* SourceDocumentsService;
@@ -175,7 +175,7 @@ export const IngestServiceLive = Layer.effect(
     const clock = yield* ClockService;
 
     const ensureCompileIntent = (vaultId: Uuid, pipelineRunId?: Uuid | null) =>
-      db.transaction((tx) =>
+      vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const runId = pipelineRunId ?? undefined;
           const intent = yield* queueCompile(tx, vaultId, runId);
@@ -206,7 +206,7 @@ export const IngestServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         const fetched = yield* fetchUrlMarkdown(canonicalUrl, config.allowPrivateUrlFetch);
-        yield* pipeline.requireActive(pipelineRunId);
+        yield* pipeline.requireActive(source.vaultId, pipelineRunId);
         const parsed = new URL(canonicalUrl);
         return yield* publishSource(
           source,

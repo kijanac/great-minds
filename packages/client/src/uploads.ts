@@ -70,7 +70,7 @@ const transfer = (
   form.append("file", file.content, file.name);
   return connection.use(
     connection.api.ingest.uploadFileIngestFile({
-      params: { batch_id: batch.id, hash: target.hash },
+      params: { vault_id: batch.vault_id, batch_id: batch.id, hash: target.hash },
       payload: form,
     }),
   );
@@ -86,7 +86,7 @@ export const uploadTarget = (
     Effect.andThen(
       connection.use(
         connection.api.ingest.acknowledgeFileIngestUpload({
-          params: { batch_id: batch.id, hash: target.hash },
+          params: { vault_id: batch.vault_id, batch_id: batch.id, hash: target.hash },
         }),
       ),
     ),

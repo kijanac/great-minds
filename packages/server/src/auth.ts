@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import {
   apiKeys,
   authCodes,
-  Database,
+  AccountDatabase,
   localOwner as localOwnerRow,
   signInLinks,
   type TransactionClient,
   users,
+  VaultFiles,
 } from "@great-minds/database";
 import {
   credentialName,
@@ -227,7 +228,8 @@ const requireActiveUser = (tx: TransactionClient, userId: Uuid) =>
 export const AuthServiceLive = Layer.effect(
   AuthService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
+    const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
     const clock = yield* ClockService;
     const mailer = yield* Mailer;
@@ -317,7 +319,7 @@ export const AuthServiceLive = Layer.effect(
             return id;
           }),
         );
-        yield* ensureDefaultVault(db, userId, email);
+        yield* ensureDefaultVault(vaultFiles, userId, email);
         return userId;
       });
 
@@ -326,7 +328,7 @@ export const AuthServiceLive = Layer.effect(
       yield* db
         .write((d) => d.insert(users).values({ id: userId, email: null }))
         .pipe(Effect.orDie);
-      yield* ensureDefaultVault(db, userId, null);
+      yield* ensureDefaultVault(vaultFiles, userId, null);
       return userId;
     });
 
@@ -457,7 +459,7 @@ export const AuthServiceLive = Layer.effect(
             return yield* new Unauthorized({ detail: result.failure });
           }
           yield* db.transaction((tx) => requireActiveUser(tx, result.success));
-          yield* ensureDefaultVault(db, result.success, email);
+          yield* ensureDefaultVault(vaultFiles, result.success, email);
           return result.success;
         }),
       confirmCode: (userId, code) =>

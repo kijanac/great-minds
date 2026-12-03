@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
@@ -7,10 +8,12 @@ import { Context, Data, Effect, Layer } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { drizzleOn } from "./client.ts";
-import { makeReaderPool, makeWriter, VaultReader } from "./sqlite-client.ts";
+import { AccountDatabase, drizzleOn, makeDatabaseHandle } from "./client.ts";
+import { makeReaderPool, makeWriter, type ReaderPool } from "./sqlite-client.ts";
 
-const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
+const migrationsRoot = fileURLToPath(new URL("../drizzle", import.meta.url));
+
+export type FileKind = "account" | "vault";
 
 const { getExtensionPath } = createRequire(import.meta.url)("@sqliteai/sqlite-vector") as {
   readonly getExtensionPath: () => string;
@@ -23,7 +26,9 @@ export type MigrationResult = {
   readonly applied: readonly string[];
 };
 
-export class VaultFileBusy extends Data.TaggedError("VaultFileBusy")<{ readonly file: string }> {
+export class DatabaseFileBusy extends Data.TaggedError("DatabaseFileBusy")<{
+  readonly file: string;
+}> {
   override get message() {
     return `another process is serving ${this.file}`;
   }
@@ -57,7 +62,7 @@ const acquireLock = (file: string) => {
     );
     if (!tryLock(opened.fd)) {
       await opened.close();
-      throw new VaultFileBusy({ file });
+      throw new DatabaseFileBusy({ file });
     }
     return opened;
   })();
@@ -75,11 +80,11 @@ const releaseLock = async (file: string) => {
   await (await held.handle).close();
 };
 
-const lockVaultFile = (file: string) =>
+const lockFile = (file: string) =>
   Effect.acquireRelease(
     Effect.tryPromise({
       try: () => acquireLock(file),
-      catch: (error) => (error instanceof VaultFileBusy ? error : new Error(String(error))),
+      catch: (error) => (error instanceof DatabaseFileBusy ? error : new Error(String(error))),
     }),
     () => Effect.promise(() => releaseLock(file)),
   );
@@ -111,33 +116,38 @@ const withForeignKeysOff = <A, E, R>(writer: SqlClient.SqlClient, run: Effect.Ef
     () => Effect.orDie(writer.unsafe("pragma foreign_keys = on")),
   );
 
-export const migrateDatabase = Effect.gen(function* () {
-  const writer = yield* SqlClient.SqlClient;
-  const before = yield* appliedMigrations(writer);
-  const drizzle = yield* drizzleOn(writer);
-  yield* withForeignKeysOff(writer, migrate(drizzle, { migrationsFolder }));
-  const after = yield* appliedMigrations(writer);
-  yield* writer.unsafe(vectorInit);
-  if (before.length === 0)
-    yield* writer.unsafe("select vector_quantize('search_index', 'embedding')");
-  return { applied: after.filter((name) => !before.includes(name)) } satisfies MigrationResult;
-}).pipe(Effect.orDie);
+export const migrateDatabase = (kinds: ReadonlyArray<FileKind>) =>
+  Effect.gen(function* () {
+    const writer = yield* SqlClient.SqlClient;
+    const before = yield* appliedMigrations(writer);
+    const drizzle = yield* drizzleOn(writer);
+    for (const kind of kinds) {
+      yield* withForeignKeysOff(
+        writer,
+        migrate(drizzle, { migrationsFolder: join(migrationsRoot, kind) }),
+      );
+    }
+    const after = yield* appliedMigrations(writer);
+    if (kinds.includes("vault")) {
+      yield* writer.unsafe(vectorInit);
+      if (before.length === 0)
+        yield* writer.unsafe("select vector_quantize('search_index', 'embedding')");
+    }
+    return { applied: after.filter((name) => !before.includes(name)) } satisfies MigrationResult;
+  }).pipe(Effect.orDie);
 
-export const logMigrationResult = (result: MigrationResult) => {
+export const logMigrationResult = (result: MigrationResult, vaultId?: string) => {
+  const file = vaultId === undefined ? { file: "account" } : { file: "vault", vault_id: vaultId };
   console.log(
     JSON.stringify(
       result.applied.length > 0
-        ? { event: "database_migrations_applied", migrations: result.applied }
-        : { event: "database_migrations_current" },
+        ? { event: "database_migrations_applied", ...file, migrations: result.applied }
+        : { event: "database_migrations_current", ...file },
     ),
   );
 };
 
-export class VaultMigration extends Context.Service<VaultMigration, MigrationResult>()(
-  "@great-minds/database/VaultMigration",
-) {}
-
-export const vaultFilePath = (url: string) => url.replace(/^sqlite:/, "");
+export const filePath = (url: string) => url.replace(/^sqlite:/, "");
 
 const readerSetup = [
   "PRAGMA mmap_size = 4294967296",
@@ -145,51 +155,64 @@ const readerSetup = [
   "select sum(length(data)) from vector0_search_index_embedding",
 ];
 
-export const layerVaultConnection = (options: {
-  readonly file: string;
-  readonly readers: number;
-  readonly extensions: ReadonlyArray<string>;
-}) =>
-  Layer.effectContext(
-    Effect.gen(function* () {
-      const extensions = [getExtensionPath(), ...options.extensions];
-      const writer = yield* makeWriter({
-        filename: options.file,
-        extensions,
-        setup: [vectorInit],
-      });
-      const readers = yield* makeReaderPool({
-        filename: options.file,
-        readers: options.readers,
-        extensions,
-        setup: readerSetup,
-      });
-      return Context.make(SqlClient.SqlClient, writer).pipe(Context.add(VaultReader, readers));
-    }),
-  ).pipe(Layer.provide(Reactivity.layer));
+export type OpenedFile = {
+  readonly writer: SqlClient.SqlClient;
+  readonly readers: ReaderPool;
+  readonly migration: MigrationResult;
+};
 
-export const layerVaultFile = (options: {
+export const openDatabaseFile = (options: {
   readonly file: string;
+  readonly kinds: ReadonlyArray<FileKind>;
   readonly readers: number;
   readonly extensions: ReadonlyArray<string>;
+  readonly migrate: boolean;
+}) =>
+  Effect.gen(function* () {
+    if (options.migrate) yield* lockFile(options.file);
+    const vault = options.kinds.includes("vault");
+    const extensions = vault ? [getExtensionPath(), ...options.extensions] : options.extensions;
+    const writer = yield* makeWriter({
+      filename: options.file,
+      extensions,
+      setup: vault && !options.migrate ? [vectorInit] : [],
+    });
+    const migration = options.migrate
+      ? yield* migrateDatabase(options.kinds).pipe(
+          Effect.provideService(SqlClient.SqlClient, writer),
+        )
+      : { applied: [] };
+    const readers = yield* makeReaderPool({
+      filename: options.file,
+      readers: options.readers,
+      extensions,
+      setup: vault ? readerSetup : [],
+    });
+    return { writer, readers, migration } satisfies OpenedFile;
+  });
+
+export class AccountMigration extends Context.Service<AccountMigration, MigrationResult>()(
+  "@great-minds/database/AccountMigration",
+) {}
+
+export const layerAccountFile = (options: {
+  readonly file: string;
+  readonly readers: number;
+  readonly migrate: boolean;
 }) =>
   Layer.effectContext(
     Effect.gen(function* () {
-      yield* lockVaultFile(options.file);
-      const extensions = [getExtensionPath(), ...options.extensions];
-      const writer = yield* makeWriter({ filename: options.file, extensions });
-      const migration = yield* migrateDatabase.pipe(
-        Effect.provideService(SqlClient.SqlClient, writer),
-      );
-      const readers = yield* makeReaderPool({
-        filename: options.file,
+      const opened = yield* openDatabaseFile({
+        file: options.file,
+        kinds: ["account"],
         readers: options.readers,
-        extensions,
-        setup: readerSetup,
+        extensions: [],
+        migrate: options.migrate,
       });
-      return Context.make(SqlClient.SqlClient, writer).pipe(
-        Context.add(VaultReader, readers),
-        Context.add(VaultMigration, migration),
+      const handle = yield* makeDatabaseHandle(opened.writer, opened.readers);
+      return Context.make(SqlClient.SqlClient, opened.writer).pipe(
+        Context.add(AccountDatabase, handle),
+        Context.add(AccountMigration, opened.migration),
       );
     }),
   ).pipe(Layer.provide(Reactivity.layer));

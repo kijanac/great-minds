@@ -43,6 +43,7 @@ function acknowledgeDraft(batch: FileIngestBatch, userId: string | null) {
 }
 
 export function useFileIngestBatch(
+  vaultId: () => Uuid | null,
   batchId: () => Uuid | null,
   enabled: () => boolean,
   canResume: (batch: FileIngestBatch) => boolean,
@@ -50,6 +51,7 @@ export function useFileIngestBatch(
   const queryClient = useQueryClient();
   return createQuery(() => {
     const id = batchId();
+    const vault = vaultId();
     const userId = auth.userId;
     const queryKey = fileIngestKey(id, userId);
     return {
@@ -57,8 +59,8 @@ export function useFileIngestBatch(
       queryFn: ({ signal }) =>
         run(
           Effect.gen(function* () {
-            if (!id) return null;
-            const batch = yield* getFileIngestBatch(id);
+            if (!id || !vault) return null;
+            const batch = yield* getFileIngestBatch(vault, id);
             if (!batch || auth.userId !== userId) return batch;
             acknowledgeDraft(batch, userId);
             if (
@@ -67,7 +69,7 @@ export function useFileIngestBatch(
               missingUploadFiles(batch).length === 0
             )
               return batch;
-            return yield* resumeFileIngestBatch(id).pipe(
+            return yield* resumeFileIngestBatch(vault, id).pipe(
               Effect.tapError(() =>
                 Effect.sync(() => {
                   if (!signal.aborted && auth.userId === userId)
@@ -78,7 +80,7 @@ export function useFileIngestBatch(
           }),
           { signal },
         ),
-      enabled: id !== null && enabled(),
+      enabled: id !== null && vault !== null && enabled(),
       refetchOnWindowFocus: false,
       refetchOnMount: "always",
     };
@@ -99,7 +101,7 @@ export function useFileUpload() {
         queryClient.setQueryData(queryKey, receipt);
       };
       const refresh = Effect.gen(function* () {
-        if (sameAccount()) observe(yield* getFileIngestBatch(batchId));
+        if (sameAccount()) observe(yield* getFileIngestBatch(vaultId, batchId));
       });
       const upload = Effect.gen(function* () {
         yield* Effect.promise(() => queryClient.cancelQueries({ queryKey }));
@@ -109,7 +111,7 @@ export function useFileUpload() {
         if (action !== "finish") {
           const batch = yield* action === "create"
             ? createFileIngestBatch(vaultId, { batch_id: batchId, files: input.manifest })
-            : resumeFileIngestBatch(batchId);
+            : resumeFileIngestBatch(vaultId, batchId);
           observe(batch);
           if (!sameAccount() || batch.status !== "uploading") return [];
 
@@ -120,13 +122,13 @@ export function useFileUpload() {
             transfers.some(({ error }) => error !== null)
           ) {
             if (transfers.length === 0) return transfers;
-            const receipt = yield* resumeFileIngestBatch(batchId);
+            const receipt = yield* resumeFileIngestBatch(vaultId, batchId);
             observe(receipt);
             if (receipt.status !== "uploading" || missingUploadFiles(receipt).length > 0)
               return transfers;
           }
         }
-        if (sameAccount()) yield* commitFileIngestBatch(batchId);
+        if (sameAccount()) yield* commitFileIngestBatch(vaultId, batchId);
         yield* refresh;
         return transfers;
       });

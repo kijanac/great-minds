@@ -13,7 +13,7 @@ import type {
   Base64URLString,
   RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import { Database, webauthnChallenges, webauthnCredentials } from "@great-minds/database";
+import { AccountDatabase, webauthnChallenges, webauthnCredentials } from "@great-minds/database";
 import {
   AuthenticatorTransport,
   NotFound,
@@ -97,7 +97,7 @@ export const PasskeysServiceLive = Layer.effect(
   Effect.gen(function* () {
     const clock = yield* ClockService;
     const config = yield* AppConfig;
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const logger = yield* StructuredLogger;
 
     const failRegistration = (message: string, userId: Uuid) =>

@@ -626,23 +626,35 @@ const IngestHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "ingest", 
       ),
     )
     .handle("getFileIngest", ({ params }) =>
-      asUser(FileIngestBatches, (batches, userId) => batches.get(userId, params.batch_id)),
+      asUser(FileIngestBatches, (batches, userId) =>
+        batches.get(userId, params.vault_id, params.batch_id),
+      ),
     )
     .handle("resumeFileIngest", ({ params }) =>
-      asUser(FileIngestBatches, (batches, userId) => batches.resume(userId, params.batch_id)),
+      asUser(FileIngestBatches, (batches, userId) =>
+        batches.resume(userId, params.vault_id, params.batch_id),
+      ),
     )
     .handle("uploadFileIngestFile", ({ params, payload }) =>
       asUser(FileIngestBatches, (batches, userId) =>
-        batches.upload(userId, params.batch_id, params.hash, uploadedFileContent(payload)),
+        batches.upload(
+          userId,
+          params.vault_id,
+          params.batch_id,
+          params.hash,
+          uploadedFileContent(payload),
+        ),
       ),
     )
     .handle("acknowledgeFileIngestUpload", ({ params }) =>
       asUser(FileIngestBatches, (batches, userId) =>
-        batches.acknowledge(userId, params.batch_id, params.hash),
+        batches.acknowledge(userId, params.vault_id, params.batch_id, params.hash),
       ),
     )
     .handle("commitFileIngest", ({ params }) =>
-      asUser(FileIngestBatches, (batches, userId) => batches.commit(userId, params.batch_id)),
+      asUser(FileIngestBatches, (batches, userId) =>
+        batches.commit(userId, params.vault_id, params.batch_id),
+      ),
     ),
 );
 

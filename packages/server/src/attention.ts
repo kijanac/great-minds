@@ -1,5 +1,5 @@
 import {
-  Database,
+  VaultFiles,
   pipelineRuns,
   sourceDocuments,
   topicLinks,
@@ -25,14 +25,14 @@ export class AttentionService extends Context.Service<AttentionService, Attentio
 export const AttentionServiceLive = Layer.effect(
   AttentionService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
 
     return {
       report: (userId, vaultId) =>
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
-          const [lastUpdate] = yield* db.query((d) =>
+          const [lastUpdate] = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ completedAt: pipelineRuns.completedAt, warnings: pipelineRuns.warnings })
               .from(pipelineRuns)
@@ -46,7 +46,7 @@ export const AttentionServiceLive = Layer.effect(
               .filter((warning) => warning.message === message)
               .flatMap((warning) => warning.items);
 
-          const unwritten = yield* db.query((d) =>
+          const unwritten = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ title: topics.title })
               .from(topics)
@@ -54,7 +54,7 @@ export const AttentionServiceLive = Layer.effect(
               .orderBy(asc(sql`lower(${topics.title})`)),
           );
 
-          const [added] = yield* db.query((d) =>
+          const [added] = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ total: count() })
               .from(sourceDocuments)
@@ -69,7 +69,7 @@ export const AttentionServiceLive = Layer.effect(
           const unread =
             updatedAt === null
               ? []
-              : yield* db.query((d) =>
+              : yield* vaultFiles.vault(vaultId).query((d) =>
                   d
                     .select({
                       id: sourceDocuments.id,
@@ -94,7 +94,7 @@ export const AttentionServiceLive = Layer.effect(
           const targetTopic = alias(topics, "attention_target_topic");
           const sourceArticle = alias(wikiArticles, "attention_source_article");
           const targetArticle = alias(wikiArticles, "attention_target_article");
-          const unplaced = yield* db.query((d) =>
+          const unplaced = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({
                 source_slug: sourceTopic.slug,

@@ -1,4 +1,4 @@
-import { type Database, inUuidArray, topicMembership } from "@great-minds/database";
+import { type VaultDatabase, inUuidArray, topicMembership } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
@@ -23,7 +23,7 @@ export type SuccessorSettings = {
 };
 
 export const pickSuccessors = (
-  dependencies: { readonly db: Database["Service"]; readonly runner: AskRunner },
+  dependencies: { readonly db: VaultDatabase; readonly runner: AskRunner },
   retired: readonly Described[],
   current: readonly (Described & { readonly ideaIds: readonly Uuid[] })[],
   settings: SuccessorSettings,

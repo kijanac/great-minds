@@ -1,6 +1,7 @@
 import {
   compileIntents,
-  Database,
+  type VaultDatabase,
+  VaultFiles,
   fileIngestBatches,
   pipelineRuns,
   urlIngestRequests,
@@ -44,9 +45,10 @@ const pollTask = (run: ActiveRun & { readonly activeTaskId: Uuid }) => {
       files: [],
     }).pipe(Effect.flatMap((executionId) => StagedFileIngestWorkflow.poll(executionId)));
   if (run.activeTaskType === "url_ingest")
-    return UrlIngestWorkflow.executionId({ pipelineRunId: run.activeTaskId }).pipe(
-      Effect.flatMap((executionId) => UrlIngestWorkflow.poll(executionId)),
-    );
+    return UrlIngestWorkflow.executionId({
+      vaultId: run.vaultId,
+      pipelineRunId: run.activeTaskId,
+    }).pipe(Effect.flatMap((executionId) => UrlIngestWorkflow.poll(executionId)));
   return Effect.succeed(Option.none<Workflow.Result<unknown, unknown>>());
 };
 
@@ -57,125 +59,135 @@ const failureOf = (result: Option.Option<Workflow.Result<unknown, unknown>>) => 
   return formatError(causeDetails(exit.cause));
 };
 
-export const settleRuns = Effect.gen(function* () {
-  const db = yield* Database;
-  const pipeline = yield* PipelineRunsService;
-  const logger = yield* StructuredLogger;
-  const active = yield* db.query((d) =>
-    d
-      .select({
-        id: pipelineRuns.id,
-        vaultId: pipelineRuns.vaultId,
-        activeTaskId: pipelineRuns.activeTaskId,
-        activeTaskType: pipelineRuns.activeTaskType,
-        compileIntentId: pipelineRuns.compileIntentId,
-      })
-      .from(pipelineRuns)
-      .where(isActiveRun)
-      .limit(500),
-  );
-  const exists = (rows: readonly unknown[]) => rows.length > 0;
-  const continueWork = (run: ActiveRun) =>
-    Effect.gen(function* () {
-      const task = run.activeTaskId;
-      if (run.activeTaskType === "compile" && task !== null) {
-        const [intent] = yield* db.query((d) =>
-          d
-            .select({
-              vaultId: compileIntents.vaultId,
-              pipelineRunId: compileIntents.pipelineRunId,
-              dispatchedAt: compileIntents.dispatchedAt,
-            })
-            .from(compileIntents)
-            .where(and(eq(compileIntents.id, task), isNull(compileIntents.satisfiedAt)))
-            .limit(1),
-        );
-        if (intent !== undefined && intent.dispatchedAt !== null) {
-          yield* CompileWorkflow.execute(
-            {
-              intentId: task,
-              vaultId: intent.vaultId,
-              pipelineRunId: intent.pipelineRunId ?? run.id,
-            },
-            { discard: true },
+const settleVaultRuns = (db: VaultDatabase) =>
+  Effect.gen(function* () {
+    const pipeline = yield* PipelineRunsService;
+    const logger = yield* StructuredLogger;
+    const active = yield* db.query((d) =>
+      d
+        .select({
+          id: pipelineRuns.id,
+          vaultId: pipelineRuns.vaultId,
+          activeTaskId: pipelineRuns.activeTaskId,
+          activeTaskType: pipelineRuns.activeTaskType,
+          compileIntentId: pipelineRuns.compileIntentId,
+        })
+        .from(pipelineRuns)
+        .where(isActiveRun)
+        .limit(500),
+    );
+    const exists = (rows: readonly unknown[]) => rows.length > 0;
+    const continueWork = (run: ActiveRun) =>
+      Effect.gen(function* () {
+        const task = run.activeTaskId;
+        if (run.activeTaskType === "compile" && task !== null) {
+          const [intent] = yield* db.query((d) =>
+            d
+              .select({
+                vaultId: compileIntents.vaultId,
+                pipelineRunId: compileIntents.pipelineRunId,
+                dispatchedAt: compileIntents.dispatchedAt,
+              })
+              .from(compileIntents)
+              .where(and(eq(compileIntents.id, task), isNull(compileIntents.satisfiedAt)))
+              .limit(1),
           );
-          return true;
+          if (intent !== undefined && intent.dispatchedAt !== null) {
+            yield* CompileWorkflow.execute(
+              {
+                intentId: task,
+                vaultId: intent.vaultId,
+                pipelineRunId: intent.pipelineRunId ?? run.id,
+              },
+              { discard: true },
+            );
+            return true;
+          }
+          if (intent !== undefined) return true;
         }
-        if (intent !== undefined) return true;
-      }
-      if (run.activeTaskType === "url_ingest" && task !== null) {
-        const [request] = yield* db.query((d) =>
+        if (run.activeTaskType === "url_ingest" && task !== null) {
+          const [request] = yield* db.query((d) =>
+            d
+              .select({ dispatchedAt: urlIngestRequests.dispatchedAt })
+              .from(urlIngestRequests)
+              .where(eq(urlIngestRequests.id, task))
+              .limit(1),
+          );
+          if (request !== undefined && request.dispatchedAt !== null) {
+            yield* UrlIngestWorkflow.execute(
+              { vaultId: run.vaultId, pipelineRunId: task },
+              { discard: true },
+            );
+            return true;
+          }
+          if (request !== undefined) return true;
+        }
+        const intents = yield* db.query((d) =>
           d
-            .select({ dispatchedAt: urlIngestRequests.dispatchedAt })
-            .from(urlIngestRequests)
-            .where(eq(urlIngestRequests.id, task))
+            .select({ id: compileIntents.id })
+            .from(compileIntents)
+            .where(
+              and(
+                isNull(compileIntents.satisfiedAt),
+                or(
+                  eq(compileIntents.pipelineRunId, run.id),
+                  run.compileIntentId === null
+                    ? sql`false`
+                    : eq(compileIntents.id, run.compileIntentId),
+                ),
+              ),
+            )
             .limit(1),
         );
-        if (request !== undefined && request.dispatchedAt !== null) {
-          yield* UrlIngestWorkflow.execute({ pipelineRunId: task }, { discard: true });
-          return true;
-        }
-        if (request !== undefined) return true;
-      }
-      const intents = yield* db.query((d) =>
-        d
-          .select({ id: compileIntents.id })
-          .from(compileIntents)
-          .where(
-            and(
-              isNull(compileIntents.satisfiedAt),
-              or(
-                eq(compileIntents.pipelineRunId, run.id),
-                run.compileIntentId === null
-                  ? sql`false`
-                  : eq(compileIntents.id, run.compileIntentId),
+        if (exists(intents)) return true;
+        const batches = yield* db.query((d) =>
+          d
+            .select({ id: fileIngestBatches.id })
+            .from(fileIngestBatches)
+            .where(
+              and(
+                eq(fileIngestBatches.id, run.id),
+                inArray(fileIngestBatches.status, ["uploading", "processing"]),
               ),
-            ),
-          )
-          .limit(1),
-      );
-      if (exists(intents)) return true;
-      const batches = yield* db.query((d) =>
-        d
-          .select({ id: fileIngestBatches.id })
-          .from(fileIngestBatches)
-          .where(
-            and(
-              eq(fileIngestBatches.id, run.id),
-              inArray(fileIngestBatches.status, ["uploading", "processing"]),
-            ),
-          )
-          .limit(1),
-      );
-      return exists(batches);
-    });
-  const settled: Uuid[] = [];
-  for (const run of active) {
-    const result =
-      run.activeTaskId === null
-        ? Option.none<Workflow.Result<unknown, unknown>>()
-        : yield* pollTask({ ...run, activeTaskId: run.activeTaskId });
-    const failure = failureOf(result);
-    if (failure !== undefined) {
-      yield* logger.warn("pipeline_run.settled_from_workflow", {
+            )
+            .limit(1),
+        );
+        return exists(batches);
+      });
+    const settled: Uuid[] = [];
+    for (const run of active) {
+      const result =
+        run.activeTaskId === null
+          ? Option.none<Workflow.Result<unknown, unknown>>()
+          : yield* pollTask({ ...run, activeTaskId: run.activeTaskId });
+      const failure = failureOf(result);
+      if (failure !== undefined) {
+        yield* logger.warn("pipeline_run.settled_from_workflow", {
+          pipeline_run_id: run.id,
+          vault_id: run.vaultId,
+          active_task_type: run.activeTaskType ?? "",
+          error_message: failure,
+        });
+        yield* pipeline.failPreservingProgress(run.vaultId, run.id, failure);
+        settled.push(run.id);
+        continue;
+      }
+      if (Option.isSome(result) || (yield* continueWork(run))) continue;
+      yield* logger.warn("pipeline_run.lost", {
         pipeline_run_id: run.id,
         vault_id: run.vaultId,
         active_task_type: run.activeTaskType ?? "",
-        error_message: failure,
       });
-      yield* pipeline.failPreservingProgress(run.id, failure);
+      yield* pipeline.failPreservingProgress(run.vaultId, run.id, LOST_RUN_ERROR);
       settled.push(run.id);
-      continue;
     }
-    if (Option.isSome(result) || (yield* continueWork(run))) continue;
-    yield* logger.warn("pipeline_run.lost", {
-      pipeline_run_id: run.id,
-      vault_id: run.vaultId,
-      active_task_type: run.activeTaskType ?? "",
-    });
-    yield* pipeline.failPreservingProgress(run.id, LOST_RUN_ERROR);
-    settled.push(run.id);
-  }
+    return settled;
+  });
+
+export const settleRuns = Effect.gen(function* () {
+  const vaultFiles = yield* VaultFiles;
+  const settled: Uuid[] = [];
+  for (const db of yield* vaultFiles.all) settled.push(...(yield* settleVaultRuns(db)));
   return settled;
 });
 

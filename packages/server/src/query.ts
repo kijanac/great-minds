@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  Database,
+  AccountDatabase,
+  VaultFiles,
   llmCostEvents,
   searchIndex,
   sourceDocuments,
@@ -478,7 +479,8 @@ const WebFactExtraction = Schema.Struct({
 export const QueryServiceLive = Layer.effect(
   QueryService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
+    const account = yield* AccountDatabase;
     const storage = yield* ContentStorage;
     const logger = yield* StructuredLogger;
     const languageModel = yield* LanguageModel;
@@ -496,7 +498,7 @@ export const QueryServiceLive = Layer.effect(
     const documentForPath = (vaultId: Uuid, path: string) =>
       Effect.gen(function* () {
         if (path.startsWith("wiki/")) {
-          const rows = yield* db.query((d) =>
+          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ id: wikiArticles.id, title: wikiArticles.title })
               .from(wikiArticles)
@@ -506,7 +508,7 @@ export const QueryServiceLive = Layer.effect(
           const row = first(rows);
           return { document_id: row?.id ?? null, title: row?.title ?? null };
         }
-        const rows = yield* db.query((d) =>
+        const rows = yield* vaultFiles.vault(vaultId).query((d) =>
           d
             .select({ id: sourceDocuments.id, title: sourceDocuments.title })
             .from(sourceDocuments)
@@ -521,13 +523,13 @@ export const QueryServiceLive = Layer.effect(
       Effect.gen(function* () {
         const [wikiCountRows, rawCountRows] = yield* Effect.all(
           [
-            db.query((d) =>
+            vaultFiles.vault(vaultId).query((d) =>
               d
                 .select({ count: sql<number>`count(*)` })
                 .from(wikiArticles)
                 .where(and(...liveArticleConditions(vaultId))),
             ),
-            db.query((d) =>
+            vaultFiles.vault(vaultId).query((d) =>
               d
                 .select({ count: sql<number>`count(*)` })
                 .from(sourceDocuments)
@@ -548,7 +550,8 @@ export const QueryServiceLive = Layer.effect(
       });
 
     const distinctTags = (vaultId: Uuid) =>
-      db
+      vaultFiles
+        .vault(vaultId)
         .query((d) =>
           d
             .selectDistinct({ tag: sql<string>`tag_values.value`.as("tag") })
@@ -620,7 +623,8 @@ export const QueryServiceLive = Layer.effect(
       });
 
     const documentChunks = (vaultId: Uuid, path: string) =>
-      db
+      vaultFiles
+        .vault(vaultId)
         .query((d) =>
           d
             .select({ count: sql<number>`count(*)` })
@@ -655,7 +659,7 @@ export const QueryServiceLive = Layer.effect(
 
     const sectionOutline = (vaultId: Uuid, path: string) =>
       Effect.gen(function* () {
-        const chunks = yield* db.query((d) =>
+        const chunks = yield* vaultFiles.vault(vaultId).query((d) =>
           d
             .select({
               chunkIndex: searchIndex.chunkIndex,
@@ -792,7 +796,7 @@ export const QueryServiceLive = Layer.effect(
         const distance = sql<number>`nearest.distance`;
         const [bm25Rows, vectorRows] = yield* Effect.all(
           [
-            db.query((d) =>
+            vaultFiles.vault(vaultId).query((d) =>
               d
                 .select({
                   vaultId: searchIndex.vaultId,
@@ -808,7 +812,7 @@ export const QueryServiceLive = Layer.effect(
                 .orderBy(desc(rank), searchIndex.path, searchIndex.chunkIndex)
                 .limit(armLimit),
             ),
-            db.query((d) =>
+            vaultFiles.vault(vaultId).query((d) =>
               d
                 .select({
                   vaultId: searchIndex.vaultId,
@@ -924,7 +928,14 @@ export const QueryServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         const { start, end } = fetchRange(rawStart, rawEnd);
-        const chunks = yield* chunkRange(db, storage, context.vaultId, path, start, end);
+        const chunks = yield* chunkRange(
+          vaultFiles.vault(context.vaultId),
+          storage,
+          context.vaultId,
+          path,
+          start,
+          end,
+        );
         if (chunks.length === 0) {
           return yield* new ToolMiss({
             message: `No indexed paragraphs at ${path} for chunks ${start}-${end}. Check the path and range against a search hit or document outline.`,
@@ -960,7 +971,7 @@ export const QueryServiceLive = Layer.effect(
             message: `${path} is not a wiki article — the link graph only covers wiki articles. Use search_content to find related material.`,
           });
         }
-        const links = yield* articleLinks(db, context.vaultId, path);
+        const links = yield* articleLinks(vaultFiles.vault(context.vaultId), context.vaultId, path);
         if (links === undefined) {
           return yield* new ToolMiss({ message: `Article not found: ${path}` });
         }
@@ -989,7 +1000,7 @@ export const QueryServiceLive = Layer.effect(
         const limit = Math.max(1, Math.min(50, args.limit ?? 20));
         const offset = Math.max(0, args.offset ?? 0);
         const page = yield* querySourceRows(
-          db,
+          vaultFiles.vault(context.vaultId),
           context.vaultId,
           config,
           { ...args, limit, offset },
@@ -1047,7 +1058,7 @@ export const QueryServiceLive = Layer.effect(
         const page = Math.max(1, args.page ?? 1);
         const offset = (page - 1) * articlesPerPage;
         const listed = yield* listArticlePage(
-          db,
+          vaultFiles.vault(context.vaultId),
           { limit: articlesPerPage, offset },
           listedArticleConditions(context.vaultId, contains ? { contains } : {}),
           articleOrder[sort === "central" ? "linked" : sort === "alpha" ? "title" : "recent"],
@@ -1494,7 +1505,7 @@ export const QueryServiceLive = Layer.effect(
           webSearchEnabled,
         );
         const systemPromptHash = promptContentHash(systemPrompt);
-        yield* recordPrompt(db, systemPromptHash, systemPrompt);
+        yield* recordPrompt(vaultFiles.vault(vaultId), systemPromptHash, systemPrompt);
         const context: QueryExecutionState = {
           userId,
           vaultId,
@@ -1539,7 +1550,7 @@ export const QueryServiceLive = Layer.effect(
     const finalize = (context: QueryExecutionState) =>
       Effect.gen(function* () {
         if (context.costUsd > 0) {
-          yield* db
+          yield* account
             .write((d) =>
               d
                 .insert(llmCostEvents)

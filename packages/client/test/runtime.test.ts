@@ -39,7 +39,7 @@ const upload = (api: ReturnType<typeof makeApi>["api"]) => {
   const form = new FormData();
   form.append("file", new Blob(["upload"]), "note.md");
   return api.ingest.uploadFileIngestFile({
-    params: { batch_id: vaultId, hash: fingerprint },
+    params: { vault_id: vaultId, batch_id: vaultId, hash: fingerprint },
     payload: form,
   });
 };
