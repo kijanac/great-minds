@@ -68,9 +68,7 @@ export const querySourceRows = (
     const conditions: SQL[] = [eq(sourceDocuments.vaultId, vaultId)];
     for (const tag of query.tags ?? []) conditions.push(tagCondition(tag));
     if (query.author !== undefined && query.author !== "")
-      conditions.push(
-        containsText(sourceDocuments.author, query.author),
-      );
+      conditions.push(containsText(sourceDocuments.author, query.author));
     if (query.genre !== undefined && query.genre !== "")
       conditions.push(sql`lower(${sourceDocuments.genre}) = lower(${query.genre})`);
     if (query.date_from !== undefined) conditions.push(dateBound(query.date_from, ">="));
