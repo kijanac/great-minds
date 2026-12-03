@@ -2,14 +2,12 @@
   import { goto } from "$app/navigation";
   import { uploadKind, type Uuid } from "@great-minds/domain";
   import { Effect } from "effect";
+  import Plus from "@lucide/svelte/icons/plus";
+  import Upload from "@lucide/svelte/icons/upload";
   import { onMount } from "svelte";
-  import { cubicOut } from "svelte/easing";
-  import { fade, slide } from "svelte/transition";
 
   import { checkDupes, hashFile, type HashedFile } from "#lib/api/ingest.ts";
   import { run } from "#lib/api/app.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
   import { newUuid } from "@great-minds/client";
   import { useFileUpload } from "#lib/hooks/use-file-ingest.svelte.ts";
   import type { DroppedFile } from "#lib/types.ts";
@@ -99,6 +97,28 @@
   const shownFiles = $derived(
     showInVault ? files : files.filter((file) => file.status !== "duplicate-in-vault"),
   );
+  const showZone = $derived(expanded && !hasFiles);
+  const showReview = $derived(expanded && hasFiles);
+  let reviewHeight = $state(0);
+  const frameHeight = $derived(!expanded ? 56 : hasFiles ? reviewHeight + 2 : 332);
+  const summary = $derived(
+    [
+      dupVaultCount > 0 ? `${dupVaultCount} already in the library` : null,
+      dupBatchCount > 0 ? `${dupBatchCount} repeated` : null,
+      unsupportedCount > 0 ? `${unsupportedCount} can’t be read` : null,
+      checkingCount > 0
+        ? `checking ${checkingCount}`
+        : checkingVault
+          ? "checking the library"
+          : null,
+    ]
+      .filter((part) => part !== null)
+      .join(" · "),
+  );
+  const paneClass = (visible: boolean) =>
+    visible
+      ? "opacity-100 transition-opacity delay-200 duration-[250ms]"
+      : "pointer-events-none opacity-0 transition-opacity duration-100";
 
   function commonFolder(paths: readonly string[]): string {
     const folders = paths.map((path) => path.split("/").slice(0, -1));
@@ -386,13 +406,13 @@
       case "checking":
         return "checking…";
       case "unique":
-        return "";
+        return "new";
       case "duplicate-in-batch":
         return "repeated";
       case "duplicate-in-vault":
-        return "already in vault";
+        return "in library";
       case "unsupported":
-        return "can't be read";
+        return "can’t read";
       case "error":
         return "error";
     }
@@ -423,16 +443,13 @@
     : undefined}
   ondrop={expanded ? handleDrop : undefined}
 >
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex - the shell is a keyboard button only while collapsed -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex - the frame is a keyboard button only while closed -->
   <div
     role={expanded ? undefined : "button"}
     tabindex={expanded ? undefined : canOpen ? 0 : -1}
     aria-disabled={!expanded && !canOpen ? true : undefined}
-    aria-label={expanded
-      ? "source ingestion"
-      : pipelineHref
-        ? "view active pipeline"
-        : "add sources"}
+    aria-expanded={expanded}
+    aria-label={expanded ? "add sources" : pipelineHref ? "updating, open the run" : "add sources"}
     onclick={expanded || !canOpen ? undefined : handleCircleClick}
     onkeydown={(event) => {
       if (!expanded && canOpen && (event.key === "Enter" || event.key === " ")) {
@@ -440,196 +457,192 @@
         handleCircleClick();
       }
     }}
-    class={`relative h-12 overflow-hidden border border-solid transition-[width,border-radius,border-color,background-color] ease-[cubic-bezier(0.22,1,0.36,1)] duration-[280ms] ${
+    style:height={`${frameHeight}px`}
+    class={`relative overflow-hidden border border-dashed text-gold transition-[width,height,border-radius,background-color,border-color] duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
       expanded
-        ? `w-[min(640px,100%)] rounded-sm ${isDragOver ? "border-gold" : "border-gold-dim"} bg-ink-raised`
-        : `w-12 rounded-[1.5rem] border-transparent bg-transparent delay-[80ms] ${canOpen ? "cursor-pointer" : "cursor-default opacity-45"}`
+        ? `w-full cursor-default rounded-[4px] ${isDragOver ? "border-gold bg-ink-raised" : "border-ink-border bg-transparent"}`
+        : `w-14 rounded-[28px] ${pipelineHref ? "border-transparent" : "border-gold"} ${canOpen ? "cursor-pointer hover:bg-ink-raised" : "cursor-default opacity-45"}`
     }`}
   >
-    <!-- dashed ring crossfades instead of border-style flipping (not animatable) -->
-    <div
-      class={`pointer-events-none absolute inset-0 rounded-[inherit] border border-dashed border-ink-border transition-opacity ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        expanded ? "opacity-0 duration-[120ms]" : "opacity-100 duration-[280ms] delay-[80ms]"
+    <span
+      aria-hidden="true"
+      class={`pointer-events-none absolute -inset-px rounded-full border border-dashed border-gold transition-opacity duration-200 motion-reduce:animate-none ${
+        pipelineHref && !expanded ? "animate-[spin_6s_linear_infinite] opacity-100" : "opacity-0"
       }`}
-    ></div>
-    {#if !expanded}
-      <span
-        class="absolute inset-0 flex items-center justify-center font-mono text-[length:var(--text-body)] leading-none text-warm-ghost select-none"
-        in:fade={{ duration: 80, delay: 200 }}
-        out:fade={{ duration: 80 }}
-      >
-        +
-        {#if pipelineHref}
-          <span
-            class="absolute -top-1 -right-1 h-3 w-3 animate-[pulse-fade_1.6s_ease-in-out_infinite] rounded-full bg-gold"
-          ></span>
-        {/if}
-      </span>
-    {:else}
-      <div
-        class="flex h-full w-full items-center"
-        in:fade={{ duration: 100, delay: 180, easing: cubicOut }}
-        out:fade={{ duration: 80 }}
-      >
-        {#if hasFiles}
-          <div
-            class="flex min-w-0 flex-1 items-center gap-x-4 overflow-hidden px-4 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] whitespace-nowrap text-warm-ghost"
-          >
-            <span class="text-warm-dim">{selectedCount} new</span>
-            {#if dupVaultCount > 0}
-              <span>· {dupVaultCount} already in vault</span>
-            {/if}
-            {#if dupBatchCount > 0}
-              <span>· {dupBatchCount} repeated</span>
-            {/if}
-            {#if unsupportedCount > 0}
-              <span>· {unsupportedCount} can't be read</span>
-            {/if}
-            {#if checkingCount > 0}
-              <span class="text-gold-dim">· {checkingCount} checking</span>
-            {:else if checkingVault}
-              <span class="text-gold-dim">· checking vault</span>
-            {/if}
-            <span class="ml-auto">{formatSize(selectedSize)} to upload</span>
-          </div>
-        {:else}
-          <Input
-            bind:value={url}
-            onkeydown={(event) => event.key === "Enter" && submitUrl()}
-            class="h-full flex-1 rounded-none border-0 bg-transparent px-4 py-0 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-warm-faint shadow-none caret-gold placeholder:text-warm-ghost focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
-            placeholder={isDragOver ? `add to ${vaultName}` : "paste a link"}
-          />
-          {#if url.trim()}
-            <span
-              class="mr-3 shrink-0 font-mono text-[length:var(--text-chrome)] text-warm-ghost select-none"
-              title="Press Enter to ingest this URL"
-            >
-              ↵
-            </span>
-          {/if}
-          <div class="flex h-full shrink-0 items-center border-l border-ink-subtle">
-            <Button
-              variant="ghost"
-              size="xs"
-              onclick={handleBrowse}
-              class="h-full rounded-none px-4 py-0 font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-gold-dim hover:bg-transparent hover:text-gold"
-            >
-              browse
-            </Button>
-          </div>
-        {/if}
-      </div>
-    {/if}
-  </div>
-
-  {#if expanded && hasFiles}
-    <div
-      class="mt-2 w-full max-w-[640px] rounded-sm border border-ink-subtle bg-ink-raised"
-      transition:slide={{ duration: 240, easing: cubicOut }}
+    ></span>
+    <span
+      aria-hidden="true"
+      class={`absolute inset-0 grid place-items-center transition-opacity duration-100 ${expanded ? "opacity-0" : "opacity-100"}`}
     >
-      <ul class="h-[320px] divide-y divide-ink-subtle overflow-y-auto">
-        {#each shownFiles as item (item.id)}
-          {@const label = statusLabel(item.status)}
-          {@const name = item.path.slice(sharedFolder.length)}
-          <li
-            class={`flex items-center gap-3 px-3 py-1.5 transition-opacity ${isSelectableFile(item) ? "" : "opacity-60"}`}
-          >
-            <input
-              type="checkbox"
-              checked={item.selected}
-              disabled={!isSelectableFile(item)}
-              onchange={() => toggleSelected(item.id)}
-              aria-label={isSelectableFile(item)
-                ? item.selected
-                  ? `Exclude ${name}`
-                  : `Include ${name}`
-                : `${name}: ${label}`}
-              class="h-4 w-4 shrink-0 accent-gold disabled:cursor-not-allowed"
-            />
-            <span
-              class="min-w-0 flex-1 truncate font-serif text-[length:var(--text-small)] text-warm-dim"
-              title={item.path}
-            >
-              {name}
-            </span>
-            <span
-              class="w-16 shrink-0 text-right font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
-            >
-              {formatSize(item.file.size)}
-            </span>
-            <span
-              class={`w-32 shrink-0 truncate font-mono text-[length:var(--text-chrome)] tracking-[0.06em] ${item.status === "checking" ? "animate-[pulse-fade_1.6s_ease-in-out_infinite] text-gold-dim" : "text-gold-muted"}`}
-              title={item.status === "error" ? item.error : label}
-            >
-              {label}
-            </span>
-          </li>
-        {/each}
-      </ul>
+      <Plus class="size-[18px]" strokeWidth={1.3} />
+    </span>
 
-      {#if dupVaultCount > 0}
-        <div
-          class="flex items-center gap-3 border-t border-ink-subtle px-3 py-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
-        >
-          <span
-            >{dupVaultCount} file{dupVaultCount === 1 ? "" : "s"} already in the vault
-            {dupVaultCount === 1 ? "is" : "are"} left out.</span
-          >
-          <button
+    <div
+      inert={!showZone}
+      class={`absolute inset-0 grid content-center justify-items-center gap-3 px-7 pt-7 pb-[22px] text-center ${paneClass(showZone)}`}
+    >
+      <span
+        class="grid size-[72px] place-items-center rounded-full border border-dashed border-gold"
+      >
+        <Upload class="size-5" strokeWidth={1.3} />
+      </span>
+      <p class="font-serif text-[length:var(--text-heading)] text-warm">
+        {isDragOver ? `Drop to add to ${vaultName}` : "Drop files or a folder"}
+      </p>
+      {#if !isDragOver}
+        <p class="font-mono text-[length:var(--text-chrome)] text-muted-foreground">
+          or <button
             type="button"
-            onclick={() => (showInVault = !showInVault)}
-            class="text-gold-muted underline decoration-gold-dim underline-offset-[3px] hover:text-gold"
+            onclick={handleBrowse}
+            class="text-gold-muted underline underline-offset-[3px] hover:text-gold"
+            >choose files</button
           >
-            {showInVault ? "hide" : "show"}
-          </button>
-        </div>
+        </p>
+        <form
+          class="flex w-[min(460px,100%)] gap-1.5 rounded-sm border border-ink-subtle py-1 pr-1 pl-3 focus-within:border-ink-border"
+          onsubmit={(event) => {
+            event.preventDefault();
+            submitUrl();
+          }}
+        >
+          <input
+            bind:value={url}
+            placeholder="or paste a link"
+            class="min-w-0 flex-1 border-0 bg-transparent py-1.5 font-mono text-[length:var(--text-chrome)] text-warm caret-gold outline-none placeholder:text-muted-foreground"
+          />
+          <button
+            type="submit"
+            disabled={!url.trim()}
+            class="min-h-[30px] rounded-sm border border-ink-border px-2.5 font-mono text-[length:var(--text-caption)] font-medium tracking-[0.1em] text-gold uppercase hover:bg-ink-raised disabled:opacity-45"
+            >Add</button
+          >
+        </form>
+        <button
+          type="button"
+          onclick={close}
+          class="min-h-9 font-mono text-[length:var(--text-caption)] tracking-[0.06em] text-muted-foreground hover:text-gold"
+          >close</button
+        >
       {/if}
+      {#if importError && !hasFiles}
+        <p
+          role="alert"
+          class="[overflow-wrap:anywhere] font-mono text-[length:var(--text-chrome)] text-destructive"
+        >
+          {importError}
+        </p>
+      {/if}
+    </div>
 
-      <div class="border-t border-ink-subtle px-5 py-5">
-        {#if importError}
+    <div inert={!showReview} class={`absolute inset-x-0 top-0 ${paneClass(showReview)}`}>
+      <div bind:clientHeight={reviewHeight} class="text-left text-warm-dim">
+        <div
+          class="flex flex-wrap items-baseline justify-between gap-x-4 px-5 pt-[18px] pb-1 max-md:flex-col"
+        >
+          <span class="font-serif text-[length:var(--text-heading)] text-warm"
+            >{files.length} file{files.length === 1 ? "" : "s"}</span
+          >
+          <span class="font-mono text-[length:var(--text-chrome)] text-muted-foreground"
+            >{formatSize(selectedSize)}</span
+          >
+        </div>
+        <p
+          class="min-h-[1.6em] px-5 pb-3 font-mono text-[length:var(--text-chrome)] text-muted-foreground"
+        >
+          {summary}
+        </p>
+        <ul class="max-h-[236px] overflow-y-auto border-t border-ink-subtle">
+          {#each shownFiles as item (item.id)}
+            {@const name = item.path.slice(sharedFolder.length)}
+            <li
+              class={`flex items-center gap-3 border-b border-ink-subtle px-5 py-1.5 last:border-b-0 ${isSelectableFile(item) ? "" : "opacity-60"}`}
+            >
+              <input
+                type="checkbox"
+                checked={item.selected}
+                disabled={!isSelectableFile(item)}
+                onchange={() => toggleSelected(item.id)}
+                aria-label={isSelectableFile(item)
+                  ? item.selected
+                    ? `Exclude ${name}`
+                    : `Include ${name}`
+                  : `${name}: ${statusLabel(item.status)}`}
+                class="size-4 shrink-0 accent-gold disabled:cursor-not-allowed"
+              />
+              <span
+                class="min-w-0 flex-1 truncate font-serif text-[length:var(--text-small)]"
+                title={item.path}>{name}</span
+              >
+              <span
+                class="w-16 shrink-0 text-right font-mono text-[length:var(--text-chrome)] text-warm-ghost max-md:hidden"
+                >{formatSize(item.file.size)}</span
+              >
+              <span
+                class={`w-24 shrink-0 truncate font-mono text-[length:var(--text-chrome)] max-md:w-20 ${item.status === "checking" ? "animate-[pulse-fade_1.6s_ease-in-out_infinite] text-gold-dim" : "text-gold-muted"}`}
+                title={item.status === "error" ? item.error : statusLabel(item.status)}
+                >{statusLabel(item.status)}</span
+              >
+            </li>
+          {/each}
+        </ul>
+        {#if dupVaultCount > 0}
+          <p
+            class="border-t border-ink-subtle px-5 py-2 font-mono text-[length:var(--text-chrome)] text-muted-foreground"
+          >
+            {dupVaultCount} already in the library left out ·
+            <button
+              type="button"
+              onclick={() => (showInVault = !showInVault)}
+              class="text-gold-muted underline underline-offset-[3px] hover:text-gold"
+              >{showInVault ? "hide" : "show"}</button
+            >
+          </p>
+        {/if}
+        {#if importError && hasFiles}
           <p
             role="alert"
-            class="mb-3 [overflow-wrap:anywhere] text-center font-mono text-[length:var(--text-chrome)] text-red-400/90"
+            class="px-5 pt-3 text-center [overflow-wrap:anywhere] font-mono text-[length:var(--text-chrome)] text-destructive"
           >
             {importError}
           </p>
         {/if}
-        <div class="flex flex-wrap items-center justify-center gap-4">
-          <Button
+        <div class="flex flex-wrap items-center justify-center gap-4 px-5 pt-3.5 pb-4">
+          <button
+            type="button"
             onclick={() => void confirm()}
             disabled={selectedCount === 0 || checkingCount > 0 || checkingVault || creatingBatch}
-            class="h-auto rounded-sm bg-gold px-4 py-2 font-mono text-[length:var(--text-chrome)] font-medium tracking-[0.1em] text-primary-foreground hover:bg-gold-hover disabled:bg-interactive-ghost disabled:text-muted-foreground disabled:opacity-100"
+            class="rounded-sm bg-gold px-4 py-[9px] font-mono text-[length:var(--text-chrome)] font-medium tracking-[0.1em] text-primary-foreground uppercase hover:bg-gold-hover disabled:bg-interactive-ghost disabled:text-muted-foreground"
           >
-            {creatingBatch
-              ? "Starting…"
-              : `Add ${selectedCount} document${selectedCount === 1 ? "" : "s"}`}
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
+            {creatingBatch ? "Starting…" : `Add ${selectedCount}`}
+          </button>
+          <button
+            type="button"
             onclick={handleBrowse}
-            class="h-auto rounded-sm px-3 py-0.5 font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-warm-ghost hover:bg-transparent hover:text-warm-faint"
+            class="min-h-9 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-muted-foreground hover:text-gold"
+            >change files</button
           >
-            Choose other files
-          </Button>
+          <button
+            type="button"
+            onclick={close}
+            class="min-h-9 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-muted-foreground hover:text-gold"
+            >close</button
+          >
         </div>
       </div>
     </div>
-  {:else if expanded && importError}
-    <p
-      role="alert"
-      class="mt-3 w-full max-w-[640px] [overflow-wrap:anywhere] text-center font-mono text-[length:var(--text-chrome)] text-red-400/90"
-    >
-      {importError}
-    </p>
-  {/if}
+  </div>
 
-  {#if pipelineHref && !expanded}
-    <a
-      href={pipelineHref}
-      class="mt-3 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-gold-muted transition-colors hover:text-gold"
-    >
-      pipeline active · view progress →
-    </a>
-  {/if}
+  <p
+    class={`mt-2 font-mono text-[length:var(--text-caption)] tracking-[0.08em] text-muted-foreground transition-opacity duration-200 ${expanded ? "opacity-0" : "opacity-100"}`}
+  >
+    {#if pipelineHref}
+      updating · <a
+        href={pipelineHref}
+        class="text-gold-muted underline decoration-ink-border underline-offset-[3px] hover:text-gold"
+        >open</a
+      >
+    {:else}
+      add sources
+    {/if}
+  </p>
 </div>
