@@ -5,7 +5,7 @@ OpenTofu for what Great Minds has in Exoscale (zone `ch-dk-2`):
 - The VM `great-minds` (`standard.medium`: 2 cores, 4 GB; 50 GB disk), with delete protection
 - The `great-minds` security group: SSH from the gate only, 80 and 443 from anywhere
 - Three private buckets: `soclib-great-minds-content` (sources, articles, conversation histories),
-  `soclib-great-minds-backups` (Litestream's replica of the vault file) and
+  `soclib-great-minds-backups` (Litestream's replicas of the account file and every vault file) and
   `soclib-great-minds-releases` (release images; kept 60 days)
 - The roles its keys use: `great-minds-server` (the VM: content and backups read/write, releases
   and the shared artifacts read-only), `great-minds-release` (CI: publish releases) and
