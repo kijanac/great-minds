@@ -12,7 +12,7 @@ import {
   sessionId,
   settlement,
   uuid,
-  vaultId,
+  authorId,
 } from "./fixtures/conversation-history.ts";
 import { makeFakeBucket } from "./fixtures/fake-s3-bucket.ts";
 import {
@@ -23,8 +23,8 @@ import {
   withObjects,
 } from "./fixtures/history-storage.ts";
 
-const address = { vault_id: vaultId, session_id: sessionId };
-const key = `vaults/${vaultId}/sessions/${sessionId}.jsonl`;
+const address = { user_id: authorId, session_id: sessionId };
+const key = `users/${authorId}/conversations/${sessionId}.jsonl`;
 const initial = () => [header(), attempt()];
 
 for (const backend of backends)
@@ -111,7 +111,7 @@ for (const backend of backends)
           Effect.gen(function* () {
             const store = makeHistoryStore(objects);
             const committed = yield* store.commit(address, [...initial(), settlement()]);
-            const target = damage === "missing" ? { ...address, vault_id: uuid(999) } : address;
+            const target = damage === "missing" ? { ...address, user_id: uuid(999) } : address;
             const current = yield* objects.getVersioned(key);
             if (damage !== "missing")
               yield* objects.putIfVersion(

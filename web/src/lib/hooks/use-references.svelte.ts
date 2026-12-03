@@ -1,5 +1,10 @@
 import type { Uuid } from "@great-minds/domain";
-import { createInfiniteQuery, createMutation, useQueryClient } from "@tanstack/svelte-query";
+import {
+  createInfiniteQuery,
+  createMutation,
+  keepPreviousData,
+  useQueryClient,
+} from "@tanstack/svelte-query";
 
 import { api, run } from "#lib/api/app.ts";
 import type { PersonalDocumentResponse } from "#lib/api/doc.ts";
@@ -10,16 +15,21 @@ import { personalDocumentKey } from "#lib/hooks/use-document.svelte.ts";
 
 const PAGE_SIZE = 50;
 
-export function useReferences() {
+export function useReferences(search: () => string = () => "") {
   const queryClient = useQueryClient();
   const references = createInfiniteQuery(() => ({
-    queryKey: ["me", "refs"],
+    queryKey: ["me", "refs", search()],
     queryFn: ({ pageParam }) =>
       run(
         api.refs.listReferences({
-          query: { limit: PAGE_SIZE, offset: pageParam },
+          query: {
+            limit: PAGE_SIZE,
+            offset: pageParam,
+            ...(search() === "" ? {} : { search: search() }),
+          },
         }),
       ),
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     getNextPageParam: (lastPage) => nextPageOffset(lastPage),
   }));
@@ -53,8 +63,6 @@ export function useReferences() {
     references,
   };
 }
-
-export type ReadingRoomView = ReturnType<typeof useReferences>;
 
 export function useReferenceRename() {
   const queryClient = useQueryClient();

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   Database,
   pipelineRuns,
+  replies,
   sessions,
   shares,
   type ReadClient,
@@ -68,6 +69,7 @@ type VaultScope = {
 };
 
 type VaultAccessServiceShape = {
+  readonly membership: (userId: Uuid, vaultId: Uuid) => Effect.Effect<VaultScope | null, Forbidden>;
   readonly requireMember: (
     userId: Uuid,
     vaultId: Uuid,
@@ -299,10 +301,14 @@ const lockTransferTarget = (tx: TransactionClient, vaultId: Uuid, userId: Uuid) 
     if (target.deletedAt !== null) return yield* accountBeingDeleted();
   });
 
-const credentialVaults = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
+export const credentialVaults = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
   Option.isSome(current) && current.value.scope !== null
     ? Option.some({ ids: current.value.scope.vault_ids, name: credentialName(current.value) })
     : Option.none(),
+);
+
+export const credentialVaultIds = Effect.map(credentialVaults, (limited) =>
+  Option.isSome(limited) ? limited.value.ids : null,
 );
 
 const vaultMember = (
@@ -326,11 +332,7 @@ export const VaultAccessServiceLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* Database;
 
-    const requireMember = (
-      userId: Uuid,
-      vaultId: Uuid,
-      detail = "Only vault members can perform this action",
-    ) =>
+    const reachable = (userId: Uuid, vaultId: Uuid) =>
       Effect.gen(function* () {
         const limited = yield* credentialVaults;
         if (
@@ -340,18 +342,35 @@ export const VaultAccessServiceLive = Layer.effect(
         )
           return yield* new Forbidden({ detail: `${limited.value.name} can't reach this vault.` });
         const [row] = yield* db.query((d) => vaultMember(d, userId, vaultId));
-        if (row === undefined) {
-          return yield* new Forbidden({ detail });
-        }
+        return row;
+      });
+    const scopeOf = (
+      userId: Uuid,
+      vaultId: Uuid,
+      row: { readonly ownerId: Uuid; readonly role: DbMemberRole },
+    ): VaultScope => ({ vaultId, userId, role: memberRole(row.ownerId, userId, row.role) });
+
+    const membership = (userId: Uuid, vaultId: Uuid) =>
+      reachable(userId, vaultId).pipe(
+        Effect.map((row) =>
+          row === undefined || row.deletedAt !== null ? null : scopeOf(userId, vaultId, row),
+        ),
+      );
+
+    const requireMember = (
+      userId: Uuid,
+      vaultId: Uuid,
+      detail = "Only vault members can perform this action",
+    ) =>
+      Effect.gen(function* () {
+        const row = yield* reachable(userId, vaultId);
+        if (row === undefined) return yield* new Forbidden({ detail });
         if (row.deletedAt !== null) return yield* vaultBeingDeleted();
-        return {
-          vaultId,
-          userId,
-          role: memberRole(row.ownerId, userId, row.role),
-        };
+        return scopeOf(userId, vaultId, row);
       });
 
     return {
+      membership,
       requireMember,
       requireOwner: (userId, vaultId) =>
         Effect.gen(function* () {
@@ -436,6 +455,12 @@ export const VaultsServiceLive = Layer.effect(
           updatedAt: sql`now()`,
         })
         .where(and(inVaults, isActiveRun));
+
+    const stopLiveReplies = (tx: TransactionClient, inVaults: SQL) =>
+      tx
+        .update(replies)
+        .set({ stopRequested: true, updatedAt: sql`now()` })
+        .where(and(inVaults, inArray(replies.status, ["admitting", "running"])));
 
     const finishVaultDeletion = (vaultId: Uuid) =>
       Effect.gen(function* () {
@@ -577,6 +602,10 @@ export const VaultsServiceLive = Layer.effect(
               yield* cancelActiveRuns(
                 tx,
                 sql`${pipelineRuns.vaultId} in (select ${vaults.id} from ${vaults} where ${vaults.ownerId} = ${userId})`,
+              );
+              yield* stopLiveReplies(
+                tx,
+                sql`${replies.vaultId} in (select ${vaults.id} from ${vaults} where ${vaults.ownerId} = ${userId})`,
               );
             }),
           );
@@ -910,6 +939,7 @@ export const VaultsServiceLive = Layer.effect(
                 .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
                 .where(eq(vaults.id, vaultId));
               yield* cancelActiveRuns(tx, eq(pipelineRuns.vaultId, vaultId));
+              yield* stopLiveReplies(tx, eq(replies.vaultId, vaultId));
             }),
           );
           yield* finishVaultDeletion(vaultId).pipe(

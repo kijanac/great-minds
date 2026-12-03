@@ -26,6 +26,8 @@ MCP clients can connect to `/v1/mcp` over HTTP and sign in with OAuth (scopes `r
 | Article browsing | `gm articles` | `list_articles` |
 | Source metadata queries | `gm sources` | `query_sources` |
 | Conversations | `gm sessions`, `gm session <id> [--json]` | `list_sessions`, `read_session` |
+| Conversations across vaults | `gm conversations [--search <text>]` | `list_conversations` |
+| Delete a conversation | `gm conversation delete <id>` | `delete_conversation` |
 | PDF/Markdown files | `gm export <id> --output <file>` | `read_session` with `format` |
 
 CLI reading commands accept `--vault` and `--json`; the vault defaults to the saved choice, `GM_VAULT`, or the only available vault. `--json` returns the API representation. Search and chunk results are arrays; MCP wraps those arrays in `hits` and `chunks` respectively to provide an object-root output schema. Document reads and list responses otherwise reuse the API schemas, including metadata and pagination. Conversation formats are described in [Conversations](conversations.md#api-cli-and-mcp).
@@ -70,7 +72,7 @@ Promotion copies a completed/stopped nonempty answer verbatim with citations and
 | Local files/folders | `gm add <paths...>` | Use the CLI/API upload lifecycle |
 | Import a URL into a vault | `gm add-url <url> [--job-id <uuid>]` | `ingest_url` |
 | Import Markdown directly | `gm ingest <file> --dest raw/docs/name.md` | `ingest_text` |
-| Personal reference list | `gm references` | `list_references` |
+| Personal reference list | `gm references [--search <text>]` | `list_references` |
 | Save/read a personal reference | `gm reference save <url>`, `gm reference read <refs/path.md>` | `save_reference`, `read_reference` |
 | Rename/delete a reference | `gm reference rename <id> <title>`, `gm reference delete <id>` | `rename_reference`, `delete_reference` |
 | Add a reference to a vault | `gm reference promote <refs/path.md>` | `promote_reference` |

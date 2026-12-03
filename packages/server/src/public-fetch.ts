@@ -61,8 +61,8 @@ export const fetchPublicUrl = (url: string, init?: Omit<FetchRequestInit, "dispa
 export const fetchAnyUrl = (url: string, init?: Omit<FetchRequestInit, "dispatcher">) =>
   fetch(url, init);
 
-export const responseTextCapped = async (response: FetchResponse, maxBytes: number) => {
-  if (response.body === null) return "";
+export const responseBytesCapped = async (response: FetchResponse, maxBytes: number) => {
+  if (response.body === null) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let received = 0;
   for await (const chunk of response.body) {
@@ -72,5 +72,5 @@ export const responseTextCapped = async (response: FetchResponse, maxBytes: numb
     }
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf-8");
+  return Buffer.concat(chunks);
 };

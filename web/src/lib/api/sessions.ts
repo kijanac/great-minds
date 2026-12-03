@@ -1,4 +1,5 @@
 import {
+  type AccountConversationPage,
   type OriginScope,
   type PromoteExchangeResponse,
   type SessionDetail,
@@ -26,6 +27,20 @@ export function listSessions(
   return run(api.sessions.listSessions({ params: { vault_id: selectedVault() }, query: params }));
 }
 
+export type AccountConversation = AccountConversationPage["items"][number];
+
+export function listAccountConversations(params: {
+  limit: number;
+  offset: number;
+  search?: string;
+}): Promise<AccountConversationPage> {
+  return run(api.sessions.listAccountConversations({ query: params }));
+}
+
+export function deleteConversation(sessionId: SessionId): Promise<void> {
+  return run(api.sessions.deleteConversation({ params: { session_id: sessionId } }));
+}
+
 export function listSessionsByOrigin(
   docPath: string,
   signal?: AbortSignal,
@@ -39,8 +54,8 @@ export function listSessionsByOrigin(
   );
 }
 
-export function loadSession(sessionId: SessionId): Promise<SessionResponse> {
-  return run(readSession(selectedVault(), sessionId));
+export function loadSession(sessionId: SessionId, vaultId?: Uuid): Promise<SessionResponse> {
+  return run(readSession(selectedVault(vaultId), sessionId));
 }
 
 export function readSession(vaultId: Uuid, sessionId: SessionId) {

@@ -54,6 +54,7 @@
 >
   <form
     data-lean
+    data-morph="ask"
     class="mx-auto flex w-full max-w-[740px] flex-col gap-2 md:px-10"
     onsubmit={(event) => {
       event.preventDefault();

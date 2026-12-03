@@ -58,7 +58,7 @@ The remote request:
 - sends a desktop browser-like user agent;
 - times out after 30 seconds;
 - requires a successful HTTP response;
-- accepts only `text/html` or `text/plain` after media-type normalization;
+- accepts only `text/html`, `text/plain` or `application/pdf` after media-type normalization (a PDF is converted to text);
 - reads at most 25 MiB, even when `Content-Length` is absent or inaccurate.
 
 ### While in progress
@@ -151,7 +151,7 @@ Reloading `/pipeline?url=…` before route replacement generates a new job id an
 - Query strings/fragments are stored in URL provenance but do not distinguish destination paths. Fragments are not part of the network request body target.
 - Redirects are checked at each socket, but stored URL/origin and relative-link conversion use the submitted normalized address, not necessarily the final destination.
 - HTML title, author, and publication date can be extracted; only the title is reflected indirectly as a body H1. Author/date are discarded on this path.
-- Plain text saves without a title. PDF and every other binary media type are rejected rather than routed through file conversion.
+- Plain text saves without a title. A PDF is converted to text and titled from its metadata when present; every other binary media type is rejected.
 - All source-ingest failures are currently recorded against the **Fetching source URL** step, even when conversion, storage, or registration failed later.
 - A successful repeat refetches and overwrites; there is no “already in vault” response by URL.
 - A reload during the synchronous start can leave two durable URL runs associated with one eventual source path.

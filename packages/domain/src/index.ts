@@ -378,6 +378,12 @@ export const PageParamsQuery = Schema.Struct({
 });
 export type PageParams = typeof PageParamsQuery.Type;
 
+export const SearchablePageQuery = Schema.Struct({
+  ...PageParamsQuery.fields,
+  search: Schema.optionalKey(Schema.String.pipe(Schema.check(Schema.isMaxLength(200)))),
+});
+export type SearchablePageParams = typeof SearchablePageQuery.Type;
+
 export const PageInfo = Schema.Struct({
   limit: Schema.Number,
   offset: Schema.Number,
@@ -1088,6 +1094,16 @@ export type SessionOverview = typeof SessionOverview.Type;
 
 export const SessionPage = pageOf(SessionOverview);
 export type SessionPage = typeof SessionPage.Type;
+
+export const AccountConversationPage = pageOf(
+  Schema.Struct({
+    ...SessionOverview.fields,
+    vault_id: Uuid,
+    vault_name: Schema.NullOr(Schema.String),
+    answer_excerpt: Schema.NullOr(Schema.String),
+  }),
+);
+export type AccountConversationPage = typeof AccountConversationPage.Type;
 
 export const SessionContent = Schema.Struct({
   exchanges: Schema.Array(SessionExchange),
@@ -1814,7 +1830,7 @@ const RefsApiGroup = HttpApiGroup.make("refs")
   )
   .add(
     HttpApiEndpoint.get("listReferences", "/me/refs", {
-      query: PageParamsQuery,
+      query: SearchablePageQuery,
       success: ReferencePage,
       error: ValidationErrors,
     }).middleware(AuthMiddleware),
@@ -2211,6 +2227,16 @@ const SessionsApiGroup = HttpApiGroup.make("sessions").add(
       ] as const,
     },
   ).middleware(AuthMiddleware),
+  HttpApiEndpoint.get("listAccountConversations", "/me/conversations", {
+    query: SearchablePageQuery,
+    success: AccountConversationPage,
+    error: ValidationErrors,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.delete("deleteConversation", "/me/conversations/:session_id", {
+    params: { session_id: SessionId },
+    success: HttpApiSchema.NoContent,
+    error: [ForbiddenResponse, NotFoundResponse, ConflictResponse, ValidationResponse] as const,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.get("listSessions", "/vaults/:vault_id/sessions", {
     params: VaultIdParams,
     query: PageParamsQuery,
@@ -2438,6 +2464,8 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   readChunks: "read",
   searchVault: "read",
   readLinks: "read",
+  listAccountConversations: "read",
+  deleteConversation: "change",
   listSessions: "read",
   listSessionsByOrigin: "read",
   readSession: "read",

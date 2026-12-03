@@ -22,7 +22,9 @@ import {
   LinkedArticles,
   LinkQuery,
   PageParamsQuery,
+  SearchablePageQuery,
   SearchQuery,
+  AccountConversationPage,
   SessionPage,
   VaultPage,
   WikiArticlePage,
@@ -231,6 +233,19 @@ const GreatMindsTools = Toolkit.make(
     }),
     readOnly: true,
   }),
+  tool("list_conversations", "listAccountConversations", {
+    description:
+      "List your conversations across every vault, newest first; each has the vault_id to read it with. search matches the opening question and the anchored quote.",
+    parameters: Schema.Struct({ ...pageFields, search: SearchablePageQuery.fields.search }),
+    success: AccountConversationPage,
+    readOnly: true,
+  }),
+  tool("delete_conversation", "deleteConversation", {
+    description:
+      "Delete one of your conversations, with the notes anchored on its answers and any share links to it. There is no undo. Refused while a reply is in progress.",
+    parameters: Schema.Struct({ session_id: SessionId }),
+    success: Schema.Struct({ session_id: SessionId }),
+  }),
   tool("stop_reply", "stopReply", {
     description:
       "Request a stop for one of your replies. Already settled replies are unchanged. Returns the requested reply_id, not a guarantee that generation stopped; read_session shows its state.",
@@ -305,8 +320,8 @@ const GreatMindsTools = Toolkit.make(
   }),
   tool("list_references", "listReferences", {
     description:
-      "List your personal Reading Room references, not vault sources. Page with limit and offset.",
-    parameters: Schema.Struct(pageFields),
+      "List your personal readings, not vault sources. Page with limit and offset; search matches title, author, origin and URL.",
+    parameters: Schema.Struct({ ...pageFields, search: SearchablePageQuery.fields.search }),
     success: ReferencePage,
     readOnly: true,
   }),
@@ -471,6 +486,17 @@ const ToolHandlers = GreatMindsTools.toLayer(
             return file;
           }),
         ).pipe(Effect.map((data) => ({ data }))),
+      list_conversations: ({ search, ...query }) =>
+        asUser((user) =>
+          sessions.listAccountSessions(user, {
+            ...page(query),
+            ...(search === undefined ? {} : { search }),
+          }),
+        ),
+      delete_conversation: ({ session_id }) =>
+        asUser((user) =>
+          sessions.deleteConversation(user, session_id).pipe(Effect.as({ session_id })),
+        ),
       stop_reply: ({ vault_id, reply_id }) =>
         asUser((user) => replies.stop(user, vault_id, reply_id).pipe(Effect.as({ reply_id }))),
       retry_reply: ({ vault_id, reply_id, next_reply_id }) =>
@@ -498,7 +524,10 @@ const ToolHandlers = GreatMindsTools.toLayer(
         ),
       ingest_text: ({ vault_id, ...input }) =>
         asUser((user) => ingest.ingestRaw(user, vault_id, input)),
-      list_references: (query) => asUser((user) => references.list(user, page(query))),
+      list_references: ({ search, ...query }) =>
+        asUser((user) =>
+          references.list(user, { ...page(query), ...(search === undefined ? {} : { search }) }),
+        ),
       read_reference: ({ path }) => asUser((user) => references.read(user, path)),
       save_reference: ({ url }) =>
         asUser((user) =>

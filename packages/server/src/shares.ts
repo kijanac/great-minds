@@ -21,6 +21,7 @@ import { parseFrontmatter } from "./markdown.ts";
 import { sharedSessionPublication } from "./publication/markdown.ts";
 import { RandomBytesService, formatUuid7 } from "./random.ts";
 import { SessionsService } from "./sessions.ts";
+import { VaultAccessService } from "./vaults.ts";
 import { UserDocumentsService } from "./user-documents.ts";
 
 type ShareRow = typeof shares.$inferSelect;
@@ -64,6 +65,15 @@ export const SharesServiceLive = Layer.effect(
     const documents = yield* UserDocumentsService;
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
+    const access = yield* VaultAccessService;
+
+    const readShareable = (
+      userId: Uuid,
+      session: { readonly vaultId: Uuid; readonly id: SessionId },
+    ) =>
+      access
+        .requireMember(userId, session.vaultId)
+        .pipe(Effect.andThen(sessionsService.readSession(userId, session.vaultId, session.id)));
 
     const getByToken = (token: string) =>
       db
@@ -138,13 +148,11 @@ export const SharesServiceLive = Layer.effect(
             if (session === undefined) {
               return yield* new NotFound({ detail: "Session not found" });
             }
-            yield* sessionsService
-              .readSession(userId, session.vaultId, session.id)
-              .pipe(
-                Effect.catchTag("Forbidden", () =>
-                  Effect.fail(new NotFound({ detail: "Session not found" })),
-                ),
-              );
+            yield* readShareable(userId, session).pipe(
+              Effect.catchTag("Forbidden", () =>
+                Effect.fail(new NotFound({ detail: "Session not found" })),
+              ),
+            );
           } else {
             const rows = yield* db.query((d) =>
               d
@@ -232,13 +240,11 @@ export const SharesServiceLive = Layer.effect(
             if (session === undefined) {
               return yield* new NotFound({ detail: "Share not found" });
             }
-            const shared = yield* sessionsService
-              .readSession(row.createdBy, session.vaultId, session.id)
-              .pipe(
-                Effect.catchTag("Forbidden", () =>
-                  Effect.fail(new NotFound({ detail: "Share not found" })),
-                ),
-              );
+            const shared = yield* readShareable(row.createdBy, session).pipe(
+              Effect.catchTag("Forbidden", () =>
+                Effect.fail(new NotFound({ detail: "Share not found" })),
+              ),
+            );
             return {
               subject_kind: "session" as const,
               title: session.query,

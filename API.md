@@ -633,7 +633,9 @@ Errors: `404 NotFound`, `422 Validation`.
 Auth: required.
 
 Permanently deletes the authenticated user's account, all vaults they own,
-and all stored content. This cannot be undone.
+their conversations and personal references in every vault, and all stored
+content. Other members' conversations in the deleted vaults are kept for
+those members. This cannot be undone.
 
 The deletion is recorded first, in the same transaction that marks every vault
 the user owns at that moment as being deleted. From then on the account cannot
@@ -810,7 +812,7 @@ Auth: required.
 
 Lists the authenticated user's references, newest first.
 
-Query parameters: `limit`, `offset` (see [Pagination](#pagination)).
+Query parameters: `limit`, `offset` (see [Pagination](#pagination)); optional `search` (at most 200 characters), a case-insensitive substring matched against title, author, origin and URL. `pagination.total` counts the matches.
 
 Response: `200` with a `ReferencePage` (standard page envelope of
 `ReferenceDetail`-overview objects; each item has the same fields as the
@@ -1158,6 +1160,11 @@ content is removed, so the vault becomes inaccessible immediately; content
 and rows are then removed, and a background reconciler finishes the cleanup if
 it is interrupted. Repeating the request while cleanup is still underway
 succeeds.
+
+Conversations are not vault content: each member keeps the conversations they
+asked in the vault and can still read, export and delete them. Follow-ups are
+refused, a reply in progress is stopped with its partial answer saved, and
+share links to those conversations are removed.
 
 Path parameters: `vault_id` (`Uuid`).
 
@@ -2196,6 +2203,32 @@ Response: `201 Created` with a `PromoteExchangeResponse`:
 Errors: `400 BadRequest` (not completed/stopped, or no nonempty answer), `403 Forbidden`,
 `404 NotFound`, `503 ServiceUnavailable`, `422 Validation`.
 
+#### GET /v1/me/conversations
+
+Auth: required.
+
+Lists every conversation the caller owns, standalone and anchored alike, most recently updated first. Use it to find a conversation without first selecting its vault; open it at `GET /v1/vaults/:vault_id/sessions/:session_id` with the returned `vault_id`.
+
+Query parameters: `limit`, `offset` (see [Pagination](#pagination)); optional `search` (at most 200 characters), a case-insensitive substring matched against the opening question and the anchored passage's quote. `pagination.total` counts the matches.
+
+Response: `200` with a standard page envelope. Each item is a `SessionOverview` plus `vault_id` (`Uuid`) and `vault_name` (string or `null`): the vault the conversation searched.
+
+A conversation stays listed after the caller loses membership of its vault, with the vault's current name and the origin document's current title. A key limited to some vaults lists only those vaults' conversations. Listing grants no access to vault documents, search or follow-ups.
+
+Errors: `422 Validation`.
+
+#### DELETE /v1/me/conversations/:session_id
+
+Auth: required.
+
+Deletes a conversation the caller owns, together with every conversation anchored on its answers, their history, and any share links to them. Current membership of the conversation's vault is not required.
+
+Path parameters: `session_id` (`SessionId`).
+
+Response: `204`.
+
+Errors: `403 Forbidden` (the key cannot make changes, or is limited to other vaults), `404 NotFound` (no such conversation owned by the caller), `409 Conflict` (a reply is in progress; stop it first), `422 Validation`.
+
 #### GET /v1/vaults/:vault_id/sessions
 
 Auth: required.
@@ -2255,6 +2288,8 @@ Errors: `403 Forbidden`, `404 NotFound`, `503 ServiceUnavailable`, `422 Validati
 Auth: required.
 
 Reads an owned session's native history projection. It returns the session's overview and the selected attempt for each exchange, plus owned direct answer-origin threads. Retained provider messages and generation internals are not exposed.
+
+The owner can read a conversation after losing membership of its vault: the saved exchanges are returned as written. Asking a follow-up, exporting through a share link, and reading the vault's documents still require current membership. A key limited to other vaults is refused with `403`.
 
 Path parameters: `vault_id` (`Uuid`), `session_id` (`SessionId`).
 
@@ -2891,6 +2926,8 @@ Every error body has the same shape:
 | GET | `/v1/vaults/:vault_id/chunks` | required | documents |
 | GET | `/v1/vaults/:vault_id/links` | required | documents |
 | POST | `/v1/vaults/:vault_id/sessions/:session_id/exchanges/:exchange_id/promote` | required | sessions |
+| GET | `/v1/me/conversations` | required | sessions |
+| DELETE | `/v1/me/conversations/:session_id` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions/by-origin` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions/:session_id` | required | sessions |

@@ -12,6 +12,7 @@ export const parentId = Schema.decodeUnknownSync(SessionId)("00000000-0000-4000-
 export const uuid = (suffix: number) =>
   Schema.decodeUnknownSync(Uuid)(`00000000-0000-4000-8000-${String(suffix).padStart(12, "0")}`);
 export const vaultId = uuid(1);
+export const authorId = uuid(2);
 export const replyId = uuid(101);
 export const time = Schema.decodeUnknownSync(HistoryTimestamp);
 export const timestamp = time("2026-10-10T12:00:00.000Z");
@@ -24,7 +25,7 @@ export const header = (
   version: 1,
   session_id: sessionId,
   created_at: timestamp,
-  author_id: uuid(2),
+  author_id: authorId,
   origin: null,
   anchor_reply_id: null,
   context: null,

@@ -160,7 +160,7 @@
 </svelte:head>
 
 <div class="flex h-dvh flex-col overflow-hidden">
-  <PageHeader title="settings" onHome={() => void goto("/")} />
+  <PageHeader title="settings" />
 
   <div class="min-h-0 flex-1 overflow-y-auto">
     <main class="mx-auto max-w-[740px] px-4 pt-8 pb-20 md:px-10">
@@ -322,8 +322,8 @@
               danger zone
             </h2>
             <p class="mb-4 text-[length:var(--text-small)] leading-relaxed text-warm-ghost">
-              Permanently delete this vault and all its documents, articles, and conversations for
-              everyone in the vault. This cannot be undone.
+              Permanently delete this vault and all its documents and articles for everyone in the
+              vault. Members keep their own conversations, read only. This cannot be undone.
             </p>
 
             <AlertDialog.Root bind:open={deleteOpen}>
@@ -344,8 +344,8 @@
                     Delete this vault?
                   </AlertDialog.Title>
                   <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
-                    This permanently deletes all documents, articles, and conversations for everyone
-                    in the vault. This cannot be undone. Type
+                    This permanently deletes all documents and articles for everyone in the vault.
+                    Members keep their own conversations, read only. This cannot be undone. Type
                     <span class="text-destructive">delete</span> to confirm.
                   </AlertDialog.Description>
                 </AlertDialog.Header>

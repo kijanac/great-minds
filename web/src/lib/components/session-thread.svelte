@@ -3,7 +3,6 @@
   import { Dialog } from "bits-ui";
   import type { MemberRole } from "@great-minds/domain";
   import { tick } from "svelte";
-  import type { crossfade } from "svelte/transition";
 
   import AnswerBlock from "#lib/components/answer-block.svelte";
   import ConversationAbout from "#lib/components/conversation-about.svelte";
@@ -33,23 +32,23 @@
     session,
     activeCard,
     vaultRole = null,
+    readOnly = false,
     panelDocked = false,
     onCardClick,
     onOpenTrail,
     onOpenPath,
     onLinkClick,
-    receive,
     contentsOpen = $bindable(false),
   }: {
     session: Conversation;
     activeCard: string | null;
     vaultRole?: MemberRole | null;
+    readOnly?: boolean;
     panelDocked?: boolean;
     onCardClick: (source: SourceRef) => void;
     onOpenTrail: (trail: ReadingTrail) => void;
     onOpenPath: (path: string, chunk: number | null) => void;
     onLinkClick: MarkdownLinkClick;
-    receive: ReturnType<typeof crossfade>[1];
     contentsOpen?: boolean;
   } = $props();
 
@@ -191,7 +190,11 @@
     });
   });
   const originHref = $derived(
-    origin && session.sessionId ? sessionOriginHref(origin, session.sessionId) : null,
+    origin &&
+      session.sessionId &&
+      (!readOnly || (origin.kind === "document" && origin.origin_scope === "personal"))
+      ? sessionOriginHref(origin, session.sessionId)
+      : null,
   );
 
   let focusedThread: string | null = null;
@@ -210,7 +213,8 @@
     });
   });
   const showHint = $derived(
-    !onboardingHintSeen() &&
+    !readOnly &&
+      !onboardingHintSeen() &&
       !origin?.passage &&
       session.phase === "done" &&
       !session.submissionFailed &&
@@ -257,7 +261,7 @@
       <section id={`exchange-${exchange.id}`} class="scroll-mt-6">
         {#if index === 0}
           <h1
-            in:receive={{ key: "search-bar" }}
+            data-morph="conv-title"
             class="mb-3 font-serif text-[length:var(--text-title)] leading-[1.3] text-warm whitespace-pre-wrap [overflow-wrap:anywhere]"
           >
             {title(exchange.query)}
@@ -281,6 +285,7 @@
               btws={exchange.btws}
               {streaming}
               {panelDocked}
+              {readOnly}
               onSelection={(info) => (popover = info)}
               onBtwDismiss={session.dismissBtw}
               {onLinkClick}
@@ -295,7 +300,7 @@
           <ReplyInterrupted
             partial={exchange.answer.length > 0}
             stopped={exchange.status === "stopped"}
-            onRetry={session.retryTarget?.exchange.id === exchange.id
+            onRetry={!readOnly && session.retryTarget?.exchange.id === exchange.id
               ? () => session.retry(exchange.id)
               : undefined}
           />
@@ -371,7 +376,19 @@
   </div>
 {/if}
 
-{#if session.phase !== "idle"}
+{#if readOnly}
+  <div
+    class="shrink-0 border-t border-ink-subtle pt-3 pr-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pl-[var(--shell-utility-inset)] md:pr-[var(--shell-utility-inset)]"
+  >
+    <p
+      data-lean
+      role="status"
+      class="mx-auto w-full max-w-[720px] font-mono text-[length:var(--text-chrome)] leading-[1.7] tracking-[0.04em] text-warm-faint"
+    >
+      You no longer have access to this conversation’s vault. You can still read and export it.
+    </p>
+  </div>
+{:else if session.phase !== "idle"}
   <FollowUpBar
     bind:value={followUpDraft}
     {chips}
@@ -422,7 +439,7 @@
   </Dialog.Portal>
 </Dialog.Root>
 
-{#if popover}
+{#if popover && !readOnly}
   {@const selection = popover}
   <SelectionPopover
     info={selection}

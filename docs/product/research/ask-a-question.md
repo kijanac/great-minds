@@ -6,7 +6,7 @@ Asking a question begins the core Great Minds research turn. On idle home, the o
 
 ## The simple case
 
-The owner arrives at home with one ready vault. The centered question field is focused and says **Ask a question across the knowledge base…**. The vault control above it names the current vault and, when counts have loaded, shows its article and source totals. Focusing an empty field can open up to three recent sessions below it.
+The owner arrives at home with one ready vault. The centered question field is focused and says **Ask, or paste a link to read…**. The vault control above it names the current vault and, when counts have loaded, shows its article and source totals. Focusing an empty field can open up to three recent sessions below it.
 
 The owner types a nonblank question and presses Enter. The recent-session dropdown disappears, the source-ingest controls fade out, and the question input moves into the thread header. It becomes disabled while the submitted question appears as a quoted line in the new exchange.
 

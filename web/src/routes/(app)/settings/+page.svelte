@@ -25,7 +25,7 @@
 </svelte:head>
 
 <div class="flex h-dvh flex-col overflow-hidden">
-  <PageHeader title="settings" onHome={() => void goto("/")} />
+  <PageHeader title="settings" />
 
   <div class="min-h-0 flex-1 overflow-y-auto">
     <div class="mx-auto flex max-w-[640px] flex-col gap-14 px-5 pt-10 pb-24 md:px-10">

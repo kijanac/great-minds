@@ -1,24 +1,29 @@
 <script lang="ts">
   import { afterNavigate, goto } from "$app/navigation";
-  import type { SessionId } from "@great-minds/domain";
+  import type { SessionId, Uuid } from "@great-minds/domain";
 
   import HomeContent from "#lib/components/home-content.svelte";
   import { ErrorState, LoadingState } from "#lib/components/ui/feedback/index.ts";
   import { useSavedSession } from "#lib/hooks/use-saved-session.svelte.ts";
-  import { useVaults } from "#lib/hooks/use-vault.svelte.ts";
+  import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
 
   let {
     sessionId,
+    lostVaultId,
     initialQuery,
     origin,
   }: {
     sessionId?: SessionId;
+    lostVaultId?: Uuid;
     initialQuery?: string;
     origin?: string;
   } = $props();
 
   const vaults = useVaults();
-  const saved = useSavedSession(() => sessionId ?? null);
+  const saved = useSavedSession(
+    () => sessionId ?? null,
+    () => lostVaultId ?? activeVault.id,
+  );
   let visit = $state(0);
   let mounted = false;
 
@@ -40,11 +45,11 @@
 {:else if vaults.isPending}
   <LoadingState label="Loading…" />
 {:else if sessionId && saved.error}
-  <ErrorState message="Couldn't load this session." onRetry={() => void saved.refetch()} />
+  <ErrorState message="Couldn't load this conversation." onRetry={() => void saved.refetch()} />
 {:else if sessionId && saved.isLoading}
-  <LoadingState label="Loading session…" />
+  <LoadingState label="Loading conversation…" />
 {:else}
   {#key `${sessionId ?? "new"}:${visit}`}
-    <HomeContent saved={saved.data} {initialQuery} {origin} />
+    <HomeContent saved={saved.data} {lostVaultId} {initialQuery} {origin} />
   {/key}
 {/if}

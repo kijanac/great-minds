@@ -27,6 +27,8 @@ import {
   callApi,
   exportSession,
   listRuns,
+  listConversations,
+  deleteConversation,
   login,
   loginWithToken,
   logout,
@@ -50,6 +52,7 @@ const now = "2026-11-06T00:00:00.000Z";
 type Recorded = {
   readonly method: string;
   readonly path: string;
+  readonly query: string;
   readonly auth: string | null;
   readonly body: string;
 };
@@ -96,6 +99,7 @@ const fakeFetch: typeof fetch = async (input, init) => {
   const recorded = {
     method: request.method,
     path: url.pathname,
+    query: url.search,
     auth: request.headers.get("authorization"),
     body: await request.text(),
   };
@@ -388,7 +392,7 @@ describe("gm login --with-token", () => {
     route = me(scope);
     await run(loginWithToken({ url: Option.none() }));
     expect(requests).toEqual([
-      { method: "GET", path: "/v1/auth/me", auth: "Bearer gm_pasted", body: "" },
+      { method: "GET", path: "/v1/auth/me", query: "", auth: "Bearer gm_pasted", body: "" },
     ]);
     expect(await savedFile()).toEqual({
       api_url: apiUrl,
@@ -863,6 +867,58 @@ describe("reading", () => {
     await run(readDocument({ path: "archive/x/old.md", vault: Option.none(), json: false }));
     expect(stdout).toEqual(["# Old\n\nText."]);
     expect(stderr).toEqual(["This article is archived; see wiki/new.md."]);
+  });
+
+  it("gm conversations lists across vaults with a search, and gm conversation delete removes one", async () => {
+    await saveCredentials({
+      api_url: apiUrl,
+      api_key: "gm_saved",
+      api_key_id: oldKeyId,
+      vault_id: null,
+    });
+    const conversation = Schema.decodeUnknownSync(SessionId)(
+      "00000000-0000-4000-8000-00000000c001",
+    );
+    route = (request) => {
+      if (request.path === "/v1/me/conversations" && request.method === "GET")
+        return json(200, {
+          items: [
+            {
+              id: conversation,
+              query: "Who were the otzovists?",
+              created_at: now,
+              updated_at: now,
+              user_id: keyId,
+              origin: null,
+              origin_title: null,
+              vault_id: otherVault,
+              vault_name: null,
+              answer_excerpt: null,
+            },
+          ],
+          pagination: { total: 1, limit: 20, offset: 0 },
+        });
+      if (request.path === `/v1/me/conversations/${conversation}` && request.method === "DELETE")
+        return noContent();
+      return json(404, {});
+    };
+    await run(
+      listConversations({ limit: 20, offset: 0, search: Option.some("otzov"), json: false }),
+    );
+    expect(stdout).toEqual([
+      `${conversation}  2026-11-06 00:00  ${otherVault}  Who were the otzovists?`,
+    ]);
+    expect(requests.map((request) => `${request.method} ${request.path}${request.query}`)).toEqual([
+      "GET /v1/me/conversations?limit=20&offset=0&search=otzov",
+    ]);
+    stdout = [];
+    await run(deleteConversation({ session: conversation, json: false }));
+    expect(stdout).toEqual([`Deleted conversation ${conversation}.`]);
+    expect(requests.at(-1)).toMatchObject({
+      method: "DELETE",
+      path: `/v1/me/conversations/${conversation}`,
+      auth: "Bearer gm_saved",
+    });
   });
 
   it("gm api sends the method, path and body with the saved key, and fails on an error status", async () => {

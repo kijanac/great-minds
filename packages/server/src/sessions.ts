@@ -1,4 +1,4 @@
-import { Database, replies, sessions, userDocuments } from "@great-minds/database";
+import { Database, replies, sessions, shares, userDocuments, vaults } from "@great-minds/database";
 import {
   BadRequest,
   citationsOf,
@@ -9,7 +9,9 @@ import {
   NotFound,
   ServiceUnavailable,
   SessionActivity,
+  type AccountConversationPage,
   type PageParams,
+  type SearchablePageParams,
   type PromoteExchangeResponse,
   type SessionContent,
   type SessionDetail,
@@ -18,10 +20,10 @@ import {
   type SessionOverview,
   type SessionPage,
   type SessionResponse,
-  type Uuid,
+  Uuid,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Result } from "effect";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
 import {
@@ -36,18 +38,21 @@ import {
   projectSession,
   type PublishedExchange,
 } from "./conversation-history/presentation.ts";
-import { HistoryStore } from "./conversation-history/store.ts";
+import { historyPath, HistoryStore } from "./conversation-history/store.ts";
 import { IngestService } from "./ingest.ts";
 import type { LlmMessage } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
-import { buildSessionExchangeDocument, sessionExchangePath } from "./markdown.ts";
+import { buildSessionExchangeDocument, openingSentence, sessionExchangePath } from "./markdown.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { containsText } from "./source-query.ts";
+import { ContentStorage, userOwner } from "./storage.ts";
+import { credentialVaultIds, credentialVaults, VaultAccessService } from "./vaults.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
+const sessionUuid = Schema.decodeSync(Uuid);
 type SessionReadError = Forbidden | NotFound | ServiceUnavailable;
 
 export type ReplyTranscript = {
@@ -80,6 +85,14 @@ type SessionsServiceShape = {
     vaultId: Uuid,
     params: PageParams,
   ) => Effect.Effect<SessionPage, Forbidden>;
+  readonly listAccountSessions: (
+    userId: Uuid,
+    params: SearchablePageParams,
+  ) => Effect.Effect<AccountConversationPage>;
+  readonly deleteConversation: (
+    userId: Uuid,
+    sessionId: SessionId,
+  ) => Effect.Effect<void, Conflict | Forbidden | NotFound>;
   readonly listSessionsByOrigin: (
     userId: Uuid,
     vaultId: Uuid,
@@ -138,6 +151,7 @@ const makeSessions = Effect.gen(function* () {
   const sourceDocuments = yield* SourceDocumentsService;
   const proposals = yield* ProposalsService;
   const ingest = yield* IngestService;
+  const storage = yield* ContentStorage;
 
   const unavailable = () =>
     new ServiceUnavailable({
@@ -167,7 +181,7 @@ const makeSessions = Effect.gen(function* () {
   const loadHistory = (row: SessionRow) =>
     Effect.gen(function* () {
       const file = yield* histories.read(
-        { vault_id: row.vaultId, session_id: row.id },
+        { user_id: row.userId, session_id: row.id },
         yield* acknowledgedReceipt(row),
       );
       return file.history;
@@ -183,7 +197,30 @@ const makeSessions = Effect.gen(function* () {
       Effect.mapError(unavailable),
     );
 
-  const confirmAccess = (userId: Uuid, vaultId: Uuid, ids: readonly SessionId[]) =>
+  const readableSession = (userId: Uuid, vaultId: Uuid, sessionId: SessionId) =>
+    Effect.gen(function* () {
+      const scope = yield* access.membership(userId, vaultId);
+      const rows = yield* db.query((d) =>
+        d
+          .select()
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.vaultId, vaultId),
+              eq(sessions.id, sessionId),
+              eq(sessions.userId, userId),
+            ),
+          )
+          .limit(1),
+      );
+      const row = rows[0];
+      if (row !== undefined) return { row, member: scope !== null };
+      if (scope === null)
+        return yield* new Forbidden({ detail: "Only vault members can perform this action" });
+      return yield* new NotFound({ detail: "Session not found" });
+    });
+
+  const confirmAccess = (userId: Uuid, vaultId: Uuid, ids: readonly SessionId[], member = true) =>
     Effect.gen(function* () {
       if (ids.length > 0) {
         const owned = yield* db.query((d) =>
@@ -201,7 +238,8 @@ const makeSessions = Effect.gen(function* () {
         if (owned.length !== new Set(ids).size)
           return yield* new NotFound({ detail: "Session not found" });
       }
-      yield* access.requireMember(userId, vaultId);
+      if (member) yield* access.requireMember(userId, vaultId);
+      else yield* access.membership(userId, vaultId);
     });
 
   const confirmReceipt = (row: SessionRow, history: ConversationHistory) =>
@@ -537,6 +575,149 @@ const makeSessions = Effect.gen(function* () {
         const overview = yield* originTitles(userId, vaultId, rows);
         return pageEnvelope(rows.map(overview), params, oneTotal(counts));
       }),
+    listAccountSessions: (userId, params) =>
+      Effect.gen(function* () {
+        const keyVaults = yield* credentialVaultIds;
+        const term = params.search?.trim() ?? "";
+        const owned = and(
+          eq(sessions.userId, userId),
+          keyVaults === null ? undefined : inArray(sessions.vaultId, [...keyVaults]),
+          term === ""
+            ? undefined
+            : or(
+                containsText(sessions.query, term),
+                containsText(sql`${sessions.origin}->'passage'->>'quote'`, term),
+              ),
+        );
+        const counts = yield* db.query((d) =>
+          d
+            .select({ total: sql<number>`count(*)` })
+            .from(sessions)
+            .where(owned),
+        );
+        const rows = yield* db.query((d) =>
+          d
+            .select({ session: sessions, vaultName: vaults.name })
+            .from(sessions)
+            .leftJoin(vaults, eq(vaults.id, sessions.vaultId))
+            .where(owned)
+            .orderBy(desc(sessions.updatedAt), desc(sessions.id))
+            .limit(params.limit)
+            .offset(params.offset),
+        );
+        const answers = yield* db.query((d) =>
+          d
+            .select({ sessionId: replies.sessionId, answer: replies.answer })
+            .from(replies)
+            .where(
+              and(
+                inArray(
+                  replies.sessionId,
+                  rows.map((row) => row.session.id),
+                ),
+                inArray(replies.status, ["completed", "stopped"]),
+                sql`${replies.answer} <> ''`,
+              ),
+            )
+            .orderBy(asc(replies.createdAt), asc(replies.id)),
+        );
+        const excerpts = new Map<SessionId, string>();
+        for (const { sessionId, answer } of answers)
+          if (!excerpts.has(sessionId)) excerpts.set(sessionId, openingSentence(answer));
+        const overviews = new Map<Uuid, (row: SessionRow) => SessionOverview>();
+        for (const vaultId of new Set(rows.map((row) => row.session.vaultId)))
+          overviews.set(
+            vaultId,
+            yield* originTitles(
+              userId,
+              vaultId,
+              rows.flatMap((row) => (row.session.vaultId === vaultId ? [row.session] : [])),
+            ),
+          );
+        return pageEnvelope(
+          rows.flatMap(({ session, vaultName }) => {
+            const overview = overviews.get(session.vaultId);
+            return overview === undefined
+              ? []
+              : [
+                  {
+                    ...overview(session),
+                    vault_id: session.vaultId,
+                    vault_name: vaultName,
+                    answer_excerpt: excerpts.get(session.id) || null,
+                  },
+                ];
+          }),
+          params,
+          oneTotal(counts),
+        );
+      }),
+    deleteConversation: (userId, sessionId) =>
+      Effect.gen(function* () {
+        const limited = yield* credentialVaults;
+        const removed = yield* db.transaction((tx) =>
+          Effect.gen(function* () {
+            const [root] = yield* tx
+              .select({ id: sessions.id, vaultId: sessions.vaultId })
+              .from(sessions)
+              .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
+            if (root === undefined) return yield* new NotFound({ detail: "Session not found" });
+            if (
+              Option.isSome(limited) &&
+              limited.value.ids !== null &&
+              !limited.value.ids.includes(root.vaultId)
+            )
+              return yield* new Forbidden({
+                detail: `${limited.value.name} can't reach this vault.`,
+              });
+            const ids = [root.id];
+            for (let frontier = ids; frontier.length > 0;) {
+              const notes = yield* tx
+                .select({ id: sessions.id })
+                .from(sessions)
+                .where(
+                  and(
+                    eq(sessions.userId, userId),
+                    sql`${sessions.origin}->>'kind' = 'answer'`,
+                    inArray(sql`${sessions.origin}->>'session_id'`, frontier),
+                  ),
+                );
+              frontier = notes.map((note) => note.id).filter((id) => !ids.includes(id));
+              ids.push(...frontier);
+            }
+            const live = yield* tx
+              .select({ id: replies.id })
+              .from(replies)
+              .where(
+                and(
+                  inArray(replies.sessionId, ids),
+                  inArray(replies.status, SessionActivity.fields.status.literals),
+                ),
+              )
+              .limit(1);
+            if (live.length > 0)
+              return yield* new Conflict({
+                detail: "Stop the reply in progress before deleting this conversation",
+              });
+            yield* tx.delete(shares).where(
+              and(
+                eq(shares.subjectKind, "session"),
+                inArray(
+                  shares.subjectId,
+                  ids.map((id) => sessionUuid(id)),
+                ),
+              ),
+            );
+            yield* tx.delete(sessions).where(inArray(sessions.id, ids));
+            return ids;
+          }),
+        );
+        yield* Effect.forEach(
+          removed,
+          (id) => storage.deletePath(userOwner(userId), historyPath(id)),
+          { concurrency: 4, discard: true },
+        );
+      }),
     listSessionsByOrigin: (userId, vaultId, docPath) =>
       Effect.gen(function* () {
         yield* access.requireMember(userId, vaultId);
@@ -566,8 +747,7 @@ const makeSessions = Effect.gen(function* () {
       }),
     readSession: (userId, vaultId, sessionId) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
-        const row = yield* requireSessionOwner(userId, vaultId, sessionId);
+        const { row, member } = yield* readableSession(userId, vaultId, sessionId);
         const content = yield* readContent(row);
         const children = yield* db.query((d) =>
           d
@@ -589,7 +769,12 @@ const makeSessions = Effect.gen(function* () {
           (child) => sessionDetail(child, overview(child)),
           { concurrency: 4 },
         );
-        yield* confirmAccess(userId, vaultId, [sessionId, ...children.map((child) => child.id)]);
+        yield* confirmAccess(
+          userId,
+          vaultId,
+          [sessionId, ...children.map((child) => child.id)],
+          member,
+        );
         return {
           availability: "available" as const,
           session: overview(row),

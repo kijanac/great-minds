@@ -5,7 +5,7 @@ import { Database, userDocuments } from "@great-minds/database";
 import {
   BadRequest,
   NotFound,
-  type PageParams,
+  type SearchablePageParams,
   type ReferenceDetail,
   type ReferenceDocumentResponse,
   type ReferenceOverview,
@@ -13,13 +13,14 @@ import {
   type ReferenceUpdate,
   Uuid,
 } from "@great-minds/domain";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
 import { fetchUrlMarkdown } from "./ingest.ts";
 import { type CanonicalSourceUrl, slugify } from "./source-identity.ts";
+import { containsText } from "./source-query.ts";
 import { buildDocument, parseFrontmatter } from "./markdown.ts";
 import { oneTotal, pageEnvelope } from "./pagination.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
@@ -36,7 +37,7 @@ type UserDocumentsServiceShape = {
     userId: Uuid,
     url: CanonicalSourceUrl,
   ) => Effect.Effect<CreateReferenceResult, BadRequest>;
-  readonly list: (userId: Uuid, params: PageParams) => Effect.Effect<ReferencePage>;
+  readonly list: (userId: Uuid, params: SearchablePageParams) => Effect.Effect<ReferencePage>;
   readonly locate: (
     userId: Uuid,
     path: string,
@@ -211,17 +212,29 @@ export const UserDocumentsServiceLive = Layer.effect(
         }),
       list: (userId, params) =>
         Effect.gen(function* () {
+          const term = params.search?.trim() ?? "";
+          const matching = and(
+            eq(userDocuments.userId, userId),
+            term === ""
+              ? undefined
+              : or(
+                  containsText(userDocuments.title, term),
+                  containsText(userDocuments.author, term),
+                  containsText(userDocuments.origin, term),
+                  containsText(userDocuments.url, term),
+                ),
+          );
           const countRows = yield* db.query((d) =>
             d
               .select({ total: sql<number>`count(*)` })
               .from(userDocuments)
-              .where(eq(userDocuments.userId, userId)),
+              .where(matching),
           );
           const rows = yield* db.query((d) =>
             d
               .select()
               .from(userDocuments)
-              .where(eq(userDocuments.userId, userId))
+              .where(matching)
               .orderBy(desc(userDocuments.createdAt), desc(userDocuments.id))
               .limit(params.limit)
               .offset(params.offset),

@@ -10,13 +10,13 @@ The vocabulary used across these documents. When a document uses one of these wo
 
 **Owner.** The one member who owns a vault. The owner can add source material, request compiles, remove sources directly, and perform the other core actions in this description. Editor and viewer behavior is outside the primary scope.
 
-**Active vault.** The vault whose identifier the browser currently stores and sends with vault-scoped requests. Switching the active vault changes the content, sessions, jobs, and permissions visible on subsequent queries without changing the account.
+**Active vault.** The vault whose identifier the browser currently stores and sends with vault-scoped requests. Switching the active vault changes the content, jobs, and permissions visible on subsequent queries without changing the account.
 
-**Vault.** A named, member-scoped body of source documents, synthesized articles, research sessions, configuration, and background runs. A vault is the boundary for search and compilation: a question on the home page is asked across the active vault, not across every vault the account can access.
+**Vault.** A named, member-scoped body of source documents, synthesized articles, configuration, and background runs. A vault is the boundary for search and compilation: a question on the home page is asked across the active vault, not across every vault the account can access.
 
 ## Content and the library
 
-**Content.** The collective user-visible material in a vault or personal reading room. Use a more specific term—*source*, *article*, or *reference*—when the distinction matters.
+**Content.** The collective user-visible material in a vault or in a person's readings. Use a more specific term—*source*, *article*, or *reference*—when the distinction matters.
 
 **Source.** Material added to a vault from a file, URL, promoted reference, or saved research exchange. A source retains provenance and source metadata where available and is input to later compiles and grounded questions.
 
@@ -28,15 +28,17 @@ The vocabulary used across these documents. When a document uses one of these wo
 
 **Document.** A full readable source or article at a vault path. “Document” is the neutral term when reader behavior is the same for both kinds.
 
-**Reference.** A personal article fetched from an external URL into the signed-in user's reading room. A reference is not part of a vault until the user promotes it; it remains account-scoped when the active vault changes.
+**Reference.** A personal article fetched from an external URL into the signed-in user's Readings. A reference is not part of a vault until the user promotes it; it remains account-scoped when the active vault changes.
 
-**Reading room.** The personal-reference shelf inside the library. It belongs to the account rather than the active vault and contains references opened from external URLs.
+**Workbook.** The signed-in account's own work, separate from any vault: its conversations across every vault, and its Readings. A vault grant conveys none of it.
 
-**Library.** The page that brings together vault articles, vault sources, and the personal reading room. It supports type filters, tag filters, text search for vault content, incremental loading, preview panels, and full readers.
+**Readings.** The personal-reference shelf in the Workbook. It belongs to the account rather than the active vault and contains references opened from external URLs.
 
-**Tag.** A label attached to a source or article and exposed as a library filter. A tag filter is stored in the page URL. Personal references do not carry tags and therefore disappear from the reading-room shelf while a tag filter is active.
+**Library.** The page that shows the active vault's articles and sources. It supports type filters, tag filters, text search for vault content, incremental loading, preview panels, and full readers.
 
-**Source type.** The source category shown as a library filter, derived from source metadata. “All” includes articles and sources; “Articles” excludes sources; “Reading room” switches to account-scoped references.
+**Tag.** A label attached to a source or article and exposed as a library filter. A tag filter is stored in the page URL. Personal references do not carry tags.
+
+**Source type.** The source category shown as a library filter, derived from source metadata. “All” includes articles and sources; “Articles” excludes sources.
 
 **Proposal.** A pending editor contribution that an owner can approve or reject. In this description, proposals appear as the alternate path for editor source deletion and answer/source contribution; the administration/review surface itself is out of scope.
 
@@ -58,7 +60,7 @@ The vocabulary used across these documents. When a document uses one of these wo
 
 ## Research sessions
 
-**Session.** A durable research conversation in one vault. A session begins with its first question, contains one or more exchanges and optional BTW threads, and may have an origin document. The browser route becomes `/sessions/{id}` when the first exchange has created the durable session.
+**Session.** A durable research conversation. It belongs to the account that asked it and records the vault it searches; its owner can still read, export and delete it after losing access to that vault, but cannot ask a follow-up. A session begins with its first question, contains one or more exchanges and optional BTW threads, and may have an origin document. The browser route becomes `/sessions/{id}` when the first exchange has created the durable session.
 
 **Origin.** The document context from which a session began. An origin records a vault or personal document path and may include selected text, paragraph text, and a paragraph index. Follow-up exchanges remain in the same session but do not create a new origin.
 

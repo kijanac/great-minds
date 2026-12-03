@@ -1,11 +1,16 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
+
   import { Button } from "#lib/components/ui/button/index.ts";
+  import VaultRoll from "#lib/components/vault-roll.svelte";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import type { WikiArticleOverview } from "#lib/types.ts";
   import { formatShortDate } from "#lib/utils.ts";
 
   let {
+    vaultName,
+    feed,
     articles,
     startHere,
     loading,
@@ -18,9 +23,10 @@
     updateError,
     onOpen,
     onSources,
-    onReadingRoom,
     onUpdate,
   }: {
+    vaultName: string;
+    feed?: Snippet;
     articles: readonly WikiArticleOverview[];
     startHere: readonly WikiArticleOverview[];
     loading: boolean;
@@ -33,7 +39,6 @@
     updateError: string | null;
     onOpen: (article: WikiArticleOverview) => void;
     onSources: () => void;
-    onReadingRoom: () => void;
     onUpdate: () => void;
   } = $props();
 
@@ -69,7 +74,9 @@
   {/if}
 
   <div class="mb-2 flex items-center justify-between gap-4">
-    <h1 class="font-serif text-[length:var(--text-title)] text-warm">Contents</h1>
+    <h1 class="min-w-0 font-serif text-[length:var(--text-title)] text-warm">
+      <VaultRoll name={vaultName} />
+    </h1>
     {#if canUpdate}
       <Button
         variant="outline"
@@ -95,14 +102,8 @@
       class="text-warm-faint underline decoration-ink-border underline-offset-[3px] hover:text-warm-dim"
       >{sourceTotal.toLocaleString("en-US")} sources</button
     >
-    ·
-    <button
-      type="button"
-      onclick={onReadingRoom}
-      class="text-warm-faint underline decoration-ink-border underline-offset-[3px] hover:text-warm-dim"
-      >reading room</button
-    >
   </p>
+  {@render feed?.()}
 </div>
 
 {#if loading && articles.length === 0}
@@ -122,7 +123,7 @@
   <div class="pt-6 text-center">
     <p class="mb-2 font-serif text-[length:var(--text-body)] text-warm-dim">No articles yet</p>
     <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      add sources from home, then update to write the library
+      add sources, then update to write the library
     </p>
   </div>
 {:else}

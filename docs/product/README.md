@@ -113,7 +113,7 @@ bug-triage.md                          suspected defects, repros, causes, and de
 verification/
   README.md                            hand-verification protocol
   environment/                         isolated database, fixtures, services, and browser profiles
-  foundations-and-reading-room.md      foundations and the pilot
+  foundations-and-readings.md          foundations and the pilot
   research.md                          question, reply, follow-up, and BTW checklists
   sources-and-library.md               ingest, compile, library, reader, and health checklists
   sharing-and-export.md                owner sharing and export checklist
@@ -125,8 +125,8 @@ foundations/
   research-session-model.md            sessions, exchanges, replies, evidence, and BTW threads
   background-work.md                   ingest jobs, compile runs, progress, cancellation, and durability
 
-reading-room/
-  open-an-external-article.md          pilot: fetch an external URL into the personal reading room
+readings/
+  open-an-external-article.md          pilot: fetch an external URL into the personal readings
 
 research/
   ask-a-question.md                    submit the first or next source-grounded research turn
@@ -166,7 +166,7 @@ Status is one of `not started`, `drafted`, or `verified`.
 | foundations/navigation-and-page-state.md | drafted |
 | foundations/research-session-model.md | drafted |
 | foundations/background-work.md | drafted |
-| reading-room/open-an-external-article.md | drafted |
+| readings/open-an-external-article.md | drafted |
 | research/ask-a-question.md | drafted |
 | research/streamed-answer-and-evidence.md | drafted |
 | research/follow-up.md | drafted |

@@ -566,7 +566,7 @@ const retryReply = async (replyId: string, nextReplyId = crypto.randomUUID()) =>
 
 const readSessionEvents = async (sessionId: string) => {
   const content = await readFile(
-    join(currentState().storageRoot, "vaults", id.vault, "sessions", `${sessionId}.jsonl`),
+    join(currentState().storageRoot, "users", id.alice, "conversations", `${sessionId}.jsonl`),
     "utf8",
   );
   const parsed = parseHistory(SessionId.make(sessionId), new TextEncoder().encode(content));
@@ -870,6 +870,72 @@ describe("query stream", () => {
       );
     },
   );
+
+  it("stops a reply in flight when its vault is deleted and keeps what was saved for its owner", async () => {
+    let released = false;
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "stream",
+          stream: Stream.fromIterable([tokenPart("Partial answer.")]).pipe(
+            Stream.concat(Stream.never),
+            Stream.ensuring(Effect.sync(() => (released = true))),
+          ),
+        },
+      ],
+    });
+    await startHarness({ language });
+    const created = await api(repliesPath, {
+      exchange_id: crypto.randomUUID(),
+      question: "Asked just before the vault goes",
+      session: { kind: "new", idempotency_key: crypto.randomUUID() },
+    });
+    const ids = JSON.parse(created.text) as { reply_id: string; session_id: string };
+    const reply = async () =>
+      (
+        await runDb(
+          Effect.flatMap(Database, (db) =>
+            db.query((d) =>
+              d
+                .select()
+                .from(replies)
+                .where(eq(replies.id, uuid(ids.reply_id))),
+            ),
+          ),
+        )
+      )[0];
+    await vi.waitFor(async () => expect((await reply())?.answer).toBe("Partial answer."), {
+      timeout: 10_000,
+    });
+    const deleted = await fetch(`${currentState().started.url}/v1/vaults/${id.vault}`, {
+      method: "DELETE",
+      headers: authHeaders(currentState().token),
+    });
+    expect(deleted.status).toBe(204);
+    await vi.waitFor(async () => expect((await reply())?.status).toBe("stopped"), {
+      timeout: 10_000,
+    });
+    await vi.waitFor(() => expect(released).toBe(true));
+    expect(language.streamCalls).toHaveLength(1);
+    expect(
+      (await readSessionEvents(ids.session_id)).filter((event) => event.type === "settlement"),
+    ).toMatchObject([{ outcome: { status: "stopped" }, answer: "Partial answer." }]);
+    const kept = await getWithToken(`/vaults/${id.vault}/sessions/${ids.session_id}`);
+    expect(kept.status).toBe(200);
+    expect(await kept.json()).toMatchObject({
+      activity: null,
+      exchanges: [{ answer: "Partial answer.", status: "stopped" }],
+    });
+    expect(
+      (
+        await api(repliesPath, {
+          exchange_id: crypto.randomUUID(),
+          question: "A follow-up to a vault that is gone",
+          session: { kind: "existing", id: ids.session_id },
+        })
+      ).response.status,
+    ).toBe(403);
+  });
 
   it("fences the real progress flush and Stop request after a result is frozen", async () => {
     let markWaiting!: () => void;

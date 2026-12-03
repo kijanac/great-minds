@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { Effect } from "effect";
 
 import { makeHistoryStore } from "../../src/conversation-history/store.ts";
-import { attempt, header, sessionId, settlement, vaultId } from "./conversation-history.ts";
+import { attempt, authorId, header, sessionId, settlement } from "./conversation-history.ts";
 
 const [directory, phase, mode] = process.argv.slice(2);
 if (
@@ -38,7 +38,7 @@ await Effect.runPromise(
       const objects = yield* openLocalConditionalObjectStore(directory);
       const store = makeHistoryStore(objects);
       yield* store.commit(
-        { vault_id: vaultId, session_id: sessionId },
+        { user_id: authorId, session_id: sessionId },
         mode === "first" ? [header(), attempt()] : [settlement()],
       );
       throw new Error("Write completed without reaching the crash point");

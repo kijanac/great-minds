@@ -2,7 +2,7 @@
 
 ## Summary
 
-Great Minds exposes three content-management actions in the scoped journey: the vault owner can permanently delete a source from a Library row; an editor variant can request that deletion through a proposal; and the signed-in account can rename or copy a personal Reading room reference into the active vault. Source deletion removes the source body, registry/search data, extracted ideas/anchors, and topic memberships but deliberately does not queue a compile or rewrite existing articles. Reference rename changes only account metadata. Reference promotion copies the stored Markdown into a new shared vault source and queues a compile while leaving the personal original intact.
+Great Minds exposes three content-management actions in the scoped journey: the vault owner can permanently delete a source from a Library row; an editor variant can request that deletion through a proposal; and the signed-in account can rename or copy a personal Readings reference into the active vault. Source deletion removes the source body, registry/search data, extracted ideas/anchors, and topic memberships but deliberately does not queue a compile or rewrite existing articles. Reference rename changes only account metadata. Reference promotion copies the stored Markdown into a new shared vault source and queues a compile while leaving the personal original intact.
 
 Personal-reference deletion exists as a server capability but has no authenticated-web control/client action at the pinned commit.
 
@@ -10,7 +10,7 @@ Personal-reference deletion exists as a server capability but has no authenticat
 
 In Library, the owner hovers or focuses a source row and chooses the trash control named **delete source**. A confirmation explains that the source/search entries disappear now while compiled wiki pages remain until a future compile. The owner confirms; the action says **working…**; Great Minds removes the source, closes its open preview, and refreshes source rows/counts. There is no undo and no compile starts automatically.
 
-In a personal reference reader, the owner can choose the pencil beside its title, edit inline, and press Enter. Great Minds trims the title and updates account metadata without changing the body/path. The owner can also choose **add to {vault}**. Great Minds copies the exact personal Markdown to `raw/docs/…`, registers it as a source, creates/coalesces a compile intent, and navigates to the vault copy. The reference remains in Reading room.
+In a personal reference reader, the owner can choose the pencil beside its title, edit inline, and press Enter. Great Minds trims the title and updates account metadata without changing the body/path. The owner can also choose **add to {vault}**. Great Minds copies the exact personal Markdown to `raw/docs/…`, registers it as a source, creates/coalesces a compile intent, and navigates to the vault copy. The reference remains in Readings.
 
 ## The interaction, event by event
 
@@ -38,7 +38,7 @@ Library fetches the current user's role separately from article/source rows. A s
 - editor: hidden-until-hover/focus file-remove button named **request deletion**;
 - viewer, unresolved role, or role-query failure: no action.
 
-The action exists only on source rows in Library, not on article rows, Reading room rows, a source preview panel, or the full source reader. Its confirmation target shows title when available and path as secondary text; without title it shows path alone.
+The action exists only on source rows in Library, not on article rows, Readings rows, a source preview panel, or the full source reader. Its confirmation target shows title when available and path as secondary text; without title it shows path alone.
 
 Owner confirmation copy is:
 
@@ -54,7 +54,7 @@ A personal reference full reader shows a pencil next to the H1, provided the doc
 
 Rename and promotion belong to the signed-in reference owner. Promotion's current server boundary requires only membership in the target vault, not editor/owner role. Thus even a viewer with a personal reference can directly add a shared source despite the general contribution model.
 
-There is no reference delete button in the Reading room row/header. The browser API module likewise exposes list/create/promote/rename but not the existing server DELETE route.
+There is no reference delete button in the Readings row/header. The browser API module likewise exposes list/create/promote/rename but not the existing server DELETE route.
 
 ### Leave without acting
 
@@ -95,7 +95,7 @@ Choosing the pencil replaces the H1 with a full-width **reference title** input,
 
 A changed value updates only the account's reference metadata row and `updated_at`. It does not modify stored Markdown/frontmatter, URL, body/file hash, path, creation time, author/date, existing share identity, or vault sources previously promoted from it.
 
-The reader applies returned title as a local override and exits rename. It does not update/invalidate the reference query or Reading room list cache directly. Sessions anchored to the reference resolve origin title from current metadata on their next read, so they reflect the rename.
+The reader applies returned title as a local override and exits rename. It does not update/invalidate the reference query or Readings list cache directly. Sessions anchored to the reference resolve origin title from current metadata on their next read, so they reflect the rename.
 
 #### Promoting a reference
 
@@ -127,7 +127,7 @@ Editor request success retains the source and persistent shelf notice for this c
 
 Rename success changes the current H1 immediately. Clearing produces the reader's existing null-title behavior: a blank H1 rather than path fallback. After a clear, starting rename again before document query data refreshes can preload the old server-prop title because local `null` override is treated as fallback in draft initialization/comparison.
 
-Promotion success always leaves Reading room's original. The new vault source is a separate shared object with its own future metadata/deletion lifecycle. Browser Back can return to the personal reference; re-promoting returns the same-body destination without another compile intent and navigates again.
+Promotion success always leaves Readings's original. The new vault source is a separate shared object with its own future metadata/deletion lifecycle. Browser Back can return to the personal reference; re-promoting returns the same-body destination without another compile intent and navigates again.
 
 There is no way in this UI to delete the personal original. Calling the server endpoint elsewhere would remove its row/file but not any promoted vault copy, session, or public snapshot already created.
 
@@ -187,9 +187,9 @@ There is no way in this UI to delete the personal original. Calling the server e
 - DB deletion can succeed while storage deletion fails; UI can show failure for an effectively removed source and leave an orphan file.
 - Delete request against the same pending deletion is idempotent; a different pending proposal at that path conflicts, but UI shows only a generic failure.
 - Role-query failure hides source actions without explaining why.
-- Clearing a reference title results in a blank full-reader H1; Reading room still has a path-derived row fallback.
+- Clearing a reference title results in a blank full-reader H1; Readings still has a path-derived row fallback.
 - After clearing, reopening rename before reload can prefill the old title because local null override is not used as the draft source.
-- Rename updates `updated_at` but Reading room still sorts by creation time, so the row does not move to the front.
+- Rename updates `updated_at` but Readings still sorts by creation time, so the row does not move to the front.
 - Rename does not update stored Markdown/body hash and is not copied by later promotion.
 - Existing anchored-session origin titles resolve the renamed reference title dynamically on next session/document read.
 - Promotion copies URL/origin/body but loses user-row title/author/published metadata until source enrichment.
@@ -206,7 +206,7 @@ There is no way in this UI to delete the personal original. Calling the server e
 - Post-baseline product decision: source deletion deliberately does not queue or offer a compile. It changes the source corpus now while articles remain the last published snapshot until an owner separately starts a compile. Great Minds `24a6ec0` retains the explicit confirmation warning; a visible controlled deletion left both compiled articles unchanged and created no compile intent.
 - Post-baseline B-32 fix: Great Minds `24a6ec0` commits an object-cleanup outbox in the same transaction as source graph removal, attempts the idempotent object delete immediately, and retries unfinished cleanup at startup and every minute. Library refetches after both success and uncertain failure. In a visible forced-storage-failure check, the row disappeared without a false error while the outbox remained pending; removing the obstruction let reconciliation mark cleanup complete.
 - Preserve/display personal title/author/published provenance when promoting, especially after an explicit rename.
-- Fix null-title fallback and the stale draft initialization after clearing a title; invalidate/update Reading room and document query caches on rename.
+- Fix null-title fallback and the stale draft initialization after clearing a title; invalidate/update Readings and document query caches on rename.
 - Surface proposal conflict/not-found details and a link/status for an already-submitted deletion request.
 - Add visible rename Save/Cancel/pending state and serialize overlapping Enter submissions.
 - Guard promotion's late navigation when the reader unmounts and verify uncertain network retries.

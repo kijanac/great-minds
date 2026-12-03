@@ -213,7 +213,7 @@ export const makeReplyAdmission = (
   const readHistory = (row: SessionRow) =>
     Effect.gen(function* () {
       const receipt = yield* acknowledgedReceipt(row);
-      const stored = yield* histories.read({ vault_id: row.vaultId, session_id: row.id }, receipt);
+      const stored = yield* histories.read({ user_id: row.userId, session_id: row.id }, receipt);
       if (stored.history.revision.last_seq !== receipt.last_seq) {
         return yield* new Conflict({ detail: "Conversation history is awaiting reconciliation" });
       }
@@ -274,12 +274,12 @@ export const makeReplyAdmission = (
           .select()
           .from(sessions)
           .where(
-            and(
-              eq(sessions.vaultId, vaultId),
-              destination.kind === "existing"
-                ? eq(sessions.id, destination.id)
-                : eq(sessions.idempotencyKey, destination.idempotency_key),
-            ),
+            destination.kind === "existing"
+              ? and(eq(sessions.vaultId, vaultId), eq(sessions.id, destination.id))
+              : and(
+                  eq(sessions.userId, userId),
+                  eq(sessions.idempotencyKey, destination.idempotency_key),
+                ),
           )
           .limit(1),
       );
@@ -292,6 +292,10 @@ export const makeReplyAdmission = (
       } else {
         if (existingSession.userId !== userId)
           return yield* new NotFound({ detail: "Session not found" });
+        if (existingSession.vaultId !== vaultId)
+          return yield* new Conflict({
+            detail: "This conversation was already started in another vault",
+          });
         const [live] = yield* db.query((client) =>
           client
             .select()
@@ -460,7 +464,7 @@ export const makeReplyAdmission = (
       if (initial === undefined || initial.reply.status !== "admitting") return false;
       const request = yield* acceptedRequestFor(initial.reply);
       const committed = yield* histories.commit(
-        { vault_id: initial.reply.vaultId, session_id: initial.reply.sessionId },
+        { user_id: initial.reply.userId, session_id: initial.reply.sessionId },
         acceptedWrites(initial.reply, request),
         request.conversation === null
           ? yield* acknowledgedReceipt(initial.session)

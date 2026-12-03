@@ -1,5 +1,6 @@
 import type { SessionId, Uuid } from "@great-minds/domain";
 import {
+  keepPreviousData,
   createInfiniteQuery,
   createMutation,
   createQuery,
@@ -8,7 +9,13 @@ import {
 
 import { nextPageOffset } from "@great-minds/client";
 import { errorMessage } from "@great-minds/client";
-import { listSessions, promoteExchange } from "#lib/api/sessions.ts";
+import {
+  deleteConversation,
+  listAccountConversations,
+  listSessions,
+  promoteExchange,
+} from "#lib/api/sessions.ts";
+import { auth } from "#lib/auth.svelte.ts";
 import { invalidateSourceLists } from "#lib/hooks/use-library.svelte.ts";
 import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
 
@@ -50,12 +57,41 @@ export function useExchangePromotion() {
   };
 }
 
-export function useInfiniteSessions(pageSize: number = 50) {
+export function useConversationDeletion() {
+  const queryClient = useQueryClient();
+  const mutation = createMutation(() => ({
+    mutationFn: (sessionId: SessionId) => deleteConversation(sessionId),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["conversations"] }),
+        queryClient.invalidateQueries({ queryKey: ["vault"] }),
+      ]),
+  }));
+  return {
+    get pending() {
+      return mutation.isPending ? mutation.variables : null;
+    },
+    get error() {
+      return mutation.error
+        ? errorMessage(mutation.error, "Couldn't delete this conversation.")
+        : null;
+    },
+    remove: (sessionId: SessionId) => mutation.mutateAsync(sessionId),
+  };
+}
+
+export function useAccountConversations(search: () => string, pageSize: number = 50) {
   return createInfiniteQuery(() => ({
-    queryKey: ["vault", activeVault.id, "sessions", "infinite"],
-    queryFn: ({ pageParam }) => listSessions({ limit: pageSize, offset: pageParam }),
+    queryKey: ["conversations", auth.userId, search()],
+    queryFn: ({ pageParam }) =>
+      listAccountConversations({
+        limit: pageSize,
+        offset: pageParam,
+        ...(search() === "" ? {} : { search: search() }),
+      }),
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     getNextPageParam: (lastPage) => nextPageOffset(lastPage),
-    enabled: !!activeVault.id,
+    enabled: auth.isAuthenticated,
   }));
 }
