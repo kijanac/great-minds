@@ -1,7 +1,7 @@
 [Unit]
-Description=Great Minds: restore the newest backup into a scratch file and check it
+Description=Great Minds: restore the newest backups into scratch files and check them
 ConditionPathExists=/etc/great-minds/litestream.env
-ConditionPathExists=/var/lib/great-minds/vault.sqlite
+ConditionPathExists=/var/lib/great-minds/account.sqlite
 
 [Service]
 Type=oneshot

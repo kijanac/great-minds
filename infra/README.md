@@ -78,18 +78,24 @@ app_role: great-minds
 
 ## Backups
 
-Litestream replicates every committed transaction of `/var/lib/great-minds/vault.sqlite` to
-`soclib-great-minds-backups/vault/` within about a second (litestream.io/tips: asynchronous; a
-stop flushes outstanding changes). Snapshots every 12 hours, kept 72 hours. Every morning
-`great-minds-restore-check` restores the newest state into a scratch file and runs
-`integrity_check` and `foreign_key_check`; it reports through `job-report`, so a failed or
+Litestream replicates every committed transaction of the account file
+`/var/lib/great-minds/account.sqlite` to `soclib-great-minds-backups/account/`, and of every vault
+file under `/var/lib/great-minds/vaults/` to `soclib-great-minds-backups/vaults/<vault_id>.sqlite/`,
+within about a second (litestream.io/tips: asynchronous; a stop flushes outstanding changes). The
+vaults directory is watched (litestream.io/guides/directory-watcher): a new vault starts
+replicating within seconds; a deleted vault stops, and its replica stays in the bucket. Snapshots
+every 12 hours, kept 72 hours. Every morning `great-minds-restore-check` restores the newest state of
+the account file and of every vault file this server holds into scratch files and runs
+`integrity_check` and `foreign_key_check` on each; it reports through `job-report`, so a failed or
 missing check raises the ops box's alert. Restore by hand:
 
 ```sh
 systemctl stop great-minds litestream
 set -a; . /etc/great-minds/litestream.env; set +a
-litestream restore -config /etc/litestream.yml -o /var/lib/great-minds/restored.sqlite /var/lib/great-minds/vault.sqlite
-# check it, then move it into place with -wal/-shm removed, chown great-minds:great-minds, start both again
+litestream restore -config /etc/litestream.yml -o /var/lib/great-minds/restored-account.sqlite /var/lib/great-minds/account.sqlite
+litestream restore -o /var/lib/great-minds/restored-vault.sqlite \
+  "s3://soclib-great-minds-backups/vaults/<vault_id>.sqlite?endpoint=https://sos-ch-dk-2.exo.io&region=ch-dk-2&forcePathStyle=true"
+# check them, then move each into place with -wal/-shm removed, chown great-minds:great-minds, start both again
 ```
 
-Only one server may replicate to `vault/` (litestream.io/tips: concurrent replicators corrupt it).
+Only one server may replicate to `account/` or `vaults/` (litestream.io/tips: concurrent replicators corrupt it).

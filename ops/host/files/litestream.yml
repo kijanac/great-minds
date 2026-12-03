@@ -1,17 +1,30 @@
-# Continuous backup of the vault file to the backups bucket (litestream.io/reference/config).
-# Credentials come from /etc/great-minds/litestream.env (great-minds-keys), never this file.
-# One replicator per replica path: never point a second server at vault/.
+# Continuous backup of the account file and every vault file to the backups bucket
+# (litestream.io/reference/config). Credentials come from /etc/great-minds/litestream.env
+# (great-minds-keys), never this file. One replicator per replica path: never point a second
+# server at account/ or vaults/.
+# Vault files are watched (litestream.io/guides/directory-watcher): a new vault starts replicating
+# within seconds, and a deleted vault stops; its replica stays in the bucket.
 logging:
   level: info
 snapshot:
   interval: 12h
   retention: 72h
 dbs:
-  - path: /var/lib/great-minds/vault.sqlite
+  - path: /var/lib/great-minds/account.sqlite
     replica:
       type: s3
       bucket: soclib-great-minds-backups
-      path: vault
+      path: account
+      endpoint: https://sos-ch-dk-2.exo.io
+      region: ch-dk-2
+      force-path-style: true
+  - dir: /var/lib/great-minds/vaults
+    pattern: "*.sqlite"
+    watch: true
+    replica:
+      type: s3
+      bucket: soclib-great-minds-backups
+      path: vaults
       endpoint: https://sos-ch-dk-2.exo.io
       region: ch-dk-2
       force-path-style: true

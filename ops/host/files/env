@@ -1,4 +1,4 @@
-DATABASE_URL=sqlite:/data/vault.sqlite
+DATABASE_URL=sqlite:/data/account.sqlite
 DATA_DIR=/data
 HOST=127.0.0.1
 PORT=8787

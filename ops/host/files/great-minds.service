@@ -1,11 +1,11 @@
 [Unit]
-Description=Great Minds (API, background work and the vault file)
+Description=Great Minds (API, background work, the account file and the vault files)
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
 
 [Service]
-# serve applies migrations, then takes the vault file's lock; a second server is refused.
+# serve takes each database file's lock and applies migrations; a second server is refused.
 ExecStart=/usr/bin/docker run --rm --name great-minds --network host --env-file /etc/great-minds/env --env-file /etc/great-minds/env.secrets -v /var/lib/great-minds:/data great-minds:current
 ExecStop=/usr/bin/docker stop --time 120 great-minds
 TimeoutStopSec=180
