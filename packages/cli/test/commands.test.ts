@@ -392,7 +392,7 @@ describe("gm login --with-token", () => {
     route = me(scope);
     await run(loginWithToken({ url: Option.none() }));
     expect(requests).toEqual([
-      { method: "GET", path: "/v1/auth/me", auth: "Bearer gm_pasted", body: "" },
+      { method: "GET", path: "/v1/auth/me", query: "", auth: "Bearer gm_pasted", body: "" },
     ]);
     expect(await savedFile()).toEqual({
       api_url: apiUrl,
@@ -893,6 +893,7 @@ describe("reading", () => {
               origin_title: null,
               vault_id: otherVault,
               vault_name: null,
+              answer_excerpt: null,
             },
           ],
           pagination: { total: 1, limit: 20, offset: 0 },
