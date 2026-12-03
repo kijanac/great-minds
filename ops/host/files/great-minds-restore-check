@@ -22,11 +22,11 @@ check() {
   sqlite3 "$file" 'select count(*) from __drizzle_migrations'
 }
 
-litestream restore -config /etc/litestream.yml -o "$scratch/account.sqlite" /var/lib/great-minds/account.sqlite
+litestream restore -config /etc/litestream.yml -o "$scratch/account.sqlite" /var/lib/great-minds/db/account.sqlite
 echo "account restored $(du -h "$scratch/account.sqlite" | cut -f1), $(check "$scratch/account.sqlite") migrations"
 
 count=0
-for live in /var/lib/great-minds/vaults/*.sqlite; do
+for live in /var/lib/great-minds/db/vaults/*.sqlite; do
   [ -e "$live" ] || continue
   name=$(basename "$live")
   litestream restore -o "$scratch/$name" "$replicas/vaults/$name?$options"

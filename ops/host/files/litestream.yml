@@ -10,7 +10,7 @@ snapshot:
   interval: 12h
   retention: 72h
 dbs:
-  - path: /var/lib/great-minds/account.sqlite
+  - path: /var/lib/great-minds/db/account.sqlite
     replica:
       type: s3
       bucket: soclib-great-minds-backups
@@ -18,7 +18,7 @@ dbs:
       endpoint: https://sos-ch-dk-2.exo.io
       region: ch-dk-2
       force-path-style: true
-  - dir: /var/lib/great-minds/vaults
+  - dir: /var/lib/great-minds/db/vaults
     pattern: "*.sqlite"
     watch: true
     replica:
