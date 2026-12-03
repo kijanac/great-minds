@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 
-import { Database, userDocuments } from "@great-minds/database";
+import { AccountDatabase, userDocuments } from "@great-minds/database";
 import {
   BadRequest,
   NotFound,
@@ -97,7 +97,7 @@ export const safeReferencePath = (path: string) => {
 export const UserDocumentsServiceLive = Layer.effect(
   UserDocumentsService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const config = yield* AppConfig;
     const storage = yield* ContentStorage;
 

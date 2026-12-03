@@ -1,4 +1,4 @@
-import { Database, llmCostEvents } from "@great-minds/database";
+import { AccountDatabase, llmCostEvents } from "@great-minds/database";
 import { Forbidden, type CostAggregate, type CostQuery, type Uuid } from "@great-minds/domain";
 import { and, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -21,7 +21,7 @@ export class CostsService extends Context.Service<CostsService, CostsServiceShap
 export const CostsServiceLive = Layer.effect(
   CostsService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const access = yield* VaultAccessService;
 
     const aggregate = (scope: SQL, query: CostQuery) =>

@@ -5,10 +5,9 @@ import { join } from "node:path";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  Database,
-  DatabaseLive,
+  AccountMigration,
   logMigrationResult,
-  VaultMigration,
+  VaultFiles,
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
@@ -21,7 +20,7 @@ import { makeAppLayers } from "./app-layer.ts";
 import { AuthService, AuthServiceLive } from "./auth.ts";
 import { ClockLive, ClockService } from "./clock.ts";
 import { AppConfig, AppConfigLive } from "./config.ts";
-import { SqliteConnectionLive, vaultFileLayer } from "./db.ts";
+import { DatabaseConnectionLive, databaseFiles } from "./db.ts";
 import { errorDetails } from "./error-details.ts";
 import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
@@ -45,8 +44,10 @@ const logEvent = (body: Record<string, unknown>) =>
 
 const migrate = (databaseUrl: Redacted.Redacted<string>) =>
   Effect.gen(function* () {
-    logMigrationResult(yield* VaultMigration);
-  }).pipe(Effect.provide(vaultFileLayer(databaseUrl)));
+    logMigrationResult(yield* AccountMigration);
+    for (const [vaultId, result] of yield* (yield* VaultFiles).migrations)
+      logMigrationResult(result, vaultId);
+  }).pipe(Effect.provide(databaseFiles(databaseUrl, { migrate: true, readers: 1 })));
 
 const serve = Effect.gen(function* () {
   const config = yield* AppConfig;
@@ -79,11 +80,9 @@ const serve = Effect.gen(function* () {
   ),
 );
 
-const AdminBase = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provide(SqliteConnectionLive)),
-  ClockLive,
-  StructuredLoggerLive,
-).pipe(Layer.provideMerge(AppConfigLive));
+const AdminBase = Layer.mergeAll(DatabaseConnectionLive, ClockLive, StructuredLoggerLive).pipe(
+  Layer.provideMerge(AppConfigLive),
+);
 
 const AdminLive = AuthServiceLive.pipe(
   Layer.provideMerge(MailerLive.pipe(Layer.provideMerge(AdminBase))),
@@ -126,13 +125,20 @@ const day = (date: Date) => date.toISOString().slice(0, 10);
 const normalized = (value: string) => value.trim().toLowerCase();
 
 const userVaults = (userId: Uuid) =>
-  Effect.flatMap(Database, (db) =>
-    db.query((d) =>
-      d
-        .select({ id: vaults.id, name: vaults.name })
-        .from(vaultMemberships)
-        .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
-        .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt))),
+  Effect.flatMap(VaultFiles, (vaultFiles) =>
+    Effect.flatMap(vaultFiles.all, (files) =>
+      Effect.map(
+        Effect.forEach(files, (db) =>
+          db.query((d) =>
+            d
+              .select({ id: vaults.id, name: vaults.name })
+              .from(vaultMemberships)
+              .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
+              .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt))),
+          ),
+        ),
+        (perFile) => perFile.flat(),
+      ),
     ),
   );
 

@@ -5,8 +5,6 @@ import { join } from "node:path";
 import {
   anchors,
   backlinks,
-  Database,
-  DatabaseLive,
   ideas,
   pipelineRuns,
   topicLinks,
@@ -16,7 +14,10 @@ import {
   vaultMemberships,
   vaults,
   wikiArticles,
+  type AccountDatabase,
+  type VaultFiles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
@@ -25,7 +26,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ClockLive } from "../src/clock.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { SqliteConnectionLive } from "../src/db.ts";
+import { DatabaseConnectionLive } from "../src/db.ts";
 import { EmbeddingsService } from "../src/embeddings.ts";
 import { LanguageModel, type CompleteInput, type ModelCompletion } from "../src/llm.ts";
 import { StructuredLogger } from "../src/logging.ts";
@@ -209,10 +210,7 @@ const LoggerLive = Layer.succeed(StructuredLogger, {
   error: () => Effect.void,
 });
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(
-    Layer.provide(SqliteConnectionLive),
-    Layer.provideMerge(Layer.succeed(AppConfig, config)),
-  ),
+  DatabaseConnectionLive.pipe(Layer.provideMerge(Layer.succeed(AppConfig, config))),
   ClockLive,
   RandomBytesLive,
 );
@@ -229,14 +227,18 @@ const TestLive = CompilePhasesLive.pipe(
   Layer.provideMerge(BaseLive),
 );
 const run = <A>(
-  effect: Effect.Effect<A, unknown, Database | CompilePhases | PipelineRunsService>,
+  effect: Effect.Effect<
+    A,
+    unknown,
+    AccountDatabase | VaultFiles | CompilePhases | PipelineRunsService
+  >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(TestLive)));
 
 const compile = (runId: Uuid) =>
   run(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) =>
+      const db = yield* testDb;
+      yield* db.vault(id.vault).write((d) =>
         d.insert(pipelineRuns).values({
           id: runId,
           vaultId: id.vault,
@@ -257,22 +259,24 @@ const compile = (runId: Uuid) =>
 
 const outcomeOf = (runId: Uuid) =>
   run(
-    Effect.flatMap(Database, (db) =>
-      db.query((d) =>
-        d
-          .select({ outcome: pipelineRuns.outcome })
-          .from(pipelineRuns)
-          .where(eq(pipelineRuns.id, runId)),
-      ),
+    Effect.flatMap(testDb, (db) =>
+      db
+        .vault(id.vault)
+        .query((d) =>
+          d
+            .select({ outcome: pipelineRuns.outcome })
+            .from(pipelineRuns)
+            .where(eq(pipelineRuns.id, runId)),
+        ),
     ),
   ).then((found) => found[0]?.outcome ?? null);
 
 const rows = () =>
   run(
     Effect.gen(function* () {
-      const db = yield* Database;
+      const db = yield* testDb;
       return {
-        topics: yield* db.query((d) =>
+        topics: yield* db.vault(id.vault).query((d) =>
           d
             .select({
               id: topics.topicId,
@@ -282,10 +286,10 @@ const rows = () =>
             })
             .from(topics),
         ),
-        links: yield* db.query((d) => d.select().from(topicLinks)),
-        backlinks: yield* db.query((d) => d.select().from(backlinks)),
-        memberships: yield* db.query((d) => d.select().from(topicMembership)),
-        articles: yield* db.query((d) =>
+        links: yield* db.vault(id.vault).query((d) => d.select().from(topicLinks)),
+        backlinks: yield* db.vault(id.vault).query((d) => d.select().from(backlinks)),
+        memberships: yield* db.vault(id.vault).query((d) => d.select().from(topicMembership)),
+        articles: yield* db.vault(id.vault).query((d) =>
           d
             .select({
               topicId: wikiArticles.topicId,
@@ -311,12 +315,12 @@ describe("the themes Update pipeline", () => {
     files.set("config.yaml", 'thematic_hint: "Food bank operations, plans and people"\n');
     await run(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) => d.delete(users));
-        yield* db.write((d) =>
+        const db = yield* testDb;
+        yield* db.reset;
+        yield* db.account.write((d) =>
           d.insert(users).values({ id: id.user, email: "themes@example.com" }),
         );
-        yield* db.transaction((tx) =>
+        yield* db.vault(id.vault).transaction((tx) =>
           Effect.gen(function* () {
             yield* tx.insert(vaults).values({ id: id.vault, name: "Themes", ownerId: id.user });
             yield* tx
@@ -412,13 +416,15 @@ describe("the themes Update pipeline", () => {
       "Alpha grew beside the Beta movement.",
     );
     const [stored] = await run(
-      Effect.flatMap(Database, (db) =>
-        db.query((d) =>
-          d
-            .select({ stages: pipelineRuns.stages, warnings: pipelineRuns.warnings })
-            .from(pipelineRuns)
-            .where(eq(pipelineRuns.id, id.run)),
-        ),
+      Effect.flatMap(testDb, (db) =>
+        db
+          .vault(id.vault)
+          .query((d) =>
+            d
+              .select({ stages: pipelineRuns.stages, warnings: pipelineRuns.warnings })
+              .from(pipelineRuns)
+              .where(eq(pipelineRuns.id, id.run)),
+          ),
       ),
     );
     expect(stored?.stages.map((stage) => stage.phase)).toEqual([
@@ -470,8 +476,8 @@ describe("the themes Update pipeline", () => {
   it("a run that fails after writing still records the articles it changed", async () => {
     await run(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) =>
+        const db = yield* testDb;
+        yield* db.vault(id.vault).write((d) =>
           d.insert(pipelineRuns).values({
             id: id.run,
             vaultId: id.vault,
@@ -485,7 +491,11 @@ describe("the themes Update pipeline", () => {
         const validated = yield* phases.abstract(id.vault, id.run);
         yield* phases.derive(id.vault, id.run, validated);
         yield* phases.render(id.vault, id.run, validated);
-        yield* (yield* PipelineRunsService).failPreservingProgress(id.run, "search failed");
+        yield* (yield* PipelineRunsService).failPreservingProgress(
+          id.vault,
+          id.run,
+          "search failed",
+        );
       }),
     );
     const outcome = await outcomeOf(id.run);

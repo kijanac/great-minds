@@ -1,4 +1,4 @@
-import { Database, wikiArticles } from "@great-minds/database";
+import { VaultFiles, wikiArticles, type VaultDatabase } from "@great-minds/database";
 import {
   Forbidden,
   type PageParams,
@@ -64,7 +64,7 @@ export const articleOrder = {
 } satisfies Record<string, SQL>;
 
 export const listArticlePage = (
-  db: Database["Service"],
+  db: VaultDatabase,
   params: PageParams,
   conditions: readonly SQL[],
   orderBy: SQL,
@@ -92,7 +92,7 @@ export const listArticlePage = (
 export const WikiServiceLive = Layer.effect(
   WikiService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
 
     return {
@@ -100,7 +100,7 @@ export const WikiServiceLive = Layer.effect(
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
           return yield* listArticlePage(
-            db,
+            vaultFiles.vault(vaultId),
             query,
             listedArticleConditions(vaultId, query),
             articleOrder[query.sort ?? "title"],
@@ -110,7 +110,7 @@ export const WikiServiceLive = Layer.effect(
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
           return yield* listArticlePage(
-            db,
+            vaultFiles.vault(vaultId),
             params,
             liveArticleConditions(vaultId),
             articleOrder.recent,

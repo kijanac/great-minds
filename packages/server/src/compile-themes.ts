@@ -1,6 +1,6 @@
 import {
   anchors,
-  type Database,
+  type VaultDatabase,
   ideas,
   inUuidArray,
   sourceDocuments,
@@ -85,7 +85,7 @@ export type Theme = {
 };
 
 type Dependencies = {
-  readonly db: Database["Service"];
+  readonly db: VaultDatabase;
   readonly embeddings: EmbeddingsService["Service"];
   readonly runner: AskRunner;
 };
@@ -168,7 +168,7 @@ export const pivotGroups = <K extends string, E, R>(
     return leader;
   });
 
-export const loadLibrary = (db: Database["Service"], vaultId: Uuid) =>
+export const loadLibrary = (db: VaultDatabase, vaultId: Uuid) =>
   Effect.gen(function* () {
     const documents = yield* db.query((d) =>
       d
@@ -409,7 +409,7 @@ export const proposeTopics = (
     };
   });
 
-export const pairCandidates = (db: Database["Service"], vaultId: Uuid) =>
+export const pairCandidates = (db: VaultDatabase, vaultId: Uuid) =>
   Effect.gen(function* () {
     const unpaired = (yield* db.query((d) =>
       d
@@ -436,7 +436,7 @@ export const pairCandidates = (db: Database["Service"], vaultId: Uuid) =>
     return { paired: unpaired.length };
   });
 
-export const loadBlocks = (db: Database["Service"], vaultId: Uuid, library: Library) =>
+export const loadBlocks = (db: VaultDatabase, vaultId: Uuid, library: Library) =>
   Effect.gen(function* () {
     const { documents, ideaById, claimsOf } = library;
     const documentById = new Map(documents.map((document) => [document.id, document]));

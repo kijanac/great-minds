@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
-import { Database, users, vaultMemberships, vaults } from "@great-minds/database";
+import { users, vaultMemberships, vaults } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -105,9 +106,9 @@ const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => 
 const link = (runId: Uuid) =>
   runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
+      const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { db, languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
       return yield* findLinks(
@@ -123,10 +124,12 @@ beforeEach(async () => {
   calls.length = 0;
   await runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(users));
-      yield* db.write((d) => d.insert(users).values({ id: id.user, email: "links@example.com" }));
-      yield* db.transaction((tx) =>
+      const db = yield* testDb;
+      yield* db.reset;
+      yield* db.account.write((d) =>
+        d.insert(users).values({ id: id.user, email: "links@example.com" }),
+      );
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Links", ownerId: id.user });
           yield* tx

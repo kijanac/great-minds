@@ -1,7 +1,7 @@
 import {
   compileCacheEntries,
   compileIntents,
-  Database,
+  VaultFiles,
   type DrizzleClient,
   pipelineRuns,
   topics,
@@ -29,23 +29,33 @@ export const LEFT_OUT_MESSAGE = "source files could not be registered and were l
 export const UNSEARCHABLE_MESSAGE = `documents not searchable (embedding timed out): ${SET_ASIDE_MESSAGE}`;
 
 type PipelineRunsServiceShape = {
-  readonly cancel: (runId: Uuid) => Effect.Effect<void>;
-  readonly cancelCompileIntent: (intentId: Uuid) => Effect.Effect<void>;
-  readonly requireActive: (runId: Uuid) => Effect.Effect<void, RunNotActive>;
+  readonly cancel: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void>;
+  readonly cancelCompileIntent: (vaultId: Uuid, intentId: Uuid) => Effect.Effect<void>;
+  readonly requireActive: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, RunNotActive>;
   readonly updateProgress: (
+    vaultId: Uuid,
     runId: Uuid,
     phase: string,
     phaseStatus: string,
     steps: readonly PipelineProgressStep[],
     error?: string,
   ) => Effect.Effect<void>;
-  readonly recordWarning: (runId: Uuid, warning: PipelineWarning) => Effect.Effect<void>;
-  readonly failPreservingProgress: (runId: Uuid, error: string) => Effect.Effect<void>;
-  readonly complete: (runId: Uuid) => Effect.Effect<void>;
+  readonly recordWarning: (
+    vaultId: Uuid,
+    runId: Uuid,
+    warning: PipelineWarning,
+  ) => Effect.Effect<void>;
+  readonly failPreservingProgress: (
+    vaultId: Uuid,
+    runId: Uuid,
+    error: string,
+  ) => Effect.Effect<void>;
+  readonly complete: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void>;
   readonly runOfIntent: (
+    vaultId: Uuid,
     intentId: Uuid,
   ) => Effect.Effect<{ readonly id: Uuid; readonly vaultId: Uuid } | undefined>;
-  readonly recordOutcome: (runId: Uuid) => Effect.Effect<void>;
+  readonly recordOutcome: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void>;
 };
 
 export class PipelineRunsService extends Context.Service<
@@ -83,6 +93,7 @@ export const progressSteps = (
 
 export const progressStepper = (
   pipeline: Pick<PipelineRunsServiceShape, "updateProgress">,
+  vaultId: Uuid,
   runId: Uuid,
   phase: string,
   labels: Record<string, string>,
@@ -93,6 +104,7 @@ export const progressStepper = (
   let written = -1;
   const write = () =>
     pipeline.updateProgress(
+      vaultId,
       runId,
       phase,
       "progress",
@@ -117,6 +129,7 @@ export const progressStepper = (
     });
   const finish = Effect.suspend(() =>
     pipeline.updateProgress(
+      vaultId,
       runId,
       phase,
       "completed",
@@ -129,7 +142,7 @@ export const progressStepper = (
 export const PipelineRunsServiceLive = Layer.effect(
   PipelineRunsService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const runOrCompileGroup = (runId: Uuid) => sql`(
       ${pipelineRuns.id} = ${runId}
       OR ${pipelineRuns.compileIntentId} = (
@@ -229,12 +242,13 @@ export const PipelineRunsServiceLive = Layer.effect(
         .returning({ id: pipelineRuns.id });
 
     const endWithOutcome = (
+      vaultId: Uuid,
       runId: Uuid,
       where: SQL,
       status: "cancelled" | "failed",
       error: string,
     ) =>
-      db.transaction((tx) =>
+      vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const ended = yield* endActive(tx, where, status, error);
           if (ended.some((run) => run.id === runId)) yield* recordOutcome(tx, runId);
@@ -242,13 +256,15 @@ export const PipelineRunsServiceLive = Layer.effect(
       );
 
     const updateProgress: PipelineRunsServiceShape["updateProgress"] = (
+      vaultId,
       runId,
       phase,
       phaseStatus,
       steps,
       error,
     ) =>
-      db
+      vaultFiles
+        .vault(vaultId)
         .write((d) =>
           d
             .update(pipelineRuns)
@@ -266,8 +282,9 @@ export const PipelineRunsServiceLive = Layer.effect(
         .pipe(Effect.asVoid);
 
     return {
-      requireActive: (runId) =>
-        db
+      requireActive: (vaultId, runId) =>
+        vaultFiles
+          .vault(vaultId)
           .query((d) =>
             d
               .select({ id: pipelineRuns.id })
@@ -280,10 +297,10 @@ export const PipelineRunsServiceLive = Layer.effect(
               rows.length === 1 ? Effect.void : Effect.fail(new RunNotActive({ runId })),
             ),
           ),
-      cancel: (runId) =>
-        endWithOutcome(runId, eq(pipelineRuns.id, runId), "cancelled", "Update cancelled"),
-      cancelCompileIntent: (intentId) =>
-        db.transaction((tx) =>
+      cancel: (vaultId, runId) =>
+        endWithOutcome(vaultId, runId, eq(pipelineRuns.id, runId), "cancelled", "Update cancelled"),
+      cancelCompileIntent: (vaultId, intentId) =>
+        vaultFiles.vault(vaultId).transaction((tx) =>
           Effect.gen(function* () {
             const ended = yield* endActive(
               tx,
@@ -302,8 +319,9 @@ export const PipelineRunsServiceLive = Layer.effect(
           }),
         ),
       updateProgress,
-      recordWarning: (runId, warning) =>
-        db
+      recordWarning: (vaultId, runId, warning) =>
+        vaultFiles
+          .vault(vaultId)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -314,10 +332,11 @@ export const PipelineRunsServiceLive = Layer.effect(
               .where(and(runOrCompileGroup(runId), isActiveRun)),
           )
           .pipe(Effect.asVoid),
-      failPreservingProgress: (runId, error) =>
-        endWithOutcome(runId, runOrCompileGroup(runId), "failed", error),
-      complete: (runId) =>
-        db
+      failPreservingProgress: (vaultId, runId, error) =>
+        endWithOutcome(vaultId, runId, runOrCompileGroup(runId), "failed", error),
+      complete: (vaultId, runId) =>
+        vaultFiles
+          .vault(vaultId)
           .write((d) =>
             d
               .update(pipelineRuns)
@@ -325,8 +344,9 @@ export const PipelineRunsServiceLive = Layer.effect(
               .where(and(runOrCompileGroup(runId), isActiveRun)),
           )
           .pipe(Effect.asVoid),
-      runOfIntent: (intentId) =>
-        db
+      runOfIntent: (vaultId, intentId) =>
+        vaultFiles
+          .vault(vaultId)
           .query((d) =>
             d
               .select({ id: pipelineRuns.id, vaultId: pipelineRuns.vaultId })
@@ -336,7 +356,8 @@ export const PipelineRunsServiceLive = Layer.effect(
               .limit(1),
           )
           .pipe(Effect.map((rows) => rows[0])),
-      recordOutcome: (runId) => db.write((d) => recordOutcome(d, runId, isActiveRun)),
+      recordOutcome: (vaultId, runId) =>
+        vaultFiles.vault(vaultId).write((d) => recordOutcome(d, runId, isActiveRun)),
     } satisfies PipelineRunsServiceShape;
   }),
 );

@@ -1,5 +1,6 @@
 import {
-  Database,
+  type VaultDatabase,
+  VaultFiles,
   fileIngestBatches,
   fileIngestFiles,
   pipelineRuns,
@@ -108,28 +109,33 @@ type FileIngestBatchesShape = {
   ) => Effect.Effect<FileIngestBatchResponse, BadRequest | Conflict | Forbidden>;
   readonly get: (
     userId: Uuid,
+    vaultId: Uuid,
     batchId: Uuid,
   ) => Effect.Effect<FileIngestBatchResponse, Forbidden | NotFound>;
   readonly resume: (
     userId: Uuid,
+    vaultId: Uuid,
     batchId: Uuid,
   ) => Effect.Effect<FileIngestBatchResponse, BadRequest | Forbidden | NotFound>;
   readonly upload: (
     userId: Uuid,
+    vaultId: Uuid,
     batchId: Uuid,
     hash: FileFingerprint,
     content: Stream.Stream<Uint8Array, BadRequest>,
   ) => Effect.Effect<void, BadRequest | Forbidden | NotFound>;
   readonly acknowledge: (
     userId: Uuid,
+    vaultId: Uuid,
     batchId: Uuid,
     hash: FileFingerprint,
   ) => Effect.Effect<void, BadRequest | Forbidden | NotFound>;
   readonly commit: (
     userId: Uuid,
+    vaultId: Uuid,
     batchId: Uuid,
   ) => Effect.Effect<JobResponse, BadRequest | Forbidden | NotFound>;
-  readonly cancel: (batchId: Uuid) => Effect.Effect<void>;
+  readonly cancel: (vaultId: Uuid, batchId: Uuid) => Effect.Effect<void>;
   readonly reconcileOnce: () => Effect.Effect<{
     readonly dispatched: number;
     readonly expired: number;
@@ -179,7 +185,7 @@ const sameManifest = (expected: FileIngestManifest, actual: readonly FileRecord[
 export const FileIngestBatchesLive = Layer.effect(
   FileIngestBatches,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
     const sourceDocumentsService = yield* SourceDocumentsService;
     const stagedStorage = yield* StagedStorage;
@@ -189,8 +195,9 @@ export const FileIngestBatchesLive = Layer.effect(
     const clock = yield* ClockService;
     const logger = yield* StructuredLogger;
 
-    const loadBatch = (batchId: Uuid) =>
-      db
+    const loadBatch = (vaultId: Uuid, batchId: Uuid) =>
+      vaultFiles
+        .vault(vaultId)
         .query((d) =>
           d
             .select({
@@ -220,8 +227,9 @@ export const FileIngestBatchesLive = Layer.effect(
           }),
         );
 
-    const loadFiles = (batchId: Uuid) =>
-      db
+    const loadFiles = (vaultId: Uuid, batchId: Uuid) =>
+      vaultFiles
+        .vault(vaultId)
         .query((d) =>
           d
             .select({
@@ -248,23 +256,23 @@ export const FileIngestBatchesLive = Layer.effect(
           ),
         );
 
-    const requireMemberBatch = (userId: Uuid, batchId: Uuid) =>
+    const requireMemberBatch = (userId: Uuid, vaultId: Uuid, batchId: Uuid) =>
       Effect.gen(function* () {
-        const batch = yield* loadBatch(batchId);
+        yield* access.requireMember(userId, vaultId);
+        const batch = yield* loadBatch(vaultId, batchId);
         if (batch === undefined) {
           return yield* new NotFound({ detail: "File ingest not found" });
         }
-        yield* access.requireMember(userId, batch.vaultId);
         return batch;
       });
 
-    const requireCreatorBatch = (userId: Uuid, batchId: Uuid) =>
+    const requireCreatorBatch = (userId: Uuid, vaultId: Uuid, batchId: Uuid) =>
       Effect.gen(function* () {
-        const batch = yield* loadBatch(batchId);
+        yield* access.requireOwner(userId, vaultId);
+        const batch = yield* loadBatch(vaultId, batchId);
         if (batch === undefined) {
           return yield* new NotFound({ detail: "File ingest not found" });
         }
-        yield* access.requireOwner(userId, batch.vaultId);
         if (batch.createdBy !== userId) {
           return yield* new Forbidden({
             detail: "Only the owner who started this upload can continue it",
@@ -273,9 +281,9 @@ export const FileIngestBatchesLive = Layer.effect(
         return batch;
       });
 
-    const uploadProgress = (batchId: Uuid, total: number) =>
+    const uploadProgress = (vaultId: Uuid, batchId: Uuid, total: number) =>
       Effect.gen(function* () {
-        const rows = yield* db.query((d) =>
+        const rows = yield* vaultFiles.vault(vaultId).query((d) =>
           d
             .select({ total: count() })
             .from(fileIngestFiles)
@@ -288,6 +296,7 @@ export const FileIngestBatchesLive = Layer.effect(
         );
         const uploaded = rows[0]?.total ?? 0;
         yield* pipeline.updateProgress(
+          vaultId,
           batchId,
           "source_ingest",
           "progress",
@@ -299,7 +308,7 @@ export const FileIngestBatchesLive = Layer.effect(
 
     const markUploaded = (batch: BatchRecord, hash: FileFingerprint) =>
       Effect.gen(function* () {
-        yield* db.write((d) =>
+        yield* vaultFiles.vault(batch.vaultId).write((d) =>
           d
             .update(fileIngestFiles)
             .set({ status: "uploaded", uploadedAt: sql`now()`, updatedAt: sql`now()` })
@@ -311,8 +320,8 @@ export const FileIngestBatchesLive = Layer.effect(
               ),
             ),
         );
-        const files = yield* loadFiles(batch.id);
-        yield* uploadProgress(batch.id, files.length);
+        const files = yield* loadFiles(batch.vaultId, batch.id);
+        yield* uploadProgress(batch.vaultId, batch.id, files.length);
       });
 
     const refreshReceipts = (batch: BatchRecord, files: readonly FileRecord[]) =>
@@ -334,7 +343,7 @@ export const FileIngestBatchesLive = Layer.effect(
           .filter((result) => result.exists)
           .map((result) => result.file.hash);
         if (arrived.length === 0) return files;
-        yield* db.write((d) =>
+        yield* vaultFiles.vault(batch.vaultId).write((d) =>
           d
             .update(fileIngestFiles)
             .set({ status: "uploaded", uploadedAt: sql`now()`, updatedAt: sql`now()` })
@@ -346,8 +355,8 @@ export const FileIngestBatchesLive = Layer.effect(
               ),
             ),
         );
-        const refreshed = yield* loadFiles(batch.id);
-        yield* uploadProgress(batch.id, refreshed.length);
+        const refreshed = yield* loadFiles(batch.vaultId, batch.id);
+        yield* uploadProgress(batch.vaultId, batch.id, refreshed.length);
         return refreshed;
       });
 
@@ -374,7 +383,7 @@ export const FileIngestBatchesLive = Layer.effect(
 
     const resumableResponse = (batch: BatchRecord) =>
       Effect.gen(function* () {
-        const files = yield* loadFiles(batch.id);
+        const files = yield* loadFiles(batch.vaultId, batch.id);
         const refreshed = yield* refreshReceipts(batch, files);
         const targets = yield* prepareTargets(batch, refreshed);
         return batchResponse(batch, refreshed, targets);
@@ -397,12 +406,12 @@ export const FileIngestBatchesLive = Layer.effect(
         { discard: true },
       ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine));
 
-    const commit = (userId: Uuid, batchId: Uuid) =>
+    const commit = (userId: Uuid, vaultId: Uuid, batchId: Uuid) =>
       Effect.gen(function* () {
-        let batch = yield* requireCreatorBatch(userId, batchId);
-        let files: readonly FileRecord[] = yield* loadFiles(batch.id);
+        let batch = yield* requireCreatorBatch(userId, vaultId, batchId);
+        let files: readonly FileRecord[] = yield* loadFiles(vaultId, batch.id);
         files = yield* refreshReceipts(batch, files);
-        batch = (yield* loadBatch(batch.id)) ?? batch;
+        batch = (yield* loadBatch(vaultId, batch.id)) ?? batch;
 
         if (batch.status === "failed" || batch.status === "cancelled") {
           return yield* new BadRequest({ detail: `File ingest is ${batch.status}` });
@@ -415,7 +424,7 @@ export const FileIngestBatchesLive = Layer.effect(
             });
           }
 
-          const transitioned = yield* db.transaction((tx) =>
+          const transitioned = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
               const rows = yield* tx
                 .update(fileIngestBatches)
@@ -452,8 +461,8 @@ export const FileIngestBatchesLive = Layer.effect(
             batch = { ...batch, status: "processing" };
             files = files.map((file) => ({ ...file, status: "processing" }));
           } else {
-            batch = (yield* loadBatch(batch.id)) ?? batch;
-            files = yield* loadFiles(batch.id);
+            batch = (yield* loadBatch(vaultId, batch.id)) ?? batch;
+            files = yield* loadFiles(vaultId, batch.id);
           }
         }
 
@@ -463,16 +472,16 @@ export const FileIngestBatchesLive = Layer.effect(
         if (batch.status === "processing") {
           yield* dispatch(batch, files);
         }
-        const rows = yield* db.query((d) =>
-          selectJobs(d).where(eq(pipelineRuns.id, batch.id)).limit(1),
-        );
+        const rows = yield* vaultFiles
+          .vault(vaultId)
+          .query((d) => selectJobs(d).where(eq(pipelineRuns.id, batch.id)).limit(1));
         const job = rows[0];
         if (job === undefined) throw new Error(`Pipeline run missing for file ingest ${batch.id}`);
         return jobResponse(job);
       });
 
-    const releaseAdmissions = (batchId: Uuid) =>
-      db.transaction((tx) =>
+    const releaseAdmissions = (vaultId: Uuid, batchId: Uuid) =>
+      vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const held = and(
             inArray(
@@ -515,12 +524,12 @@ export const FileIngestBatchesLive = Layer.effect(
         }),
       );
 
-    const cancel = (batchId: Uuid) =>
+    const cancel = (vaultId: Uuid, batchId: Uuid) =>
       Effect.gen(function* () {
-        const batch = yield* loadBatch(batchId);
+        const batch = yield* loadBatch(vaultId, batchId);
         if (batch === undefined) return;
         const cancelBatch = (status: "uploading" | "processing") =>
-          db.write((d) =>
+          vaultFiles.vault(vaultId).write((d) =>
             d
               .update(fileIngestBatches)
               .set({
@@ -533,9 +542,9 @@ export const FileIngestBatchesLive = Layer.effect(
               .returning({ id: fileIngestBatches.id }),
           );
         const neverCommitted = (yield* cancelBatch("uploading")).length > 0;
-        if (neverCommitted) yield* releaseAdmissions(batchId);
+        if (neverCommitted) yield* releaseAdmissions(vaultId, batchId);
         else yield* cancelBatch("processing");
-        yield* db.write((d) =>
+        yield* vaultFiles.vault(vaultId).write((d) =>
           d
             .update(fileIngestFiles)
             .set({
@@ -563,98 +572,105 @@ export const FileIngestBatchesLive = Layer.effect(
         );
       });
 
-    const expireUploads = Effect.gen(function* () {
-      const now = yield* clock.now;
-      const expired = yield* db.query((d) =>
-        d
-          .select({ id: fileIngestBatches.id, vaultId: pipelineRuns.vaultId })
-          .from(fileIngestBatches)
-          .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
-          .where(
-            and(eq(fileIngestBatches.status, "uploading"), lt(fileIngestBatches.expiresAt, now)),
-          )
-          .limit(100),
-      );
-      let countExpired = 0;
-      for (const row of expired) {
-        const changed = yield* db.write((d) =>
+    const expireUploads = (db: VaultDatabase) =>
+      Effect.gen(function* () {
+        const vaultId = db.vaultId;
+        const now = yield* clock.now;
+        const expired = yield* db.query((d) =>
           d
-            .update(fileIngestBatches)
-            .set({
-              status: "failed",
-              error: UPLOAD_EXPIRED_ERROR,
-              completedAt: sql`now()`,
-              updatedAt: sql`now()`,
-            })
-            .where(and(eq(fileIngestBatches.id, row.id), eq(fileIngestBatches.status, "uploading")))
-            .returning({ id: fileIngestBatches.id }),
-        );
-        if (changed.length === 0) continue;
-        countExpired += 1;
-        yield* db.write((d) =>
-          d
-            .update(fileIngestFiles)
-            .set({
-              status: "failed",
-              error: UPLOAD_EXPIRED_ERROR,
-              completedAt: sql`now()`,
-              updatedAt: sql`now()`,
-            })
+            .select({ id: fileIngestBatches.id, vaultId: pipelineRuns.vaultId })
+            .from(fileIngestBatches)
+            .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
             .where(
-              and(
-                eq(fileIngestFiles.batchId, row.id),
-                inArray(fileIngestFiles.status, ["pending", "uploaded"]),
+              and(eq(fileIngestBatches.status, "uploading"), lt(fileIngestBatches.expiresAt, now)),
+            )
+            .limit(100),
+        );
+        let countExpired = 0;
+        for (const row of expired) {
+          const changed = yield* vaultFiles.vault(vaultId).write((d) =>
+            d
+              .update(fileIngestBatches)
+              .set({
+                status: "failed",
+                error: UPLOAD_EXPIRED_ERROR,
+                completedAt: sql`now()`,
+                updatedAt: sql`now()`,
+              })
+              .where(
+                and(eq(fileIngestBatches.id, row.id), eq(fileIngestBatches.status, "uploading")),
+              )
+              .returning({ id: fileIngestBatches.id }),
+          );
+          if (changed.length === 0) continue;
+          countExpired += 1;
+          yield* vaultFiles.vault(vaultId).write((d) =>
+            d
+              .update(fileIngestFiles)
+              .set({
+                status: "failed",
+                error: UPLOAD_EXPIRED_ERROR,
+                completedAt: sql`now()`,
+                updatedAt: sql`now()`,
+              })
+              .where(
+                and(
+                  eq(fileIngestFiles.batchId, row.id),
+                  inArray(fileIngestFiles.status, ["pending", "uploaded"]),
+                ),
               ),
-            ),
-        );
-        yield* releaseAdmissions(row.id);
-        yield* pipeline.updateProgress(
-          row.id,
-          "source_ingest",
-          "failed",
-          progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
-            failed: new Set(["prepare_sources"]),
-            details: { prepare_sources: UPLOAD_EXPIRED_ERROR },
-          }),
-          UPLOAD_EXPIRED_ERROR,
-        );
-        yield* stagedStorage.clearStagedBatch(row.vaultId, row.id).pipe(
-          Effect.catchCause((cause) =>
-            logger.warn("file_ingest.expiry_cleanup_failed", {
-              vault_id: row.vaultId,
-              batch_id: row.id,
-              error: "Cause",
-              error_message: Cause.pretty(cause),
+          );
+          yield* releaseAdmissions(vaultId, row.id);
+          yield* pipeline.updateProgress(
+            vaultId,
+            row.id,
+            "source_ingest",
+            "failed",
+            progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
+              failed: new Set(["prepare_sources"]),
+              details: { prepare_sources: UPLOAD_EXPIRED_ERROR },
             }),
-          ),
-        );
-      }
-      return countExpired;
-    });
+            UPLOAD_EXPIRED_ERROR,
+          );
+          yield* stagedStorage.clearStagedBatch(row.vaultId, row.id).pipe(
+            Effect.catchCause((cause) =>
+              logger.warn("file_ingest.expiry_cleanup_failed", {
+                vault_id: row.vaultId,
+                batch_id: row.id,
+                error: "Cause",
+                error_message: Cause.pretty(cause),
+              }),
+            ),
+          );
+        }
+        return countExpired;
+      });
 
-    const dispatchProcessing = Effect.gen(function* () {
-      const rows = yield* db.query((d) =>
-        d
-          .select({ id: fileIngestBatches.id })
-          .from(fileIngestBatches)
-          .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
-          .where(and(eq(fileIngestBatches.status, "processing"), isActiveRun))
-          .orderBy(asc(fileIngestBatches.createdAt))
-          .limit(100),
-      );
-      yield* Effect.forEach(
-        rows,
-        (row) =>
-          Effect.gen(function* () {
-            const batch = yield* loadBatch(row.id);
-            if (batch === undefined || batch.status !== "processing") return;
-            const files = yield* loadFiles(batch.id);
-            yield* dispatch(batch, files);
-          }),
-        { concurrency: 4 },
-      );
-      return rows.length;
-    });
+    const dispatchProcessing = (db: VaultDatabase) =>
+      Effect.gen(function* () {
+        const vaultId = db.vaultId;
+        const rows = yield* db.query((d) =>
+          d
+            .select({ id: fileIngestBatches.id })
+            .from(fileIngestBatches)
+            .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
+            .where(and(eq(fileIngestBatches.status, "processing"), isActiveRun))
+            .orderBy(asc(fileIngestBatches.createdAt))
+            .limit(100),
+        );
+        yield* Effect.forEach(
+          rows,
+          (row) =>
+            Effect.gen(function* () {
+              const batch = yield* loadBatch(vaultId, row.id);
+              if (batch === undefined || batch.status !== "processing") return;
+              const files = yield* loadFiles(vaultId, batch.id);
+              yield* dispatch(batch, files);
+            }),
+          { concurrency: 4 },
+        );
+        return rows.length;
+      });
 
     return {
       checkDupes: (userId, vaultId, hashes) =>
@@ -668,7 +684,7 @@ export const FileIngestBatchesLive = Layer.effect(
           const manifest = yield* parseFileIngestManifest(inputFiles);
           const now = yield* clock.now;
           const expiresAt = new Date(now.getTime() + UPLOAD_TTL_MS);
-          const inserted = yield* db.transaction((tx) =>
+          const inserted = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
               const runs = yield* tx
                 .insert(pipelineRuns)
@@ -743,34 +759,34 @@ export const FileIngestBatchesLive = Layer.effect(
               return true;
             }),
           );
-          const batch = yield* loadBatch(batchId);
+          const batch = yield* loadBatch(vaultId, batchId);
           if (batch === undefined) {
             return yield* new Conflict({ detail: "Batch ID is already in use" });
           }
           if (batch.vaultId !== vaultId || batch.createdBy !== userId) {
             return yield* new Conflict({ detail: "Batch ID is already in use" });
           }
-          const files = yield* loadFiles(batchId);
+          const files = yield* loadFiles(vaultId, batchId);
           if (!inserted && !sameManifest(manifest, files)) {
             return yield* new Conflict({ detail: "Batch ID is bound to a different manifest" });
           }
           if (!inserted) return yield* resumableResponse(batch);
           return batchResponse(batch, files, yield* prepareTargets(batch, files));
         }),
-      get: (userId, batchId) =>
+      get: (userId, vaultId, batchId) =>
         Effect.gen(function* () {
-          const batch = yield* requireMemberBatch(userId, batchId);
-          return batchResponse(batch, yield* loadFiles(batch.id));
+          const batch = yield* requireMemberBatch(userId, vaultId, batchId);
+          return batchResponse(batch, yield* loadFiles(vaultId, batch.id));
         }),
-      resume: (userId, batchId) =>
+      resume: (userId, vaultId, batchId) =>
         Effect.gen(function* () {
-          const batch = yield* requireCreatorBatch(userId, batchId);
+          const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
           return yield* resumableResponse(batch);
         }),
-      upload: (userId, batchId, hash, content) =>
+      upload: (userId, vaultId, batchId, hash, content) =>
         Effect.gen(function* () {
-          const batch = yield* requireCreatorBatch(userId, batchId);
-          const files = yield* loadFiles(batch.id);
+          const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
+          const files = yield* loadFiles(vaultId, batch.id);
           const file = files.find((candidate) => candidate.hash === hash);
           if (file === undefined) {
             return yield* new NotFound({ detail: "File is not in this ingest manifest" });
@@ -797,10 +813,10 @@ export const FileIngestBatchesLive = Layer.effect(
             );
           yield* markUploaded(batch, hash);
         }),
-      acknowledge: (userId, batchId, hash) =>
+      acknowledge: (userId, vaultId, batchId, hash) =>
         Effect.gen(function* () {
-          const batch = yield* requireCreatorBatch(userId, batchId);
-          const files = yield* loadFiles(batch.id);
+          const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
+          const files = yield* loadFiles(vaultId, batch.id);
           const file = files.find((candidate) => candidate.hash === hash);
           if (file === undefined) {
             return yield* new NotFound({ detail: "File is not in this ingest manifest" });
@@ -825,8 +841,12 @@ export const FileIngestBatchesLive = Layer.effect(
       cancel,
       reconcileOnce: () =>
         Effect.gen(function* () {
-          const expired = yield* expireUploads;
-          const dispatched = yield* dispatchProcessing;
+          let expired = 0;
+          let dispatched = 0;
+          for (const db of yield* vaultFiles.all) {
+            expired += yield* expireUploads(db);
+            dispatched += yield* dispatchProcessing(db);
+          }
           return { dispatched, expired };
         }),
     } satisfies FileIngestBatchesShape;

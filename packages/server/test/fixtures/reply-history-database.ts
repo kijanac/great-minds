@@ -1,29 +1,31 @@
-import { Database, DatabaseLive, layerVaultConnection, vaultFilePath } from "@great-minds/database";
-import { Effect, Layer, type Scope } from "effect";
+import { type AccountDatabase, type VaultFiles } from "@great-minds/database";
+import { Effect, Redacted, type Scope } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { databaseFiles } from "../../src/db.ts";
+
 const databaseUrl = process.env.REPLY_HISTORY_TEST_DATABASE_URL;
-const usearch = process.env.USEARCH_SQLITE_EXT;
 if (
   databaseUrl === undefined ||
-  !/^sqlite:.*\/great-minds-test-[^/]+\/worker-\d+\.sqlite$/.test(databaseUrl) ||
-  usearch === undefined
+  !/^sqlite:.*\/great-minds-test-[^/]+\/worker-\d+\/account\.sqlite$/.test(databaseUrl) ||
+  process.env.USEARCH_SQLITE_EXT === undefined
 ) {
-  throw new Error("Run pnpm test:history-settlement to use a dedicated disposable vault file");
+  throw new Error("Run pnpm test:history-settlement to use dedicated disposable database files");
 }
 export const replyHistoryTestDatabaseUrl = databaseUrl;
 
-export const TestSqliteLive = layerVaultConnection({
-  file: vaultFilePath(databaseUrl),
+export const TestDatabaseLive = databaseFiles(Redacted.make(databaseUrl), {
+  migrate: false,
   readers: 2,
-  extensions: [usearch],
 });
 
-const TestDatabase = DatabaseLive.pipe(Layer.provideMerge(TestSqliteLive));
-
 export const runHistoryDatabase = <Value, Error>(
-  use: Effect.Effect<Value, Error, Scope.Scope | Database | SqlClient.SqlClient>,
-) => Effect.runPromise(Effect.scoped(use).pipe(Effect.provide(TestDatabase)));
+  use: Effect.Effect<
+    Value,
+    Error,
+    Scope.Scope | AccountDatabase | VaultFiles | SqlClient.SqlClient
+  >,
+) => Effect.runPromise(Effect.scoped(use).pipe(Effect.provide(TestDatabaseLive)));
 
 export const resetWorkflowQueue = () =>
   runHistoryDatabase(

@@ -50,15 +50,14 @@
 
   const upload = useUploadState(() => routeJobId);
   const sendUpload = useFileUpload();
+  const draft = $derived(fileIngestDrafts().find(({ batchId }) => batchId === routeJobId));
   const batchQuery = useFileIngestBatch(
+    () => draft?.vaultId ?? activeVault.id,
     () => routeJobId,
     () => vaults.isFetched && !upload.running,
     ownsBatch,
   );
   const fileBatch = $derived(batchQuery.data ?? null);
-  const draft = $derived(
-    fileBatch ? undefined : fileIngestDrafts().find(({ batchId }) => batchId === routeJobId),
-  );
   const lookupError = $derived(
     batchQuery.error ? errorMessage(batchQuery.error, "Couldn’t check this upload.") : null,
   );

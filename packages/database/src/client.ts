@@ -5,11 +5,13 @@ import {
   EffectTransactionRollbackError,
 } from "drizzle-orm/effect-core/errors";
 import * as SqliteDrizzle from "drizzle-orm/effect-sqlite-node";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Option } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
 
-import { VaultReader } from "./sqlite-client.ts";
+import type { Uuid } from "@great-minds/domain";
+
+import type { ReaderPool } from "./sqlite-client.ts";
 
 export type DrizzleClient = Effect.Success<ReturnType<typeof SqliteDrizzle.makeWithDefaults>>;
 export type TransactionClient = Parameters<Parameters<DrizzleClient["transaction"]>[0]>[0];
@@ -39,7 +41,7 @@ export type ReadClient = Pick<
   "select" | "selectDistinct" | "$count" | "$with" | "query" | "all" | "get" | "values"
 >;
 
-type DatabaseShape = {
+export type DatabaseHandle = {
   readonly query: <A, R>(
     f: (db: ReadClient) => Effect.Effect<A, DatabaseInfraError, R>,
   ) => Effect.Effect<A, never, R>;
@@ -49,23 +51,20 @@ type DatabaseShape = {
   readonly transaction: <A, E, R>(
     f: (tx: TransactionClient) => Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, Exclude<E, DatabaseInfraError>, R>;
-  readonly quantizeSearchIndex: Effect.Effect<void>;
 };
 
-export class Database extends Context.Service<Database, DatabaseShape>()(
-  "@great-minds/database/Database",
-) {}
+export type VaultDatabase = DatabaseHandle & {
+  readonly vaultId: Uuid;
+  readonly quantizeSearchIndex: Effect.Effect<void>;
+};
 
 export const drizzleOn = (client: SqlClient.SqlClient) =>
   SqliteDrizzle.makeWithDefaults().pipe(
     Effect.provideService(SqliteClient, client as SqliteClient),
   );
 
-export const DatabaseLive = Layer.effect(
-  Database,
+export const makeDatabaseHandle = (writer: SqlClient.SqlClient, readers: ReaderPool) =>
   Effect.gen(function* () {
-    const writer = yield* SqlClient.SqlClient;
-    const readers = yield* VaultReader;
     const client = yield* drizzleOn(writer);
     const reader: ReadClient = yield* drizzleOn(readers.client);
     return {
@@ -79,10 +78,23 @@ export const DatabaseLive = Layer.effect(
         stripInfraErrors(f(client)),
       transaction: <A, E, R>(f: (tx: TransactionClient) => Effect.Effect<A, E, R>) =>
         stripInfraErrors(client.transaction(f)),
-      quantizeSearchIndex: Effect.andThen(
-        writer.unsafe("select vector_quantize('search_index', 'embedding')"),
-        readers.renew,
-      ).pipe(Effect.orDie),
-    };
-  }),
-);
+    } satisfies DatabaseHandle;
+  });
+
+export const makeVaultDatabase = (
+  vaultId: Uuid,
+  writer: SqlClient.SqlClient,
+  readers: ReaderPool,
+) =>
+  Effect.map(makeDatabaseHandle(writer, readers), (handle): VaultDatabase => ({
+    ...handle,
+    vaultId,
+    quantizeSearchIndex: Effect.andThen(
+      writer.unsafe("select vector_quantize('search_index', 'embedding')"),
+      readers.renew,
+    ).pipe(Effect.orDie),
+  }));
+
+export class AccountDatabase extends Context.Service<AccountDatabase, DatabaseHandle>()(
+  "@great-minds/database/AccountDatabase",
+) {}

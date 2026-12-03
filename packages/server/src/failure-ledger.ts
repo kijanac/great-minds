@@ -1,6 +1,6 @@
 import {
   compileCacheEntries,
-  type Database,
+  type VaultDatabase,
   type DrizzleClient,
   type TransactionClient,
 } from "@great-minds/database";
@@ -27,12 +27,7 @@ export const sortedFailures = (failures: Failures): Failures => ({
   setAside: failures.setAside.toSorted(),
 });
 
-export const failedAttempts = (
-  db: Database["Service"],
-  vaultId: Uuid,
-  phase: string,
-  key: string,
-) =>
+export const failedAttempts = (db: VaultDatabase, vaultId: Uuid, phase: string, key: string) =>
   db
     .query((d) =>
       d

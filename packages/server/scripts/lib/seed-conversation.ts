@@ -1,4 +1,4 @@
-import { Database, replies } from "@great-minds/database";
+import { AccountDatabase, replies } from "@great-minds/database";
 import {
   composeAnchoredQuestion,
   CreateReplyRequest,
@@ -31,7 +31,7 @@ export const seedConversationReply = (
   },
 ) =>
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
     const clock = yield* ClockService;
     const random = yield* RandomBytesService;

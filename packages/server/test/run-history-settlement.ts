@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,10 +66,10 @@ try {
   if (process.env.USEARCH_SQLITE_EXT === undefined)
     throw new Error("Set USEARCH_SQLITE_EXT to usearch's SQLite extension");
   vaultDirectory = await mkdtemp(join(tmpdir(), "great-minds-test-"));
-  const template = join(vaultDirectory, "template.sqlite");
+  const template = join(vaultDirectory, "template");
   const env = {
     ...process.env,
-    DATABASE_URL: `sqlite:${template}`,
+    DATABASE_URL: `sqlite:${join(template, "account.sqlite")}`,
     REPLY_HISTORY_TEST_DATABASE_URL: "",
     GREAT_MINDS_TEST_VAULT_DIR: vaultDirectory,
     OPENROUTER_API_KEY: "",
@@ -84,7 +84,7 @@ try {
     env,
   );
   for (let index = 1; index <= workers; index += 1) {
-    await copyFile(template, join(vaultDirectory, `worker-${index}.sqlite`));
+    await cp(template, join(vaultDirectory, `worker-${index}`), { recursive: true });
   }
   await run(
     "pnpm",

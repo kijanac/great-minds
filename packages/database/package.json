@@ -15,7 +15,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "generate": "drizzle-kit generate --config ../../drizzle.config.ts"
+    "generate:account": "drizzle-kit generate --config ../../drizzle.account.config.ts",
+    "generate:vault": "drizzle-kit generate --config ../../drizzle.vault.config.ts"
   },
   "dependencies": {
     "@effect/sql-sqlite-node": "4.1.2",

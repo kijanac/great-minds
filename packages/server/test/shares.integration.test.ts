@@ -5,14 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  Database,
   sessions,
   shares,
   userDocuments,
   users,
   vaultMemberships,
   vaults,
+  AccountDatabase,
+  VaultFiles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { CreateReplyRequest, SessionId, Uuid } from "@great-minds/domain";
 import {
   seedConversationReply,
@@ -55,7 +57,8 @@ const EX_ANN_2 = decodeUuid("00000000-0000-4000-8000-000000000802");
 type TestServices =
   | ConversationSeedServices
   | AppConfig
-  | Database
+  | AccountDatabase
+  | VaultFiles
   | ClockService
   | SessionsService
   | StructuredLogger
@@ -181,8 +184,8 @@ const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
 const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
+      const db = yield* testDb;
+      yield* db.reset;
     }),
   );
 
@@ -191,8 +194,8 @@ const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 const seedBase = async (): Promise<Fixture> => {
   await runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db
+      const db = yield* testDb;
+      yield* db.account
         .write((d) =>
           d.insert(users).values([
             { id: id.alice, email: "alice@example.com", createdAt: initialTime },
@@ -200,7 +203,7 @@ const seedBase = async (): Promise<Fixture> => {
           ]),
         )
         .pipe(Effect.orDie);
-      yield* db.transaction((tx) =>
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({
             id: id.vault,
@@ -419,8 +422,8 @@ describe("share links", () => {
 
         const referenceRows = await runDb(
           Effect.gen(function* () {
-            const db = yield* Database;
-            return yield* db
+            const db = yield* testDb;
+            return yield* db.account
               .query((d) => d.select().from(userDocuments).where(eq(userDocuments.id, referenceId)))
               .pipe(Effect.orDie);
           }),
@@ -532,8 +535,8 @@ describe("share links", () => {
 
         await runDb(
           Effect.gen(function* () {
-            const db = yield* Database;
-            yield* db
+            const db = yield* testDb;
+            yield* db.account
               .write((d) =>
                 d.insert(sessions).values({
                   id: decodeSessionId("00000000-0000-4000-8000-00000000d001"),
@@ -686,8 +689,8 @@ describe("share links", () => {
 
     const rows = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(shares)).pipe(Effect.orDie);
+        const db = yield* testDb;
+        return yield* db.account.query((d) => d.select().from(shares)).pipe(Effect.orDie);
       }),
     );
     expect(rows).toHaveLength(1);
@@ -717,8 +720,8 @@ describe("share links", () => {
 
     const rows = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(shares)).pipe(Effect.orDie);
+        const db = yield* testDb;
+        return yield* db.account.query((d) => d.select().from(shares)).pipe(Effect.orDie);
       }),
     );
     expect(rows).toHaveLength(1);
@@ -787,8 +790,8 @@ describe("share links", () => {
     expect(owner.status).toBe(204);
     const rows = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db
+        const db = yield* testDb;
+        return yield* db.account
           .query((d) =>
             d.select({ revokedAt: shares.revokedAt }).from(shares).where(eq(shares.id, shareId)),
           )

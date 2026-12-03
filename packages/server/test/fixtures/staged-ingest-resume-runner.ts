@@ -1,11 +1,11 @@
-import { Database, DatabaseLive, fileIngestFiles } from "@great-minds/database";
+import { fileIngestFiles, VaultFiles } from "@great-minds/database";
 import { FileFingerprint, Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 
 import { AppConfig, type AppConfigShape } from "../../src/config.ts";
-import { SqliteConnectionLive } from "../../src/db.ts";
+import { DatabaseConnectionLive } from "../../src/db.ts";
 import { StructuredLogger } from "../../src/logging.ts";
 import { PipelineRunsServiceLive } from "../../src/pipeline-runs.ts";
 import { identifySourceMarkdown } from "../../src/source-identity.ts";
@@ -119,7 +119,7 @@ const StagedStorageLive = Layer.succeed(StagedStorage, {
   clearStagedVault: () => Effect.void,
 });
 const BaseLive = Layer.mergeAll(
-  DatabaseLive.pipe(Layer.provideMerge(SqliteConnectionLive), Layer.provideMerge(ConfigLive)),
+  DatabaseConnectionLive.pipe(Layer.provideMerge(ConfigLive)),
   LoggerLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));
@@ -135,8 +135,8 @@ const PauseAfterPersistLive = StagedFileIngestWorkflow.toLayer(() => {
     success: StagedFileIngestPersistResult,
     execute: Effect.gen(function* () {
       const documents = yield* SourceDocumentsService;
-      const db = yield* Database;
-      const rows = yield* db.query((d) =>
+      const files = yield* VaultFiles;
+      const rows = yield* files.vault(vaultId).query((d) =>
         d
           .select({ id: fileIngestFiles.sourceIncarnationId })
           .from(fileIngestFiles)

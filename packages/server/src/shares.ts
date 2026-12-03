@@ -1,4 +1,4 @@
-import { Database, sessions, shares, userDocuments } from "@great-minds/database";
+import { AccountDatabase, sessions, shares, userDocuments } from "@great-minds/database";
 import {
   NotFound,
   ServiceUnavailable,
@@ -58,7 +58,7 @@ const sessionIdOf = Schema.decodeSync(SessionId);
 export const SharesServiceLive = Layer.effect(
   SharesService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const clock = yield* ClockService;
     const randomBytes = yield* RandomBytesService;
     const sessionsService = yield* SessionsService;

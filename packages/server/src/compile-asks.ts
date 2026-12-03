@@ -1,12 +1,12 @@
 import {
   compileCacheEntries,
-  type Database,
-  llmCostEvents,
+  type VaultDatabase,
   type TransactionClient,
-  vaults,
+  type DatabaseHandle,
 } from "@great-minds/database";
+import { insertCost, ownerOf } from "./cost-ledger.ts";
 import type { Uuid } from "@great-minds/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import type { ReasoningEffort } from "./config.ts";
@@ -75,14 +75,15 @@ export const askKey = (request: AskRequest<unknown, unknown>) =>
 
 export const makeAskRunner = (
   dependencies: {
-    readonly db: Database["Service"];
+    readonly account: DatabaseHandle;
+    readonly db: VaultDatabase;
     readonly languageModel: LanguageModel["Service"];
     readonly logger: StructuredLogger["Service"];
   },
   scope: { readonly vaultId: Uuid; readonly runId: Uuid },
 ) =>
   Effect.gen(function* () {
-    const { db, languageModel, logger } = dependencies;
+    const { account, db, languageModel, logger } = dependencies;
     const loaded = new Map<string, unknown>();
 
     const preloadKind = (kind: string) =>
@@ -240,25 +241,20 @@ export const makeAskRunner = (
                     .onConflictDoNothing()
                     .pipe(Effect.asVoid),
               );
-        yield* db.transaction((tx) =>
-          Effect.gen(function* () {
-            yield* tx.insert(llmCostEvents).values({
-              userId: sql`(select ${vaults.ownerId} from ${vaults} where ${vaults.id} = ${scope.vaultId})`,
-              vaultId: scope.vaultId,
-              eventType: "compile",
-              phase,
-              model: request.model,
-              promptHash: key,
-              runId: scope.runId,
-              correlationId: `compile-${scope.runId}`,
-              promptTokens: completion.usage?.promptTokens ?? null,
-              completionTokens: completion.usage?.completionTokens ?? null,
-              costUsd: (completion.usage?.cost ?? 0).toFixed(6),
-              generationId: completion.generationId ?? null,
-            });
-            yield* saveOutcome(tx);
-          }),
-        );
+        yield* insertCost(account, yield* ownerOf(db), {
+          vaultId: scope.vaultId,
+          eventType: "compile",
+          phase,
+          model: request.model,
+          promptHash: key,
+          runId: scope.runId,
+          correlationId: `compile-${scope.runId}`,
+          promptTokens: completion.usage?.promptTokens ?? null,
+          completionTokens: completion.usage?.completionTokens ?? null,
+          costUsd: (completion.usage?.cost ?? 0).toFixed(6),
+          generationId: completion.generationId ?? null,
+        });
+        yield* db.transaction(saveOutcome);
         if (outcome._tag === "Failure") return yield* outcome.failure;
         return outcome.success;
       }).pipe(

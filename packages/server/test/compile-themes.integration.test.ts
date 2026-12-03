@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 
 import {
   anchors,
-  Database,
   ideas,
   sourceDocuments,
   topicCandidates,
@@ -12,6 +11,7 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
@@ -106,23 +106,23 @@ const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => 
 const build = (runId: Uuid) =>
   runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
+      const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { db, languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
-      const dependencies = { db, embeddings, runner };
-      const library = yield* loadLibrary(db, id.vault);
+      const dependencies = { db: db.vault(id.vault), embeddings, runner };
+      const library = yield* loadLibrary(db.vault(id.vault), id.vault);
       const proposed = yield* proposeTopics(dependencies, id.vault, library, settings);
-      const paired = yield* pairCandidates(db, id.vault);
-      const blocks = yield* loadBlocks(db, id.vault, library);
+      const paired = yield* pairCandidates(db.vault(id.vault), id.vault);
+      const blocks = yield* loadBlocks(db.vault(id.vault), id.vault, library);
       const { themes, failedJudgments } = yield* groupThemes(
         dependencies,
         id.vault,
         blocks,
         settings,
       );
-      const candidates = yield* db.query((d) => d.select().from(topicCandidates));
+      const candidates = yield* db.vault(id.vault).query((d) => d.select().from(topicCandidates));
       return { proposed, paired, themes, failedJudgments, candidates };
     }),
   );
@@ -132,10 +132,12 @@ beforeEach(async () => {
   beforeReply = () => Effect.void;
   await runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(users));
-      yield* db.write((d) => d.insert(users).values({ id: id.user, email: "themes@example.com" }));
-      yield* db.transaction((tx) =>
+      const db = yield* testDb;
+      yield* db.reset;
+      yield* db.account.write((d) =>
+        d.insert(users).values({ id: id.user, email: "themes@example.com" }),
+      );
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Themes", ownerId: id.user });
           yield* tx
@@ -213,10 +215,12 @@ describe("themes from per-document topics", () => {
       titleOf(input) === deleted.title
         ? Effect.promise(() =>
             runHistoryDatabase(
-              Effect.flatMap(Database, (db) =>
-                db.write((d) =>
-                  d.delete(sourceDocuments).where(eq(sourceDocuments.id, deleted.id)),
-                ),
+              Effect.flatMap(testDb, (db) =>
+                db
+                  .vault(id.vault)
+                  .write((d) =>
+                    d.delete(sourceDocuments).where(eq(sourceDocuments.id, deleted.id)),
+                  ),
               ),
             ),
           )
@@ -225,8 +229,8 @@ describe("themes from per-document topics", () => {
     expect(first.proposed.newTopics).toBe(2);
     const stored = await runHistoryDatabase(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(topicProposals));
+        const db = yield* testDb;
+        return yield* db.vault(id.vault).query((d) => d.select().from(topicProposals));
       }),
     );
     expect(new Set(stored.map((row) => row.documentId))).toEqual(
@@ -238,8 +242,8 @@ describe("themes from per-document topics", () => {
     await build(id.run);
     await runHistoryDatabase(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) =>
+        const db = yield* testDb;
+        yield* db.vault(id.vault).write((d) =>
           d.insert(anchors).values({
             ideaId: documents[2]?.idea ?? id.run,
             position: 1,
@@ -255,8 +259,8 @@ describe("themes from per-document topics", () => {
     expect(after.proposed.newTopics).toBe(1);
     const stored = await runHistoryDatabase(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(topicProposals));
+        const db = yield* testDb;
+        return yield* db.vault(id.vault).query((d) => d.select().from(topicProposals));
       }),
     );
     expect(stored).toHaveLength(3);

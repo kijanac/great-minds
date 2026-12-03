@@ -1,13 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import {
-  Database,
   replies,
   sessions,
   users,
   vaultMemberships,
   vaults,
+  type DatabaseHandle,
 } from "@great-minds/database";
+import { testDb } from "./test-db.ts";
 import { CreateReplyRequest, type SessionId, Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema, type Scope } from "effect";
@@ -35,7 +36,8 @@ export const command = (overrides: Partial<CreateReplyRequest> = {}): CreateRepl
   });
 
 const setup = Effect.gen(function* () {
-  const db = yield* Database;
+  const files = yield* testDb;
+  const db = files.account;
   const access = yield* VaultAccessService;
   const directory = yield* temporaryDirectory;
   const objects = yield* openLocalConditionalObjectStore(directory);
@@ -51,22 +53,26 @@ const setup = Effect.gen(function* () {
   const random = { bytes: (size: number) => Effect.sync(() => new Uint8Array(randomBytes(size))) };
 
   yield* Effect.acquireRelease(
-    db.transaction((tx) =>
-      Effect.gen(function* () {
-        yield* tx
+    Effect.gen(function* () {
+      yield* db.write((tx) =>
+        tx
           .insert(users)
           .values(
             [userId, memberId, outsiderId].map((id) => ({ id, email: `${id}@reply-history.test` })),
-          );
-        yield* tx
-          .insert(vaults)
-          .values({ id: vaultId, ownerId: userId, name: "Reply admission test" });
-        yield* tx.insert(vaultMemberships).values([
-          { id: Uuid.make(randomUUID()), vaultId, userId, role: "EDITOR" },
-          { id: Uuid.make(randomUUID()), vaultId, userId: memberId, role: "EDITOR" },
-        ]);
-      }),
-    ),
+          ),
+      );
+      yield* files.vault(vaultId).transaction((tx) =>
+        Effect.gen(function* () {
+          yield* tx
+            .insert(vaults)
+            .values({ id: vaultId, ownerId: userId, name: "Reply admission test" });
+          yield* tx.insert(vaultMemberships).values([
+            { id: Uuid.make(randomUUID()), vaultId, userId, role: "EDITOR" },
+            { id: Uuid.make(randomUUID()), vaultId, userId: memberId, role: "EDITOR" },
+          ]);
+        }),
+      );
+    }),
     () =>
       db.transaction((tx) =>
         Effect.gen(function* () {
@@ -76,7 +82,7 @@ const setup = Effect.gen(function* () {
       ),
   );
   const coordinator = (
-    options: { db?: Database["Service"]; histories?: HistoryStoreShape; configured?: boolean } = {},
+    options: { db?: DatabaseHandle; histories?: HistoryStoreShape; configured?: boolean } = {},
   ) =>
     makeReplyAdmission(
       options.db ?? db,
@@ -97,6 +103,7 @@ const setup = Effect.gen(function* () {
 
   return {
     db,
+    files,
     directory,
     objects,
     histories,

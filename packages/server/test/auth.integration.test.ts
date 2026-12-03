@@ -6,14 +6,19 @@ import { join } from "node:path";
 import {
   apiKeys,
   authCodes,
-  Database,
+  pipelineRuns,
+  sourceProposals,
+  urlIngestRequests,
   users,
   webSessions,
   vaultMemberships,
   vaults,
   webauthnChallenges,
   webauthnCredentials,
+  AccountDatabase,
+  VaultFiles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -26,6 +31,7 @@ import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { startServer } from "../src/server.ts";
 import { makeAppLayer } from "../src/app-layer.ts";
+import { VaultsService } from "../src/vaults.ts";
 import { WebSessionService } from "../src/web-sessions.ts";
 import { openMcp, readMcpResponse as messageOf } from "./fixtures/mcp.ts";
 import { authHeaders, issueSession, sessionCredential } from "./fixtures/web-session.ts";
@@ -40,7 +46,9 @@ const initialTime = new Date("2026-07-09T12:00:00.000Z");
 type TestDbServices =
   | AppConfig
   | AuthService
-  | Database
+  | AccountDatabase
+  | VaultFiles
+  | VaultsService
   | ClockService
   | StructuredLogger
   | WebSessionService;
@@ -151,11 +159,11 @@ const runDb = <A>(effect: Effect.Effect<A, unknown, TestDbServices>) =>
 const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(webauthnChallenges)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(webauthnCredentials)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
+      const db = yield* testDb;
+      yield* db.account.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.account.write((d) => d.delete(webauthnChallenges)).pipe(Effect.orDie);
+      yield* db.account.write((d) => d.delete(webauthnCredentials)).pipe(Effect.orDie);
+      yield* db.reset;
     }),
   );
 
@@ -304,23 +312,24 @@ const failedAuthentication = (challenge: string) => ({
 const userByEmail = (email: string) =>
   runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      const rows = yield* db
+      const db = yield* testDb;
+      const rows = yield* db.account
         .query((d) => d.select().from(users).where(eq(users.email, email)).limit(1))
         .pipe(Effect.orDie);
       return firstRow(rows, `user ${email}`);
     }),
   );
 
-const ownedVaults = (userId: Uuid) =>
-  runDb(
-    Effect.gen(function* () {
-      const db = yield* Database;
-      return yield* db
-        .query((d) => d.select().from(vaults).where(eq(vaults.ownerId, userId)))
-        .pipe(Effect.orDie);
-    }),
-  );
+const ownedVaultsEffect = (userId: Uuid) =>
+  Effect.gen(function* () {
+    const files = yield* VaultFiles;
+    const perFile = yield* Effect.forEach(yield* files.all, (db) =>
+      db.query((d) => d.select().from(vaults).where(eq(vaults.ownerId, userId))),
+    );
+    return perFile.flat();
+  });
+
+const ownedVaults = (userId: Uuid) => runDb(ownedVaultsEffect(userId));
 
 describe("auth HTTP integration", () => {
   beforeAll(async () => {
@@ -366,8 +375,8 @@ describe("auth HTTP integration", () => {
 
     const rows = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db
+        const db = yield* testDb;
+        return yield* db.account
           .query((d) =>
             d
               .select()
@@ -578,8 +587,8 @@ describe("auth HTTP integration", () => {
     const pair = await signIn("leaving@example.com");
     const user = await userByEmail("leaving@example.com");
     await runDb(
-      Effect.flatMap(Database, (db) =>
-        db.write((d) =>
+      Effect.flatMap(testDb, (db) =>
+        db.account.write((d) =>
           d.update(users).set({ deletedAt: initialTime }).where(eq(users.id, user.id)),
         ),
       ),
@@ -695,8 +704,8 @@ describe("auth HTTP integration", () => {
     expect(responses.map((response) => response.status).sort()).toEqual([204, 401]);
     const remaining = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(webSessions));
+        const db = yield* testDb;
+        return yield* db.account.query((d) => d.select().from(webSessions));
       }),
     );
     expect(remaining).toHaveLength(1);
@@ -814,8 +823,8 @@ describe("auth HTTP integration", () => {
     const user = await userByEmail("passkey-options@example.com");
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db
+        const db = yield* testDb;
+        yield* db.account
           .write((d) =>
             d.insert(webauthnChallenges).values({
               challenge: "expired-challenge",
@@ -862,8 +871,10 @@ describe("auth HTTP integration", () => {
 
     const challenges = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(webauthnChallenges)).pipe(Effect.orDie);
+        const db = yield* testDb;
+        return yield* db.account
+          .query((d) => d.select().from(webauthnChallenges))
+          .pipe(Effect.orDie);
       }),
     );
     expect(challenges).toHaveLength(2);
@@ -901,8 +912,8 @@ describe("auth HTTP integration", () => {
     const challenge = asString(asRecord(options.body).challenge, "challenge");
     const before = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(webauthnChallenges));
+        const db = yield* testDb;
+        return yield* db.account.query((d) => d.select().from(webauthnChallenges));
       }),
     );
     const deniedOptions = await api("POST", "/auth/passkeys/register-options", undefined, key);
@@ -915,8 +926,8 @@ describe("auth HTTP integration", () => {
     expect([deniedOptions.status, deniedRegister.status]).toEqual([403, 403]);
     const after = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db.query((d) => d.select().from(webauthnChallenges));
+        const db = yield* testDb;
+        return yield* db.account.query((d) => d.select().from(webauthnChallenges));
       }),
     );
     expect(after).toEqual(before);
@@ -953,8 +964,8 @@ describe("auth HTTP integration", () => {
 
     const remaining = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db
+        const db = yield* testDb;
+        return yield* db.account
           .query((d) =>
             d.select().from(webauthnChallenges).where(eq(webauthnChallenges.challenge, challenge)),
           )
@@ -988,8 +999,8 @@ describe("auth HTTP integration", () => {
     const otherCredentialId = uuid(randomUUID());
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db
+        const db = yield* testDb;
+        yield* db.account
           .write((d) =>
             d.insert(webauthnCredentials).values([
               {
@@ -1075,8 +1086,8 @@ describe("auth HTTP integration", () => {
 
     const user = await userByEmail("headless@example.com");
     await runDb(
-      Effect.flatMap(Database, (db) =>
-        db.write((d) =>
+      Effect.flatMap(testDb, (db) =>
+        db.account.write((d) =>
           d.update(users).set({ deletedAt: initialTime }).where(eq(users.id, user.id)),
         ),
       ),
@@ -1743,8 +1754,8 @@ describe("auth HTTP integration", () => {
 
     const keyRows = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        return yield* db
+        const db = yield* testDb;
+        return yield* db.account
           .query((d) =>
             d
               .select()
@@ -1773,8 +1784,9 @@ describe("auth HTTP integration", () => {
 
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
+        const db = yield* testDb;
         yield* db
+          .vault(survivorVault.id)
           .write((d) =>
             d.insert(vaultMemberships).values({
               id: uuid(randomUUID()),
@@ -1796,17 +1808,20 @@ describe("auth HTTP integration", () => {
 
     const remaining = await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        const deletedUsers = yield* db
+        const db = yield* testDb;
+        const deletedUsers = yield* db.account
           .query((d) => d.select().from(users).where(eq(users.id, deleteUser.id)))
           .pipe(Effect.orDie);
         const deletedVaults = yield* db
+          .vault(deleteUserVault.id)
           .query((d) => d.select().from(vaults).where(eq(vaults.id, deleteUserVault.id)))
           .pipe(Effect.orDie);
         const survivorVaults = yield* db
+          .vault(survivorVault.id)
           .query((d) => d.select().from(vaults).where(eq(vaults.id, survivorVault.id)))
           .pipe(Effect.orDie);
         const deletedMemberships = yield* db
+          .vault(survivorVault.id)
           .query((d) =>
             d.select().from(vaultMemberships).where(eq(vaultMemberships.userId, deleteUser.id)),
           )
@@ -1824,5 +1839,129 @@ describe("auth HTTP integration", () => {
     expect(remaining.deletedVaults).toHaveLength(0);
     expect(remaining.survivorVaults).toHaveLength(1);
     expect(remaining.deletedMemberships).toHaveLength(0);
+  });
+
+  it("removes a deleted account's proposals and URL requests from other people's vault files", async () => {
+    const ownerPair = await signIn("leaving@example.com");
+    await signIn("staying@example.com");
+    const leaving = await userByEmail("leaving@example.com");
+    const staying = await userByEmail("staying@example.com");
+    const stayingVault = firstRow(await ownedVaults(staying.id), "staying vault");
+    const runId = uuid(randomUUID());
+
+    await runDb(
+      Effect.gen(function* () {
+        const db = (yield* testDb).vault(stayingVault.id);
+        yield* db.transaction((tx) =>
+          Effect.gen(function* () {
+            yield* tx.insert(vaultMemberships).values({
+              id: uuid(randomUUID()),
+              vaultId: stayingVault.id,
+              userId: leaving.id,
+              role: "EDITOR",
+            });
+            yield* tx.insert(sourceProposals).values({
+              id: uuid(randomUUID()),
+              vaultId: stayingVault.id,
+              userId: leaving.id,
+              status: "PENDING",
+              contentType: "user_suggestion",
+              destPath: "raw/docs/suggested.md",
+              sourceId: uuid(randomUUID()),
+            });
+            yield* tx.insert(pipelineRuns).values({
+              id: runId,
+              vaultId: stayingVault.id,
+              trigger: "url",
+              status: "pending",
+              currentPhase: "",
+              phaseStatus: "",
+            });
+            yield* tx.insert(urlIngestRequests).values({
+              id: runId,
+              createdBy: leaving.id,
+              canonicalUrl: "https://example.com/article",
+            });
+          }),
+        );
+      }).pipe(Effect.orDie),
+    );
+
+    expect((await api("DELETE", "/auth/me", { confirm: "DELETE" }, ownerPair)).status).toBe(204);
+
+    const left = await runDb(
+      Effect.gen(function* () {
+        const db = (yield* testDb).vault(stayingVault.id);
+        return {
+          memberships: yield* db.query((d) =>
+            d.select().from(vaultMemberships).where(eq(vaultMemberships.userId, leaving.id)),
+          ),
+          proposals: yield* db.query((d) =>
+            d.select().from(sourceProposals).where(eq(sourceProposals.userId, leaving.id)),
+          ),
+          requests: yield* db.query((d) =>
+            d.select().from(urlIngestRequests).where(eq(urlIngestRequests.createdBy, leaving.id)),
+          ),
+          vault: yield* db.query((d) =>
+            d.select().from(vaults).where(eq(vaults.id, stayingVault.id)),
+          ),
+        };
+      }).pipe(Effect.orDie),
+    );
+    expect(left.memberships).toHaveLength(0);
+    expect(left.proposals).toHaveLength(0);
+    expect(left.requests).toHaveLength(0);
+    expect(left.vault).toHaveLength(1);
+  });
+
+  it("finishes an account deletion that stopped right after marking the user", async () => {
+    await signIn("interrupted@example.com");
+    await signIn("bystander@example.com");
+    const interrupted = await userByEmail("interrupted@example.com");
+    const bystander = await userByEmail("bystander@example.com");
+    const ownedVault = firstRow(await ownedVaults(interrupted.id), "owned vault");
+    const bystanderVault = firstRow(await ownedVaults(bystander.id), "bystander vault");
+
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db.vault(bystanderVault.id).write((d) =>
+          d.insert(vaultMemberships).values({
+            id: uuid(randomUUID()),
+            vaultId: bystanderVault.id,
+            userId: interrupted.id,
+            role: "VIEWER",
+          }),
+        );
+        yield* db.account.write((d) =>
+          d.update(users).set({ deletedAt: new Date() }).where(eq(users.id, interrupted.id)),
+        );
+      }).pipe(Effect.orDie),
+    );
+
+    await runDb(Effect.flatMap(VaultsService, (service) => service.reconcileDeletionsOnce()));
+
+    const after = await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        const files = yield* VaultFiles;
+        return {
+          user: yield* db.account.query((d) =>
+            d.select().from(users).where(eq(users.id, interrupted.id)),
+          ),
+          ownedFile: yield* files.find(ownedVault.id),
+          memberships: yield* db
+            .vault(bystanderVault.id)
+            .query((d) =>
+              d.select().from(vaultMemberships).where(eq(vaultMemberships.userId, interrupted.id)),
+            ),
+          bystanderVaults: yield* ownedVaultsEffect(bystander.id),
+        };
+      }).pipe(Effect.orDie),
+    );
+    expect(after.user).toHaveLength(0);
+    expect(Option.isNone(after.ownedFile)).toBe(true);
+    expect(after.memberships).toHaveLength(0);
+    expect(after.bystanderVaults).toHaveLength(1);
   });
 });

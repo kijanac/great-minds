@@ -1,4 +1,4 @@
-import { Database, pipelineRuns, urlIngestRequests } from "@great-minds/database";
+import { VaultFiles, pipelineRuns, urlIngestRequests } from "@great-minds/database";
 import { BadRequest, Conflict, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Schema } from "effect";
@@ -29,7 +29,7 @@ export class UrlIngestWorkflowError extends Schema.TaggedError<UrlIngestWorkflow
 ) {}
 
 export const UrlIngestWorkflow = Workflow.make("UrlIngest", {
-  payload: { pipelineRunId: Uuid },
+  payload: { vaultId: Uuid, pipelineRunId: Uuid },
   idempotencyKey: ({ pipelineRunId }) => pipelineRunId,
   success: Schema.Void,
   error: Schema.Union([UrlIngestWorkflowError, RunNotActive]),
@@ -49,12 +49,13 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
     success: Schema.Void,
     error: Schema.Union([UrlIngestWorkflowError, RunNotActive]),
     execute: Effect.gen(function* () {
-      const db = yield* Database;
+      const vaultFiles = yield* VaultFiles;
       const ingest = yield* IngestService;
       const sources = yield* SourceDocumentsService;
       const pipeline = yield* PipelineRunsService;
       const runId = payload.pipelineRunId;
-      const rows = yield* db.query((d) =>
+      const vaultId = payload.vaultId;
+      const rows = yield* vaultFiles.vault(vaultId).query((d) =>
         d
           .select({
             vaultId: pipelineRuns.vaultId,
@@ -71,7 +72,7 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
       if (request === undefined) {
         return yield* Effect.die(new Error(`URL ingest request ${runId} not found`));
       }
-      yield* pipeline.requireActive(runId);
+      yield* pipeline.requireActive(vaultId, runId);
       if (request.sourceIncarnationId === null) {
         return yield* new UrlIngestWorkflowError({
           message: "This URL import predates source ownership tracking. Retry it as a new import.",
@@ -80,6 +81,7 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
       const source = yield* sources.admission(request.vaultId, request.sourceIncarnationId);
 
       yield* pipeline.updateProgress(
+        vaultId,
         runId,
         "source_ingest",
         "started",
@@ -90,6 +92,7 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
       const canonicalUrl = yield* parseCanonicalSourceUrl(request.canonicalUrl).pipe(Effect.orDie);
       yield* ingest.ingestUrl(source, canonicalUrl, request.origin ?? undefined, runId);
       yield* pipeline.updateProgress(
+        vaultId,
         runId,
         "source_ingest",
         "completed",
@@ -108,6 +111,7 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
           const pipeline = yield* PipelineRunsService;
           const logger = yield* StructuredLogger;
           yield* pipeline.updateProgress(
+            payload.vaultId,
             payload.pipelineRunId,
             "source_ingest",
             "failed",

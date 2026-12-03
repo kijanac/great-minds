@@ -17,5 +17,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "../../drizzle.config.ts"]
+  "include": ["src", "../../drizzle.account.config.ts", "../../drizzle.vault.config.ts"]
 }

@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
-  Database,
+  AccountDatabase,
   oauthConnections,
   oauthRecords,
   oauthSigningKeys,
@@ -128,7 +128,7 @@ export const OAuthLive = Layer.effect(
   OAuth,
   Effect.gen(function* () {
     const config = yield* AppConfig;
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const clock = yield* ClockService;
     const logger = yield* StructuredLogger;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());

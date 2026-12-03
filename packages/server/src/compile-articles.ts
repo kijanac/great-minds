@@ -1,4 +1,4 @@
-import { type Database, topicProposals } from "@great-minds/database";
+import { type VaultDatabase, topicProposals } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { sql } from "drizzle-orm";
 import { Effect, Schema, Semaphore } from "effect";
@@ -64,7 +64,7 @@ const nameKey = (title: string) =>
     .trim();
 
 export const buildArticles = (
-  dependencies: { readonly db: Database["Service"]; readonly runner: AskRunner },
+  dependencies: { readonly db: VaultDatabase; readonly runner: AskRunner },
   loaded: Blocks,
   themes: readonly Theme[],
   settings: ArticleSettings,

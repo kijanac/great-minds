@@ -2062,34 +2062,42 @@ const IngestApiGroup = HttpApiGroup.make("ingest").add(
     success: CreatedFileIngestBatch,
     error: [BadRequestResponse, ForbiddenResponse, ConflictResponse, ValidationResponse] as const,
   }).middleware(AuthMiddleware),
-  HttpApiEndpoint.get("getFileIngest", "/file-ingests/:batch_id", {
+  HttpApiEndpoint.get("getFileIngest", "/vaults/:vault_id/file-ingests/:batch_id", {
     params: {
+      vault_id: Uuid,
       batch_id: Uuid,
     },
     success: FileIngestBatch,
     error: ForbiddenNotFoundValidationErrors,
   }).middleware(AuthMiddleware),
-  HttpApiEndpoint.post("resumeFileIngest", "/file-ingests/:batch_id/resume", {
+  HttpApiEndpoint.post("resumeFileIngest", "/vaults/:vault_id/file-ingests/:batch_id/resume", {
     params: {
+      vault_id: Uuid,
       batch_id: Uuid,
     },
     success: FileIngestBatch,
     error: [BadRequestResponse, ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
   }).middleware(AuthMiddleware),
-  HttpApiEndpoint.post("uploadFileIngestFile", "/file-ingests/:batch_id/files/:hash", {
-    params: {
-      batch_id: Uuid,
-      hash: FileFingerprint,
-    },
-    payload: Schema.Struct({}).pipe(HttpApiSchema.asMultipartStream()),
-    success: HttpApiSchema.NoContent,
-    error: [BadRequestResponse, ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
-  }).middleware(AuthMiddleware),
   HttpApiEndpoint.post(
-    "acknowledgeFileIngestUpload",
-    "/file-ingests/:batch_id/files/:hash/complete",
+    "uploadFileIngestFile",
+    "/vaults/:vault_id/file-ingests/:batch_id/files/:hash",
     {
       params: {
+        vault_id: Uuid,
+        batch_id: Uuid,
+        hash: FileFingerprint,
+      },
+      payload: Schema.Struct({}).pipe(HttpApiSchema.asMultipartStream()),
+      success: HttpApiSchema.NoContent,
+      error: [BadRequestResponse, ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
+    },
+  ).middleware(AuthMiddleware),
+  HttpApiEndpoint.post(
+    "acknowledgeFileIngestUpload",
+    "/vaults/:vault_id/file-ingests/:batch_id/files/:hash/complete",
+    {
+      params: {
+        vault_id: Uuid,
         batch_id: Uuid,
         hash: FileFingerprint,
       },
@@ -2097,8 +2105,9 @@ const IngestApiGroup = HttpApiGroup.make("ingest").add(
       error: [BadRequestResponse, ForbiddenResponse, NotFoundResponse, ValidationResponse] as const,
     },
   ).middleware(AuthMiddleware),
-  HttpApiEndpoint.post("commitFileIngest", "/file-ingests/:batch_id/commit", {
+  HttpApiEndpoint.post("commitFileIngest", "/vaults/:vault_id/file-ingests/:batch_id/commit", {
     params: {
+      vault_id: Uuid,
       batch_id: Uuid,
     },
     success: JobResponse,

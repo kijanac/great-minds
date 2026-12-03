@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
 import {
-  Database,
+  VaultFiles,
   type DatabaseInfraError,
   type TransactionClient,
   searchIndex,
@@ -10,7 +10,7 @@ import {
 } from "@great-minds/database";
 import { Conflict, SessionId, type FileFingerprint, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { Cause, Context, Data, Effect, Exit, Layer, Schema } from "effect";
+import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
@@ -301,23 +301,24 @@ const ingestSet = {
 };
 
 const makeSourceDocuments = Effect.gen(function* () {
-  const db = yield* Database;
+  const vaultFiles = yield* VaultFiles;
   const storage = yield* ContentStorage;
   const logger = yield* StructuredLogger;
 
   const currentIncarnation = (source: SourceAdmission) =>
-    db
+    vaultFiles
+      .vault(source.vaultId)
       .query((tx) => tx.select().from(sourceIncarnations).where(currentWhere(source)).limit(1))
       .pipe(Effect.map((rows) => rows[0]));
 
   const admission = (vaultId: Uuid, incarnationId: Uuid) =>
-    db.transaction((tx) => retainSource(tx, vaultId, incarnationId));
+    vaultFiles.vault(vaultId).transaction((tx) => retainSource(tx, vaultId, incarnationId));
 
   const withCurrent = <R>(
     source: SourceSnapshot,
     project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
   ) =>
-    db.transaction((tx) =>
+    vaultFiles.vault(source.vaultId).transaction((tx) =>
       Effect.gen(function* () {
         const live = yield* tx
           .select({ id: sourceIncarnations.id })
@@ -377,7 +378,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       if (identity.incarnationId !== source.incarnationId) {
         const priorId = identity.incarnationId;
         if (priorId === null) return yield* sourceChanged();
-        const prior = yield* db.query((tx) =>
+        const prior = yield* vaultFiles.vault(source.vaultId).query((tx) =>
           tx
             .select({ id: sourceIncarnations.id })
             .from(sourceIncarnations)
@@ -411,7 +412,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           )
           .pipe(Effect.mapError(sourceChanged));
       }
-      return yield* db.transaction((tx) =>
+      return yield* vaultFiles.vault(source.vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const live = yield* tx
             .select({ id: sourceIncarnations.id })
@@ -508,7 +509,7 @@ const makeSourceDocuments = Effect.gen(function* () {
     });
 
   const refresh = (candidate: ParsedSourceDocument, expected: SourceDocumentRow | undefined) =>
-    db.transaction((tx) =>
+    vaultFiles.vault(candidate.vaultId).transaction((tx) =>
       Effect.gen(function* () {
         const history = yield* tx
           .select()
@@ -576,13 +577,15 @@ const makeSourceDocuments = Effect.gen(function* () {
 
   const discover = (vaultId: Uuid) =>
     Effect.gen(function* () {
-      const state = yield* db.query((tx) =>
-        tx
-          .select({ incarnation: sourceIncarnations, source: sourceDocuments })
-          .from(sourceIncarnations)
-          .leftJoin(sourceDocuments, eq(sourceDocuments.incarnationId, sourceIncarnations.id))
-          .where(eq(sourceIncarnations.vaultId, vaultId)),
-      );
+      const state = yield* vaultFiles
+        .vault(vaultId)
+        .query((tx) =>
+          tx
+            .select({ incarnation: sourceIncarnations, source: sourceDocuments })
+            .from(sourceIncarnations)
+            .leftJoin(sourceDocuments, eq(sourceDocuments.incarnationId, sourceIncarnations.id))
+            .where(eq(sourceIncarnations.vaultId, vaultId)),
+        );
       const history = new Map<Uuid, SourceIncarnationRow>();
       const registered = new Map<string, SourceDocumentRow>();
       const registeredById = new Map<Uuid, SourceDocumentRow>();
@@ -743,7 +746,7 @@ const makeSourceDocuments = Effect.gen(function* () {
         });
       }
       const completed = Exit.isSuccess(result) && result.value;
-      yield* db.write((tx) =>
+      yield* vaultFiles.vault(deletion.vaultId).write((tx) =>
         tx
           .update(sourceIncarnations)
           .set({
@@ -775,7 +778,8 @@ const makeSourceDocuments = Effect.gen(function* () {
     );
 
   const getById = (vaultId: Uuid, sourceId: Uuid) =>
-    db
+    vaultFiles
+      .vault(vaultId)
       .query((tx) =>
         tx
           .select()
@@ -787,7 +791,7 @@ const makeSourceDocuments = Effect.gen(function* () {
 
   return {
     admit: (vaultId, sourceId, filePath) =>
-      db.transaction((tx) => admitSource(tx, vaultId, sourceId, filePath)),
+      vaultFiles.vault(vaultId).transaction((tx) => admitSource(tx, vaultId, sourceId, filePath)),
     admission,
     write,
     discover,
@@ -797,7 +801,7 @@ const makeSourceDocuments = Effect.gen(function* () {
     existingClientHashes: (vaultId, clientHashes) =>
       Effect.gen(function* () {
         if (clientHashes.length === 0) return [];
-        const rows = yield* db.query((tx) =>
+        const rows = yield* vaultFiles.vault(vaultId).query((tx) =>
           tx
             .select({ clientHash: sourceDocuments.clientHash })
             .from(sourceDocuments)
@@ -815,36 +819,38 @@ const makeSourceDocuments = Effect.gen(function* () {
       }),
     getById,
     titlesByPath: (vaultId, filePaths) =>
-      filePaths.length === 0
-        ? Effect.succeed(new Map())
-        : db
-            .query((tx) =>
-              tx
-                .select({ path: sourceDocuments.filePath, title: sourceDocuments.title })
-                .from(sourceDocuments)
-                .where(
-                  and(
-                    eq(sourceDocuments.vaultId, vaultId),
-                    inArray(
-                      sourceDocuments.filePath,
-                      filePaths.map((path) => posix.normalize(path)),
+      Effect.flatMap(vaultFiles.find(vaultId), (file) =>
+        filePaths.length === 0 || Option.isNone(file)
+          ? Effect.succeed(new Map(filePaths.map((path) => [path, null] as const)))
+          : file.value
+              .query((tx) =>
+                tx
+                  .select({ path: sourceDocuments.filePath, title: sourceDocuments.title })
+                  .from(sourceDocuments)
+                  .where(
+                    and(
+                      eq(sourceDocuments.vaultId, vaultId),
+                      inArray(
+                        sourceDocuments.filePath,
+                        filePaths.map((path) => posix.normalize(path)),
+                      ),
                     ),
                   ),
-                ),
-            )
-            .pipe(
-              Effect.map((rows) => {
-                const titles = new Map(rows.map((row) => [row.path, row.title]));
-                return new Map(
-                  filePaths.map((path) => [path, titles.get(posix.normalize(path)) ?? null]),
-                );
-              }),
-            ),
+              )
+              .pipe(
+                Effect.map((rows) => {
+                  const titles = new Map(rows.map((row) => [row.path, row.title]));
+                  return new Map(
+                    filePaths.map((path) => [path, titles.get(posix.normalize(path)) ?? null]),
+                  );
+                }),
+              ),
+      ),
     deleteSource: (vaultId, sourceId, incarnationId) =>
       Effect.gen(function* () {
-        const deletion = yield* db.transaction((tx) =>
-          retireSource(tx, vaultId, sourceId, incarnationId),
-        );
+        const deletion = yield* vaultFiles
+          .vault(vaultId)
+          .transaction((tx) => retireSource(tx, vaultId, sourceId, incarnationId));
         if (deletion === null) return false;
         yield* cleanupDeletion(deletion);
         return true;
@@ -852,18 +858,25 @@ const makeSourceDocuments = Effect.gen(function* () {
     cleanupDeletion,
     reconcileDeletionsOnce: () =>
       Effect.gen(function* () {
-        const rows = yield* db.query((tx) =>
-          tx
-            .select()
-            .from(sourceIncarnations)
-            .where(
-              and(isNotNull(sourceIncarnations.deletedAt), isNull(sourceIncarnations.completedAt)),
-            )
-            .orderBy(asc(sourceIncarnations.deletedAt))
-            .limit(100),
-        );
-        yield* Effect.forEach(rows, cleanupDeletion, { concurrency: 4 });
-        return rows.length;
+        let cleaned = 0;
+        for (const db of yield* vaultFiles.all) {
+          const rows = yield* db.query((tx) =>
+            tx
+              .select()
+              .from(sourceIncarnations)
+              .where(
+                and(
+                  isNotNull(sourceIncarnations.deletedAt),
+                  isNull(sourceIncarnations.completedAt),
+                ),
+              )
+              .orderBy(asc(sourceIncarnations.deletedAt))
+              .limit(100),
+          );
+          yield* Effect.forEach(rows, cleanupDeletion, { concurrency: 4 });
+          cleaned += rows.length;
+        }
+        return cleaned;
       }),
   } satisfies SourceDocumentsServiceShape;
 });

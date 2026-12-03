@@ -1,34 +1,37 @@
-import { layerVaultConnection, layerVaultFile, vaultFilePath } from "@great-minds/database";
+import { dirname, join } from "node:path";
+
+import { filePath, layerAccountFile, layerVaultFiles } from "@great-minds/database";
 import { Config, Effect, Layer, Redacted } from "effect";
 
 import { AppConfig } from "./config.ts";
 
-export const vaultFileLayer = (databaseUrl: Redacted.Redacted<string>) =>
+export const databaseFiles = (
+  databaseUrl: Redacted.Redacted<string>,
+  options: { readonly migrate: boolean; readonly readers: number },
+) =>
   Layer.unwrap(
-    Effect.map(Config.String("USEARCH_SQLITE_EXT"), (usearch) =>
-      layerVaultFile({
-        file: vaultFilePath(Redacted.value(databaseUrl)),
-        readers: 4,
-        extensions: [usearch],
-      }),
-    ),
+    Effect.map(Config.String("USEARCH_SQLITE_EXT"), (usearch) => {
+      const file = filePath(Redacted.value(databaseUrl));
+      return Layer.mergeAll(
+        layerAccountFile({ file, readers: options.readers, migrate: options.migrate }),
+        layerVaultFiles({
+          directory: join(dirname(file), "vaults"),
+          readers: options.readers,
+          extensions: [usearch],
+          migrate: options.migrate,
+        }),
+      );
+    }),
   );
 
-export const SqliteClientLive = Layer.unwrap(
-  Effect.map(AppConfig, (config) => vaultFileLayer(config.databaseUrl)),
+export const DatabaseFilesLive = Layer.unwrap(
+  Effect.map(AppConfig, (config) =>
+    databaseFiles(config.databaseUrl, { migrate: true, readers: 4 }),
+  ),
 );
 
-export const vaultConnectionLayer = (databaseUrl: Redacted.Redacted<string>) =>
-  Layer.unwrap(
-    Effect.map(Config.String("USEARCH_SQLITE_EXT"), (usearch) =>
-      layerVaultConnection({
-        file: vaultFilePath(Redacted.value(databaseUrl)),
-        readers: 2,
-        extensions: [usearch],
-      }),
-    ),
-  );
-
-export const SqliteConnectionLive = Layer.unwrap(
-  Effect.map(AppConfig, (config) => vaultConnectionLayer(config.databaseUrl)),
+export const DatabaseConnectionLive = Layer.unwrap(
+  Effect.map(AppConfig, (config) =>
+    databaseFiles(config.databaseUrl, { migrate: false, readers: 2 }),
+  ),
 );

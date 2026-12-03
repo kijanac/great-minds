@@ -6,37 +6,70 @@ import { fileURLToPath } from "node:url";
 
 import { randomUUID } from "node:crypto";
 
+import {
+  type AccountDatabase,
+  compileIntents,
+  pipelineRuns,
+  type VaultFiles,
+  vaultMemberships,
+  vaults,
+} from "@great-minds/database";
+import { Uuid } from "@great-minds/domain";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { TestSqliteLive } from "./fixtures/reply-history-database.ts";
+import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
+import { testDb } from "./fixtures/test-db.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/compile-resume-runner.ts", import.meta.url));
 const ids = {
-  user: "30000000-0000-4000-8000-000000000001",
-  vault: "30000000-0000-4000-8000-000000000002",
-  resumeIntent: "30000000-0000-4000-8000-000000000003",
-  resumeRun: "30000000-0000-4000-8000-000000000004",
-  cancelIntent: "30000000-0000-4000-8000-000000000005",
-  cancelRun: "30000000-0000-4000-8000-000000000006",
-} as const;
+  user: Uuid.make("30000000-0000-4000-8000-000000000001"),
+  vault: Uuid.make("30000000-0000-4000-8000-000000000002"),
+  resumeIntent: Uuid.make("30000000-0000-4000-8000-000000000003"),
+  resumeRun: Uuid.make("30000000-0000-4000-8000-000000000004"),
+  cancelIntent: Uuid.make("30000000-0000-4000-8000-000000000005"),
+  cancelRun: Uuid.make("30000000-0000-4000-8000-000000000006"),
+};
 
 const databaseUrl = () => {
   const value = process.env.DATABASE_URL;
   if (value === undefined || value.length === 0) throw new Error("DATABASE_URL is required");
   return value;
 };
-const runSql = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
-  Effect.runPromise(effect.pipe(Effect.provide(TestSqliteLive)));
+const runSql = <A>(
+  effect: Effect.Effect<A, unknown, SqlClient.SqlClient | AccountDatabase | VaultFiles>,
+) => Effect.runPromise(effect.pipe(Effect.provide(TestDatabaseLive)));
 
-const seedRun = (runId: string, intentId: string) =>
+const seedRun = (runId: Uuid, intentId: Uuid) =>
   runSql(
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`insert into pipeline_runs(id,vault_id,trigger,status,current_phase,phase_status,compile_intent_id) values (${runId},${ids.vault},'manual','pending','','',${intentId})`;
-      yield* sql`insert into compile_intents(id,vault_id,pipeline_run_id) values (${intentId},${ids.vault},${runId})`;
+      const db = (yield* testDb).vault(ids.vault);
+      yield* db.write((d) =>
+        d.insert(pipelineRuns).values({
+          id: runId,
+          vaultId: ids.vault,
+          trigger: "manual",
+          status: "pending",
+          currentPhase: "",
+          phaseStatus: "",
+          compileIntentId: intentId,
+        }),
+      );
+      yield* db.write((d) =>
+        d.insert(compileIntents).values({ id: intentId, vaultId: ids.vault, pipelineRunId: runId }),
+      );
     }),
+  );
+
+const runRow = (runId: Uuid) =>
+  runSql(
+    Effect.flatMap(testDb, (db) =>
+      db
+        .vault(ids.vault)
+        .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, runId))),
+    ),
   );
 
 const start = (
@@ -105,12 +138,20 @@ describe("M4.3a compile workflow durability", () => {
         for (const table of ["cluster_messages", "cluster_replies", "cluster_migrations"]) {
           yield* sql.unsafe(`drop table if exists ${table}`);
         }
-        yield* sql`delete from users`;
+        const db = yield* testDb;
+        yield* db.reset;
         yield* sql`insert into users(id,email) values (${ids.user},'compile-resume@example.com')`;
-        yield* sql.withTransaction(
+        yield* db.vault(ids.vault).transaction((tx) =>
           Effect.gen(function* () {
-            yield* sql`insert into vaults(id,name,owner_id) values (${ids.vault},'Compile Resume',${ids.user})`;
-            yield* sql`insert into vault_memberships(id,vault_id,user_id,role) values (${randomUUID()},${ids.vault},${ids.user},'EDITOR')`;
+            yield* tx
+              .insert(vaults)
+              .values({ id: ids.vault, name: "Compile Resume", ownerId: ids.user });
+            yield* tx.insert(vaultMemberships).values({
+              id: Uuid.make(randomUUID()),
+              vaultId: ids.vault,
+              userId: ids.user,
+              role: "EDITOR",
+            });
           }),
         );
       }),
@@ -141,16 +182,11 @@ describe("M4.3a compile workflow durability", () => {
         errorType: "ResumeSeam",
         message: "resume seam",
       });
-      const rows = await runSql(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          return yield* sql<{
-            current_phase: string;
-            error: string | null;
-          }>`select current_phase,error from pipeline_runs where id=${ids.resumeRun}`;
-        }),
-      );
-      expect(rows[0]).toEqual({ current_phase: "extract", error: "resume seam" });
+      const [row] = await runRow(ids.resumeRun);
+      expect({ current_phase: row?.currentPhase, error: row?.error }).toEqual({
+        current_phase: "extract",
+        error: "resume seam",
+      });
     } finally {
       await rm(markerDir, { recursive: true, force: true });
     }
@@ -165,16 +201,11 @@ describe("M4.3a compile workflow durability", () => {
       expect(result.code).toBe(0);
       expect(result.output).toContain("COMPILE extract started");
       expect(result.output).toContain("COMPILE cancelled execution=");
-      const rows = await runSql(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          return yield* sql<{
-            status: string;
-            phase_status: string;
-          }>`select status,phase_status from pipeline_runs where id=${ids.cancelRun}`;
-        }),
-      );
-      expect(rows[0]).toEqual({ status: "cancelled", phase_status: "failed" });
+      const [row] = await runRow(ids.cancelRun);
+      expect({ status: row?.status, phase_status: row?.phaseStatus }).toEqual({
+        status: "cancelled",
+        phase_status: "failed",
+      });
     } finally {
       await rm(markerDir, { recursive: true, force: true });
     }

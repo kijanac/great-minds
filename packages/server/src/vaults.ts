@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  Database,
+  AccountDatabase,
+  fileIngestBatches,
   pipelineRuns,
   replies,
   sessions,
   shares,
+  sourceProposals,
   type ReadClient,
   type TransactionClient,
+  urlIngestRequests,
   users,
+  type VaultDatabase,
+  VaultFiles,
   vaultMemberships,
   vaults,
   wikiArticles,
@@ -34,19 +39,7 @@ import {
   type VaultPage,
   type VaultRename,
 } from "@great-minds/domain";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  isNull,
-  notExists,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
 import { parseDocument } from "yaml";
 
@@ -227,23 +220,51 @@ const insertVault = (
     return row;
   });
 
-export const ensureDefaultVault = (db: Database["Service"], userId: Uuid, email: Email | null) =>
+const userMemberships = (vaultFiles: VaultFiles["Service"], userId: Uuid, guard?: SQL) =>
+  Effect.flatMap(vaultFiles.all, (files) =>
+    Effect.map(
+      Effect.forEach(files, (db) =>
+        db.query((d) =>
+          d
+            .select({
+              id: vaults.id,
+              name: vaults.name,
+              ownerId: vaults.ownerId,
+              createdAt: vaults.createdAt,
+              role: vaultMemberships.role,
+            })
+            .from(vaultMemberships)
+            .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
+            .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt), guard)),
+        ),
+      ),
+      (perFile) => perFile.flat(),
+    ),
+  );
+
+const createVaultFile = (
+  vaultFiles: VaultFiles["Service"],
+  input: { readonly vaultId: Uuid; readonly name: string; readonly ownerId: Uuid },
+) =>
   Effect.gen(function* () {
-    const membershipCounts = yield* db.query((d) =>
-      d
-        .select({ total: sql<number>`count(*)` })
-        .from(vaultMemberships)
-        .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
-        .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt))),
-    );
-    if (oneTotal(membershipCounts) > 0) return;
-    yield* db.transaction((tx) =>
-      insertVault(tx, {
-        vaultId: Uuid.make(randomUUID(), { disableChecks: true }),
-        name: email === null ? "My vault" : `${email}'s vault`,
-        ownerId: userId,
-      }),
-    );
+    const db = yield* vaultFiles.create(input.vaultId);
+    return yield* db
+      .transaction((tx) => insertVault(tx, input))
+      .pipe(Effect.onError(() => vaultFiles.remove(input.vaultId)));
+  });
+
+export const ensureDefaultVault = (
+  vaultFiles: VaultFiles["Service"],
+  userId: Uuid,
+  email: Email | null,
+) =>
+  Effect.gen(function* () {
+    if ((yield* userMemberships(vaultFiles, userId)).length > 0) return;
+    yield* createVaultFile(vaultFiles, {
+      vaultId: Uuid.make(randomUUID(), { disableChecks: true }),
+      name: email === null ? "My vault" : `${email}'s vault`,
+      ownerId: userId,
+    });
   });
 
 const vaultResponse = (row: {
@@ -289,16 +310,14 @@ const accountBeingDeleted = () => new BadRequest({ detail: "That account is bein
 const lockTransferTarget = (tx: TransactionClient, vaultId: Uuid, userId: Uuid) =>
   Effect.gen(function* () {
     const [target] = yield* tx
-      .select({ deletedAt: users.deletedAt })
+      .select({ id: vaultMemberships.id })
       .from(vaultMemberships)
-      .innerJoin(users, eq(users.id, vaultMemberships.userId))
       .where(and(eq(vaultMemberships.vaultId, vaultId), eq(vaultMemberships.userId, userId)));
     if (target === undefined) {
       return yield* new BadRequest({
         detail: `User ${userId} is not a member of vault ${vaultId}`,
       });
     }
-    if (target.deletedAt !== null) return yield* accountBeingDeleted();
   });
 
 export const credentialVaults = Effect.map(Effect.serviceOption(CurrentAuth), (current) =>
@@ -327,10 +346,20 @@ const vaultMember = (
 export const liveVaultMember = (db: ReadClient | TransactionClient, userId: Uuid, vaultId: Uuid) =>
   exists(vaultMember(db, userId, vaultId, isNull(vaults.deletedAt)));
 
+export const isLiveMember = (vaultFiles: VaultFiles["Service"], userId: Uuid, vaultId: Uuid) =>
+  Effect.flatMap(vaultFiles.find(vaultId), (file) =>
+    Option.isNone(file)
+      ? Effect.succeed(false)
+      : Effect.map(
+          file.value.query((d) => vaultMember(d, userId, vaultId, isNull(vaults.deletedAt))),
+          (rows) => rows.length > 0,
+        ),
+  );
+
 export const VaultAccessServiceLive = Layer.effect(
   VaultAccessService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
 
     const reachable = (userId: Uuid, vaultId: Uuid) =>
       Effect.gen(function* () {
@@ -341,7 +370,9 @@ export const VaultAccessServiceLive = Layer.effect(
           !limited.value.ids.includes(vaultId)
         )
           return yield* new Forbidden({ detail: `${limited.value.name} can't reach this vault.` });
-        const [row] = yield* db.query((d) => vaultMember(d, userId, vaultId));
+        const file = yield* vaultFiles.find(vaultId);
+        if (Option.isNone(file)) return undefined;
+        const [row] = yield* file.value.query((d) => vaultMember(d, userId, vaultId));
         return row;
       });
     const scopeOf = (
@@ -403,7 +434,8 @@ export const VaultAccessServiceLive = Layer.effect(
 export const VaultsServiceLive = Layer.effect(
   VaultsService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const account = yield* AccountDatabase;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
     const storage = yield* ContentStorage;
     const stagedStorage = yield* StagedStorage;
@@ -411,40 +443,23 @@ export const VaultsServiceLive = Layer.effect(
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
 
-    const getVaultRow = (vaultId: Uuid) =>
-      Effect.gen(function* () {
-        const rows = yield* db.query((d) =>
-          d.select().from(vaults).where(eq(vaults.id, vaultId)).limit(1),
-        );
-        return rows[0];
-      });
-
-    // Session shares reference sessions polymorphically (subject_kind/subject_id),
-    // so the vault cascade never reaches them; reference shares are user-scoped
-    // and survive vault deletion.
-    const deleteVaultRows = (vaultId: Uuid) =>
-      db.transaction((tx) =>
-        Effect.gen(function* () {
-          const sessionRows = yield* tx
-            .select({ id: sessions.id })
-            .from(sessions)
-            .where(eq(sessions.vaultId, vaultId));
-          if (sessionRows.length > 0) {
-            yield* tx.delete(shares).where(
-              and(
-                eq(shares.subjectKind, "session"),
-                inArray(
-                  shares.subjectId,
-                  sessionRows.map((row) => uuidOf(row.id)),
-                ),
-              ),
-            );
-          }
-          yield* tx.delete(vaults).where(and(eq(vaults.id, vaultId), isNotNull(vaults.deletedAt)));
-        }),
+    const vaultRow = (db: VaultDatabase) =>
+      Effect.map(
+        db.query((d) => d.select().from(vaults).where(eq(vaults.id, db.vaultId)).limit(1)),
+        (rows) => rows[0],
       );
 
-    const cancelActiveRuns = (tx: TransactionClient, inVaults: SQL) =>
+    const getVaultRow = (vaultId: Uuid) =>
+      Effect.flatMap(vaultFiles.find(vaultId), (found) =>
+        Option.isNone(found) ? Effect.succeed(undefined) : vaultRow(found.value),
+      );
+
+    const ownedFile = (vaultId: Uuid) =>
+      Effect.flatMap(vaultFiles.find(vaultId), (found) =>
+        Option.isNone(found) ? Effect.fail(ownerOnly()) : Effect.succeed(found.value),
+      );
+
+    const cancelActiveRuns = (tx: TransactionClient, vaultId: Uuid) =>
       tx
         .update(pipelineRuns)
         .set({
@@ -454,43 +469,105 @@ export const VaultsServiceLive = Layer.effect(
           completedAt: sql`now()`,
           updatedAt: sql`now()`,
         })
-        .where(and(inVaults, isActiveRun));
+        .where(and(eq(pipelineRuns.vaultId, vaultId), isActiveRun));
 
-    const stopLiveReplies = (tx: TransactionClient, inVaults: SQL) =>
-      tx
-        .update(replies)
-        .set({ stopRequested: true, updatedAt: sql`now()` })
-        .where(and(inVaults, inArray(replies.status, ["admitting", "running"])));
+    const stopLiveReplies = (vaultIds: readonly Uuid[]) =>
+      vaultIds.length === 0
+        ? Effect.void
+        : account.write((d) =>
+            d
+              .update(replies)
+              .set({ stopRequested: true, updatedAt: sql`now()` })
+              .where(
+                and(
+                  inArray(replies.vaultId, [...vaultIds]),
+                  inArray(replies.status, ["admitting", "running"]),
+                ),
+              ),
+          );
+
+    const markVaultDeleted = (db: VaultDatabase) =>
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          yield* tx
+            .update(vaults)
+            .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
+            .where(eq(vaults.id, db.vaultId));
+          yield* cancelActiveRuns(tx, db.vaultId);
+        }),
+      );
+
+    // Session shares reference sessions polymorphically (subject_kind/subject_id),
+    // so no cascade reaches them; reference shares are user-scoped and survive
+    // vault deletion. Conversations themselves belong to the account.
+    const deleteSessionShares = (vaultId: Uuid) =>
+      account.transaction((tx) =>
+        Effect.gen(function* () {
+          const sessionRows = yield* tx
+            .select({ id: sessions.id })
+            .from(sessions)
+            .where(eq(sessions.vaultId, vaultId));
+          if (sessionRows.length === 0) return;
+          yield* tx.delete(shares).where(
+            and(
+              eq(shares.subjectKind, "session"),
+              inArray(
+                shares.subjectId,
+                sessionRows.map((row) => uuidOf(row.id)),
+              ),
+            ),
+          );
+        }),
+      );
 
     const finishVaultDeletion = (vaultId: Uuid) =>
       Effect.gen(function* () {
+        yield* stopLiveReplies([vaultId]);
         yield* storage.clear(vaultOwner(vaultId));
         yield* stagedStorage.clearStagedVault(vaultId);
-        yield* deleteVaultRows(vaultId);
+        yield* deleteSessionShares(vaultId);
+        yield* vaultFiles.remove(vaultId);
       });
+
+    const ownedVaults = (userId: Uuid) =>
+      Effect.flatMap(vaultFiles.all, (files) =>
+        Effect.map(
+          Effect.forEach(files, (db) =>
+            Effect.map(vaultRow(db), (row) => (row?.ownerId === userId ? [db] : [])),
+          ),
+          (perFile) => perFile.flat(),
+        ),
+      );
+
+    const retireOwnedVaults = (userId: Uuid) =>
+      Effect.gen(function* () {
+        const owned = yield* ownedVaults(userId);
+        yield* Effect.forEach(owned, markVaultDeleted, { discard: true });
+        yield* stopLiveReplies(owned.map((db) => db.vaultId));
+        return owned;
+      });
+
+    const removeFromVault = (db: VaultDatabase, userId: Uuid) =>
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          yield* tx.delete(sourceProposals).where(eq(sourceProposals.userId, userId));
+          yield* tx.delete(urlIngestRequests).where(eq(urlIngestRequests.createdBy, userId));
+          yield* tx.delete(fileIngestBatches).where(eq(fileIngestBatches.createdBy, userId));
+          yield* tx.delete(vaultMemberships).where(eq(vaultMemberships.userId, userId));
+        }),
+      );
 
     const finishAccountDeletion = (userId: Uuid) =>
       Effect.gen(function* () {
-        const owned = yield* db.query((d) =>
-          d
-            .select({ id: vaults.id })
-            .from(vaults)
-            .where(and(eq(vaults.ownerId, userId), isNotNull(vaults.deletedAt))),
-        );
-        yield* Effect.forEach(owned, (vault) => finishVaultDeletion(vault.id), { discard: true });
+        const owned = yield* retireOwnedVaults(userId);
+        yield* Effect.forEach(owned, (db) => finishVaultDeletion(db.vaultId), { discard: true });
+        yield* Effect.forEach(yield* vaultFiles.all, (db) => removeFromVault(db, userId), {
+          discard: true,
+        });
         yield* storage.clear(userOwner(userId));
-        yield* db.write((d) =>
-          d
-            .delete(users)
-            .where(
-              and(
-                eq(users.id, userId),
-                isNotNull(users.deletedAt),
-                notExists(
-                  d.select({ id: vaults.id }).from(vaults).where(eq(vaults.ownerId, userId)),
-                ),
-              ),
-            ),
+        if ((yield* ownedVaults(userId)).length > 0) return;
+        yield* account.write((d) =>
+          d.delete(users).where(and(eq(users.id, userId), isNotNull(users.deletedAt))),
         );
       });
 
@@ -528,7 +605,7 @@ export const VaultsServiceLive = Layer.effect(
     const ensureUser = (emailInput: Email) =>
       Effect.gen(function* () {
         const email = normalizeEmail(emailInput);
-        const inserted = yield* db.write((d) =>
+        const inserted = yield* account.write((d) =>
           d
             .insert(users)
             .values({ id: Uuid.make(randomUUID(), { disableChecks: true }), email })
@@ -537,7 +614,7 @@ export const VaultsServiceLive = Layer.effect(
         );
         const row =
           inserted[0] ??
-          (yield* db.query((d) =>
+          (yield* account.query((d) =>
             d.select().from(users).where(eq(users.email, email)).limit(1),
           ))[0];
         if (row === undefined) {
@@ -545,6 +622,19 @@ export const VaultsServiceLive = Layer.effect(
         }
         return row;
       });
+
+    const emailsOf = (userIds: readonly Uuid[]) =>
+      userIds.length === 0
+        ? Effect.succeed(new Map<Uuid, string | null>())
+        : Effect.map(
+            account.query((d) =>
+              d
+                .select({ id: users.id, email: users.email })
+                .from(users)
+                .where(inArray(users.id, [...userIds])),
+            ),
+            (rows) => new Map(rows.map((row) => [row.id, row.email] as const)),
+          );
 
     const createVault = (
       userId: Uuid,
@@ -566,49 +656,38 @@ export const VaultsServiceLive = Layer.effect(
                 };
           yield* applyConfigUpdate(vaultId, update);
         }
-        const created = yield* db
-          .transaction((tx) => insertVault(tx, { vaultId, name: input.name, ownerId: userId }))
-          .pipe(
-            Effect.catchCause((cause) =>
-              logger
-                .error("vault_create_db_failed_after_storage_seed", {
-                  vault_id: vaultId,
-                  error: "Cause",
-                  error_message: Cause.pretty(cause),
-                })
-                .pipe(Effect.andThen(Effect.failCause(cause))),
-            ),
-          );
+        const created = yield* createVaultFile(vaultFiles, {
+          vaultId,
+          name: input.name,
+          ownerId: userId,
+        }).pipe(
+          Effect.catchCause((cause) =>
+            logger
+              .error("vault_create_db_failed_after_storage_seed", {
+                vault_id: vaultId,
+                error: "Cause",
+                error_message: Cause.pretty(cause),
+              })
+              .pipe(Effect.andThen(Effect.failCause(cause))),
+          ),
+        );
         return vaultResponse(created);
       });
 
     return {
       deleteAccount: (userId) =>
         Effect.gen(function* () {
-          yield* db.transaction((tx) =>
-            Effect.gen(function* () {
-              const marked = yield* tx
-                .update(users)
-                .set({ deletedAt: sql`coalesce(${users.deletedAt}, now())` })
-                .where(eq(users.id, userId))
-                .returning({ id: users.id });
-              if (marked[0] === undefined) {
-                return yield* new NotFound({ detail: "User not found" });
-              }
-              yield* tx
-                .update(vaults)
-                .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
-                .where(eq(vaults.ownerId, userId));
-              yield* cancelActiveRuns(
-                tx,
-                sql`${pipelineRuns.vaultId} in (select ${vaults.id} from ${vaults} where ${vaults.ownerId} = ${userId})`,
-              );
-              yield* stopLiveReplies(
-                tx,
-                sql`${replies.vaultId} in (select ${vaults.id} from ${vaults} where ${vaults.ownerId} = ${userId})`,
-              );
-            }),
+          const marked = yield* account.write((d) =>
+            d
+              .update(users)
+              .set({ deletedAt: sql`coalesce(${users.deletedAt}, now())` })
+              .where(eq(users.id, userId))
+              .returning({ id: users.id }),
           );
+          if (marked[0] === undefined) {
+            return yield* new NotFound({ detail: "User not found" });
+          }
+          yield* retireOwnedVaults(userId);
           yield* finishAccountDeletion(userId).pipe(
             Effect.catchCause(
               deferCleanup("account_deletion.cleanup_deferred", { user_id: userId }),
@@ -617,25 +696,23 @@ export const VaultsServiceLive = Layer.effect(
         }),
       reconcileDeletionsOnce: () =>
         Effect.gen(function* () {
-          const deletedVaults = yield* db.query((d) =>
-            d
-              .select({ id: vaults.id })
-              .from(vaults)
-              .where(isNotNull(vaults.deletedAt))
-              .orderBy(asc(vaults.deletedAt))
-              .limit(100),
-          );
+          const deletedVaults: Uuid[] = [];
+          for (const db of yield* vaultFiles.all) {
+            const row = yield* vaultRow(db);
+            if (row?.deletedAt !== null && row?.deletedAt !== undefined)
+              deletedVaults.push(db.vaultId);
+          }
           yield* Effect.forEach(
             deletedVaults,
-            (vault) =>
-              finishVaultDeletion(vault.id).pipe(
+            (vaultId) =>
+              finishVaultDeletion(vaultId).pipe(
                 Effect.catchCause(
-                  deferCleanup("vault_deletion.reconciliation_deferred", { vault_id: vault.id }),
+                  deferCleanup("vault_deletion.reconciliation_deferred", { vault_id: vaultId }),
                 ),
               ),
             { discard: true },
           );
-          const deletedUsers = yield* db.query((d) =>
+          const deletedUsers = yield* account.query((d) =>
             d
               .select({ id: users.id })
               .from(users)
@@ -668,40 +745,19 @@ export const VaultsServiceLive = Layer.effect(
         Effect.gen(function* () {
           const limited = yield* credentialVaults;
           const ids = Option.isSome(limited) ? limited.value.ids : null;
-          const visible = and(
-            eq(vaultMemberships.userId, userId),
-            isNull(vaults.deletedAt),
+          const visible = yield* userMemberships(
+            vaultFiles,
+            userId,
             ids === null ? undefined : inArray(vaults.id, [...ids]),
           );
-          const countRows = yield* db.query((d) =>
-            d
-              .select({ total: sql<number>`count(*)` })
-              .from(vaultMemberships)
-              .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
-              .where(visible),
-          );
-          const rows = yield* db.query((d) =>
-            d
-              .select({
-                id: vaults.id,
-                name: vaults.name,
-                ownerId: vaults.ownerId,
-                createdAt: vaults.createdAt,
-                role: vaultMemberships.role,
-              })
-              .from(vaultMemberships)
-              .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
-              .where(visible)
-              .orderBy(desc(vaults.createdAt))
-              .limit(params.limit)
-              .offset(params.offset),
-          );
-
+          const rows = visible
+            .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+            .slice(params.offset, params.offset + params.limit);
           return {
             ...pageEnvelope(
               rows.map((row) => vaultResponse(row)),
               params,
-              oneTotal(countRows),
+              visible.length,
             ),
             roles: Object.fromEntries(
               rows.map((row) => [row.id, memberRole(row.ownerId, userId, row.role)]),
@@ -711,10 +767,8 @@ export const VaultsServiceLive = Layer.effect(
       getVaultDetail: (userId, vaultId) =>
         Effect.gen(function* () {
           const scope = yield* access.requireMember(userId, vaultId, "Not a member of this vault");
-          const rows = yield* db.query((d) =>
-            d.select().from(vaults).where(eq(vaults.id, vaultId)).limit(1),
-          );
-          const vault = rows[0];
+          const db = yield* vaultFiles.get(vaultId);
+          const vault = yield* vaultRow(db);
           if (vault === undefined) {
             return yield* new Forbidden({ detail: "Not a member of this vault" });
           }
@@ -738,11 +792,13 @@ export const VaultsServiceLive = Layer.effect(
           };
         }),
       renameVault: (userId, vaultId, input) =>
-        db.transaction((tx) =>
-          Effect.gen(function* () {
-            yield* lockOwnedVault(tx, userId, vaultId);
-            yield* tx.update(vaults).set({ name: input.name }).where(eq(vaults.id, vaultId));
-          }),
+        Effect.flatMap(ownedFile(vaultId), (db) =>
+          db.transaction((tx) =>
+            Effect.gen(function* () {
+              yield* lockOwnedVault(tx, userId, vaultId);
+              yield* tx.update(vaults).set({ name: input.name }).where(eq(vaults.id, vaultId));
+            }),
+          ),
         ),
       getVaultConfig: (userId, vaultId) =>
         Effect.gen(function* () {
@@ -758,29 +814,38 @@ export const VaultsServiceLive = Layer.effect(
       listMembers: (userId, vaultId, params) =>
         Effect.gen(function* () {
           yield* access.requireOwner(userId, vaultId);
-          const countRows = yield* db.query((d) =>
-            d
-              .select({ total: sql<number>`count(*)` })
-              .from(vaultMemberships)
-              .where(eq(vaultMemberships.vaultId, vaultId)),
-          );
-          const rows = yield* db.query((d) =>
+          const db = yield* vaultFiles.get(vaultId);
+          const members = yield* db.query((d) =>
             d
               .select({
                 userId: vaultMemberships.userId,
                 role: vaultMemberships.role,
-                email: users.email,
                 ownerId: vaults.ownerId,
               })
               .from(vaultMemberships)
-              .innerJoin(users, eq(users.id, vaultMemberships.userId))
               .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
-              .where(eq(vaultMemberships.vaultId, vaultId))
-              .orderBy(desc(eq(vaultMemberships.userId, vaults.ownerId)), asc(users.email))
-              .limit(params.limit)
-              .offset(params.offset),
+              .where(eq(vaultMemberships.vaultId, vaultId)),
           );
-          return pageEnvelope(rows.map(memberResponse), params, oneTotal(countRows));
+          const emails = yield* emailsOf(members.map((member) => member.userId));
+          const known = members.flatMap((member) =>
+            emails.has(member.userId)
+              ? [{ ...member, email: emails.get(member.userId) ?? null }]
+              : [],
+          );
+          const rank = (member: (typeof known)[number]) =>
+            member.userId === member.ownerId ? 0 : 1;
+          const ordered = known.toSorted((left, right) => {
+            if (rank(left) !== rank(right)) return rank(left) - rank(right);
+            if (left.email === right.email) return 0;
+            if (left.email === null) return -1;
+            if (right.email === null) return 1;
+            return left.email < right.email ? -1 : 1;
+          });
+          return pageEnvelope(
+            ordered.slice(params.offset, params.offset + params.limit).map(memberResponse),
+            params,
+            known.length,
+          );
         }),
       inviteMember: (userId, vaultId, input) =>
         Effect.gen(function* () {
@@ -789,26 +854,29 @@ export const VaultsServiceLive = Layer.effect(
           if (vault === undefined) {
             return yield* new Forbidden({ detail: "Only vault owners can perform this action" });
           }
-          const inviterRows = yield* db.query((d) =>
-            d.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1),
-          );
-          const inviter = inviterRows[0]?.email ?? "A Great Minds user";
+          const inviter = (yield* emailsOf([userId])).get(userId) ?? "A Great Minds user";
           const role = input.role ?? "editor";
           const invitee = normalizeEmail(input.email);
-          const target = yield* ensureUser(invitee);
-          if (target.deletedAt !== null) return yield* accountBeingDeleted();
-          yield* db.write((d) =>
-            d
-              .insert(vaultMemberships)
-              .values({
-                id: Uuid.make(randomUUID(), { disableChecks: true }),
-                vaultId,
-                userId: target.id,
-                role: roleToDb(role),
-              })
-              .onConflictDoNothing({
-                target: [vaultMemberships.vaultId, vaultMemberships.userId],
-              }),
+          const vaultDb = yield* vaultFiles.get(vaultId);
+          const target = yield* account.transaction(() =>
+            Effect.gen(function* () {
+              const target = yield* ensureUser(invitee);
+              if (target.deletedAt !== null) return yield* accountBeingDeleted();
+              yield* vaultDb.write((d) =>
+                d
+                  .insert(vaultMemberships)
+                  .values({
+                    id: Uuid.make(randomUUID(), { disableChecks: true }),
+                    vaultId,
+                    userId: target.id,
+                    role: roleToDb(role),
+                  })
+                  .onConflictDoNothing({
+                    target: [vaultMemberships.vaultId, vaultMemberships.userId],
+                  }),
+              );
+              return target;
+            }),
           );
           yield* mailer
             .send({
@@ -838,94 +906,112 @@ export const VaultsServiceLive = Layer.effect(
           };
         }),
       updateMemberRole: (userId, vaultId, memberUserId, role) =>
-        db.transaction((tx) =>
-          Effect.gen(function* () {
-            const vault = yield* lockOwnedVault(tx, userId, vaultId);
-            if (memberUserId === vault.ownerId) {
-              return yield* new BadRequest({
-                detail: "The vault owner's role changes only through ownership transfer",
-              });
-            }
-            const userRows = yield* tx
-              .select({ id: users.id, email: users.email })
-              .from(users)
-              .where(eq(users.id, memberUserId))
-              .limit(1);
-            const target = userRows[0];
-            if (target === undefined) {
-              return yield* new NotFound({ detail: "User not found" });
-            }
-            const updated = yield* tx
-              .update(vaultMemberships)
-              .set({ role: roleToDb(role) })
-              .where(
-                and(
-                  eq(vaultMemberships.vaultId, vaultId),
-                  eq(vaultMemberships.userId, memberUserId),
-                ),
-              )
-              .returning({ role: vaultMemberships.role });
-            const row = updated[0];
-            if (row === undefined) {
-              return yield* new NotFound({ detail: "User is not a member of this vault" });
-            }
-            return {
-              user_id: target.id,
-              email: optionalEmail(target.email),
-              role: roleFromDb(row.role),
-            };
-          }),
+        Effect.flatMap(ownedFile(vaultId), (db) =>
+          db.transaction((tx) =>
+            Effect.gen(function* () {
+              const vault = yield* lockOwnedVault(tx, userId, vaultId);
+              if (memberUserId === vault.ownerId) {
+                return yield* new BadRequest({
+                  detail: "The vault owner's role changes only through ownership transfer",
+                });
+              }
+              const emails = yield* emailsOf([memberUserId]);
+              if (!emails.has(memberUserId)) {
+                return yield* new NotFound({ detail: "User not found" });
+              }
+              const updated = yield* tx
+                .update(vaultMemberships)
+                .set({ role: roleToDb(role) })
+                .where(
+                  and(
+                    eq(vaultMemberships.vaultId, vaultId),
+                    eq(vaultMemberships.userId, memberUserId),
+                  ),
+                )
+                .returning({ role: vaultMemberships.role });
+              const row = updated[0];
+              if (row === undefined) {
+                return yield* new NotFound({ detail: "User is not a member of this vault" });
+              }
+              return {
+                user_id: memberUserId,
+                email: optionalEmail(emails.get(memberUserId) ?? null),
+                role: roleFromDb(row.role),
+              };
+            }),
+          ),
         ),
       removeMember: (userId, vaultId, memberUserId) =>
-        db.transaction((tx) =>
-          Effect.gen(function* () {
-            const vault = yield* lockOwnedVault(tx, userId, vaultId);
-            if (memberUserId === vault.ownerId) {
-              return yield* new BadRequest({
-                detail: "The vault owner cannot be removed; transfer ownership first",
-              });
-            }
-            const deleted = yield* tx
-              .delete(vaultMemberships)
-              .where(
-                and(
-                  eq(vaultMemberships.vaultId, vaultId),
-                  eq(vaultMemberships.userId, memberUserId),
-                ),
-              )
-              .returning({ id: vaultMemberships.id });
-            if (deleted[0] === undefined) {
-              return yield* new NotFound({ detail: "Membership not found" });
-            }
-          }),
+        Effect.flatMap(ownedFile(vaultId), (db) =>
+          db.transaction((tx) =>
+            Effect.gen(function* () {
+              const vault = yield* lockOwnedVault(tx, userId, vaultId);
+              if (memberUserId === vault.ownerId) {
+                return yield* new BadRequest({
+                  detail: "The vault owner cannot be removed; transfer ownership first",
+                });
+              }
+              const deleted = yield* tx
+                .delete(vaultMemberships)
+                .where(
+                  and(
+                    eq(vaultMemberships.vaultId, vaultId),
+                    eq(vaultMemberships.userId, memberUserId),
+                  ),
+                )
+                .returning({ id: vaultMemberships.id });
+              if (deleted[0] === undefined) {
+                return yield* new NotFound({ detail: "Membership not found" });
+              }
+            }),
+          ),
         ),
       transferOwnership: (userId, vaultId, input) =>
-        db.transaction((tx) =>
-          Effect.gen(function* () {
-            const vault = yield* lockOwnedVault(tx, userId, vaultId);
-            if (input.new_owner_user_id === vault.ownerId) {
-              return yield* new BadRequest({
-                detail: "Cannot transfer ownership to the current owner",
-              });
-            }
-            yield* lockTransferTarget(tx, vaultId, input.new_owner_user_id);
-            yield* tx
-              .update(vaults)
-              .set({ ownerId: input.new_owner_user_id })
-              .where(eq(vaults.id, vaultId));
-            yield* tx
-              .update(vaultMemberships)
-              .set({ role: "EDITOR" })
-              .where(
-                and(
-                  eq(vaultMemberships.vaultId, vaultId),
-                  eq(vaultMemberships.userId, vault.ownerId),
-                ),
-              );
-          }),
+        Effect.flatMap(ownedFile(vaultId), (db) =>
+          account.transaction(() =>
+            db.transaction((tx) =>
+              Effect.gen(function* () {
+                const vault = yield* lockOwnedVault(tx, userId, vaultId);
+                if (input.new_owner_user_id === vault.ownerId) {
+                  return yield* new BadRequest({
+                    detail: "Cannot transfer ownership to the current owner",
+                  });
+                }
+                yield* lockTransferTarget(tx, vaultId, input.new_owner_user_id);
+                const [target] = yield* account.query((d) =>
+                  d
+                    .select({ deletedAt: users.deletedAt })
+                    .from(users)
+                    .where(eq(users.id, input.new_owner_user_id)),
+                );
+                if (target === undefined) {
+                  return yield* new BadRequest({
+                    detail: `User ${input.new_owner_user_id} is not a member of vault ${vaultId}`,
+                  });
+                }
+                if (target.deletedAt !== null) return yield* accountBeingDeleted();
+                yield* tx
+                  .update(vaults)
+                  .set({ ownerId: input.new_owner_user_id })
+                  .where(eq(vaults.id, vaultId));
+                yield* tx
+                  .update(vaultMemberships)
+                  .set({ role: "EDITOR" })
+                  .where(
+                    and(
+                      eq(vaultMemberships.vaultId, vaultId),
+                      eq(vaultMemberships.userId, vault.ownerId),
+                    ),
+                  );
+              }),
+            ),
+          ),
         ),
       deleteVault: (userId, vaultId) =>
         Effect.gen(function* () {
+          const found = yield* vaultFiles.find(vaultId);
+          if (Option.isNone(found)) return yield* new NotFound({ detail: "Vault not found" });
+          const db = found.value;
           yield* db.transaction((tx) =>
             Effect.gen(function* () {
               const [vault] = yield* tx
@@ -938,10 +1024,10 @@ export const VaultsServiceLive = Layer.effect(
                 .update(vaults)
                 .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
                 .where(eq(vaults.id, vaultId));
-              yield* cancelActiveRuns(tx, eq(pipelineRuns.vaultId, vaultId));
-              yield* stopLiveReplies(tx, eq(replies.vaultId, vaultId));
+              yield* cancelActiveRuns(tx, vaultId);
             }),
           );
+          yield* stopLiveReplies([vaultId]);
           yield* finishVaultDeletion(vaultId).pipe(
             Effect.catchCause(
               deferCleanup("vault_deletion.cleanup_deferred", { vault_id: vaultId }),

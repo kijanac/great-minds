@@ -57,16 +57,16 @@ export const fileIngestManifest = (files: readonly HashedFile[]): FileIngestBatc
 export const createFileIngestBatch = (vaultId: Uuid, payload: FileIngestBatchCreate) =>
   api.ingest.createFileIngest({ params: { vault_id: vaultId }, payload });
 
-export const getFileIngestBatch = (batchId: Uuid) =>
+export const getFileIngestBatch = (vaultId: Uuid, batchId: Uuid) =>
   api.ingest
-    .getFileIngest({ params: { batch_id: batchId } })
+    .getFileIngest({ params: { vault_id: vaultId, batch_id: batchId } })
     .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null)));
 
-export const resumeFileIngestBatch = (batchId: Uuid) =>
-  api.ingest.resumeFileIngest({ params: { batch_id: batchId } });
+export const resumeFileIngestBatch = (vaultId: Uuid, batchId: Uuid) =>
+  api.ingest.resumeFileIngest({ params: { vault_id: vaultId, batch_id: batchId } });
 
-export const commitFileIngestBatch = (batchId: Uuid) =>
-  api.ingest.commitFileIngest({ params: { batch_id: batchId } });
+export const commitFileIngestBatch = (vaultId: Uuid, batchId: Uuid) =>
+  api.ingest.commitFileIngest({ params: { vault_id: vaultId, batch_id: batchId } });
 
 export function sendFileIngestFiles(batch: FileIngestBatch, files: readonly HashedFile[]) {
   const byHash = new Map(files.map(({ file, hash }) => [hash, file]));

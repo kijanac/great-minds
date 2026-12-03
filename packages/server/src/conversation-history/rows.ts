@@ -1,4 +1,9 @@
-import { type Database, type TransactionClient, replies, sessions } from "@great-minds/database";
+import {
+  type AccountDatabase,
+  type TransactionClient,
+  replies,
+  sessions,
+} from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -26,7 +31,7 @@ export const acknowledgedReceipt = (
     : Effect.succeed(receipt);
 };
 
-export const readReplyOperation = (db: Database["Service"], replyId: Uuid) =>
+export const readReplyOperation = (db: AccountDatabase["Service"], replyId: Uuid) =>
   db
     .query((client) =>
       client

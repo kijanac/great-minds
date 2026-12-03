@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { TestSqliteLive } from "./fixtures/reply-history-database.ts";
+import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/workflow-kill-runner.ts", import.meta.url));
 
@@ -21,7 +21,7 @@ const databaseUrl = () => {
 };
 
 const runSql = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
-  Effect.runPromise(effect.pipe(Effect.provide(TestSqliteLive)));
+  Effect.runPromise(effect.pipe(Effect.provide(TestDatabaseLive)));
 
 const dropEngineTables = (sql: SqlClient.SqlClient) =>
   Effect.forEach(["cluster_messages", "cluster_replies", "cluster_migrations"], (table) =>

@@ -1,8 +1,10 @@
 import { type SQL, sql } from "drizzle-orm";
+import type { SessionId, Uuid } from "@great-minds/domain";
 import {
   type AnySQLiteColumn,
   check,
   customType,
+  foreignKey,
   integer,
   real,
   sqliteTable,
@@ -117,3 +119,16 @@ export const defineTable: typeof sqliteTable = ((
     ...((extra?.(self) ?? []) as never[]),
     ...(derivedChecks(name, columns, self) as never[]),
   ])) as never;
+
+export const uuidColumn = (name: string) => text(name).$type<Uuid>();
+export const sessionIdColumn = (name: string) => text(name).$type<SessionId>();
+
+export const references = (
+  column: AnyColumn,
+  target: AnyColumn,
+  name: string,
+  onDelete?: "cascade" | "set null",
+) => {
+  const key = foreignKey({ columns: [column], foreignColumns: [target], name });
+  return onDelete === undefined ? key : key.onDelete(onDelete);
+};

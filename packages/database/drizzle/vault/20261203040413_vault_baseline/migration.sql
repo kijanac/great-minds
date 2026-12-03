@@ -8,66 +8,12 @@ CREATE TABLE `anchors` (
 	CONSTRAINT `anchors_idea_id_fkey` FOREIGN KEY (`idea_id`) REFERENCES `ideas`(`idea_id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
-CREATE TABLE `api_keys` (
-	`id` text PRIMARY KEY,
-	`user_id` text NOT NULL,
-	`key_hash` text NOT NULL,
-	`label` text NOT NULL,
-	`revoked` integer NOT NULL,
-	`vault_ids` text,
-	`can_ask` integer DEFAULT true NOT NULL,
-	`can_change` integer DEFAULT true NOT NULL,
-	`expires_at` text,
-	`last_used_at` text,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	CONSTRAINT `api_keys_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "ck_api_keys_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_api_keys_key_hash_type" CHECK(length("key_hash") <= 64),
-	CONSTRAINT "ck_api_keys_revoked_type" CHECK("revoked" IN (0, 1)),
-	CONSTRAINT "ck_api_keys_vault_ids_type" CHECK("vault_ids" IS NULL OR (json_valid("vault_ids") AND json_type("vault_ids") = 'array')),
-	CONSTRAINT "ck_api_keys_can_ask_type" CHECK("can_ask" IN (0, 1)),
-	CONSTRAINT "ck_api_keys_can_change_type" CHECK("can_change" IN (0, 1))
-);
---> statement-breakpoint
-CREATE TABLE `auth_codes` (
-	`id` text PRIMARY KEY,
-	`email` text NOT NULL,
-	`code_hash` text NOT NULL,
-	`expires_at` text NOT NULL,
-	`used` integer NOT NULL,
-	`failed_attempts` integer DEFAULT 0 NOT NULL,
-	`client_address` text,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	CONSTRAINT "ck_auth_codes_failed_attempts" CHECK("failed_attempts" >= 0),
-	CONSTRAINT "ck_auth_codes_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_auth_codes_email_type" CHECK(length("email") <= 320),
-	CONSTRAINT "ck_auth_codes_code_hash_type" CHECK(length("code_hash") <= 64),
-	CONSTRAINT "ck_auth_codes_used_type" CHECK("used" IN (0, 1))
-);
---> statement-breakpoint
 CREATE TABLE `backlinks` (
 	`source_article_id` text NOT NULL,
 	`target_article_id` text NOT NULL,
 	CONSTRAINT `backlinks_pk` PRIMARY KEY(`source_article_id`, `target_article_id`),
 	CONSTRAINT `backlinks_source_article_id_fkey` FOREIGN KEY (`source_article_id`) REFERENCES `wiki_articles`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `backlinks_target_article_id_fkey` FOREIGN KEY (`target_article_id`) REFERENCES `wiki_articles`(`id`) ON DELETE CASCADE
-);
---> statement-breakpoint
-CREATE TABLE `cli_logins` (
-	`id` text PRIMARY KEY,
-	`device_code_hash` text NOT NULL,
-	`user_code` text NOT NULL,
-	`computer` text NOT NULL,
-	`status` text NOT NULL,
-	`user_id` text,
-	`client_address` text,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	`expires_at` text NOT NULL,
-	CONSTRAINT `cli_logins_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "ck_cli_logins_status" CHECK("status" in ('pending', 'approved', 'denied', 'claimed')),
-	CONSTRAINT "ck_cli_logins_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_cli_logins_device_code_hash_type" CHECK(length("device_code_hash") <= 64),
-	CONSTRAINT "ck_cli_logins_user_code_type" CHECK(length("user_code") <= 8)
 );
 --> statement-breakpoint
 CREATE TABLE `compile_cache_entries` (
@@ -106,7 +52,6 @@ CREATE TABLE `file_ingest_batches` (
 	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	`updated_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `file_ingest_batches_id_fkey` FOREIGN KEY (`id`) REFERENCES `pipeline_runs`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `file_ingest_batches_created_by_fkey` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON DELETE CASCADE,
 	CONSTRAINT "ck_file_ingest_batches_id_present" CHECK("id" IS NOT NULL),
 	CONSTRAINT "ck_file_ingest_batches_status_type" CHECK("status" IN ('uploading', 'processing', 'completed', 'failed', 'cancelled'))
 );
@@ -151,27 +96,8 @@ CREATE TABLE `ideas` (
 	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `ideas_vault_id_fkey` FOREIGN KEY (`vault_id`) REFERENCES `vaults`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `ideas_document_id_fkey` FOREIGN KEY (`document_id`) REFERENCES `source_documents`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "ck_ideas_idea_id_present" CHECK("idea_id" IS NOT NULL)
-);
---> statement-breakpoint
-CREATE TABLE `llm_cost_events` (
-	`id` text PRIMARY KEY DEFAULT (lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6))))),
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	`user_id` text,
-	`vault_id` text,
-	`event_type` text NOT NULL,
-	`cost_usd` text NOT NULL,
-	`correlation_id` text,
-	`phase` text,
-	`model` text,
-	`prompt_hash` text,
-	`run_id` text,
-	`prompt_tokens` integer,
-	`completion_tokens` integer,
-	`generation_id` text,
-	CONSTRAINT `llm_cost_events_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL,
-	CONSTRAINT "ck_llm_cost_events_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_llm_cost_events_cost_usd_type" CHECK(ltrim("cost_usd", '-') GLOB '[0-9]*.[0-9][0-9][0-9][0-9][0-9][0-9]' AND ltrim("cost_usd", '-') NOT GLOB '*[^0-9.]*' AND length(ltrim("cost_usd", '-')) <= 13 AND length("cost_usd") - length(ltrim("cost_usd", '-')) <= 1)
+	CONSTRAINT "ck_ideas_idea_id_present" CHECK("idea_id" IS NOT NULL),
+	CONSTRAINT "ck_ideas_embedding_type" CHECK("embedding" IS NULL OR (length("embedding") = 2048))
 );
 --> statement-breakpoint
 CREATE TABLE `pipeline_runs` (
@@ -205,49 +131,6 @@ CREATE TABLE `prompts` (
 	CONSTRAINT "ck_prompts_hash_present" CHECK("hash" IS NOT NULL)
 );
 --> statement-breakpoint
-CREATE TABLE `refresh_tokens` (
-	`id` text PRIMARY KEY,
-	`user_id` text NOT NULL,
-	`token_hash` text NOT NULL,
-	`expires_at` text NOT NULL,
-	`revoked` integer NOT NULL,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	CONSTRAINT `refresh_tokens_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "ck_refresh_tokens_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_refresh_tokens_token_hash_type" CHECK(length("token_hash") <= 64),
-	CONSTRAINT "ck_refresh_tokens_revoked_type" CHECK("revoked" IN (0, 1))
-);
---> statement-breakpoint
-CREATE TABLE `replies` (
-	`id` text PRIMARY KEY,
-	`vault_id` text NOT NULL,
-	`user_id` text NOT NULL,
-	`session_id` text NOT NULL,
-	`status` text NOT NULL,
-	`stop_requested` integer DEFAULT false NOT NULL,
-	`answer` text DEFAULT '' NOT NULL,
-	`sources` text DEFAULT '[]' NOT NULL,
-	`error` text,
-	`version` integer DEFAULT 0 NOT NULL,
-	`request` text NOT NULL,
-	`settlement` text,
-	`dispatched_at` text,
-	`generation_cursor` integer DEFAULT 0 NOT NULL,
-	`active_generation_step` integer,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	`updated_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	CONSTRAINT `replies_vault_id_fkey` FOREIGN KEY (`vault_id`) REFERENCES `vaults`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `replies_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `replies_session_id_vault_id_fkey` FOREIGN KEY (`session_id`,`vault_id`) REFERENCES `sessions`(`id`,`vault_id`) ON DELETE CASCADE,
-	CONSTRAINT "replies_status_check" CHECK("status" IN ('admitting', 'running', 'settling', 'completed', 'failed', 'stopped')),
-	CONSTRAINT "replies_settlement_check" CHECK(("status" = 'settling') = ("settlement" IS NOT NULL)),
-	CONSTRAINT "ck_replies_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_replies_stop_requested_type" CHECK("stop_requested" IN (0, 1)),
-	CONSTRAINT "ck_replies_sources_type" CHECK(json_valid("sources")),
-	CONSTRAINT "ck_replies_request_type" CHECK(json_valid("request")),
-	CONSTRAINT "ck_replies_settlement_type" CHECK("settlement" IS NULL OR (json_valid("settlement")))
-);
---> statement-breakpoint
 CREATE TABLE `search_index` (
 	`id` text PRIMARY KEY DEFAULT (lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6))))),
 	`vault_id` text NOT NULL,
@@ -260,41 +143,8 @@ CREATE TABLE `search_index` (
 	`updated_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `search_index_vault_id_fkey` FOREIGN KEY (`vault_id`) REFERENCES `vaults`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `search_index_vault_id_path_chunk_index_key` UNIQUE(`vault_id`,`path`,`chunk_index`),
-	CONSTRAINT "ck_search_index_id_present" CHECK("id" IS NOT NULL)
-);
---> statement-breakpoint
-CREATE TABLE `sessions` (
-	`id` text NOT NULL,
-	`vault_id` text NOT NULL,
-	`user_id` text NOT NULL,
-	`query` text NOT NULL,
-	`origin` text,
-	`history_seq` integer,
-	`history_sha256` text,
-	`created_at` text NOT NULL,
-	`updated_at` text NOT NULL,
-	`idempotency_key` text,
-	CONSTRAINT `sessions_pk` PRIMARY KEY(`id`, `vault_id`),
-	CONSTRAINT `sessions_vault_id_fkey` FOREIGN KEY (`vault_id`) REFERENCES `vaults`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `sessions_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `uq_sessions_vault_idempotency` UNIQUE(`vault_id`,`idempotency_key`),
-	CONSTRAINT "sessions_history_receipt_check" CHECK(("history_seq" IS NULL AND "history_sha256" IS NULL) OR ("history_seq" IS NOT NULL AND "history_sha256" IS NOT NULL AND "history_seq" BETWEEN 1 AND 9007199254740991 AND (length("history_sha256") = 64 AND "history_sha256" NOT GLOB '*[^0-9a-f]*'))),
-	CONSTRAINT "ck_sessions_origin_type" CHECK("origin" IS NULL OR (json_valid("origin"))),
-	CONSTRAINT "ck_sessions_history_sha256_type" CHECK("history_sha256" IS NULL OR (length("history_sha256") <= 64))
-);
---> statement-breakpoint
-CREATE TABLE `shares` (
-	`id` text PRIMARY KEY,
-	`token` text NOT NULL,
-	`subject_kind` text NOT NULL,
-	`subject_id` text NOT NULL,
-	`created_by` text NOT NULL,
-	`include_annotations` integer DEFAULT false NOT NULL,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	`revoked_at` text,
-	CONSTRAINT `shares_created_by_fkey` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "ck_shares_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_shares_include_annotations_type" CHECK("include_annotations" IN (0, 1))
+	CONSTRAINT "ck_search_index_id_present" CHECK("id" IS NOT NULL),
+	CONSTRAINT "ck_search_index_embedding_type" CHECK("embedding" IS NULL OR (length("embedding") = 2048))
 );
 --> statement-breakpoint
 CREATE TABLE `source_documents` (
@@ -369,7 +219,6 @@ CREATE TABLE `source_proposals` (
 	`completed_at` text,
 	`outcome` text,
 	CONSTRAINT `source_proposals_vault_id_fkey` FOREIGN KEY (`vault_id`) REFERENCES `vaults`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `source_proposals_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `source_proposals_source_incarnation_id_fkey` FOREIGN KEY (`source_incarnation_id`) REFERENCES `source_incarnations`(`id`),
 	CONSTRAINT "source_proposals_review_progress" CHECK(("status" <> 'PENDING' OR "reviewed_at" IS NULL) AND ("reviewed_at" IS NOT NULL OR "completed_at" IS NULL)),
 	CONSTRAINT "source_proposals_outcome" CHECK(("outcome" IS NOT NULL) = ("status" = 'APPROVED' AND "completed_at" IS NOT NULL)),
@@ -424,6 +273,7 @@ CREATE TABLE `topic_proposals` (
 	CONSTRAINT `topic_proposals_document_answer_position_key` UNIQUE(`document_id`,`ask_key`,`position`),
 	CONSTRAINT "ck_topic_proposals_id_present" CHECK("id" IS NOT NULL),
 	CONSTRAINT "ck_topic_proposals_idea_ids_type" CHECK(json_valid("idea_ids") AND json_type("idea_ids") = 'array'),
+	CONSTRAINT "ck_topic_proposals_embedding_type" CHECK(length("embedding") = 2048),
 	CONSTRAINT "ck_topic_proposals_paired_type" CHECK("paired" IN (0, 1))
 );
 --> statement-breakpoint
@@ -466,38 +316,8 @@ CREATE TABLE `url_ingest_requests` (
 	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	`updated_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `url_ingest_requests_id_fkey` FOREIGN KEY (`id`) REFERENCES `pipeline_runs`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `url_ingest_requests_created_by_fkey` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `url_ingest_requests_source_incarnation_id_fkey` FOREIGN KEY (`source_incarnation_id`) REFERENCES `source_incarnations`(`id`) ON DELETE CASCADE,
 	CONSTRAINT "ck_url_ingest_requests_id_present" CHECK("id" IS NOT NULL)
-);
---> statement-breakpoint
-CREATE TABLE `user_documents` (
-	`id` text PRIMARY KEY,
-	`user_id` text NOT NULL,
-	`file_path` text NOT NULL,
-	`file_hash` text NOT NULL,
-	`body_hash` text NOT NULL,
-	`title` text,
-	`url` text,
-	`origin` text,
-	`author` text,
-	`published` text,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	`updated_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	CONSTRAINT `user_documents_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `user_documents_user_id_file_path_key` UNIQUE(`user_id`,`file_path`),
-	CONSTRAINT "ck_user_documents_id_present" CHECK("id" IS NOT NULL)
-);
---> statement-breakpoint
-CREATE TABLE `users` (
-	`id` text PRIMARY KEY,
-	`email` text NOT NULL,
-	`sponsored` integer DEFAULT false NOT NULL,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	`deleted_at` text,
-	CONSTRAINT "ck_users_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_users_email_type" CHECK(length("email") <= 320),
-	CONSTRAINT "ck_users_sponsored_type" CHECK("sponsored" IN (0, 1))
 );
 --> statement-breakpoint
 CREATE TABLE `vault_memberships` (
@@ -507,7 +327,6 @@ CREATE TABLE `vault_memberships` (
 	`role` text NOT NULL,
 	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	CONSTRAINT `vault_memberships_vault_id_fkey` FOREIGN KEY (`vault_id`) REFERENCES `vaults`(`id`) ON DELETE CASCADE,
-	CONSTRAINT `vault_memberships_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `vault_memberships_vault_id_user_id_key` UNIQUE(`vault_id`,`user_id`),
 	CONSTRAINT "ck_vault_memberships_id_present" CHECK("id" IS NOT NULL),
 	CONSTRAINT "ck_vault_memberships_role_type" CHECK("role" IN ('EDITOR', 'VIEWER'))
@@ -519,35 +338,9 @@ CREATE TABLE `vaults` (
 	`owner_id` text NOT NULL,
 	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
 	`deleted_at` text,
-	CONSTRAINT `vaults_owner_id_fkey` FOREIGN KEY (`owner_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `vaults_owner_membership_fkey` FOREIGN KEY (`id`, `owner_id`) REFERENCES `vault_memberships`(`vault_id`, `user_id`) DEFERRABLE INITIALLY DEFERRED,
 	CONSTRAINT "ck_vaults_id_present" CHECK("id" IS NOT NULL),
 	CONSTRAINT "ck_vaults_name_type" CHECK(length("name") <= 255)
-);
---> statement-breakpoint
-CREATE TABLE `webauthn_challenges` (
-	`challenge` text PRIMARY KEY,
-	`kind` text NOT NULL,
-	`user_id` text,
-	`expires_at` text NOT NULL,
-	CONSTRAINT `webauthn_challenges_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "ck_webauthn_challenges_kind" CHECK("kind" in ('registration', 'authentication')),
-	CONSTRAINT "ck_webauthn_challenges_challenge_present" CHECK("challenge" IS NOT NULL)
-);
---> statement-breakpoint
-CREATE TABLE `webauthn_credentials` (
-	`id` text PRIMARY KEY,
-	`user_id` text NOT NULL,
-	`credential_id` text NOT NULL CONSTRAINT `uq_webauthn_credentials_credential_id` UNIQUE,
-	`public_key` text NOT NULL,
-	`sign_count` integer DEFAULT 0 NOT NULL,
-	`transports` text DEFAULT '[]' NOT NULL,
-	`name` text NOT NULL,
-	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) NOT NULL,
-	`last_used_at` text,
-	CONSTRAINT `webauthn_credentials_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-	CONSTRAINT "ck_webauthn_credentials_id_present" CHECK("id" IS NOT NULL),
-	CONSTRAINT "ck_webauthn_credentials_transports_type" CHECK(json_valid("transports") AND json_type("transports") = 'array')
 );
 --> statement-breakpoint
 CREATE TABLE `wiki_articles` (
@@ -575,12 +368,6 @@ CREATE TABLE `wiki_articles` (
 	CONSTRAINT "ck_wiki_articles_tags_type" CHECK(json_valid("tags") AND json_type("tags") = 'array')
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `ix_api_keys_key_hash` ON `api_keys` (`key_hash`);--> statement-breakpoint
-CREATE INDEX `ix_auth_codes_email_created_at` ON `auth_codes` (`email`,`created_at`);--> statement-breakpoint
-CREATE INDEX `ix_auth_codes_client_address_created_at` ON `auth_codes` (`client_address`,`created_at`) WHERE "auth_codes"."client_address" IS NOT NULL;--> statement-breakpoint
-CREATE UNIQUE INDEX `ix_cli_logins_device_code_hash` ON `cli_logins` (`device_code_hash`);--> statement-breakpoint
-CREATE UNIQUE INDEX `ix_cli_logins_pending_user_code` ON `cli_logins` (`user_code`) WHERE "cli_logins"."status" = 'pending';--> statement-breakpoint
-CREATE INDEX `ix_cli_logins_client_address_created_at` ON `cli_logins` (`client_address`,`created_at`) WHERE "cli_logins"."client_address" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `ix_compile_cache_entries_vault_id` ON `compile_cache_entries` (`vault_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `ix_compile_intents_one_pending` ON `compile_intents` (`vault_id`) WHERE "compile_intents"."dispatched_at" IS NULL;--> statement-breakpoint
 CREATE INDEX `ix_compile_intents_pending` ON `compile_intents` (`created_at`) WHERE "compile_intents"."dispatched_at" IS NULL;--> statement-breakpoint
@@ -588,25 +375,9 @@ CREATE INDEX `ix_compile_intents_pipeline_run_id` ON `compile_intents` (`pipelin
 CREATE INDEX `ix_file_ingest_batches_status_expires_at` ON `file_ingest_batches` (`status`,`expires_at`);--> statement-breakpoint
 CREATE INDEX `ix_ideas_vault_id` ON `ideas` (`vault_id`);--> statement-breakpoint
 CREATE INDEX `ix_ideas_document_id` ON `ideas` (`document_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `uq_llm_cost_events_query_correlation` ON `llm_cost_events` (`event_type`,`correlation_id`) WHERE "llm_cost_events"."event_type" = 'query.stream' AND "llm_cost_events"."correlation_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `ix_pipeline_runs_vault_id` ON `pipeline_runs` (`vault_id`);--> statement-breakpoint
 CREATE INDEX `ix_pipeline_runs_compile_intent_id` ON `pipeline_runs` (`compile_intent_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `ix_refresh_tokens_token_hash` ON `refresh_tokens` (`token_hash`);--> statement-breakpoint
-CREATE INDEX `ix_replies_vault_id` ON `replies` (`vault_id`);--> statement-breakpoint
-CREATE INDEX `ix_replies_user_id` ON `replies` (`user_id`);--> statement-breakpoint
-CREATE INDEX `ix_replies_session_id` ON `replies` (`session_id`);--> statement-breakpoint
-CREATE INDEX `ix_replies_pending_dispatch` ON `replies` (`created_at`) WHERE "replies"."status" = 'running' AND "replies"."dispatched_at" IS NULL;--> statement-breakpoint
-CREATE INDEX `ix_replies_pending_settlement` ON `replies` (`created_at`) WHERE "replies"."status" = 'settling';--> statement-breakpoint
-CREATE INDEX `ix_replies_pending_admission` ON `replies` (`created_at`) WHERE "replies"."status" = 'admitting';--> statement-breakpoint
-CREATE UNIQUE INDEX `uq_replies_live_session` ON `replies` (`vault_id`,`session_id`) WHERE "replies"."status" IN ('admitting', 'running', 'settling');--> statement-breakpoint
 CREATE INDEX `ix_search_index_vault_id` ON `search_index` (`vault_id`);--> statement-breakpoint
-CREATE INDEX `ix_sessions_updated_at` ON `sessions` (`updated_at`);--> statement-breakpoint
-CREATE INDEX `ix_sessions_user_id` ON `sessions` (`user_id`);--> statement-breakpoint
-CREATE INDEX `ix_sessions_vault_id` ON `sessions` (`vault_id`);--> statement-breakpoint
-CREATE INDEX `ix_sessions_origin_doc_path` ON `sessions` (("origin"->>'doc_path')) WHERE "sessions"."origin" IS NOT NULL;--> statement-breakpoint
-CREATE INDEX `ix_sessions_origin_session_id` ON `sessions` (("origin"->>'session_id')) WHERE "sessions"."origin"->>'kind' = 'answer';--> statement-breakpoint
-CREATE UNIQUE INDEX `ix_shares_token` ON `shares` (`token`);--> statement-breakpoint
-CREATE UNIQUE INDEX `uq_shares_active_subject` ON `shares` (`created_by`,`subject_kind`,`subject_id`) WHERE "shares"."revoked_at" IS NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX `uq_source_documents_vault_canonical_url` ON `source_documents` (`vault_id`,`canonical_url`) WHERE "source_documents"."canonical_url" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `ix_source_documents_vault_client_hash` ON `source_documents` (`vault_id`,`client_hash`) WHERE "source_documents"."client_hash" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `ix_source_documents_vault_id` ON `source_documents` (`vault_id`);--> statement-breakpoint
@@ -621,10 +392,36 @@ CREATE INDEX `ix_topic_candidates_higher_id` ON `topic_candidates` (`higher_id`)
 CREATE INDEX `ix_topic_proposals_vault_id` ON `topic_proposals` (`vault_id`);--> statement-breakpoint
 CREATE INDEX `ix_topics_vault_id` ON `topics` (`vault_id`);--> statement-breakpoint
 CREATE INDEX `ix_url_ingest_requests_pending` ON `url_ingest_requests` (`created_at`) WHERE "url_ingest_requests"."dispatched_at" IS NULL;--> statement-breakpoint
-CREATE INDEX `ix_user_documents_user_id` ON `user_documents` (`user_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `ix_users_email` ON `users` (`email`);--> statement-breakpoint
-CREATE INDEX `ix_users_deleted_at` ON `users` (`deleted_at`) WHERE "users"."deleted_at" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `ix_vaults_owner_id` ON `vaults` (`owner_id`);--> statement-breakpoint
 CREATE INDEX `ix_vaults_deleted_at` ON `vaults` (`deleted_at`) WHERE "vaults"."deleted_at" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `ix_wiki_articles_vault_id` ON `wiki_articles` (`vault_id`);--> statement-breakpoint
 CREATE INDEX `ix_wiki_articles_render_run_id` ON `wiki_articles` (`render_run_id`) WHERE "wiki_articles"."render_run_id" IS NOT NULL;
+--> statement-breakpoint
+CREATE TABLE search_documents (id INTEGER PRIMARY KEY, vault_id TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE, path TEXT NOT NULL, UNIQUE (vault_id, path));
+--> statement-breakpoint
+CREATE VIRTUAL TABLE search_fts USING fts5(body, doc, content='', contentless_delete=1, tokenize='porter unicode61');
+--> statement-breakpoint
+INSERT INTO search_fts (search_fts, rank) VALUES ('rank', 'bm25(1.0, 0.0)');
+--> statement-breakpoint
+CREATE TRIGGER search_index_fts_insert AFTER INSERT ON search_index BEGIN
+  INSERT OR IGNORE INTO search_documents (vault_id, path) VALUES (new.vault_id, new.path);
+  INSERT INTO search_fts (rowid, body, doc) VALUES (new.rowid, new.body, (SELECT 'd' || id FROM search_documents WHERE vault_id = new.vault_id AND path = new.path));
+END;
+--> statement-breakpoint
+CREATE TRIGGER search_index_fts_delete AFTER DELETE ON search_index BEGIN
+  DELETE FROM search_fts WHERE rowid = old.rowid;
+END;
+--> statement-breakpoint
+CREATE TRIGGER search_index_fts_update AFTER UPDATE OF body, path, vault_id ON search_index BEGIN
+  DELETE FROM search_fts WHERE rowid = old.rowid;
+  INSERT OR IGNORE INTO search_documents (vault_id, path) VALUES (new.vault_id, new.path);
+  INSERT INTO search_fts (rowid, body, doc) VALUES (new.rowid, new.body, (SELECT 'd' || id FROM search_documents WHERE vault_id = new.vault_id AND path = new.path));
+END;
+--> statement-breakpoint
+CREATE TRIGGER "pipeline_runs_progress_changed" AFTER UPDATE OF "status", "current_phase", "phase_status", "stages", "warnings", "outcome", "error", "updated_at", "completed_at" ON "pipeline_runs" BEGIN SELECT notify_progress('pipeline_runs:' || NEW."id"); END
+--> statement-breakpoint
+CREATE TRIGGER "pipeline_runs_progress_deleted" AFTER DELETE ON "pipeline_runs" BEGIN SELECT notify_progress('pipeline_runs:' || OLD."id"); END
+--> statement-breakpoint
+CREATE TRIGGER "vault_memberships_progress_removed" AFTER DELETE ON "vault_memberships" BEGIN SELECT notify_progress('vault_memberships:' || OLD."vault_id" || ':' || OLD."user_id"); END
+--> statement-breakpoint
+CREATE TRIGGER "vaults_progress_deleted" AFTER UPDATE OF "deleted_at" ON "vaults" WHEN OLD."deleted_at" IS NULL AND NEW."deleted_at" IS NOT NULL BEGIN SELECT notify_progress('vaults:' || NEW."id"); END

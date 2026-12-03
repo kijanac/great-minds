@@ -1,12 +1,12 @@
 import {
   anchors,
   compileCacheEntries,
-  Database,
   ideas,
-  llmCostEvents,
   sourceDocuments,
-  vaults,
+  type VaultHandles,
+  type DatabaseHandle,
 } from "@great-minds/database";
+import { insertCost, ownerOf } from "./cost-ledger.ts";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
@@ -207,7 +207,8 @@ const formatEnrichedFields = (fields: readonly EnrichedField[]) =>
 
 type CompileExtractOptions = {
   readonly config: AppConfigShape;
-  readonly db: Database["Service"];
+  readonly account: DatabaseHandle;
+  readonly db: VaultHandles;
   readonly embeddings: EmbeddingsService["Service"];
   readonly languageModel: LanguageModel["Service"];
   readonly pipeline: PipelineRunsService["Service"];
@@ -220,6 +221,7 @@ type CompileExtractOptions = {
 
 export const makeCompileExtract = (options: CompileExtractOptions) => {
   const {
+    account,
     config,
     db,
     embeddings,
@@ -242,7 +244,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
 
   const getCache = (vaultId: Uuid, cacheKey: string) =>
     Effect.gen(function* () {
-      const [row] = yield* db.query((d) =>
+      const [row] = yield* db(vaultId).query((d) =>
         d
           .select({ value: compileCacheEntries.value })
           .from(compileCacheEntries)
@@ -277,9 +279,9 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         .replace("{kinds}", () => vaultConfig.kinds.join(", "))
         .replace("{vault_enriched_fields}", () => formatEnrichedFields(vaultConfig.enrichedFields));
       const promptHash = promptContentHash(renderedTemplate);
-      yield* recordPrompt(db, promptHash, renderedTemplate);
+      yield* recordPrompt(db(vaultId), promptHash, renderedTemplate);
       const responseFormat = extractResponseFormat(vaultConfig);
-      const documents = yield* db.query((d) =>
+      const documents = yield* db(vaultId).query((d) =>
         d
           .select()
           .from(sourceDocuments)
@@ -287,9 +289,10 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           .orderBy(asc(sourceDocuments.filePath)),
       );
 
-      const steps = progressStepper(pipeline, runId, "extract", EXTRACT_STEP_LABELS);
+      const steps = progressStepper(pipeline, vaultId, runId, "extract", EXTRACT_STEP_LABELS);
       yield* steps.start("extract_cards", documents.length);
 
+      const owner = yield* ownerOf(db(vaultId));
       const extractCard = (document: SourceRow, body: string, cacheKey: string) =>
         Effect.gen(function* () {
           for (let attempt = 1; ; attempt += 1) {
@@ -304,7 +307,6 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
               requestProfile: "compile",
             });
             const cost = {
-              userId: sql`(select ${vaults.ownerId} from ${vaults} where ${vaults.id} = ${vaultId})`,
               vaultId,
               eventType: "compile",
               phase: "extract",
@@ -348,30 +350,26 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
               const value = yield* Schema.encodeEffect(ExtractCache)({ sourceCard }).pipe(
                 Effect.orDie,
               );
-              yield* db.transaction((tx) =>
-                Effect.gen(function* () {
-                  yield* tx.insert(llmCostEvents).values(cost);
-                  yield* tx
-                    .insert(compileCacheEntries)
-                    .values({ vaultId, phase: "extract", cacheKey, value })
-                    .onConflictDoNothing();
-                }),
+              yield* insertCost(account, owner, cost);
+              yield* db(vaultId).write((d) =>
+                d
+                  .insert(compileCacheEntries)
+                  .values({ vaultId, phase: "extract", cacheKey, value })
+                  .onConflictDoNothing(),
               );
               return sourceCard;
             }
             if (truncated || attempt === EXTRACT_ATTEMPTS) {
-              yield* db.transaction((tx) =>
-                Effect.gen(function* () {
-                  yield* tx.insert(llmCostEvents).values(cost);
-                  yield* recordFailure(tx, vaultId, "extract", cacheKey, {
-                    reason: "malformed",
-                    message: answer.failure.message,
-                  });
+              yield* insertCost(account, owner, cost);
+              yield* db(vaultId).transaction((tx) =>
+                recordFailure(tx, vaultId, "extract", cacheKey, {
+                  reason: "malformed",
+                  message: answer.failure.message,
                 }),
               );
               return yield* answer.failure;
             }
-            yield* db.write((d) => d.insert(llmCostEvents).values(cost));
+            yield* insertCost(account, owner, cost);
             const details = errorDetails(answer.failure);
             yield* logger.warn("json_llm_parse_retry", {
               run_id: runId,
@@ -405,7 +403,8 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
                 let cached = yield* getCache(vaultId, cacheKey);
                 if (cached === undefined) {
                   if (
-                    (yield* failedAttempts(db, vaultId, "extract", cacheKey)) >= SET_ASIDE_AFTER
+                    (yield* failedAttempts(db(vaultId), vaultId, "extract", cacheKey)) >=
+                    SET_ASIDE_AFTER
                   ) {
                     setAside.push(document.title ?? document.filePath);
                     return undefined;
@@ -441,7 +440,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         { concurrency: config.compileEnrichConcurrency, discard: true },
       );
       if (unread.length > 0) {
-        yield* pipeline.recordWarning(runId, {
+        yield* pipeline.recordWarning(vaultId, runId, {
           phase: "extract",
           message: `of ${documents.length} documents could not be read`,
           count: unread.length,
@@ -449,7 +448,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         });
       }
       if (setAside.length > 0) {
-        yield* pipeline.recordWarning(runId, {
+        yield* pipeline.recordWarning(vaultId, runId, {
           phase: "extract",
           message: `documents could not be read: ${SET_ASIDE_MESSAGE}`,
           count: setAside.length,
@@ -458,7 +457,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
       }
 
       const existing = new Set(
-        (yield* db.query((d) =>
+        (yield* db(vaultId).query((d) =>
           d
             .select({ id: ideas.ideaId })
             .from(ideas)
@@ -556,7 +555,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
       }
 
       if (skippedCount > 0) {
-        yield* pipeline.recordWarning(runId, {
+        yield* pipeline.recordWarning(vaultId, runId, {
           phase: "extract",
           message: `of ${embeddingInputs.length} ideas were not embedded because the embedding provider timed out; the next Update retries them`,
           count: skippedCount,

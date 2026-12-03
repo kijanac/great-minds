@@ -1,11 +1,11 @@
-import type { Database } from "@great-minds/database";
+import type { DatabaseHandle } from "@great-minds/database";
 import { Effect } from "effect";
 
 export const failTransactions = (
-  db: Database["Service"],
+  db: DatabaseHandle,
   fault: Error,
   phase: "rollback" | "lost-ack",
-): Database["Service"] => ({
+): DatabaseHandle => ({
   ...db,
   transaction: (run) =>
     phase === "lost-ack"

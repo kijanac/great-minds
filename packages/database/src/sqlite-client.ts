@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 
-import { Cause, Context, Effect, Exit, Queue, Ref, Scope, Stream } from "effect";
+import { Cause, Effect, Exit, Queue, Ref, Scope, Stream } from "effect";
 import type * as Reactivity from "effect/reactivity/Reactivity";
 import * as Semaphore from "effect/Semaphore";
 import * as Client from "effect/sql/SqlClient";
@@ -181,10 +181,6 @@ export type ReaderPool = {
   readonly client: Client.SqlClient;
   readonly renew: Effect.Effect<void, SqlError>;
 };
-
-export class VaultReader extends Context.Service<VaultReader, ReaderPool>()(
-  "@great-minds/database/VaultReader",
-) {}
 
 export const makeReaderPool = (options: {
   readonly filename: string;

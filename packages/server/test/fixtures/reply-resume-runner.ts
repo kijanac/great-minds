@@ -1,6 +1,7 @@
 import { appendFile } from "node:fs/promises";
 
-import { Database, replies } from "@great-minds/database";
+import { replies } from "@great-minds/database";
+import { testDb } from "./test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema, Stream } from "effect";
@@ -103,10 +104,10 @@ const MainLive = makeAppLayer({
 });
 const pollReply = (predicate: (row: typeof replies.$inferSelect) => boolean) =>
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* testDb;
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
-      const rows = yield* db.query((d) =>
+      const rows = yield* db.account.query((d) =>
         d.select().from(replies).where(eq(replies.id, replyId)).limit(1),
       );
       const row = rows[0];

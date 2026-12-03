@@ -1,4 +1,4 @@
-import { Database, replies, vaults } from "@great-minds/database";
+import { AccountDatabase, replies, vaults, VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
   citationsOf,
@@ -47,7 +47,7 @@ import {
 import { SessionsService } from "./sessions.ts";
 import { snapshotSse } from "./snapshot-sse.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
-import { liveVaultMember, VaultAccessService } from "./vaults.ts";
+import { isLiveMember, VaultAccessService } from "./vaults.ts";
 
 const generationFailed = (message: string = sanitizedStreamError): ReplyFailure => ({
   code: "generation_failed",
@@ -270,7 +270,7 @@ export const ReplyWorkflow = Workflow.make("ReplyGeneration", {
   success: Schema.Void,
 });
 
-const dispatchReply = (replyId: Uuid, db: Database["Service"]) =>
+const dispatchReply = (replyId: Uuid, db: AccountDatabase["Service"]) =>
   Effect.gen(function* () {
     const rows = yield* db.query((d) =>
       d.select({ status: replies.status }).from(replies).where(eq(replies.id, replyId)),
@@ -331,7 +331,8 @@ export class RepliesService extends Context.Service<RepliesService, RepliesServi
 export const RepliesServiceLive = Layer.effect(
   RepliesService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
     const config = yield* AppConfig;
     const logger = yield* StructuredLogger;
@@ -345,8 +346,9 @@ export const RepliesServiceLive = Layer.effect(
     const withEngine = Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine);
 
     const readReply = (userId: Uuid, vaultId: Uuid, replyId: Uuid) =>
-      db
-        .query((d) =>
+      Effect.gen(function* () {
+        if (!(yield* isLiveMember(vaultFiles, userId, vaultId))) return undefined;
+        const rows = yield* db.query((d) =>
           d
             .select()
             .from(replies)
@@ -355,12 +357,12 @@ export const RepliesServiceLive = Layer.effect(
                 eq(replies.id, replyId),
                 eq(replies.vaultId, vaultId),
                 eq(replies.userId, userId),
-                liveVaultMember(d, userId, vaultId),
               ),
             )
             .limit(1),
-        )
-        .pipe(Effect.map((rows) => rows[0]));
+        );
+        return rows[0];
+      });
     const readReplyById = (replyId: Uuid) =>
       db
         .query((d) => d.select().from(replies).where(eq(replies.id, replyId)).limit(1))
@@ -619,9 +621,16 @@ export const RepliesServiceLive = Layer.effect(
           row.sessionId,
           row.id,
         );
-        const vaultRows = yield* db.query((d) =>
-          d.select({ name: vaults.name }).from(vaults).where(eq(vaults.id, row.vaultId)).limit(1),
-        );
+        const vaultFile = yield* vaultFiles.find(row.vaultId);
+        const vaultRows = Option.isNone(vaultFile)
+          ? []
+          : yield* vaultFile.value.query((d) =>
+              d
+                .select({ name: vaults.name })
+                .from(vaults)
+                .where(eq(vaults.id, row.vaultId))
+                .limit(1),
+            );
         const vault = vaultRows[0];
         if (vault === undefined) return yield* invariantBroken(row.id, "no vault");
         const queryState = yield* query.prepareExecution(

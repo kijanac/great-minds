@@ -1,10 +1,10 @@
-import { type Database, prompts } from "@great-minds/database";
+import { type VaultDatabase, prompts } from "@great-minds/database";
 import { Context, Data, Effect, Layer, Schedule, Schema } from "effect";
 
 import { AppConfig, optionalRedactedValue } from "./config.ts";
 import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 
-export const recordPrompt = (db: Database["Service"], hash: string, content: string) =>
+export const recordPrompt = (db: VaultDatabase, hash: string, content: string) =>
   db.write((d) => d.insert(prompts).values({ hash, content }).onConflictDoNothing());
 
 type CostLookupShape = {

@@ -1,13 +1,7 @@
 import { readFile } from "node:fs/promises";
 
-import {
-  Database,
-  ideas,
-  topicProposals,
-  users,
-  vaultMemberships,
-  vaults,
-} from "@great-minds/database";
+import { ideas, topicProposals, users, vaultMemberships, vaults } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
 import { Uuid } from "@great-minds/domain";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -107,13 +101,17 @@ const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => 
 const build = (runId: Uuid, input: readonly Theme[] = themes) =>
   runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
+      const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { db, languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
-      const blocks = yield* loadBlocks(db, id.vault, yield* loadLibrary(db, id.vault));
-      return yield* buildArticles({ db, runner }, blocks, input, settings);
+      const blocks = yield* loadBlocks(
+        db.vault(id.vault),
+        id.vault,
+        yield* loadLibrary(db.vault(id.vault), id.vault),
+      );
+      return yield* buildArticles({ db: db.vault(id.vault), runner }, blocks, input, settings);
     }),
   );
 
@@ -122,12 +120,12 @@ beforeEach(async () => {
   sameWhen = () => false;
   await runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(users));
-      yield* db.write((d) =>
+      const db = yield* testDb;
+      yield* db.reset;
+      yield* db.account.write((d) =>
         d.insert(users).values({ id: id.user, email: "articles@example.com" }),
       );
-      yield* db.transaction((tx) =>
+      yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Articles", ownerId: id.user });
           yield* tx

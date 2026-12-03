@@ -67,7 +67,7 @@ Two routes live outside the `/v1` prefix:
   `{"status":"ok"}`.
 - `GET /health` - same as above.
 
-One route under `/v1` is not JSON: `POST /v1/file-ingests/:batch_id/files/:hash`,
+One route under `/v1` is not JSON: `POST /v1/vaults/:vault_id/file-ingests/:batch_id/files/:hash`,
 the raw multipart file upload route (documented in
 [Ingest](#raw-file-upload-route)).
 
@@ -1667,7 +1667,7 @@ Response: `201 Created` with a `FileIngestBatch`:
 
 Errors: `400 BadRequest`, `403 Forbidden`, `409 Conflict`, `422 Validation`.
 
-#### GET /v1/file-ingests/:batch_id
+#### GET /v1/vaults/:vault_id/file-ingests/:batch_id
 
 Auth: required.
 
@@ -1680,7 +1680,7 @@ Response: `200` with a `FileIngestBatch` (shape above).
 
 Errors: `403 Forbidden`, `404 NotFound`, `422 Validation`.
 
-#### POST /v1/file-ingests/:batch_id/resume
+#### POST /v1/vaults/:vault_id/file-ingests/:batch_id/resume
 
 Auth: required.
 
@@ -1695,7 +1695,7 @@ Response: `200` with the refreshed `FileIngestBatch`.
 
 Errors: `400 BadRequest`, `403 Forbidden`, `404 NotFound`, `422 Validation`.
 
-#### POST /v1/file-ingests/:batch_id/files/:hash/complete
+#### POST /v1/vaults/:vault_id/file-ingests/:batch_id/files/:hash/complete
 
 Auth: required.
 
@@ -1712,7 +1712,7 @@ Response: `204 No Content`.
 
 Errors: `400 BadRequest`, `403 Forbidden`, `404 NotFound`, `422 Validation`.
 
-#### POST /v1/file-ingests/:batch_id/commit
+#### POST /v1/vaults/:vault_id/file-ingests/:batch_id/commit
 
 Auth: required.
 
@@ -1730,7 +1730,7 @@ Errors: `400 BadRequest`, `403 Forbidden`, `404 NotFound`, `422 Validation`.
 
 #### Raw file upload route
 
-##### POST /v1/file-ingests/:batch_id/files/:hash
+##### POST /v1/vaults/:vault_id/file-ingests/:batch_id/files/:hash
 
 Auth: required.
 
@@ -1778,7 +1778,7 @@ Errors:
 Example using curl:
 
 ```
-curl -sS -X POST "$BASE/v1/file-ingests/$BATCH/files/$HASH" \
+curl -sS -X POST "$BASE/v1/vaults/$VAULT/file-ingests/$BATCH/files/$HASH" \
   -H "Authorization: Bearer $API_KEY" \
   -F "file=@capital.md;type=text/markdown"
 ```
@@ -2906,11 +2906,11 @@ Every error body has the same shape:
 | POST | `/v1/vaults/:vault_id/ingest/user-suggestion` | required | ingest |
 | POST | `/v1/vaults/:vault_id/file-ingests/check-dupes` | required | ingest |
 | POST | `/v1/vaults/:vault_id/file-ingests` | required | ingest |
-| GET | `/v1/file-ingests/:batch_id` | required | ingest |
-| POST | `/v1/file-ingests/:batch_id/resume` | required | ingest |
-| POST | `/v1/file-ingests/:batch_id/files/:hash/complete` | required | ingest |
-| POST | `/v1/file-ingests/:batch_id/commit` | required | ingest |
-| POST | `/v1/file-ingests/:batch_id/files/:hash` | required | ingest (raw route) |
+| GET | `/v1/vaults/:vault_id/file-ingests/:batch_id` | required | ingest |
+| POST | `/v1/vaults/:vault_id/file-ingests/:batch_id/resume` | required | ingest |
+| POST | `/v1/vaults/:vault_id/file-ingests/:batch_id/files/:hash/complete` | required | ingest |
+| POST | `/v1/vaults/:vault_id/file-ingests/:batch_id/commit` | required | ingest |
+| POST | `/v1/vaults/:vault_id/file-ingests/:batch_id/files/:hash` | required | ingest (raw route) |
 | POST | `/v1/vaults/:vault_id/jobs/url` | required | jobs |
 | POST | `/v1/vaults/:vault_id/jobs/:job_id/retry` | required | jobs |
 | GET | `/v1/vaults/:vault_id/jobs` | required | jobs |

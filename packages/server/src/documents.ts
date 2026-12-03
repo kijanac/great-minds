@@ -2,12 +2,13 @@ import { posix } from "node:path";
 
 import {
   backlinks,
-  Database,
+  VaultFiles,
   searchIndex,
   sourceDocuments,
   topicRelated,
   topics,
   wikiArticles,
+  type VaultDatabase,
 } from "@great-minds/database";
 import {
   BadRequest,
@@ -103,7 +104,7 @@ const safeDocumentReadPath = (path: string) => {
 const first = <A>(rows: readonly A[]) => rows[0];
 
 export const chunkRange = (
-  db: Database["Service"],
+  db: VaultDatabase,
   storage: ContentStorage["Service"],
   vaultId: Uuid,
   path: string,
@@ -134,7 +135,7 @@ export const chunkRange = (
     return yield* withFootnoteNotes(storage, vaultId, rows);
   });
 
-export const articleLinks = (db: Database["Service"], vaultId: Uuid, path: string) =>
+export const articleLinks = (db: VaultDatabase, vaultId: Uuid, path: string) =>
   Effect.gen(function* () {
     const sourceArticle = yield* db.query((d) =>
       d
@@ -226,12 +227,13 @@ export const articleLinks = (db: Database["Service"], vaultId: Uuid, path: strin
 export const DocumentsServiceLive = Layer.effect(
   DocumentsService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
     const storage = yield* ContentStorage;
 
     const findWiki = (vaultId: Uuid, match: SQL) =>
-      db
+      vaultFiles
+        .vault(vaultId)
         .query((d) =>
           d
             .select()
@@ -248,7 +250,7 @@ export const DocumentsServiceLive = Layer.effect(
 
     const findSource = (vaultId: Uuid, match: SQL) =>
       Effect.gen(function* () {
-        const rows = yield* db.query((d) =>
+        const rows = yield* vaultFiles.vault(vaultId).query((d) =>
           d
             .select()
             .from(sourceDocuments)
@@ -262,7 +264,7 @@ export const DocumentsServiceLive = Layer.effect(
     const readArchivedWiki = (vaultId: Uuid, filePath: string) =>
       Effect.gen(function* () {
         const slug = wikiSlug(filePath.slice(filePath.lastIndexOf("/") + 1));
-        const topicRows = yield* db.query((d) =>
+        const topicRows = yield* vaultFiles.vault(vaultId).query((d) =>
           d
             .select()
             .from(topics)
@@ -290,7 +292,7 @@ export const DocumentsServiceLive = Layer.effect(
           const id = successorId;
           followed.add(id);
           const successor = first(
-            yield* db.query((d) =>
+            yield* vaultFiles.vault(vaultId).query((d) =>
               d
                 .select({
                   slug: topics.slug,
@@ -384,7 +386,7 @@ export const DocumentsServiceLive = Layer.effect(
       Effect.gen(function* () {
         yield* access.requireMember(userId, vaultId);
         const rows = yield* chunkRange(
-          db,
+          vaultFiles.vault(vaultId),
           storage,
           vaultId,
           query.path,
@@ -403,7 +405,7 @@ export const DocumentsServiceLive = Layer.effect(
     const readLinks = (userId: Uuid, vaultId: Uuid, query: LinkQuery) =>
       Effect.gen(function* () {
         yield* access.requireMember(userId, vaultId);
-        const links = yield* articleLinks(db, vaultId, query.path);
+        const links = yield* articleLinks(vaultFiles.vault(vaultId), vaultId, query.path);
         if (links === undefined)
           return yield* new NotFound({ detail: `Not a wiki article: ${query.path}` });
         return links;

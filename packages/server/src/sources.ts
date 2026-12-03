@@ -1,4 +1,4 @@
-import { Database, sourceDocuments } from "@great-minds/database";
+import { VaultFiles, sourceDocuments } from "@great-minds/database";
 import {
   BadRequest,
   Conflict,
@@ -74,7 +74,7 @@ const sourceConditions = (vaultId: Uuid, query: SourceListQuery) => {
 export const SourcesServiceLive = Layer.effect(
   SourcesService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
     const sourceDocumentsWrite = yield* SourceDocumentsService;
     const proposals = yield* ProposalsService;
@@ -85,26 +85,28 @@ export const SourcesServiceLive = Layer.effect(
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
           const where = and(...sourceConditions(vaultId, query));
-          const countRows = yield* db.query((d) =>
+          const countRows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ total: sql<number>`count(*)` })
               .from(sourceDocuments)
               .where(where),
           );
-          const rows = yield* db.query((d) =>
-            d
-              .select()
-              .from(sourceDocuments)
-              .where(where)
-              .orderBy(desc(sourceDocuments.updatedAt), sourceDocuments.id)
-              .limit(query.limit)
-              .offset(query.offset),
-          );
+          const rows = yield* vaultFiles
+            .vault(vaultId)
+            .query((d) =>
+              d
+                .select()
+                .from(sourceDocuments)
+                .where(where)
+                .orderBy(desc(sourceDocuments.updatedAt), sourceDocuments.id)
+                .limit(query.limit)
+                .offset(query.offset),
+            );
           const facetWhere = and(
             eq(sourceDocuments.vaultId, vaultId),
             ...(query.tag !== undefined && query.tag !== "" ? [tagCondition(query.tag)] : []),
           );
-          const facetRows = yield* db.query((d) =>
+          const facetRows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({
                 value: sourceDocuments.sourceType,
@@ -129,7 +131,13 @@ export const SourcesServiceLive = Layer.effect(
           const config = yield* readVaultConfig(storage, vaultId).pipe(
             Effect.catchTag("VaultConfigMalformed", () => Effect.succeed(defaultVaultConfigFile)),
           );
-          const page = yield* querySourceRows(db, vaultId, config, query, 50);
+          const page = yield* querySourceRows(
+            vaultFiles.vault(vaultId),
+            vaultId,
+            config,
+            query,
+            50,
+          );
           return pageEnvelope(
             page.rows.map(sourceSummary),
             { limit: page.limit, offset: page.offset },

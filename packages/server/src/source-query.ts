@@ -1,4 +1,4 @@
-import { Database, sourceDocuments } from "@great-minds/database";
+import { sourceDocuments, type VaultDatabase } from "@great-minds/database";
 import { BadRequest, type SourceQuery, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { Effect } from "effect";
@@ -58,7 +58,7 @@ const sortOrder = (sort: SourceQuery["sort"]) => {
 };
 
 export const querySourceRows = (
-  db: Database["Service"],
+  db: VaultDatabase,
   vaultId: Uuid,
   config: VaultConfigFile,
   query: SourceQuery,

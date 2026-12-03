@@ -1,4 +1,4 @@
-import { Database, pipelineRuns } from "@great-minds/database";
+import { VaultFiles, pipelineRuns } from "@great-minds/database";
 import {
   Forbidden,
   NotFound,
@@ -84,7 +84,7 @@ export class JobsService extends Context.Service<JobsService, JobsServiceShape>(
 export const JobsServiceLive = Layer.effect(
   JobsService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
     const access = yield* VaultAccessService;
     const pipeline = yield* PipelineRunsService;
@@ -93,7 +93,8 @@ export const JobsServiceLive = Layer.effect(
     const changes = yield* ProgressChanges;
 
     const readRun = (userId: Uuid, vaultId: Uuid, jobId: Uuid) =>
-      db
+      vaultFiles
+        .vault(vaultId)
         .query((d) =>
           d
             .select()
@@ -110,7 +111,7 @@ export const JobsServiceLive = Layer.effect(
         .pipe(Effect.map((rows) => rows[0]));
 
     const requestCompile = (vaultId: Uuid, jobId: Uuid) =>
-      db.transaction((tx) =>
+      vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const insertedRuns = yield* tx
             .insert(pipelineRuns)
@@ -165,7 +166,7 @@ export const JobsServiceLive = Layer.effect(
       cancelCompile: (userId, vaultId, runId) =>
         Effect.gen(function* () {
           yield* access.requireOwner(userId, vaultId);
-          const rows = yield* db.query((d) =>
+          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({
                 trigger: pipelineRuns.trigger,
@@ -182,13 +183,13 @@ export const JobsServiceLive = Layer.effect(
           const run = rows[0];
           if (run === undefined) return;
           if (run.compileIntentId !== null) {
-            yield* cancelCompileWorkflow(run.compileIntentId).pipe(
+            yield* cancelCompileWorkflow(vaultId, run.compileIntentId).pipe(
               Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine),
               Effect.provideService(PipelineRunsService, pipeline),
             );
             return;
           }
-          yield* pipeline.cancel(runId);
+          yield* pipeline.cancel(vaultId, runId);
           if (run.activeTaskType === "staged_file_ingest" && run.activeTaskId !== null) {
             yield* workflowEngine.interruptUnsafe(
               StagedFileIngestWorkflow,
@@ -203,11 +204,11 @@ export const JobsServiceLive = Layer.effect(
           if (run.activeTaskType === "url_ingest" && run.activeTaskId !== null) {
             yield* workflowEngine.interruptUnsafe(
               UrlIngestWorkflow,
-              yield* UrlIngestWorkflow.executionId({ pipelineRunId: run.activeTaskId }),
+              yield* UrlIngestWorkflow.executionId({ vaultId, pipelineRunId: run.activeTaskId }),
             );
           }
           if (run.trigger === "staged_files") {
-            yield* fileIngestBatches.cancel(runId);
+            yield* fileIngestBatches.cancel(vaultId, runId);
           }
         }),
       list: (userId, vaultId, query) =>
@@ -220,22 +221,24 @@ export const JobsServiceLive = Layer.effect(
             conditions.push(eq(pipelineRuns.status, query.status));
           }
           const where = and(...conditions);
-          const totals = yield* db.query((d) =>
-            d.select({ total: count() }).from(pipelineRuns).where(where),
-          );
-          const rows = yield* db.query((d) =>
-            selectJobs(d)
-              .where(where)
-              .orderBy(desc(pipelineRuns.createdAt))
-              .limit(query.limit)
-              .offset(query.offset),
-          );
+          const totals = yield* vaultFiles
+            .vault(vaultId)
+            .query((d) => d.select({ total: count() }).from(pipelineRuns).where(where));
+          const rows = yield* vaultFiles
+            .vault(vaultId)
+            .query((d) =>
+              selectJobs(d)
+                .where(where)
+                .orderBy(desc(pipelineRuns.createdAt))
+                .limit(query.limit)
+                .offset(query.offset),
+            );
           return pageEnvelope(rows.map(jobResponse), query, oneTotal(totals));
         }),
       get: (userId, vaultId, jobId) =>
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
-          const rows = yield* db.query((d) =>
+          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
             selectJobs(d)
               .where(and(eq(pipelineRuns.id, jobId), eq(pipelineRuns.vaultId, vaultId)))
               .limit(1),

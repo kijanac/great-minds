@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { Database, pipelineRuns, urlIngestRequests } from "@great-minds/database";
+import { VaultFiles, pipelineRuns, urlIngestRequests } from "@great-minds/database";
 import { BadRequest, Forbidden, type JobResponse, NotFound, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer } from "effect";
@@ -54,7 +54,7 @@ type PersistedRequest = {
 export const UrlIngestServiceLive = Layer.effect(
   UrlIngestService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
     const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
     const logger = yield* StructuredLogger;
@@ -62,10 +62,11 @@ export const UrlIngestServiceLive = Layer.effect(
 
     const dispatch = (request: PersistedRequest) =>
       Effect.gen(function* () {
-        yield* UrlIngestWorkflow.execute({ pipelineRunId: request.id }, { discard: true }).pipe(
-          Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine),
-        );
-        yield* db.write((d) =>
+        yield* UrlIngestWorkflow.execute(
+          { vaultId: request.vaultId, pipelineRunId: request.id },
+          { discard: true },
+        ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine));
+        yield* vaultFiles.vault(request.vaultId).write((d) =>
           d
             .update(urlIngestRequests)
             .set({
@@ -94,7 +95,7 @@ export const UrlIngestServiceLive = Layer.effect(
       canonicalUrl: CanonicalSourceUrl,
       origin: string | undefined,
     ) =>
-      db.transaction((tx) =>
+      vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const inserted = yield* tx
             .insert(pipelineRuns)
@@ -198,7 +199,7 @@ export const UrlIngestServiceLive = Layer.effect(
           if (previousRunId === nextRunId) {
             return yield* new BadRequest({ detail: "Retry requires a new job ID" });
           }
-          const rows = yield* db.query((d) =>
+          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({
                 request: {
@@ -237,26 +238,30 @@ export const UrlIngestServiceLive = Layer.effect(
         }),
       reconcileOnce: () =>
         Effect.gen(function* () {
-          const rows = yield* db.query((d) =>
-            d
-              .select({
-                id: urlIngestRequests.id,
-                vaultId: pipelineRuns.vaultId,
-                createdBy: urlIngestRequests.createdBy,
-                canonicalUrl: urlIngestRequests.canonicalUrl,
-                origin: urlIngestRequests.origin,
-                dispatchedAt: urlIngestRequests.dispatchedAt,
-              })
-              .from(urlIngestRequests)
-              .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
-              .where(and(isNull(urlIngestRequests.dispatchedAt), isActiveRun))
-              .orderBy(asc(urlIngestRequests.createdAt))
-              .limit(100),
-          );
-          yield* Effect.forEach(rows as PersistedRequest[], dispatchBestEffort, {
-            concurrency: config.pipelineConcurrency,
-          });
-          return rows.length;
+          let dispatched = 0;
+          for (const db of yield* vaultFiles.all) {
+            const rows = yield* db.query((d) =>
+              d
+                .select({
+                  id: urlIngestRequests.id,
+                  vaultId: pipelineRuns.vaultId,
+                  createdBy: urlIngestRequests.createdBy,
+                  canonicalUrl: urlIngestRequests.canonicalUrl,
+                  origin: urlIngestRequests.origin,
+                  dispatchedAt: urlIngestRequests.dispatchedAt,
+                })
+                .from(urlIngestRequests)
+                .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
+                .where(and(isNull(urlIngestRequests.dispatchedAt), isActiveRun))
+                .orderBy(asc(urlIngestRequests.createdAt))
+                .limit(100),
+            );
+            yield* Effect.forEach(rows as PersistedRequest[], dispatchBestEffort, {
+              concurrency: config.pipelineConcurrency,
+            });
+            dispatched += rows.length;
+          }
+          return dispatched;
         }),
     } satisfies UrlIngestServiceShape;
   }),

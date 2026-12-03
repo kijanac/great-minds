@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { type Database, replies, vaultMemberships, vaults } from "@great-minds/database";
+import { replies, vaultMemberships, vaults, type DatabaseHandle } from "@great-minds/database";
 import { type CreateReplyRequest, type SessionId, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Result, Schema } from "effect";
@@ -335,7 +335,7 @@ describe("durable admission", () => {
     withAdmission((f) =>
       Effect.gen(function* () {
         const otherVault = nextId();
-        yield* f.db.transaction((tx) =>
+        yield* f.files.vault(otherVault).transaction((tx) =>
           Effect.gen(function* () {
             yield* tx
               .insert(vaults)
@@ -403,7 +403,7 @@ describe("durable admission", () => {
     withAdmission((f) =>
       Effect.gen(function* () {
         let inTransaction = false;
-        const db: Database["Service"] = {
+        const db: DatabaseHandle = {
           ...f.db,
           transaction: (run) =>
             f.db.transaction((tx) =>
@@ -446,7 +446,7 @@ describe("durable admission", () => {
         const next = followUp(response.session_id);
         const other = followUp(response.session_id);
         let changed = false;
-        const db: Database["Service"] = {
+        const db: DatabaseHandle = {
           ...f.db,
           transaction: (run) =>
             Effect.gen(function* () {
@@ -709,7 +709,7 @@ describe("durable admission", () => {
     withAdmission((f) =>
       Effect.gen(function* () {
         const input = command();
-        const db: Database["Service"] = {
+        const db: DatabaseHandle = {
           ...f.db,
           transaction: (run) =>
             Effect.gen(function* () {

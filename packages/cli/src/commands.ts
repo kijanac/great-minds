@@ -885,7 +885,9 @@ export const add = (input: {
     if (failures.length > 0)
       return yield* new UploadsIncomplete({ failed: failures, total: files.length });
     const job = yield* connection.use(
-      connection.api.ingest.commitFileIngest({ params: { batch_id: batch.id } }),
+      connection.api.ingest.commitFileIngest({
+        params: { vault_id: batch.vault_id, batch_id: batch.id },
+      }),
     );
     yield* Console.error(
       `Added ${plural(files.length, "file")}; run ${job.id} (gm run ${job.id} to follow it again)`,

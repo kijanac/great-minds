@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  Database,
+  VaultFiles,
   sourceIncarnations,
   sourceProposals,
   type TransactionClient,
@@ -181,7 +181,7 @@ const sourceDeletionDocument = (source: SourceForDeletion) =>
 export const ProposalsServiceLive = Layer.effect(
   ProposalsService,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const vaultFiles = yield* VaultFiles;
     const access = yield* VaultAccessService;
     const proposalStorage = yield* ProposalStorage;
     const sourceDocuments = yield* SourceDocumentsService;
@@ -222,7 +222,7 @@ export const ProposalsServiceLive = Layer.effect(
 
     const createRendered = (source: SourceAdmission, userId: Uuid, data: ProposalContent) =>
       Effect.gen(function* () {
-        const proposal = yield* db.transaction((tx) =>
+        const proposal = yield* vaultFiles.vault(source.vaultId).transaction((tx) =>
           Effect.gen(function* () {
             const current = yield* retainSource(tx, source.vaultId, source.incarnationId);
             return yield* insertProposal(tx, current, userId, data);
@@ -233,7 +233,7 @@ export const ProposalsServiceLive = Layer.effect(
 
     const getForVault = (vaultId: Uuid, proposalId: Uuid) =>
       Effect.gen(function* () {
-        const rows = yield* db.query((d) =>
+        const rows = yield* vaultFiles.vault(vaultId).query((d) =>
           d
             .select({ proposal: sourceProposals, sourceDeletedAt: sourceIncarnations.deletedAt })
             .from(sourceProposals)
@@ -248,7 +248,7 @@ export const ProposalsServiceLive = Layer.effect(
       });
 
     const ensureCompileIntent = (vaultId: Uuid) =>
-      db.transaction((tx) => queueCompile(tx, vaultId));
+      vaultFiles.vault(vaultId).transaction((tx) => queueCompile(tx, vaultId));
 
     const claimDecision = (tx: TransactionClient, proposalId: Uuid, status: DbDecision) =>
       Effect.gen(function* () {
@@ -265,7 +265,7 @@ export const ProposalsServiceLive = Layer.effect(
       });
 
     const acceptApproval = (proposal: DbProposal, incarnationId: Uuid) =>
-      db.transaction((tx) =>
+      vaultFiles.vault(proposal.vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const accepted = yield* claimDecision(tx, proposal.id, "APPROVED");
           const source = yield* retainSource(tx, proposal.vaultId, incarnationId);
@@ -283,7 +283,9 @@ export const ProposalsServiceLive = Layer.effect(
       );
 
     const acceptRejection = (proposal: DbProposal) =>
-      db.transaction((tx) => claimDecision(tx, proposal.id, "REJECTED"));
+      vaultFiles
+        .vault(proposal.vaultId)
+        .transaction((tx) => claimDecision(tx, proposal.id, "REJECTED"));
 
     const publishApproved = (proposal: DbProposal) =>
       Effect.gen(function* () {
@@ -302,8 +304,8 @@ export const ProposalsServiceLive = Layer.effect(
         return "APPLIED" satisfies DbOutcome;
       });
 
-    const markCompleted = (proposalId: Uuid, outcome: DbOutcome | null) =>
-      db.write((d) =>
+    const markCompleted = (vaultId: Uuid, proposalId: Uuid, outcome: DbOutcome | null) =>
+      vaultFiles.vault(vaultId).write((d) =>
         d
           .update(sourceProposals)
           .set({ completedAt: sql`now()`, outcome })
@@ -320,11 +322,15 @@ export const ProposalsServiceLive = Layer.effect(
           proposal.contentType !== SOURCE_DELETION_CONTENT_TYPE
         ) {
           const outcome = yield* publishApproved(proposal);
-          yield* markCompleted(proposal.id, outcome);
+          yield* markCompleted(proposal.vaultId, proposal.id, outcome);
           return;
         }
         yield* proposalStorage.deletePath(proposalStagingPath(proposal.id));
-        yield* markCompleted(proposal.id, proposal.status === "APPROVED" ? "APPLIED" : null);
+        yield* markCompleted(
+          proposal.vaultId,
+          proposal.id,
+          proposal.status === "APPROVED" ? "APPLIED" : null,
+        );
       });
 
     const settleReview = (proposal: DbProposal) =>
@@ -399,7 +405,7 @@ export const ProposalsServiceLive = Layer.effect(
             author: input.author?.trim() || null,
             rendered: identifySourceMarkdown(buildDocument(content, contentType), sourceId),
           };
-          const proposal = yield* db.transaction((tx) =>
+          const proposal = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
               const source = yield* admitSource(
                 tx,
@@ -414,7 +420,7 @@ export const ProposalsServiceLive = Layer.effect(
         }),
       findPendingForDest: (vaultId, destPath) =>
         Effect.gen(function* () {
-          const rows = yield* db.query((d) =>
+          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ proposal: sourceProposals })
               .from(sourceProposals)
@@ -437,7 +443,7 @@ export const ProposalsServiceLive = Layer.effect(
         }),
       createSourceDeletionRequest: (vaultId, userId, source) =>
         Effect.gen(function* () {
-          const existingRows = yield* db.query((d) =>
+          const existingRows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select()
               .from(sourceProposals)
@@ -478,15 +484,18 @@ export const ProposalsServiceLive = Layer.effect(
                   eq(sourceProposals.vaultId, vaultId),
                   eq(sourceProposals.status, statusToDb(query.status)),
                 );
-          const countRows = yield* db.query((d) =>
+          const countRows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ total: sql<number>`count(*)` })
               .from(sourceProposals)
               .where(where),
           );
-          const rows = yield* db.query((d) =>
+          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
-              .select({ proposal: sourceProposals, sourceDeletedAt: sourceIncarnations.deletedAt })
+              .select({
+                proposal: sourceProposals,
+                sourceDeletedAt: sourceIncarnations.deletedAt,
+              })
               .from(sourceProposals)
               .leftJoin(
                 sourceIncarnations,
@@ -538,18 +547,22 @@ export const ProposalsServiceLive = Layer.effect(
         }),
       reconcileReviewsOnce: () =>
         Effect.gen(function* () {
-          const rows = yield* db.query((d) =>
-            d
-              .select()
-              .from(sourceProposals)
-              .where(
-                and(isNotNull(sourceProposals.reviewedAt), isNull(sourceProposals.completedAt)),
-              )
-              .orderBy(asc(sourceProposals.reviewedAt))
-              .limit(100),
-          );
-          yield* Effect.forEach(rows, settleReview, { concurrency: 4 });
-          return rows.length;
+          let settled = 0;
+          for (const db of yield* vaultFiles.all) {
+            const rows = yield* db.query((d) =>
+              d
+                .select()
+                .from(sourceProposals)
+                .where(
+                  and(isNotNull(sourceProposals.reviewedAt), isNull(sourceProposals.completedAt)),
+                )
+                .orderBy(asc(sourceProposals.reviewedAt))
+                .limit(100),
+            );
+            yield* Effect.forEach(rows, settleReview, { concurrency: 4 });
+            settled += rows.length;
+          }
+          return settled;
         }),
     } satisfies ProposalsServiceShape;
   }),

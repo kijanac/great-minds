@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { Database, replies, sessions } from "@great-minds/database";
+import { AccountDatabase, replies, sessions } from "@great-minds/database";
 import {
   BadRequest,
   Conflict,
@@ -93,7 +93,7 @@ export class ReplyAdmission extends Context.Service<ReplyAdmission, ReplyAdmissi
 export const ReplyAdmissionLive = Layer.effect(
   ReplyAdmission,
   Effect.gen(function* () {
-    const db = yield* Database;
+    const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
     const clock = yield* ClockService;
     const random = yield* RandomBytesService;
@@ -177,7 +177,7 @@ const contextParentFor = (history: ConversationHistory) =>
   });
 
 export const makeReplyAdmission = (
-  db: Database["Service"],
+  db: AccountDatabase["Service"],
   histories: HistoryStoreShape,
   clock: ClockService["Service"],
   random: RandomBytesService["Service"],

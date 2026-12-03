@@ -6,7 +6,6 @@ import {
   apiKeys,
   authCodes,
   backlinks,
-  Database,
   pipelineRuns,
   replies,
   searchIndex,
@@ -20,6 +19,8 @@ import {
   vaults,
   wikiArticles,
 } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
+import { onlyVault } from "./fixtures/test-db.ts";
 import { SessionResponse, SessionId, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -261,7 +262,7 @@ const acceptReadReply = (confirm = true) =>
   runDb(
     Effect.gen(function* () {
       const admission = makeReplyAdmission(
-        yield* Database,
+        (yield* testDb).account,
         yield* HistoryStore,
         yield* ClockService,
         yield* RandomBytesService,
@@ -283,17 +284,17 @@ const historyFile = (sessionId: SessionId) =>
 const updateReadReply = (replyId: Uuid, values: Partial<typeof replies.$inferInsert>) =>
   runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.update(replies).set(values).where(eq(replies.id, replyId)));
+      const db = yield* testDb;
+      yield* db.account.write((d) => d.update(replies).set(values).where(eq(replies.id, replyId)));
     }),
   );
 
 const resetDatabase = () =>
   runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
-      yield* db.write((d) => d.delete(users)).pipe(Effect.orDie);
+      const db = yield* testDb;
+      yield* db.account.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
+      yield* db.reset;
     }),
   );
 
@@ -357,8 +358,8 @@ const issueToken = (userId: Uuid) => runDb(issueSession(userId));
 const seedFixtures = async (): Promise<Fixture> => {
   await runDb(
     Effect.gen(function* () {
-      const db = yield* Database;
-      yield* db
+      const db = yield* testDb;
+      yield* db.account
         .write((d) =>
           d.insert(users).values([
             {
@@ -379,51 +380,60 @@ const seedFixtures = async (): Promise<Fixture> => {
           ]),
         )
         .pipe(Effect.orDie);
-      yield* db.transaction((tx) =>
-        Effect.gen(function* () {
-          yield* tx.insert(vaults).values([
-            {
-              id: id.vaultAlpha,
-              name: "Alpha Vault",
-              ownerId: id.alice,
-              createdAt: new Date("2026-07-02T00:00:00.000Z"),
-            },
-            {
-              id: id.vaultBeta,
-              name: "Beta Vault",
-              ownerId: id.bob,
-              createdAt: new Date("2026-07-03T00:00:00.000Z"),
-            },
-          ]);
-          yield* tx.insert(vaultMemberships).values([
-            {
-              id: uuid("00000000-0000-4000-8000-000000000701"),
-              vaultId: id.vaultAlpha,
-              userId: id.alice,
-              role: "EDITOR",
-            },
-            {
-              id: uuid("00000000-0000-4000-8000-000000000702"),
-              vaultId: id.vaultAlpha,
-              userId: id.bob,
-              role: "EDITOR",
-            },
-            {
-              id: uuid("00000000-0000-4000-8000-000000000703"),
-              vaultId: id.vaultBeta,
-              userId: id.bob,
-              role: "EDITOR",
-            },
-            {
-              id: uuid("00000000-0000-4000-8000-000000000704"),
-              vaultId: id.vaultBeta,
-              userId: id.alice,
-              role: "VIEWER",
-            },
-          ]);
-        }),
+      yield* Effect.forEach(
+        [id.vaultAlpha, id.vaultBeta],
+        (vaultId) =>
+          db.vault(vaultId).transaction((tx) =>
+            Effect.gen(function* () {
+              yield* tx.insert(vaults).values(
+                onlyVault(vaultId, [
+                  {
+                    id: id.vaultAlpha,
+                    name: "Alpha Vault",
+                    ownerId: id.alice,
+                    createdAt: new Date("2026-07-02T00:00:00.000Z"),
+                  },
+                  {
+                    id: id.vaultBeta,
+                    name: "Beta Vault",
+                    ownerId: id.bob,
+                    createdAt: new Date("2026-07-03T00:00:00.000Z"),
+                  },
+                ]),
+              );
+              yield* tx.insert(vaultMemberships).values(
+                onlyVault(vaultId, [
+                  {
+                    id: uuid("00000000-0000-4000-8000-000000000701"),
+                    vaultId: id.vaultAlpha,
+                    userId: id.alice,
+                    role: "EDITOR" as const,
+                  },
+                  {
+                    id: uuid("00000000-0000-4000-8000-000000000702"),
+                    vaultId: id.vaultAlpha,
+                    userId: id.bob,
+                    role: "EDITOR" as const,
+                  },
+                  {
+                    id: uuid("00000000-0000-4000-8000-000000000703"),
+                    vaultId: id.vaultBeta,
+                    userId: id.bob,
+                    role: "EDITOR" as const,
+                  },
+                  {
+                    id: uuid("00000000-0000-4000-8000-000000000704"),
+                    vaultId: id.vaultBeta,
+                    userId: id.alice,
+                    role: "VIEWER" as const,
+                  },
+                ]),
+              );
+            }),
+          ),
+        { discard: true },
       );
-      yield* db
+      yield* db.account
         .write((d) =>
           d.insert(apiKeys).values({
             id: id.apiKeyAlice,
@@ -436,6 +446,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(id.vaultAlpha)
         .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.runAlpha,
@@ -449,215 +460,241 @@ const seedFixtures = async (): Promise<Fixture> => {
           }),
         )
         .pipe(Effect.orDie);
+      yield* Effect.forEach(
+        [id.vaultAlpha, id.vaultBeta],
+        (vaultId) =>
+          db
+            .vault(vaultId)
+            .write((d) =>
+              d.insert(topics).values(
+                onlyVault(vaultId, [
+                  {
+                    topicId: id.topicAlpha,
+                    vaultId: id.vaultAlpha,
+                    slug: "alpha-practice",
+                    title: "alpha Practice",
+                    description: "Alpha",
+                  },
+                  {
+                    topicId: id.topicBeta,
+                    vaultId: id.vaultAlpha,
+                    slug: "beta-theory",
+                    title: "Beta Theory",
+                    description: "Beta",
+                  },
+                  {
+                    topicId: id.topicGamma,
+                    vaultId: id.vaultAlpha,
+                    slug: "gamma-lines",
+                    title: "gamma Lines",
+                    description: "Gamma",
+                  },
+                  {
+                    topicId: id.topicIndex,
+                    vaultId: id.vaultAlpha,
+                    slug: "_index",
+                    title: "Index",
+                    description: "Index",
+                  },
+                  {
+                    topicId: id.topicArchived,
+                    vaultId: id.vaultAlpha,
+                    slug: "archived-essay",
+                    title: "Archived Essay",
+                    description: "Archived",
+                    articleStatus: "archived",
+                    supersededBy: id.topicBeta,
+                  },
+                  {
+                    topicId: id.topicOtherVault,
+                    vaultId: id.vaultBeta,
+                    slug: "other-vault",
+                    title: "Other Vault",
+                    description: "Other",
+                  },
+                ]),
+              ),
+            )
+            .pipe(Effect.orDie),
+        { discard: true },
+      );
+      yield* Effect.forEach(
+        [id.vaultAlpha, id.vaultBeta],
+        (vaultId) =>
+          db
+            .vault(vaultId)
+            .write((d) =>
+              d.insert(wikiArticles).values(
+                onlyVault(vaultId, [
+                  {
+                    id: id.articleAlpha,
+                    vaultId: id.vaultAlpha,
+                    topicId: id.topicAlpha,
+                    filePath: "wiki/alpha-practice.md",
+                    fileHash: "hash-alpha",
+                    bodyHash: "body-alpha",
+                    title: "alpha Practice",
+                    precis: "Alpha precis",
+                    updatedAt: new Date("2026-07-09T10:00:00.000Z"),
+                    renderRunId: id.runAlpha,
+                    tags: ["practice"],
+                  },
+                  {
+                    id: id.articleBeta,
+                    vaultId: id.vaultAlpha,
+                    topicId: id.topicBeta,
+                    filePath: "wiki/beta-theory.md",
+                    fileHash: "hash-beta",
+                    bodyHash: "body-beta",
+                    title: "Beta Theory",
+                    precis: "Beta precis",
+                    updatedAt: new Date("2026-07-09T12:00:00.000Z"),
+                    tags: ["theory"],
+                  },
+                  {
+                    id: id.articleGamma,
+                    vaultId: id.vaultAlpha,
+                    topicId: id.topicGamma,
+                    filePath: "wiki/gamma-lines.md",
+                    fileHash: "hash-gamma",
+                    bodyHash: "body-gamma",
+                    title: "gamma Lines",
+                    precis: "Gamma precis",
+                    updatedAt: new Date("2026-07-08T12:00:00.000Z"),
+                    renderRunId: id.runAlpha,
+                    tags: ["lines"],
+                  },
+                  {
+                    id: id.articleIndex,
+                    vaultId: id.vaultAlpha,
+                    topicId: id.topicIndex,
+                    filePath: "wiki/_index.md",
+                    fileHash: "hash-index",
+                    bodyHash: "body-index",
+                    title: "Index",
+                    precis: "Index precis",
+                    updatedAt: new Date("2026-07-10T12:00:00.000Z"),
+                    tags: [],
+                  },
+                  {
+                    id: id.articleArchived,
+                    vaultId: id.vaultAlpha,
+                    topicId: id.topicArchived,
+                    filePath: "archive/archived-essay.md",
+                    fileHash: "hash-archived",
+                    bodyHash: "body-archived",
+                    title: "Archived Essay",
+                    precis: "Archived precis",
+                    updatedAt: new Date("2026-07-11T12:00:00.000Z"),
+                    archived: true,
+                    tags: ["archive"],
+                  },
+                  {
+                    id: id.articleOtherVault,
+                    vaultId: id.vaultBeta,
+                    topicId: id.topicOtherVault,
+                    filePath: "wiki/other-vault.md",
+                    fileHash: "hash-other",
+                    bodyHash: "body-other",
+                    title: "Other Vault",
+                    precis: "Other precis",
+                    updatedAt: new Date("2026-07-09T13:00:00.000Z"),
+                    tags: [],
+                  },
+                ]),
+              ),
+            )
+            .pipe(Effect.orDie),
+        { discard: true },
+      );
+      yield* Effect.forEach(
+        [id.vaultAlpha, id.vaultBeta],
+        (vaultId) =>
+          db
+            .vault(vaultId)
+            .transaction((tx) =>
+              seedSources(
+                tx,
+                onlyVault(vaultId, [
+                  {
+                    id: id.sourceBook,
+                    vaultId: id.vaultAlpha,
+                    filePath: "raw/books/capital.md",
+                    fileHash: "source-hash-book",
+                    bodyHash: "source-body-book",
+                    sourceType: "book",
+                    title: "Capital Volume",
+                    author: "Karl Marx",
+                    publishedDate: "1867",
+                    url: "https://example.test/capital",
+                    origin: "Marx Archive",
+                    genre: "critique",
+                    precis: "A critique of political economy",
+                    tags: ["economics"],
+                    derivedExtras: { tradition: "marxist" },
+                    updatedAt: new Date("2026-07-09T11:00:00.000Z"),
+                  },
+                  {
+                    id: id.sourceArticle,
+                    vaultId: id.vaultAlpha,
+                    filePath: "raw/articles/organization.md",
+                    fileHash: "source-hash-article",
+                    bodyHash: "source-body-article",
+                    sourceType: "article",
+                    title: "On Organization",
+                    author: "V. I. Lenin",
+                    genre: "essay",
+                    tags: ["party"],
+                    derivedExtras: {},
+                    updatedAt: new Date("2026-07-09T09:00:00.000Z"),
+                  },
+                  {
+                    id: id.sourceSpeech,
+                    vaultId: id.vaultAlpha,
+                    filePath: "raw/speeches/mass-strike.md",
+                    fileHash: "source-hash-speech",
+                    bodyHash: "source-body-speech",
+                    sourceType: "speech",
+                    precis: "Mentions Marx only in precis, not searchable fields",
+                    author: "Rosa Luxemburg",
+                    tags: [],
+                    derivedExtras: {},
+                    updatedAt: new Date("2026-07-09T08:00:00.000Z"),
+                  },
+                  {
+                    id: id.sourceEncoded,
+                    vaultId: id.vaultAlpha,
+                    filePath: "raw/books/encoded title.md",
+                    fileHash: "source-hash-encoded",
+                    bodyHash: "source-body-encoded",
+                    sourceType: "book",
+                    title: "Encoded Title",
+                    author: "Path Writer",
+                    tags: [],
+                    derivedExtras: {},
+                    updatedAt: new Date("2026-07-09T06:00:00.000Z"),
+                  },
+                  {
+                    id: id.sourceOtherVault,
+                    vaultId: id.vaultBeta,
+                    filePath: "raw/books/beta.md",
+                    fileHash: "source-hash-beta",
+                    bodyHash: "source-body-beta",
+                    sourceType: "book",
+                    title: "Beta Source",
+                    author: "Other Author",
+                    tags: [],
+                    derivedExtras: {},
+                    updatedAt: new Date("2026-07-09T07:00:00.000Z"),
+                  },
+                ]),
+              ),
+            )
+            .pipe(Effect.orDie),
+        { discard: true },
+      );
       yield* db
-        .write((d) =>
-          d.insert(topics).values([
-            {
-              topicId: id.topicAlpha,
-              vaultId: id.vaultAlpha,
-              slug: "alpha-practice",
-              title: "alpha Practice",
-              description: "Alpha",
-            },
-            {
-              topicId: id.topicBeta,
-              vaultId: id.vaultAlpha,
-              slug: "beta-theory",
-              title: "Beta Theory",
-              description: "Beta",
-            },
-            {
-              topicId: id.topicGamma,
-              vaultId: id.vaultAlpha,
-              slug: "gamma-lines",
-              title: "gamma Lines",
-              description: "Gamma",
-            },
-            {
-              topicId: id.topicIndex,
-              vaultId: id.vaultAlpha,
-              slug: "_index",
-              title: "Index",
-              description: "Index",
-            },
-            {
-              topicId: id.topicArchived,
-              vaultId: id.vaultAlpha,
-              slug: "archived-essay",
-              title: "Archived Essay",
-              description: "Archived",
-              articleStatus: "archived",
-              supersededBy: id.topicBeta,
-            },
-            {
-              topicId: id.topicOtherVault,
-              vaultId: id.vaultBeta,
-              slug: "other-vault",
-              title: "Other Vault",
-              description: "Other",
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .write((d) =>
-          d.insert(wikiArticles).values([
-            {
-              id: id.articleAlpha,
-              vaultId: id.vaultAlpha,
-              topicId: id.topicAlpha,
-              filePath: "wiki/alpha-practice.md",
-              fileHash: "hash-alpha",
-              bodyHash: "body-alpha",
-              title: "alpha Practice",
-              precis: "Alpha precis",
-              updatedAt: new Date("2026-07-09T10:00:00.000Z"),
-              renderRunId: id.runAlpha,
-              tags: ["practice"],
-            },
-            {
-              id: id.articleBeta,
-              vaultId: id.vaultAlpha,
-              topicId: id.topicBeta,
-              filePath: "wiki/beta-theory.md",
-              fileHash: "hash-beta",
-              bodyHash: "body-beta",
-              title: "Beta Theory",
-              precis: "Beta precis",
-              updatedAt: new Date("2026-07-09T12:00:00.000Z"),
-              tags: ["theory"],
-            },
-            {
-              id: id.articleGamma,
-              vaultId: id.vaultAlpha,
-              topicId: id.topicGamma,
-              filePath: "wiki/gamma-lines.md",
-              fileHash: "hash-gamma",
-              bodyHash: "body-gamma",
-              title: "gamma Lines",
-              precis: "Gamma precis",
-              updatedAt: new Date("2026-07-08T12:00:00.000Z"),
-              renderRunId: id.runAlpha,
-              tags: ["lines"],
-            },
-            {
-              id: id.articleIndex,
-              vaultId: id.vaultAlpha,
-              topicId: id.topicIndex,
-              filePath: "wiki/_index.md",
-              fileHash: "hash-index",
-              bodyHash: "body-index",
-              title: "Index",
-              precis: "Index precis",
-              updatedAt: new Date("2026-07-10T12:00:00.000Z"),
-              tags: [],
-            },
-            {
-              id: id.articleArchived,
-              vaultId: id.vaultAlpha,
-              topicId: id.topicArchived,
-              filePath: "archive/archived-essay.md",
-              fileHash: "hash-archived",
-              bodyHash: "body-archived",
-              title: "Archived Essay",
-              precis: "Archived precis",
-              updatedAt: new Date("2026-07-11T12:00:00.000Z"),
-              archived: true,
-              tags: ["archive"],
-            },
-            {
-              id: id.articleOtherVault,
-              vaultId: id.vaultBeta,
-              topicId: id.topicOtherVault,
-              filePath: "wiki/other-vault.md",
-              fileHash: "hash-other",
-              bodyHash: "body-other",
-              title: "Other Vault",
-              precis: "Other precis",
-              updatedAt: new Date("2026-07-09T13:00:00.000Z"),
-              tags: [],
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .transaction((tx) =>
-          seedSources(tx, [
-            {
-              id: id.sourceBook,
-              vaultId: id.vaultAlpha,
-              filePath: "raw/books/capital.md",
-              fileHash: "source-hash-book",
-              bodyHash: "source-body-book",
-              sourceType: "book",
-              title: "Capital Volume",
-              author: "Karl Marx",
-              publishedDate: "1867",
-              url: "https://example.test/capital",
-              origin: "Marx Archive",
-              genre: "critique",
-              precis: "A critique of political economy",
-              tags: ["economics"],
-              derivedExtras: { tradition: "marxist" },
-              updatedAt: new Date("2026-07-09T11:00:00.000Z"),
-            },
-            {
-              id: id.sourceArticle,
-              vaultId: id.vaultAlpha,
-              filePath: "raw/articles/organization.md",
-              fileHash: "source-hash-article",
-              bodyHash: "source-body-article",
-              sourceType: "article",
-              title: "On Organization",
-              author: "V. I. Lenin",
-              genre: "essay",
-              tags: ["party"],
-              derivedExtras: {},
-              updatedAt: new Date("2026-07-09T09:00:00.000Z"),
-            },
-            {
-              id: id.sourceSpeech,
-              vaultId: id.vaultAlpha,
-              filePath: "raw/speeches/mass-strike.md",
-              fileHash: "source-hash-speech",
-              bodyHash: "source-body-speech",
-              sourceType: "speech",
-              precis: "Mentions Marx only in precis, not searchable fields",
-              author: "Rosa Luxemburg",
-              tags: [],
-              derivedExtras: {},
-              updatedAt: new Date("2026-07-09T08:00:00.000Z"),
-            },
-            {
-              id: id.sourceEncoded,
-              vaultId: id.vaultAlpha,
-              filePath: "raw/books/encoded title.md",
-              fileHash: "source-hash-encoded",
-              bodyHash: "source-body-encoded",
-              sourceType: "book",
-              title: "Encoded Title",
-              author: "Path Writer",
-              tags: [],
-              derivedExtras: {},
-              updatedAt: new Date("2026-07-09T06:00:00.000Z"),
-            },
-            {
-              id: id.sourceOtherVault,
-              vaultId: id.vaultBeta,
-              filePath: "raw/books/beta.md",
-              fileHash: "source-hash-beta",
-              bodyHash: "source-body-beta",
-              sourceType: "book",
-              title: "Beta Source",
-              author: "Other Author",
-              tags: [],
-              derivedExtras: {},
-              updatedAt: new Date("2026-07-09T07:00:00.000Z"),
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
+        .vault(id.vaultAlpha)
         .write((d) =>
           d.insert(topicRelated).values([
             {
@@ -682,6 +719,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(id.vaultAlpha)
         .write((d) =>
           d.insert(backlinks).values([
             {
@@ -704,6 +742,7 @@ const seedFixtures = async (): Promise<Fixture> => {
         )
         .pipe(Effect.orDie);
       yield* db
+        .vault(id.vaultAlpha)
         .write((d) =>
           d.insert(searchIndex).values(
             Array.from({ length: 106 }, (_, offset) => {
@@ -720,7 +759,7 @@ const seedFixtures = async (): Promise<Fixture> => {
           ),
         )
         .pipe(Effect.orDie);
-      yield* db
+      yield* db.account
         .write((d) =>
           d.insert(sessions).values([
             {
@@ -1640,8 +1679,8 @@ describe("read-only HTTP integration", () => {
       ].join("\n"),
     );
     await runDb(
-      Effect.flatMap(Database, (db) =>
-        db.write((d) =>
+      Effect.flatMap(testDb, (db) =>
+        db.vault(id.vaultAlpha).write((d) =>
           d.insert(searchIndex).values(
             ["Alpha grew[^1].", "Then it spread[^2][^1]."].map((body, chunkIndex) => ({
               vaultId: id.vaultAlpha,
@@ -1832,8 +1871,8 @@ describe("read-only HTTP integration", () => {
     const docPath = "refs/article.md";
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db
+        const db = yield* testDb;
+        yield* db.account
           .write((d) =>
             d.insert(sessions).values([
               {
@@ -2016,8 +2055,8 @@ describe("read-only HTTP integration", () => {
     await writeFile(referenceFile, "---\nsource_type: document\n---\nA personal passage. ^p0\n");
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) =>
+        const db = yield* testDb;
+        yield* db.account.write((d) =>
           d.insert(userDocuments).values({
             id: referenceId,
             userId: id.alice,
@@ -2028,7 +2067,7 @@ describe("read-only HTTP integration", () => {
             url: "https://example.com/workbook",
           }),
         );
-        yield* db.write((d) =>
+        yield* db.account.write((d) =>
           d.insert(sessions).values([
             {
               id: anchored,
@@ -2065,7 +2104,7 @@ describe("read-only HTTP integration", () => {
             },
           ]),
         );
-        yield* db.write((d) =>
+        yield* db.account.write((d) =>
           d.insert(replies).values([
             {
               id: uuid("00000000-0000-4000-8000-000000000321"),
@@ -2192,12 +2231,14 @@ describe("read-only HTTP integration", () => {
 
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) =>
-          d
-            .delete(vaultMemberships)
-            .where(eq(vaultMemberships.id, uuid("00000000-0000-4000-8000-000000000704"))),
-        );
+        const db = yield* testDb;
+        yield* db
+          .vault(id.vaultBeta)
+          .write((d) =>
+            d
+              .delete(vaultMemberships)
+              .where(eq(vaultMemberships.id, uuid("00000000-0000-4000-8000-000000000704"))),
+          );
       }),
     );
     const afterLoss = await conversations(aliceToken);
@@ -2379,8 +2420,8 @@ describe("read-only HTTP integration", () => {
     });
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) => d.delete(replies).where(eq(replies.id, accepted.reply_id)));
+        const db = yield* testDb;
+        yield* db.account.write((d) => d.delete(replies).where(eq(replies.id, accepted.reply_id)));
       }),
     );
 
@@ -2539,10 +2580,12 @@ describe("read-only HTTP integration", () => {
       settlement.begin(accepted.reply_id, { ...completion(), answer: "Recorded final answer" }),
     );
     await observe("settling", { answer: "Committed partial", status: "running" });
-    const db = await runDb(Database);
+    const db = await runDb(testDb);
     const histories = await runDb(HistoryStore);
     const row = () =>
-      runDb(db.query((d) => d.select().from(replies).where(eq(replies.id, accepted.reply_id))));
+      runDb(
+        db.account.query((d) => d.select().from(replies).where(eq(replies.id, accepted.reply_id))),
+      );
     const [frozen] = await row();
     await runDb(
       histories.commit({ user_id: id.alice, session_id: accepted.session_id }, [
@@ -2570,11 +2613,13 @@ describe("read-only HTTP integration", () => {
       const { accepted } = await acceptReadReply();
       await runDb(
         Effect.gen(function* () {
-          const db = yield* Database;
+          const db = yield* testDb;
           if (condition === "missing")
-            yield* db.write((d) => d.delete(replies).where(eq(replies.id, accepted.reply_id)));
+            yield* db.account.write((d) =>
+              d.delete(replies).where(eq(replies.id, accepted.reply_id)),
+            );
           else
-            yield* db.write((d) =>
+            yield* db.account.write((d) =>
               d
                 .update(replies)
                 .set({ status: "completed", answer: "Not in history" })
@@ -2618,10 +2663,11 @@ describe("read-only HTTP integration", () => {
   it.each(["", "/export", "/by-origin"])(
     "rechecks vault access after history I/O for %s reads",
     async (suffix) => {
-      const db = await runDb(Database);
+      const db = await runDb(testDb);
       afterHistoryRead = () => {
         afterHistoryRead = undefined;
         return db
+          .vault(id.vaultAlpha)
           .write((d) =>
             d
               .update(vaults)
@@ -2644,11 +2690,11 @@ describe("read-only HTTP integration", () => {
   );
 
   it("rechecks parent ownership after loading child history", async () => {
-    const db = await runDb(Database);
+    const db = await runDb(testDb);
     afterHistoryRead = (address) => {
       if (address.session_id !== id.sessionAliceBtw) return Effect.void;
       afterHistoryRead = undefined;
-      return db
+      return db.account
         .write((d) =>
           d.update(sessions).set({ userId: id.bob }).where(eq(sessions.id, id.sessionAliceMain)),
         )
@@ -2954,11 +3000,13 @@ describe("read-only HTTP integration", () => {
     }));
     await runDb(
       Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db.write((d) =>
-          d.delete(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vaultAlpha)),
-        );
-        yield* db.transaction((tx) => seedSources(tx, [...sources].reverse()));
+        const db = yield* testDb;
+        yield* db
+          .vault(id.vaultAlpha)
+          .write((d) =>
+            d.delete(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vaultAlpha)),
+          );
+        yield* db.vault(id.vaultAlpha).transaction((tx) => seedSources(tx, [...sources].reverse()));
       }),
     );
     for (const limit of [50, 37]) {

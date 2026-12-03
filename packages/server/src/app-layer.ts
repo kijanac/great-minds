@@ -1,4 +1,4 @@
-import { Database, DatabaseLive } from "@great-minds/database";
+import type { AccountDatabase, VaultFiles } from "@great-minds/database";
 import { Effect, Layer } from "effect";
 import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
@@ -19,7 +19,7 @@ import { CostsService, CostsServiceLive } from "./costs.ts";
 import { ReplyAdmission, ReplyAdmissionLive } from "./conversation-history/admission.ts";
 import { ReplySettlement, ReplySettlementLive } from "./conversation-history/settlement.ts";
 import { HistoryStore, type HistoryStoreShape } from "./conversation-history/store.ts";
-import { SqliteClientLive } from "./db.ts";
+import { DatabaseFilesLive } from "./db.ts";
 import { DocumentsService, DocumentsServiceLive } from "./documents.ts";
 import { CostLedgerLive } from "./cost-ledger.ts";
 import { EmbeddingsLive, EmbeddingsService } from "./embeddings.ts";
@@ -100,7 +100,8 @@ import { WorkflowEngineLive } from "./workflow-engine.ts";
 export type AppLayerServices =
   | WorkflowEngine
   | AppConfig
-  | Database
+  | AccountDatabase
+  | VaultFiles
   | ClockService
   | StructuredLogger
   | Mailer
@@ -158,10 +159,9 @@ export type AppLayerOverrides = {
 
 export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
   const DatabaseLayers = Layer.mergeAll(
-    DatabaseLive,
     ProgressChangesLive,
     overrides.workflowEngine ?? WorkflowEngineLive,
-  ).pipe(Layer.provide(SqliteClientLive));
+  ).pipe(Layer.provideMerge(DatabaseFilesLive));
   const InfrastructureLive = Layer.mergeAll(
     DatabaseLayers,
     overrides.clock ?? ClockLive,
