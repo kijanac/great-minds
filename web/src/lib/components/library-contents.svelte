@@ -3,6 +3,7 @@
 
   import { Button } from "#lib/components/ui/button/index.ts";
   import VaultRoll from "#lib/components/vault-roll.svelte";
+  import VaultSwitcher from "#lib/components/vault-switcher.svelte";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import type { WikiArticleOverview } from "#lib/types.ts";
@@ -11,6 +12,8 @@
   let {
     vaultName,
     feed,
+    search,
+    results,
     articles,
     startHere,
     loading,
@@ -27,6 +30,8 @@
   }: {
     vaultName: string;
     feed?: Snippet;
+    search: Snippet;
+    results?: Snippet;
     articles: readonly WikiArticleOverview[];
     startHere: readonly WikiArticleOverview[];
     loading: boolean;
@@ -73,10 +78,13 @@
     </p>
   {/if}
 
-  <div class="mb-2 flex items-center justify-between gap-4">
-    <h1 class="min-w-0 font-serif text-[length:var(--text-title)] text-warm">
-      <VaultRoll name={vaultName} />
-    </h1>
+  <div class="mb-2 flex items-start justify-between gap-4">
+    <div class="min-w-0">
+      <h1 class="font-serif text-[length:var(--text-title)] text-warm">
+        <VaultRoll name={vaultName} />
+      </h1>
+      <VaultSwitcher label="switch vault" />
+    </div>
     {#if canUpdate}
       <Button
         variant="outline"
@@ -104,9 +112,12 @@
     >
   </p>
   {@render feed?.()}
+  {@render search()}
 </div>
 
-{#if loading && articles.length === 0}
+{#if results}
+  {@render results()}
+{:else if loading && articles.length === 0}
   <div class="space-y-4">
     {#each [0, 1, 2, 3, 4] as row (row)}
       <div class="space-y-2 py-2">

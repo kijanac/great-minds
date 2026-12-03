@@ -316,6 +316,11 @@
   html {
     overflow: hidden;
   }
+  p,
+  li,
+  blockquote {
+    text-wrap: pretty;
+  }
 }
 
 /* Text selection */
@@ -463,10 +468,47 @@
   animation: vt-enter-right 0.22s cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+::view-transition-group(section-pill) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-old(page-header),
+::view-transition-new(page-header) {
+  animation: none;
+}
+
+::view-transition-group(section-workbook),
+::view-transition-group(section-library) {
+  animation: none;
+}
+
+::view-transition-old(section-workbook),
+::view-transition-old(section-library) {
+  animation: vt-fade-out 250ms ease both;
+}
+
+::view-transition-new(section-workbook),
+::view-transition-new(section-library) {
+  animation: vt-fade-in 250ms ease both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: 0s !important;
+  }
+}
+
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
   }
 }
 

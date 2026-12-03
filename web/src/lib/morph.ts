@@ -77,11 +77,21 @@ const ASK = '[data-morph="ask"]';
 const TITLE = '[data-morph="conv-title"]';
 const rowTitle = (sessionId: string) => `[data-row-title="${CSS.escape(sessionId)}"]`;
 
+const SECTIONS = new Set(["/(app)", "/(app)/library"]);
+
 export function useConversationMorph() {
   onNavigate((navigation) => {
     if (typeof document.startViewTransition !== "function" || reduced()) return;
     const from = navigation.from?.route.id;
     const to = navigation.to?.route.id;
+    if (from && to && from !== to && SECTIONS.has(from) && SECTIONS.has(to)) {
+      return new Promise<void>((resolve) => {
+        document.startViewTransition(async () => {
+          resolve();
+          await navigation.complete;
+        });
+      });
+    }
     const opening = from === "/(app)" && to === CONVERSATION;
     const closing = from === CONVERSATION && to === "/(app)";
     if (!opening && !closing) return;

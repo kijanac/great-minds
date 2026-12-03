@@ -1,16 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import type { Snippet } from "svelte";
 
-  let {
-    title,
-    detail,
-    trailing,
-  }: {
-    title?: string;
-    detail?: Snippet;
-    trailing?: Snippet;
-  } = $props();
+  let { title }: { title?: string } = $props();
 
   const sections = [
     { href: "/", label: "workbook" },
@@ -18,35 +9,40 @@
   ];
   const current = (href: string) =>
     href === "/" ? page.url.pathname === "/" : page.url.pathname.startsWith(href);
+  const active = $derived(sections.findIndex((section) => current(section.href)));
 </script>
 
 <header
-  class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-ink-subtle px-4 pt-4 pb-3 md:px-6"
+  class="flex h-12 shrink-0 items-center gap-4 border-b border-ink-subtle px-4 [view-transition-name:page-header] md:px-6"
 >
-  <div class="flex min-w-0 items-center gap-4">
-    <nav
-      aria-label="sections"
-      class="flex items-center gap-4 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] uppercase"
-    >
-      {#each sections as section (section.href)}
-        <a
-          href={section.href}
-          aria-current={current(section.href) ? "page" : undefined}
-          class={current(section.href)
-            ? "text-gold"
-            : "text-muted-foreground transition-colors hover:text-gold"}>{section.label}</a
-        >
-      {/each}
-    </nav>
-    {#if title}
+  <nav aria-label="sections" class="grid grid-flow-col gap-0.5">
+    {#if active >= 0}
       <span
-        class="hidden min-w-0 truncate font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase md:inline"
-      >
-        {title}
-      </span>
+        aria-hidden="true"
+        style:grid-column={active + 1}
+        class="row-start-1 rounded-sm bg-warm [view-transition-name:section-pill]"
+      ></span>
     {/if}
-    {@render detail?.()}
-  </div>
-
-  {@render trailing?.()}
+    {#each sections as section, index (section.href)}
+      {@const on = index === active}
+      <a
+        href={section.href}
+        aria-current={on ? "page" : undefined}
+        style:grid-column={index + 1}
+        style:view-transition-name={`section-${section.label}`}
+        class={`row-start-1 rounded-sm px-2.5 py-[5px] font-mono text-[length:var(--text-chrome)] tracking-[0.06em] transition-colors duration-[250ms] ${
+          on ? "text-ink" : "text-muted-foreground hover:text-gold"
+        }`}
+      >
+        {section.label}
+      </a>
+    {/each}
+  </nav>
+  {#if title}
+    <span
+      class="hidden min-w-0 truncate font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase md:inline"
+    >
+      {title}
+    </span>
+  {/if}
 </header>
