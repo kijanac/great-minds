@@ -18,7 +18,7 @@ import {
   type VaultFiles,
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -71,12 +71,7 @@ const config: AppConfigShape = {
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir,
-  storageBackend: "local",
-  s3Endpoint: Option.none(),
-  s3Region: Option.none(),
-  s3AccessKeyId: Option.none(),
-  s3SecretAccessKey: Option.none(),
-  s3Bucket: Option.none(),
+  storage: { kind: "local" },
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://example.invalid",
   providers: new Map(),
@@ -320,7 +315,7 @@ describe("the themes Update pipeline", () => {
         const db = yield* testDb;
         yield* db.reset;
         yield* db.account.write((d) =>
-          d.insert(users).values({ id: id.user, email: "themes@example.com" }),
+          d.insert(users).values({ id: id.user, email: Email.make("themes@example.com") }),
         );
         yield* db.vault(id.vault).transaction((tx) =>
           Effect.gen(function* () {

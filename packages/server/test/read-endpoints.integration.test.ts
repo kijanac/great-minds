@@ -21,7 +21,7 @@ import {
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
 import { onlyVault } from "./fixtures/test-db.ts";
-import { SessionResponse, SessionId, Uuid } from "@great-minds/domain";
+import { Email, SessionId, SessionResponse, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -37,7 +37,7 @@ import {
 } from "../src/conversation-history/store.ts";
 import { RandomBytesService } from "../src/random.ts";
 import { PdfRenderer } from "../src/publication/pdf.ts";
-import { VaultAccessService } from "../src/vaults.ts";
+import { VaultAccessService } from "../src/vault-access.ts";
 import { command } from "./fixtures/reply-admission.ts";
 import { completion } from "./fixtures/conversation-history.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
@@ -180,12 +180,7 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir,
-  storageBackend: "local",
-  s3Endpoint: Option.none(),
-  s3Region: Option.none(),
-  s3AccessKeyId: Option.none(),
-  s3SecretAccessKey: Option.none(),
-  s3Bucket: Option.none(),
+  storage: { kind: "local" },
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -366,17 +361,17 @@ const seedFixtures = async (): Promise<Fixture> => {
           d.insert(users).values([
             {
               id: id.alice,
-              email: "alice@example.com",
+              email: Email.make("alice@example.com"),
               createdAt: new Date("2026-07-01T00:00:00.000Z"),
             },
             {
               id: id.bob,
-              email: "bob@example.com",
+              email: Email.make("bob@example.com"),
               createdAt: new Date("2026-07-01T00:01:00.000Z"),
             },
             {
               id: id.mallory,
-              email: "mallory@example.com",
+              email: Email.make("mallory@example.com"),
               createdAt: new Date("2026-07-01T00:02:00.000Z"),
             },
           ]),
@@ -3070,7 +3065,7 @@ describe("read-only HTTP integration", () => {
     expect((await query({}, malloryToken)).status).toBe(403);
   });
 
-  it("lists raw sources with search, source-type facets, nullability, and authz", async () => {
+  it("lists raw sources with search, source-type filter, nullability, and authz", async () => {
     const { aliceToken, malloryToken } = currentFixture();
     const listed = await api("GET", `/vaults/${id.vaultAlpha}/raw/sources`, aliceToken);
     expect(listed.status).toBe(200);
@@ -3092,14 +3087,6 @@ describe("read-only HTTP integration", () => {
       tags: [],
       derived_extras: {},
     });
-    const facets = asRecord(listed.body).facets as {
-      source_types: ReadonlyArray<{ value: string; count: number }>;
-    };
-    expect([...facets.source_types].sort((a, b) => a.value.localeCompare(b.value))).toEqual([
-      { value: "article", count: 1 },
-      { value: "book", count: 2 },
-      { value: "speech", count: 1 },
-    ]);
 
     const searched = await api(
       "GET",
@@ -3111,16 +3098,6 @@ describe("read-only HTTP integration", () => {
       "raw/books/capital.md",
     ]);
     expect(asPage(searched.body).pagination.total).toBe(1);
-    const searchedFacets = asRecord(searched.body).facets as {
-      source_types: ReadonlyArray<{ value: string; count: number }>;
-    };
-    expect([...searchedFacets.source_types].sort((a, b) => a.value.localeCompare(b.value))).toEqual(
-      [
-        { value: "article", count: 1 },
-        { value: "book", count: 2 },
-        { value: "speech", count: 1 },
-      ],
-    );
 
     const emptyParams = await api(
       "GET",
@@ -3147,10 +3124,6 @@ describe("read-only HTTP integration", () => {
       "raw/articles/organization.md",
     ]);
     expect(asPage(byTag.body).pagination.total).toBe(1);
-    const byTagFacets = asRecord(byTag.body).facets as {
-      source_types: ReadonlyArray<{ value: string; count: number }>;
-    };
-    expect(byTagFacets.source_types).toEqual([{ value: "article", count: 1 }]);
 
     const byTagCase = await api(
       "GET",

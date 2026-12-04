@@ -75,12 +75,10 @@ export const MembershipInvite = Schema.Struct({
   email: Email,
   role: Schema.optionalKey(AssignableMemberRole),
 });
-export type MembershipInvite = typeof MembershipInvite.Type;
 
 export const MembershipUpdate = Schema.Struct({
   role: AssignableMemberRole,
 });
-export type MembershipUpdate = typeof MembershipUpdate.Type;
 
 export const OwnershipTransfer = Schema.Struct({
   new_owner_user_id: Uuid,
@@ -92,7 +90,6 @@ export const VaultIdParams = Schema.Struct({ vault_id: Uuid });
 export const DraftHintRequest = Schema.Struct({
   description: Schema.String,
 });
-export type DraftHintRequest = typeof DraftHintRequest.Type;
 
 export const DraftHintResponse = Schema.Struct({
   thematic_hint: Schema.String,

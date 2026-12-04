@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { BadRequest, Uuid } from "@great-minds/domain";
+import { BadRequest, errorDetails, Uuid } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
 import { parseFrontmatter, serializeFrontmatter } from "./markdown.ts";
@@ -11,7 +11,6 @@ export type CanonicalSourceUrl = string & {
   readonly [CanonicalSourceUrlBrand]: true;
 };
 
-const decodeUuid = Schema.decodeUnknownSync(Uuid);
 const sourceControlPrefix = "great-minds-source-state-v1\n";
 const SourceControlJson = Schema.fromJsonString(
   Schema.Struct({
@@ -25,10 +24,12 @@ export type SourceControl = typeof SourceControlJson.Type;
 export const encodeSourceControl = (control: SourceControl) =>
   `${sourceControlPrefix}${Schema.encodeSync(SourceControlJson)(control)}\n`;
 
-export const readSourceControl = (content: string): SourceControl | undefined =>
+export const readSourceControl = (content: string): Effect.Effect<SourceControl | undefined> =>
   content.startsWith(sourceControlPrefix)
-    ? Schema.decodeUnknownSync(SourceControlJson)(content.slice(sourceControlPrefix.length))
-    : undefined;
+    ? Schema.decodeUnknownEffect(SourceControlJson)(content.slice(sourceControlPrefix.length)).pipe(
+        Effect.orDie,
+      )
+    : Effect.succeed(undefined);
 
 export const parseCanonicalSourceUrl = (
   rawUrl: string,
@@ -40,7 +41,7 @@ export const parseCanonicalSourceUrl = (
       try: () => new URL(candidate),
       catch: (error) =>
         new BadRequest({
-          detail: `Invalid source URL: ${error instanceof Error ? error.message : String(error)}`,
+          detail: `Invalid source URL: ${errorDetails(error).message}`,
         }),
     });
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -69,26 +70,23 @@ export const sourceIdForKey = (vaultId: Uuid, key: string): Uuid => {
     .update(key)
     .digest()
     .subarray(0, 16);
-  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x50, 6);
+  bytes.writeUInt8((bytes.readUInt8(8) & 0x3f) | 0x80, 8);
   const hex = bytes.toString("hex");
   return Uuid.make(
     `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`,
-    { disableChecks: true },
   );
 };
 
-export const sourceIdentityFromFrontmatter = (frontmatter: Readonly<Record<string, unknown>>) => ({
-  sourceId: decodeUuid(frontmatter.source_id),
-  incarnationId:
-    frontmatter.source_incarnation === undefined
-      ? null
-      : decodeUuid(frontmatter.source_incarnation),
-  canonicalUrl:
-    frontmatter.canonical_url === undefined
-      ? null
-      : Schema.decodeUnknownSync(Schema.String)(frontmatter.canonical_url),
-});
+const decodeSourceHeader = Schema.decodeUnknownEffect(
+  Schema.Struct({ source_id: Uuid, source_incarnation: Schema.optionalKey(Uuid) }),
+);
+
+export const sourceIdentityFromFrontmatter = (frontmatter: Readonly<Record<string, unknown>>) =>
+  Effect.map(decodeSourceHeader(frontmatter), (header) => ({
+    sourceId: header.source_id,
+    incarnationId: header.source_incarnation ?? null,
+  }));
 
 export const identifySourceMarkdown = (
   content: string,

@@ -7,7 +7,7 @@ import { Context, Effect, Layer } from "effect";
 
 import { type EmbeddingBatchFailed, EmbeddingsService, searchQueryInput } from "./embeddings.ts";
 import { ContentStorage } from "./storage.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
 
 const rrfK = 60;
@@ -47,12 +47,6 @@ export class SearchService extends Context.Service<SearchService, SearchServiceS
   "@great-minds/server/SearchService",
 ) {}
 
-export const searchWords = (query: string) =>
-  query
-    .replace(/[^\p{L}\p{N}_\s]/gu, "")
-    .split(/\s+/)
-    .filter((word) => word.length > 2);
-
 export const SearchServiceLive = Layer.effect(
   SearchService,
   Effect.gen(function* () {
@@ -67,11 +61,11 @@ export const SearchServiceLive = Layer.effect(
           return [];
         }
         const armLimit = maxSearchResults * searchArmMultiplier;
-        const words = searchWords(query);
-        const ftsQuery =
-          words.length === 0
-            ? `"${query.replaceAll('"', '""')}"`
-            : words.map((word) => `"${word}"`).join(" OR ");
+        const ftsQuery = query
+          .trim()
+          .split(/\s+/)
+          .map((term) => `"${term.replaceAll('"', '""')}"`)
+          .join(" OR ");
         const bm25Conditions: SQL[] = [
           eq(searchIndex.vaultId, vaultId),
           sql`${searchIndex}.rowid = matched.rowid`,
@@ -109,18 +103,18 @@ export const SearchServiceLive = Layer.effect(
             ? sql`vector_quantize_scan('search_index', 'embedding', ${queryVector}, ${limit}) as nearest`
             : sql`(select rowid, distance_cosine_f16(embedding, ${queryVector}) as distance from search_index where vault_id = ${vaultId} and path = ${path} and embedding is not null order by distance limit ${limit}) as nearest`;
         const distance = sql<number>`nearest.distance`;
+        const chunkColumns = {
+          vaultId: searchIndex.vaultId,
+          path: searchIndex.path,
+          chunkIndex: searchIndex.chunkIndex,
+          heading: searchIndex.heading,
+          body: searchIndex.body,
+        };
         const [bm25Rows, vectorRows] = yield* Effect.all(
           [
             vaultFiles.vault(vaultId).query((d) =>
               d
-                .select({
-                  vaultId: searchIndex.vaultId,
-                  path: searchIndex.path,
-                  chunkIndex: searchIndex.chunkIndex,
-                  heading: searchIndex.heading,
-                  body: searchIndex.body,
-                  score: rank,
-                })
+                .select({ ...chunkColumns, score: rank })
                 .from(matched)
                 .crossJoin(searchIndex)
                 .where(and(...bm25Conditions))
@@ -129,14 +123,7 @@ export const SearchServiceLive = Layer.effect(
             ),
             vaultFiles.vault(vaultId).query((d) =>
               d
-                .select({
-                  vaultId: searchIndex.vaultId,
-                  path: searchIndex.path,
-                  chunkIndex: searchIndex.chunkIndex,
-                  heading: searchIndex.heading,
-                  body: searchIndex.body,
-                  score: sql<number>`1 - (${distance})`,
-                })
+                .select({ ...chunkColumns, score: sql<number>`1 - (${distance})` })
                 .from(nearest)
                 .crossJoin(searchIndex)
                 .where(and(sql`${searchIndex}.rowid = nearest.rowid`, ...vectorConditions))

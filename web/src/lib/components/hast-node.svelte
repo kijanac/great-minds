@@ -122,9 +122,8 @@
       if (name === "className" || name === "href" || name === "src" || value == null) continue;
       const key = attributeName(name);
       if (Array.isArray(value)) output[key] = value.join(" ");
-      else if (["string", "number", "boolean"].includes(typeof value)) {
-        output[key] = value as string | number | boolean;
-      }
+      else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+        output[key] = value;
     }
     return output;
   }

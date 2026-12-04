@@ -66,7 +66,6 @@ export const QuerySourceQuery = Schema.Struct({
   filters: Schema.Record(Schema.String, Schema.Unknown),
   results: Schema.optionalKey(Schema.Int),
 });
-export type QuerySourceQuery = typeof QuerySourceQuery.Type;
 
 export const QuerySourceLinks = Schema.Struct({
   type: Schema.Literal("links"),
@@ -74,7 +73,6 @@ export const QuerySourceLinks = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   results: Schema.optionalKey(Schema.Int),
 });
-export type QuerySourceLinks = typeof QuerySourceLinks.Type;
 
 export const QuerySourceData = Schema.Union([
   QuerySourceArticle,

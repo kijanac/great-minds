@@ -21,20 +21,17 @@ import {
 } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { login, loginWithToken, logout } from "../src/commands/account.ts";
+import { callApi } from "../src/commands/api.ts";
+import { ask } from "../src/commands/ask.ts";
 import {
-  add,
-  ask,
-  callApi,
-  exportSession,
-  listRuns,
-  listConversations,
   deleteConversation,
-  login,
-  loginWithToken,
-  logout,
-  readDocument,
-  update,
-} from "../src/commands.ts";
+  exportSession,
+  listConversations,
+} from "../src/commands/conversations.ts";
+import { add } from "../src/commands/ingest.ts";
+import { readDocument } from "../src/commands/reading.ts";
+import { listRuns, update } from "../src/commands/runs.ts";
 import { CliFetch } from "../src/connection.ts";
 import { Credentials, CredentialsLive, type SavedCredentials } from "../src/credentials.ts";
 

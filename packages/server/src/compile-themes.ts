@@ -9,12 +9,12 @@ import {
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { Effect, Queue, Schema, Semaphore } from "effect";
+import { Array, Effect, Queue, Schema, Semaphore } from "effect";
 
 import { append } from "./collections.ts";
 import { facesByCentroid } from "./vector-faces.ts";
 import type { ReasoningEffort } from "./config.ts";
-import { askKey, type AskRunner, orNoted, type Progress } from "./compile-asks.ts";
+import { askKey, type AskRunner, failuresOf, orNoted, type Progress } from "./compile-asks.ts";
 import { contentHash } from "./crypto.ts";
 import type { EmbeddingsService } from "./embeddings.ts";
 import { noFailures, sortedFailures } from "./failure-ledger.ts";
@@ -301,25 +301,19 @@ export const proposeTopics = (
               return ideaIds.length === 0 ? [] : [{ ...topic, ideaIds }];
             }),
           })),
-          Effect.catchTag("AskFailed", (error) =>
-            Effect.succeed({
-              documentId: document.id,
-              failed: true as const,
-              setAside: error.reason === "set_aside",
-            }),
-          ),
+          Effect.mapError((error) => ({
+            documentId: document.id,
+            item: document.title ?? document.id,
+            reason: error.reason,
+          })),
+          Effect.result,
           Effect.tap(() => tick),
         );
       },
       { concurrency: settings.concurrency },
     );
-    const answered = asked.flatMap((answer) => ("failed" in answer ? [] : [answer]));
-    const failedDocuments = asked.flatMap((answer) =>
-      "failed" in answer ? [answer.documentId] : [],
-    );
-    const documentTitle = new Map(
-      documents.map((document) => [document.id, document.title ?? document.id]),
-    );
+    const [answered, failed] = Array.separate(asked);
+    const failedDocuments = failed.map((failure) => failure.documentId);
     const keys = answered.map((answer) => answer.key);
     yield* db.write((d) =>
       d
@@ -393,18 +387,7 @@ export const proposeTopics = (
     }
     return {
       documents: answered.length,
-      failedDocuments: sortedFailures({
-        failed: asked.flatMap((answer) =>
-          "failed" in answer && !answer.setAside
-            ? [documentTitle.get(answer.documentId) ?? answer.documentId]
-            : [],
-        ),
-        setAside: asked.flatMap((answer) =>
-          "failed" in answer && answer.setAside
-            ? [documentTitle.get(answer.documentId) ?? answer.documentId]
-            : [],
-        ),
-      }),
+      failedDocuments: failuresOf(failed),
       newTopics,
     };
   });

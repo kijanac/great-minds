@@ -38,20 +38,23 @@ const decodeTokens = Schema.decodeUnknownOption(Tokens);
 const decodeStarted = Schema.decodeUnknownOption(DeviceStarted);
 const decodeFailure = Schema.decodeUnknownOption(OAuthFailure);
 
+const decodeBody = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
 const post = (fetch: typeof globalThis.fetch, url: string, fields: Record<string, string>) =>
-  Effect.tryPromise({
-    try: async (signal) => {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(fields).toString(),
-        signal,
-      });
-      const text = await response.text();
-      const body: unknown = text === "" ? {} : JSON.parse(text);
-      return { status: response.status, body };
-    },
-    catch: (cause) => errorMessage(cause),
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: (signal) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams(fields).toString(),
+          signal,
+        }),
+      catch: errorMessage,
+    });
+    const text = yield* Effect.tryPromise({ try: () => response.text(), catch: errorMessage });
+    const body = text === "" ? {} : yield* decodeBody(text).pipe(Effect.mapError(errorMessage));
+    return { status: response.status, body };
   });
 
 export const startDeviceSignIn = (

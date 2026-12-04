@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 
 export class BadRequest extends Schema.TaggedError<BadRequest>()(
   "BadRequest",
@@ -34,6 +35,11 @@ export class Validation extends Schema.TaggedError<Validation>()(
   "Validation",
   { detail: Schema.String },
   { httpApiStatus: 422 },
+) {}
+
+export class RequestValidation extends HttpApiMiddleware.Service<RequestValidation>()(
+  "@great-minds/domain/RequestValidation",
+  { error: Validation },
 ) {}
 
 export class TooManyRequests extends Schema.TaggedError<TooManyRequests>()(

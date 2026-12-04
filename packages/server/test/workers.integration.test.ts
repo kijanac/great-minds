@@ -14,7 +14,7 @@ import { testDb } from "./fixtures/test-db.ts";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { Uuid, type FileFingerprint } from "@great-minds/domain";
+import { Email, type FileFingerprint, Uuid } from "@great-minds/domain";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -61,7 +61,7 @@ import {
 } from "../src/staged-file-ingest-workflow.ts";
 import { ContentStorage, StagedStorage, StagedUploadGateway } from "../src/storage.ts";
 import { LOST_RUN_ERROR, settleRuns } from "../src/run-settlement.ts";
-import { VaultAccessServiceLive } from "../src/vaults.ts";
+import { VaultAccessServiceLive } from "../src/vault-access.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);
@@ -132,12 +132,14 @@ const config: AppConfigShape = {
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir: "/tmp/gm-worker-test",
-  storageBackend: "s3",
-  s3Endpoint: Option.some("http://fake-s3.invalid"),
-  s3Region: Option.some("auto"),
-  s3AccessKeyId: Option.some(Redacted.make("test")),
-  s3SecretAccessKey: Option.some(Redacted.make("test")),
-  s3Bucket: Option.none(),
+  storage: {
+    kind: "s3",
+    endpoint: "http://fake-s3.invalid",
+    region: "auto",
+    accessKeyId: Redacted.make("test"),
+    secretAccessKey: Redacted.make("test"),
+    bucket: "test",
+  },
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -548,7 +550,9 @@ const seed = () =>
       const db = yield* testDb;
       yield* db.reset;
       yield* db.account
-        .write((d) => d.insert(users).values({ id: id.user, email: "worker@example.com" }))
+        .write((d) =>
+          d.insert(users).values({ id: id.user, email: Email.make("worker@example.com") }),
+        )
         .pipe(Effect.orDie);
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
@@ -597,15 +601,21 @@ describe("M4.2 durable workers", () => {
   });
 
   it("decodes CSV, JSON, and XML staged files as UTF-8 text", async () => {
-    await expect(
-      stagedFileToMarkdown(Buffer.from("name,value\nalpha,1"), "data.csv", "text/csv"),
-    ).resolves.toBe("name,value\nalpha,1");
-    await expect(
-      stagedFileToMarkdown(Buffer.from('{"alpha":1}'), "data.json", "application/json"),
-    ).resolves.toBe('{"alpha":1}');
-    await expect(
-      stagedFileToMarkdown(Buffer.from("<alpha>1</alpha>"), "data.xml", "application/xml"),
-    ).resolves.toBe("<alpha>1</alpha>");
+    expect(
+      await Effect.runPromise(
+        stagedFileToMarkdown(Buffer.from("name,value\nalpha,1"), "data.csv", "text/csv"),
+      ),
+    ).toBe("name,value\nalpha,1");
+    expect(
+      await Effect.runPromise(
+        stagedFileToMarkdown(Buffer.from('{"alpha":1}'), "data.json", "application/json"),
+      ),
+    ).toBe('{"alpha":1}');
+    expect(
+      await Effect.runPromise(
+        stagedFileToMarkdown(Buffer.from("<alpha>1</alpha>"), "data.xml", "application/xml"),
+      ),
+    ).toBe("<alpha>1</alpha>");
   });
 
   it("maps timeout and non-Error defects to descriptive compile failures", async () => {
@@ -828,7 +838,7 @@ describe("M4.2 durable workers", () => {
     expect(state.intents).toEqual([]);
     expect(logEvents).toContainEqual({
       event: "staged_file_ingest.fetch_failed",
-      fields: expect.objectContaining({ file_name: "accepted.md", error: "Conflict" }),
+      fields: expect.objectContaining({ file_name: "accepted.md", error_type: "Conflict" }),
     });
   });
 
@@ -1335,7 +1345,7 @@ describe("M4.2 durable workers", () => {
       event: "staged_file_ingest.fetch_failed",
       fields: expect.objectContaining({
         file_name: "missing.md",
-        error: "ReadStorageDefect",
+        error_type: "ReadStorageDefect",
       }),
     });
     expect(logEvents).toContainEqual({
@@ -1490,7 +1500,7 @@ describe("M4.2 durable workers", () => {
     );
     const first = startResumeRunner("pause", id.resumeRun, hash);
     await waitForRunnerOutput(first, "STAGED persist journaled");
-    const liveRecovered = await run(
+    const liveRecovered = await Effect.runPromise(
       Effect.gen(function* () {
         const db = yield* testDb;
         yield* db
@@ -1508,7 +1518,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         return yield* settleRuns;
-      }),
+      }).pipe(Effect.provide(Layer.mergeAll(PipelineLive, EngineLive))),
     );
     expect(liveRecovered).not.toContain(id.resumeRun);
     first.kill("SIGKILL");

@@ -115,8 +115,7 @@
     return () => cancelAnimationFrame(spyFrame);
   });
 
-  const title = (query: string) =>
-    query.length > 0 ? query[0]!.toUpperCase() + query.slice(1) : query;
+  const title = (query: string) => query.slice(0, 1).toUpperCase() + query.slice(1);
 
   const origin = $derived(session.origin);
   let viewport: HTMLDivElement | undefined = $state();

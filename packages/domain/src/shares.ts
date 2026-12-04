@@ -48,7 +48,6 @@ export const SharedAnnotationExchange = Schema.Struct({
   query: Schema.String,
   answer: Schema.String,
 });
-export type SharedAnnotationExchange = typeof SharedAnnotationExchange.Type;
 
 export const SharedAnnotation = Schema.Struct({
   passage: Passage,

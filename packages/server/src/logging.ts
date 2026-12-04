@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 type LogFields = Record<string, string | number | boolean | null | undefined>;
 
@@ -28,8 +28,3 @@ export const StructuredLoggerLive = Layer.succeed(StructuredLogger, {
   warn: (event, fields) => emit("warn", event, fields),
   error: (event, fields) => emit("error", event, fields),
 });
-
-export const unlessInterrupted =
-  <A, R>(handle: (cause: Cause.Cause<unknown>) => Effect.Effect<A, never, R>) =>
-  (cause: Cause.Cause<unknown>) =>
-    Cause.hasInterruptsOnly(cause) ? Effect.interrupt : handle(cause);

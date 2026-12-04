@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   apiKeys,
   authCodes,
@@ -20,6 +18,8 @@ import {
   TooManyRequests,
   Unauthorized,
   Uuid,
+  newUuid,
+  normalizeEmail,
 } from "@great-minds/domain";
 import type {
   ApiKey,
@@ -29,7 +29,7 @@ import type {
   SignInLink,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, gt, isNull, lt, ne, type SQL } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, Effect, Layer, Option, Result } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { ClockService } from "./clock.ts";
@@ -94,11 +94,6 @@ export const LocalConnection = Context.Reference<boolean>("@great-minds/server/L
   defaultValue: () => false,
 });
 
-const normalizeEmail = (email: Email): Email =>
-  Schema.decodeUnknownSync(Email)(email.trim().toLowerCase());
-
-const asEmail = (value: string | null): Email | null => value as Email | null;
-
 type LocalOwnerChange = {
   readonly userId: Uuid;
   readonly replaced: Option.Option<{ readonly email: string | null }>;
@@ -129,13 +124,8 @@ export type KeyGrant = {
 
 const LAST_USED_RESOLUTION_MS = 60 * 1000;
 
-const firstUser = (rows: readonly UserRow[]) => {
-  const row = rows[0];
-  if (row === undefined) {
-    throw new Error("expected user row");
-  }
-  return row;
-};
+const firstUser = ([row]: readonly UserRow[]) =>
+  row === undefined ? Effect.die(new Error("expected user row")) : Effect.succeed(row);
 
 const hours = (count: number) => count * 60 * 60 * 1000;
 
@@ -274,12 +264,12 @@ export const AuthServiceLive = Layer.effect(
       Effect.gen(function* () {
         const created = yield* tx
           .insert(users)
-          .values({ id: Uuid.make(randomUUID(), { disableChecks: true }), email })
+          .values({ id: newUuid(), email })
           .onConflictDoNothing({ target: users.email })
           .returning();
         const user =
           created[0] ??
-          firstUser(yield* tx.select().from(users).where(eq(users.email, email)).limit(1));
+          (yield* firstUser(yield* tx.select().from(users).where(eq(users.email, email)).limit(1)));
         return user.id;
       });
 
@@ -291,7 +281,7 @@ export const AuthServiceLive = Layer.effect(
             d
               .insert(apiKeys)
               .values({
-                id: Uuid.make(randomUUID(), { disableChecks: true }),
+                id: newUuid(),
                 userId,
                 keyHash: sha256Hex(rawKey),
                 label,
@@ -308,9 +298,8 @@ export const AuthServiceLive = Layer.effect(
           )
           .pipe(Effect.orDie);
         const row = rows[0];
-        if (row === undefined) {
-          throw new Error("api key insert returned no rows");
-        }
+        if (row === undefined)
+          return yield* Effect.die(new Error("api key insert returned no rows"));
         return {
           ...apiKeyResponse(row),
           raw_key: rawKey,
@@ -332,7 +321,7 @@ export const AuthServiceLive = Layer.effect(
       });
 
     const createUserWithoutEmail = Effect.gen(function* () {
-      const userId = Uuid.make(randomUUID(), { disableChecks: true });
+      const userId = newUuid();
       yield* db
         .write((d) => d.insert(users).values({ id: userId, email: null }))
         .pipe(Effect.orDie);
@@ -397,7 +386,7 @@ export const AuthServiceLive = Layer.effect(
           .set({ used: true })
           .where(and(eq(authCodes.email, email), eq(authCodes.used, false)));
         yield* tx.insert(authCodes).values({
-          id: Uuid.make(randomUUID(), { disableChecks: true }),
+          id: newUuid(),
           email,
           codeHash: sha256Hex(code),
           expiresAt: addMinutes(now, config.authCodeExpiryMinutes),
@@ -492,7 +481,7 @@ export const AuthServiceLive = Layer.effect(
           const rows = yield* db
             .query((d) => d.select({ email: users.email }).from(users).where(eq(users.id, userId)))
             .pipe(Effect.orDie);
-          const email = asEmail(rows[0]?.email ?? null);
+          const email = rows[0]?.email ?? null;
           if (email === null)
             return yield* new Forbidden({
               detail: "This account has no email address. Confirm with a passkey instead.",
@@ -508,7 +497,7 @@ export const AuthServiceLive = Layer.effect(
           yield* db
             .write((d) =>
               d.insert(signInLinks).values({
-                id: Uuid.make(randomUUID(), { disableChecks: true }),
+                id: newUuid(),
                 userId,
                 codeHash: sha256Hex(code),
                 expiresAt,
@@ -562,7 +551,7 @@ export const AuthServiceLive = Layer.effect(
                 .pipe(Effect.orDie);
             return {
               user_id: apiKeyUser.id,
-              email: asEmail(apiKeyUser.email),
+              email: apiKeyUser.email,
               credential_kind: "api_key",
               sponsored: apiKeyUser.sponsored,
               key_id: apiKeyUser.keyId,
@@ -595,7 +584,7 @@ export const AuthServiceLive = Layer.effect(
           });
         return {
           user_id: owner.id,
-          email: asEmail(owner.email),
+          email: owner.email,
           credential_kind: "local",
           sponsored: owner.sponsored,
           key_id: null,

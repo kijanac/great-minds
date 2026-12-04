@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 
+import { Effect } from "effect";
 import { Response } from "undici";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -65,16 +66,19 @@ describe("fetchPublicUrl", () => {
 
 describe("responseBytesCapped", () => {
   it("returns bodies within the cap", async () => {
-    expect((await responseBytesCapped(new Response("hello"), 1024)).toString()).toBe("hello");
+    expect(
+      (await Effect.runPromise(responseBytesCapped(new Response("hello"), 1024))).toString(),
+    ).toBe("hello");
   });
 
   it("rejects bodies over the cap", async () => {
-    await expect(responseBytesCapped(new Response("x".repeat(2048)), 1024)).rejects.toThrowError(
-      /byte limit/,
+    const failure = await Effect.runPromise(
+      Effect.flip(responseBytesCapped(new Response("x".repeat(2048)), 1024)),
     );
+    expect(failure.message).toMatch(/byte limit/);
   });
 
   it("returns an empty body for a missing body", async () => {
-    expect(await responseBytesCapped(new Response(null), 1024)).toHaveLength(0);
+    expect(await Effect.runPromise(responseBytesCapped(new Response(null), 1024))).toHaveLength(0);
   });
 });
