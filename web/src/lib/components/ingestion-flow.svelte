@@ -8,7 +8,7 @@
 
   import { checkDupes, hashFile, type HashedFile } from "#lib/api/ingest.ts";
   import { run } from "#lib/api/app.ts";
-  import { newUuid } from "@great-minds/client";
+  import { errorMessage, newUuid } from "@great-minds/client";
   import { useFileUpload } from "#lib/hooks/use-file-ingest.svelte.ts";
   import type { DroppedFile } from "#lib/types.ts";
 
@@ -305,7 +305,7 @@
                       ...file,
                       status: "error",
                       selected: false,
-                      error: error instanceof Error ? error.message : "hash failed",
+                      error: errorMessage(error, "hash failed"),
                     }
                   : file,
               );
@@ -349,7 +349,7 @@
     try {
       startWithFiles(await filesFromDrop(event.dataTransfer));
     } catch (error) {
-      importError = error instanceof Error ? error.message : "Unable to read dropped items";
+      importError = errorMessage(error, "Unable to read dropped items");
     }
   }
 
