@@ -23,7 +23,7 @@ import {
   type VaultFiles,
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -240,7 +240,9 @@ const seedBase = () =>
       yield* db.account.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
       yield* db.reset;
       yield* db.account
-        .write((d) => d.insert(users).values({ id: id.user, email: "phases@example.com" }))
+        .write((d) =>
+          d.insert(users).values({ id: id.user, email: Email.make("phases@example.com") }),
+        )
         .pipe(Effect.orDie);
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {

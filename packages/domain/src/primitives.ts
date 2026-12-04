@@ -10,9 +10,6 @@ export type Email = typeof Email.Type;
 export const normalizeEmail = (email: Email): Email =>
   Schema.decodeSync(Email)(email.trim().toLowerCase());
 
-export const storedEmail = (value: string | null): Email | null =>
-  value === null ? null : Email.make(value, { disableChecks: true });
-
 export const Uuid = Schema.String.pipe(Schema.check(Schema.isUUID()), Schema.brand("Uuid"));
 export type Uuid = typeof Uuid.Type;
 

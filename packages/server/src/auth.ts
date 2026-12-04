@@ -20,7 +20,6 @@ import {
   Uuid,
   newUuid,
   normalizeEmail,
-  storedEmail,
 } from "@great-minds/domain";
 import type {
   ApiKey,
@@ -482,7 +481,7 @@ export const AuthServiceLive = Layer.effect(
           const rows = yield* db
             .query((d) => d.select({ email: users.email }).from(users).where(eq(users.id, userId)))
             .pipe(Effect.orDie);
-          const email = storedEmail(rows[0]?.email ?? null);
+          const email = rows[0]?.email ?? null;
           if (email === null)
             return yield* new Forbidden({
               detail: "This account has no email address. Confirm with a passkey instead.",
@@ -552,7 +551,7 @@ export const AuthServiceLive = Layer.effect(
                 .pipe(Effect.orDie);
             return {
               user_id: apiKeyUser.id,
-              email: storedEmail(apiKeyUser.email),
+              email: apiKeyUser.email,
               credential_kind: "api_key",
               sponsored: apiKeyUser.sponsored,
               key_id: apiKeyUser.keyId,
@@ -585,7 +584,7 @@ export const AuthServiceLive = Layer.effect(
           });
         return {
           user_id: owner.id,
-          email: storedEmail(owner.email),
+          email: owner.email,
           credential_kind: "local",
           sponsored: owner.sponsored,
           key_id: null,

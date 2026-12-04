@@ -9,7 +9,7 @@ import {
   type DatabaseHandle,
 } from "@great-minds/database";
 import { testDb } from "./test-db.ts";
-import { CreateReplyRequest, type SessionId, Uuid } from "@great-minds/domain";
+import { CreateReplyRequest, Email, type SessionId, Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema, type Scope } from "effect";
 
@@ -55,11 +55,12 @@ const setup = Effect.gen(function* () {
   yield* Effect.acquireRelease(
     Effect.gen(function* () {
       yield* db.write((tx) =>
-        tx
-          .insert(users)
-          .values(
-            [userId, memberId, outsiderId].map((id) => ({ id, email: `${id}@reply-history.test` })),
-          ),
+        tx.insert(users).values(
+          [userId, memberId, outsiderId].map((id) => ({
+            id,
+            email: Email.make(`${id}@reply-history.test`),
+          })),
+        ),
       );
       yield* files.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {

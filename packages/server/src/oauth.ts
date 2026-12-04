@@ -10,7 +10,6 @@ import {
 } from "@great-minds/database";
 import {
   type AuthContext,
-  storedEmail,
   Forbidden,
   NotFound,
   type OAuthConnection,
@@ -565,7 +564,7 @@ export const OAuthLive = Layer.effect(
           );
         return {
           user_id: user.value.id,
-          email: storedEmail(user.value.email),
+          email: user.value.email,
           credential_kind: "oauth",
           sponsored: user.value.sponsored,
           key_id: null,

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type {
+  Email,
   FileFingerprint,
   ReplySnapshot,
   SessionOrigin,
@@ -36,7 +37,7 @@ export const authCodes = defineTable(
   "auth_codes",
   {
     id: uuidColumn("id").primaryKey(),
-    email: varchar("email", { length: 320 }).notNull(),
+    email: varchar("email", { length: 320 }).$type<Email>().notNull(),
     codeHash: varchar("code_hash", { length: 64 }).notNull(),
     expiresAt: timestamptz("expires_at").notNull(),
     used: boolean("used").notNull(),
@@ -57,7 +58,7 @@ export const users = defineTable(
   "users",
   {
     id: uuidColumn("id").primaryKey(),
-    email: varchar("email", { length: 320 }),
+    email: varchar("email", { length: 320 }).$type<Email>(),
     sponsored: boolean("sponsored").notNull().default(false),
     createdAt: timestamptz("created_at").default(NOW).notNull(),
     deletedAt: timestamptz("deleted_at"),
@@ -139,7 +140,7 @@ export const oidcIdentities = defineTable(
     issuer: text("issuer").notNull(),
     subject: text("subject").notNull(),
     userId: uuidColumn("user_id"),
-    email: varchar("email", { length: 320 }),
+    email: varchar("email", { length: 320 }).$type<Email>(),
     name: text("name"),
     access: text("access").$type<"pending" | "granted" | "denied">().notNull(),
     requestedAt: timestamptz("requested_at").notNull(),

@@ -19,7 +19,7 @@ import {
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
 import { onlyVault } from "./fixtures/test-db.ts";
-import { Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -160,8 +160,18 @@ const seed = () =>
       yield* db.account
         .write((d) =>
           d.insert(users).values([
-            { id: ids.alice, email: "jobs-alice@example.test", createdAt: now, sponsored: true },
-            { id: ids.bob, email: "jobs-bob@example.test", createdAt: now, sponsored: true },
+            {
+              id: ids.alice,
+              email: Email.make("jobs-alice@example.test"),
+              createdAt: now,
+              sponsored: true,
+            },
+            {
+              id: ids.bob,
+              email: Email.make("jobs-bob@example.test"),
+              createdAt: now,
+              sponsored: true,
+            },
           ]),
         )
         .pipe(Effect.orDie);

@@ -14,7 +14,7 @@ import { testDb } from "./fixtures/test-db.ts";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { Uuid, type FileFingerprint } from "@great-minds/domain";
+import { Email, type FileFingerprint, Uuid } from "@great-minds/domain";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -550,7 +550,9 @@ const seed = () =>
       const db = yield* testDb;
       yield* db.reset;
       yield* db.account
-        .write((d) => d.insert(users).values({ id: id.user, email: "worker@example.com" }))
+        .write((d) =>
+          d.insert(users).values({ id: id.user, email: Email.make("worker@example.com") }),
+        )
         .pipe(Effect.orDie);
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {

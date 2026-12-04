@@ -7,7 +7,7 @@ import {
   type VaultFiles,
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect";
 import { assert, beforeEach, expect, it } from "vitest";
@@ -106,7 +106,7 @@ beforeEach(async () => {
       const db = yield* testDb;
       yield* db.reset;
       yield* db.account.write((tx) =>
-        tx.insert(users).values({ id: id.user, email: "lifetimes@example.invalid" }),
+        tx.insert(users).values({ id: id.user, email: Email.make("lifetimes@example.invalid") }),
       );
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {

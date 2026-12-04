@@ -15,7 +15,7 @@ import {
   VaultFiles,
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { CreateReplyRequest, SessionId, Uuid } from "@great-minds/domain";
+import { CreateReplyRequest, Email, SessionId, Uuid } from "@great-minds/domain";
 import {
   seedConversationReply,
   type ConversationSeedServices,
@@ -195,8 +195,8 @@ const seedBase = async (): Promise<Fixture> => {
       yield* db.account
         .write((d) =>
           d.insert(users).values([
-            { id: id.alice, email: "alice@example.com", createdAt: initialTime },
-            { id: id.bob, email: "bob@example.com", createdAt: initialTime },
+            { id: id.alice, email: Email.make("alice@example.com"), createdAt: initialTime },
+            { id: id.bob, email: Email.make("bob@example.com"), createdAt: initialTime },
           ]),
         )
         .pipe(Effect.orDie);

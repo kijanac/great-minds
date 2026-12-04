@@ -21,8 +21,9 @@ import { testDb } from "./fixtures/test-db.ts";
 import {
   CreateReplyRequest,
   CreateReplyResponse,
-  SessionResponse,
+  Email,
   SessionId,
+  SessionResponse,
   ShareOverview,
   Uuid,
 } from "@great-minds/domain";
@@ -235,7 +236,12 @@ const insertUser = (userId: Uuid, email: string) =>
       const db = yield* testDb;
       yield* db.account
         .write((d) =>
-          d.insert(users).values({ id: userId, email, createdAt: initialTime, sponsored: true }),
+          d.insert(users).values({
+            id: userId,
+            email: Email.make(email),
+            createdAt: initialTime,
+            sponsored: true,
+          }),
         )
         .pipe(Effect.orDie);
     }),
@@ -319,7 +325,7 @@ const seedFixtures = async (webSearch: boolean) => {
         .write((d) =>
           d.insert(users).values({
             id: id.alice,
-            email: "alice-query@example.com",
+            email: Email.make("alice-query@example.com"),
             createdAt: initialTime,
             sponsored: true,
           }),

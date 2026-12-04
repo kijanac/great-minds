@@ -6,7 +6,7 @@ import {
   vaults,
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -95,7 +95,7 @@ beforeEach(async () => {
       yield* db.account.write((d) => d.delete(llmCostEvents));
       yield* db.reset;
       yield* db.account.write((d) =>
-        d.insert(users).values({ id: id.user, email: "asks@example.com" }),
+        d.insert(users).values({ id: id.user, email: Email.make("asks@example.com") }),
       );
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {

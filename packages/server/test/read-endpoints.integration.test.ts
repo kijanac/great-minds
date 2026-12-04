@@ -21,7 +21,7 @@ import {
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
 import { onlyVault } from "./fixtures/test-db.ts";
-import { SessionResponse, SessionId, Uuid } from "@great-minds/domain";
+import { Email, SessionId, SessionResponse, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -361,17 +361,17 @@ const seedFixtures = async (): Promise<Fixture> => {
           d.insert(users).values([
             {
               id: id.alice,
-              email: "alice@example.com",
+              email: Email.make("alice@example.com"),
               createdAt: new Date("2026-07-01T00:00:00.000Z"),
             },
             {
               id: id.bob,
-              email: "bob@example.com",
+              email: Email.make("bob@example.com"),
               createdAt: new Date("2026-07-01T00:01:00.000Z"),
             },
             {
               id: id.mallory,
-              email: "mallory@example.com",
+              email: Email.make("mallory@example.com"),
               createdAt: new Date("2026-07-01T00:02:00.000Z"),
             },
           ]),
