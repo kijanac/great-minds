@@ -145,9 +145,11 @@ export const mcp = () =>
     );
     const { id } = yield* Ref.get(session);
     if (id !== null)
-      yield* Effect.ignore(
-        Effect.flatMap(headers(yield* Ref.get(session)), (sent) =>
-          send({ method: "DELETE", headers: sent }),
+      yield* Effect.flatMap(headers(yield* Ref.get(session)), (sent) =>
+        send({ method: "DELETE", headers: sent }),
+      ).pipe(
+        Effect.catchTag("McpRelayFailed", (error) =>
+          Console.error(`gm mcp: the session was not closed: ${error.message}`),
         ),
       );
   });
