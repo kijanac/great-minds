@@ -13,12 +13,7 @@ export const normalizeEmail = (email: Email): Email =>
 export const storedEmail = (value: string | null): Email | null =>
   value === null ? null : Email.make(value, { disableChecks: true });
 
-export const Uuid = Schema.String.pipe(
-  Schema.check(
-    Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
-  ),
-  Schema.brand("Uuid"),
-);
+export const Uuid = Schema.String.pipe(Schema.check(Schema.isUUID()), Schema.brand("Uuid"));
 export type Uuid = typeof Uuid.Type;
 
 export const newUuid = (): Uuid => Uuid.make(crypto.randomUUID(), { disableChecks: true });
