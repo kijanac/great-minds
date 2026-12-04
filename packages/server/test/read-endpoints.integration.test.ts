@@ -3194,6 +3194,48 @@ describe("read-only HTTP integration", () => {
     const overCap = await api("GET", `/vaults/${id.vaultAlpha}/raw/sources?limit=201`, aliceToken);
     expect(overCap.status).toBe(422);
 
+    const paths = async (params: string) =>
+      itemRecords(
+        asPage(
+          (await api("GET", `/vaults/${id.vaultAlpha}/raw/sources?${params}`, aliceToken)).body,
+        ),
+      ).map((source) => source.file_path);
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db.vault(id.vaultAlpha).write((d) =>
+          d
+            .update(sourceDocuments)
+            .set({ title: "Imperialism 100% Revised", tags: ["Imperialism"] })
+            .where(eq(sourceDocuments.id, id.sourceBook)),
+        );
+        yield* db
+          .vault(id.vaultAlpha)
+          .write((d) => d.delete(sourceDocuments).where(eq(sourceDocuments.id, id.sourceArticle)));
+      }),
+    );
+    expect(await paths("search=capital")).toEqual([]);
+    expect(await paths("search=100%25 rev")).toEqual(["raw/books/capital.md"]);
+    expect(await paths("search=1_0")).toEqual([]);
+    expect(await paths("tag=economics")).toEqual([]);
+    expect(await paths("tag=IMPERIALISM")).toEqual(["raw/books/capital.md"]);
+    expect(await paths("search=lenin")).toEqual([]);
+    expect(await paths("tag=party")).toEqual([]);
+    const indexed = await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        return yield* db
+          .vault(id.vaultAlpha)
+          .query((d) =>
+            d.all<{ readonly text: number; readonly tags: number }>(
+              sql`select (select count(*) from source_text where source_text match '"lenin"') as text, (select count(*) from source_tags where tag = 'party') as tags`,
+            ),
+          );
+      }),
+    );
+    expect(indexed).toEqual([{ text: 0, tags: 0 }]);
+    expect(await paths("search=ma")).toEqual(["raw/books/capital.md"]);
+
     const nonMember = await api("GET", `/vaults/${id.vaultAlpha}/raw/sources`, malloryToken);
     expect(nonMember.status).toBe(403);
 

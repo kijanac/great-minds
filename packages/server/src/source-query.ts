@@ -1,17 +1,31 @@
 import { sourceDocuments, type VaultDatabase } from "@great-minds/database";
 import { BadRequest, type SourceQuery, type Uuid } from "@great-minds/domain";
-import { and, asc, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { Effect } from "effect";
 
 import type { VaultConfigFile } from "./vault-config.ts";
 
 export const tagCondition = (tag: string) =>
-  sql`exists (select 1 from json_each(${sourceDocuments.tags}) as tag_value where lower(tag_value.value) = lower(${tag}))`;
+  sql`${sourceDocuments.id} in (select source_id from source_tags where tag = lower(${tag}))`;
 
 export const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 
 export const containsText = (column: SQLWrapper, text: string) =>
   sql`lower(${column}) like lower(${likePattern(text)}) escape '\\'`;
+
+const trigramPhrase = (text: string) => `"${text.replaceAll('"', '""')}"`;
+
+export const sourceTextCondition = (text: string, column?: "author") => {
+  if ([...text].length < 3)
+    return column === "author"
+      ? containsText(sourceDocuments.author, text)
+      : (or(
+          containsText(sourceDocuments.title, text),
+          containsText(sourceDocuments.author, text),
+        ) ?? sql`false`);
+  const phrase = column === undefined ? trigramPhrase(text) : `${column} : ${trigramPhrase(text)}`;
+  return sql`${sourceDocuments}.rowid in (select rowid from source_text where source_text match ${phrase})`;
+};
 
 const datePrefix = sql`case when ${sourceDocuments.publishedDate} glob '[0-9][0-9][0-9][0-9]*' then case when substr(${sourceDocuments.publishedDate}, 5, 3) glob '-0[1-9]' or substr(${sourceDocuments.publishedDate}, 5, 3) glob '-1[0-2]' then case when substr(${sourceDocuments.publishedDate}, 8, 3) glob '-0[1-9]' or substr(${sourceDocuments.publishedDate}, 8, 3) glob '-[12][0-9]' or substr(${sourceDocuments.publishedDate}, 8, 3) glob '-3[01]' then substr(${sourceDocuments.publishedDate}, 1, 10) else substr(${sourceDocuments.publishedDate}, 1, 7) end else substr(${sourceDocuments.publishedDate}, 1, 4) end end`;
 
@@ -68,7 +82,7 @@ export const querySourceRows = (
     const conditions: SQL[] = [eq(sourceDocuments.vaultId, vaultId)];
     for (const tag of query.tags ?? []) conditions.push(tagCondition(tag));
     if (query.author !== undefined && query.author !== "")
-      conditions.push(containsText(sourceDocuments.author, query.author));
+      conditions.push(sourceTextCondition(query.author, "author"));
     if (query.genre !== undefined && query.genre !== "")
       conditions.push(sql`lower(${sourceDocuments.genre}) = lower(${query.genre})`);
     if (query.date_from !== undefined) conditions.push(dateBound(query.date_from, ">="));
