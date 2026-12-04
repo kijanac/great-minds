@@ -345,8 +345,9 @@
     event.preventDefault();
     dragCounter = 0;
     isDragOver = false;
+    if (event.dataTransfer === null) return;
     try {
-      startWithFiles(await filesFromDrop(event.dataTransfer!));
+      startWithFiles(await filesFromDrop(event.dataTransfer));
     } catch (error) {
       importError = error instanceof Error ? error.message : "Unable to read dropped items";
     }

@@ -302,7 +302,9 @@
                   </ol>
                 </li>
               {:else}
-                {@render row(round.steps[0]!)}
+                {#each round.steps as step (`${step.kind}:${step.source.label}`)}
+                  {@render row(step)}
+                {/each}
               {/if}
             {/each}
           </ol>
