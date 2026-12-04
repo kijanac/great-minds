@@ -29,17 +29,13 @@ export type MigrationResult = {
 export class DatabaseFileBusy extends Data.TaggedError("DatabaseFileBusy")<{
   readonly file: string;
 }> {
-  override get message() {
-    return `another process is serving ${this.file}`;
-  }
+  override readonly message = `another process is serving ${this.file}`;
 }
 
 export class ForeignKeyViolations extends Data.TaggedError("ForeignKeyViolations")<{
   readonly rows: readonly unknown[];
 }> {
-  override get message() {
-    return `migration left ${this.rows.length} foreign key violation(s)`;
-  }
+  override readonly message = `migration left ${this.rows.length} foreign key violation(s)`;
 }
 
 const heldLocks = new Map<

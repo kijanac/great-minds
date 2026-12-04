@@ -65,9 +65,7 @@ export const fetchAnyUrl = (url: string, init?: Omit<FetchRequestInit, "dispatch
 export class ResponseTooLarge extends Data.TaggedError("ResponseTooLarge")<{
   readonly maxBytes: number;
 }> {
-  override get message() {
-    return `Response body exceeds the ${this.maxBytes}-byte limit`;
-  }
+  override readonly message = `Response body exceeds the ${this.maxBytes}-byte limit`;
 }
 
 export class ResponseUnreadable extends Data.TaggedError("ResponseUnreadable")<{

@@ -11,9 +11,7 @@ import { type MigrationResult, openDatabaseFile } from "./migrate.ts";
 export class VaultFileMissing extends Data.TaggedError("VaultFileMissing")<{
   readonly vaultId: Uuid;
 }> {
-  override get message() {
-    return `this server holds no file for vault ${this.vaultId}`;
-  }
+  override readonly message = `this server holds no file for vault ${this.vaultId}`;
 }
 
 type Opened = { readonly database: VaultDatabase; readonly scope: Scope.Closeable };
