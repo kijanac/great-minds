@@ -5,7 +5,7 @@ import {
   Unauthorized,
   Uuid,
   type AuthContext,
-  type Email,
+  storedEmail,
   type WebSessions,
   newUuid,
 } from "@great-minds/domain";
@@ -202,7 +202,7 @@ export const WebSessionServiceLive = Layer.effect(
               .pipe(Effect.orDie);
           return {
             user_id: session.userId,
-            email: session.email as Email | null,
+            email: storedEmail(session.email),
             credential_kind: "session",
             sponsored: session.sponsored,
             key_id: null,

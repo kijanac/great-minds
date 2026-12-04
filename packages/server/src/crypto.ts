@@ -7,13 +7,13 @@ import {
   randomInt,
 } from "node:crypto";
 
-import type { FileFingerprint } from "@great-minds/domain";
+import { FileFingerprint } from "@great-minds/domain";
 import { Effect, Redacted } from "effect";
 
 export const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
 
 export const rawFileHash = (bytes: Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex") as FileFingerprint;
+  FileFingerprint.make(createHash("sha256").update(bytes).digest("hex"));
 
 export const contentHash = (...parts: readonly string[]) => {
   const hash = createHash("sha256");
@@ -24,7 +24,7 @@ export const contentHash = (...parts: readonly string[]) => {
     hash.update(length);
     hash.update(bytes);
   }
-  return hash.digest("hex") as FileFingerprint;
+  return FileFingerprint.make(hash.digest("hex"));
 };
 
 export const fileContentHash = (content: string) => contentHash("file", content);

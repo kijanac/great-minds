@@ -98,7 +98,7 @@ const appliedMigrations = (writer: SqlClient.SqlClient) =>
     const journal = yield* writer.unsafe<{ readonly n: number }>(
       "select count(*) as n from sqlite_master where type = 'table' and name = '__drizzle_migrations'",
     );
-    if (Number(journal[0]?.n ?? 0) === 0) return [] as string[];
+    if (Number(journal[0]?.n ?? 0) === 0) return [];
     const rows = yield* writer.unsafe<{ readonly name: string }>(
       "select name from __drizzle_migrations order by id",
     );

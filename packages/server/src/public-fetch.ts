@@ -79,7 +79,10 @@ export const responseBytesCapped = (response: FetchResponse, maxBytes: number) =
     ? Effect.succeed(Buffer.alloc(0))
     : Stream.fromAsyncIterable(response.body, (cause) => new ResponseUnreadable({ cause })).pipe(
         Stream.runFoldEffect(
-          () => ({ chunks: [] as Uint8Array[], received: 0 }),
+          (): { readonly chunks: readonly Uint8Array[]; readonly received: number } => ({
+            chunks: [],
+            received: 0,
+          }),
           (read, chunk: Uint8Array) =>
             read.received + chunk.byteLength > maxBytes
               ? Effect.fail(new ResponseTooLarge({ maxBytes }))

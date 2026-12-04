@@ -6,7 +6,6 @@ import {
 } from "@simplewebauthn/server";
 import { decodeClientDataJSON, isoBase64URL, isoUint8Array } from "@simplewebauthn/server/helpers";
 import type {
-  AuthenticationExtensionsClientOutputs,
   AuthenticationResponseJSON,
   Base64URLString,
   RegistrationResponseJSON,
@@ -80,12 +79,10 @@ const registrationResponse = ({
     transports:
       response.response.transports === undefined ? undefined : [...response.response.transports],
   },
-  clientExtensionResults: response.clientExtensionResults as AuthenticationExtensionsClientOutputs,
 });
 
 const authenticationResponse = (response: PasskeyAuthentication): AuthenticationResponseJSON => ({
   ...response,
-  clientExtensionResults: response.clientExtensionResults as AuthenticationExtensionsClientOutputs,
 });
 
 const registrationFailure = () => new Validation({ detail: REGISTRATION_FAILURE });

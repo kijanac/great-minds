@@ -152,7 +152,7 @@ export const UrlIngestServiceLive = Layer.effect(
             .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
             .where(eq(urlIngestRequests.id, jobId))
             .limit(1);
-          const request = requestRows[0] as PersistedRequest | undefined;
+          const [request] = requestRows;
           if (
             request === undefined ||
             request.vaultId !== vaultId ||
@@ -257,7 +257,7 @@ export const UrlIngestServiceLive = Layer.effect(
                 .orderBy(asc(urlIngestRequests.createdAt))
                 .limit(100),
             );
-            yield* Effect.forEach(rows as PersistedRequest[], dispatchBestEffort, {
+            yield* Effect.forEach(rows, dispatchBestEffort, {
               concurrency: config.pipelineConcurrency,
             });
             dispatched += rows.length;

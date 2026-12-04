@@ -11,7 +11,7 @@ import {
 } from "@great-minds/database";
 import {
   type AuthContext,
-  type Email,
+  storedEmail,
   Forbidden,
   NotFound,
   type OAuthConnection,
@@ -24,7 +24,6 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
   type Adapter,
-  type AdapterPayload,
   type Client,
   errors,
   type KoaContextWithOIDC,
@@ -172,7 +171,7 @@ export const OAuthLive = Layer.effect(
             const row = rows[0];
             if (row === undefined || (row.expiresAt !== null && row.expiresAt <= now))
               return undefined;
-            return decodePayload(row.payload) as AdapterPayload;
+            return decodePayload(row.payload);
           }),
         );
       return {
@@ -567,7 +566,7 @@ export const OAuthLive = Layer.effect(
           );
         return {
           user_id: user.value.id,
-          email: user.value.email as Email | null,
+          email: storedEmail(user.value.email),
           credential_kind: "oauth",
           sponsored: user.value.sponsored,
           key_id: null,
