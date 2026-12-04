@@ -213,7 +213,7 @@
         href={providerSignInUrl(next)}
         class="block w-full rounded-sm bg-gold px-4 py-3 text-center font-mono text-small font-semibold text-primary-foreground transition-colors hover:bg-gold-hover"
       >
-        Sign in with {provider.name}
+        Sign in
       </a>
     {/if}
 

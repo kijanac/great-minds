@@ -1985,7 +1985,7 @@ describe("auth HTTP integration", () => {
 
 describe("OIDC sign-in", () => {
   const clientId = "great-minds-test";
-  const clientSecret = "oidc-test-secret";
+  const clientSecret = "oidc-test_secret.v2";
   let issuer: Awaited<ReturnType<typeof startOidcIssuer>>;
 
   beforeAll(async () => {

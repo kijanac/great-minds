@@ -54,7 +54,7 @@ export const startOidcIssuer = async (clientId: string, clientSecret: string) =>
         subject_types_supported: ["public"],
         id_token_signing_alg_values_supported: ["RS256"],
         code_challenge_methods_supported: ["S256"],
-        token_endpoint_auth_methods_supported: ["client_secret_basic"],
+        token_endpoint_auth_methods_supported: ["client_secret_post"],
       });
     if (url.pathname === "/jwks") return json(200, { keys: [jwk] });
     if (url.pathname === "/authorize") {
@@ -77,14 +77,10 @@ export const startOidcIssuer = async (clientId: string, clientSecret: string) =>
       request.on("data", (chunk: Buffer) => (raw += chunk.toString()));
       request.on("end", () => {
         const form = new URLSearchParams(raw);
-        const formDecode = (value: string) => decodeURIComponent(value.replaceAll("+", " "));
-        const [givenId = "", givenSecret = ""] = Buffer.from(
-          (request.headers.authorization ?? "").replace(/^Basic /, ""),
-          "base64",
-        )
-          .toString()
-          .split(":")
-          .map(formDecode);
+        const givenId = form.get("client_id") ?? "";
+        const givenSecret = form.get("client_secret") ?? "";
+        if (givenId !== clientId || givenSecret !== clientSecret)
+          return json(401, { error: "invalid_client" });
         if (form.get("grant_type") === "refresh_token") {
           const sub = refreshTokens.get(form.get("refresh_token") ?? "");
           if (sub === undefined || standing.get(sub) === "deleted")
@@ -99,13 +95,11 @@ export const startOidcIssuer = async (clientId: string, clientSecret: string) =>
         if (pending === undefined)
           return json(400, { error: "invalid_grant", error_description: "unknown code" });
         const problem =
-          givenId !== clientId || givenSecret !== clientSecret
-            ? "client auth"
-            : pending.redirectUri !== form.get("redirect_uri")
-              ? `redirect_uri ${form.get("redirect_uri")} != ${pending.redirectUri}`
-              : base64url(createHash("sha256").update(verifier).digest()) !== pending.challenge
-                ? "pkce"
-                : null;
+          pending.redirectUri !== form.get("redirect_uri")
+            ? `redirect_uri ${form.get("redirect_uri")} != ${pending.redirectUri}`
+            : base64url(createHash("sha256").update(verifier).digest()) !== pending.challenge
+              ? "pkce"
+              : null;
         if (problem !== null)
           return json(400, { error: "invalid_grant", error_description: problem });
         const now = Math.floor(Date.now() / 1000);
