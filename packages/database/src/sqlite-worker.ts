@@ -1,4 +1,4 @@
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 
 type Options = {
@@ -11,23 +11,24 @@ type Options = {
 type Request = {
   readonly id: number;
   readonly sql: string;
-  readonly params: readonly unknown[];
+  readonly params: readonly SQLInputValue[];
   readonly mode: "all" | "raw" | "values";
   readonly prepared: boolean;
 };
 
-const options = workerData as Options;
-const port = parentPort!;
+const options: Options = workerData;
+const port = parentPort;
+if (port === null) throw new Error("sqlite-worker.ts must run as a worker thread");
 
-const describe = (error: unknown) => {
-  const value = error as { message?: unknown; code?: unknown; errcode?: unknown; errstr?: unknown };
-  return {
-    message: String(value?.message ?? error),
-    code: value?.code,
-    errcode: value?.errcode,
-    errstr: value?.errstr,
-  };
-};
+const field = (error: unknown, key: string): unknown =>
+  typeof error === "object" && error !== null ? Reflect.get(error, key) : undefined;
+
+const describe = (error: unknown) => ({
+  message: String(field(error, "message") ?? error),
+  code: field(error, "code"),
+  errcode: field(error, "errcode"),
+  errstr: field(error, "errstr"),
+});
 
 const pendingKeys = new Set<string>();
 let db: DatabaseSync;
@@ -73,11 +74,10 @@ const cached = (sql: string) => {
 
 const execute = ({ sql, params, mode, prepared }: Request) => {
   const statement = prepared ? cached(sql) : db.prepare(sql);
-  const values = params as never[];
   if (mode === "values") {
     statement.setReturnArrays(true);
     try {
-      return statement.all(...values);
+      return statement.all(...params);
     } finally {
       statement.setReturnArrays(false);
     }
@@ -85,7 +85,7 @@ const execute = ({ sql, params, mode, prepared }: Request) => {
   if (mode === "raw" && statement.columns().length === 0) {
     statement.setReadBigInts(true);
     try {
-      const outcome = statement.run(...values);
+      const outcome = statement.run(...params);
       const rowid = Number(outcome.lastInsertRowid);
       return {
         changes: Number(outcome.changes),
@@ -95,7 +95,7 @@ const execute = ({ sql, params, mode, prepared }: Request) => {
       statement.setReadBigInts(false);
     }
   }
-  return statement.all(...values);
+  return statement.all(...params);
 };
 
 port.on("message", (request: Request | { readonly close: true }) => {

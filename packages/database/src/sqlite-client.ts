@@ -62,7 +62,7 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
         let next = 0;
         let stopped: string | undefined;
         const send = (sql: string, params: ReadonlyArray<unknown>, mode: Mode, prepared: boolean) =>
-          Effect.callback<never, SqlError>((done) => {
+          Effect.callback<unknown, SqlError>((done) => {
             if (stopped !== undefined) {
               done(
                 Effect.fail(
@@ -75,24 +75,30 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
             pending.set(id, (reply) =>
               done(
                 reply.ok
-                  ? Effect.succeed(reply.result as never)
+                  ? Effect.succeed(reply.result)
                   : Effect.fail(sqlError(reply.error, "Failed to execute statement", "execute")),
               ),
             );
             worker.postMessage({ id, sql, params: params.map(bindable), mode, prepared });
           });
+        const rows = (sql: string, params: ReadonlyArray<unknown>, mode: Mode, prepared: boolean) =>
+          Effect.flatMap(send(sql, params, mode, prepared), (result) =>
+            Array.isArray(result)
+              ? Effect.succeed(result)
+              : Effect.die(new Error("the database connection's worker returned no rows")),
+          );
         const connection: Connection = {
           execute: (sql, params, transformRows) =>
             transformRows
-              ? Effect.map(send(sql, params, "all", true), transformRows)
-              : send(sql, params, "all", true),
+              ? Effect.map(rows(sql, params, "all", true), transformRows)
+              : rows(sql, params, "all", true),
           executeRaw: (sql, params) => send(sql, params, "raw", true),
-          executeValues: (sql, params) => send(sql, params, "values", true),
-          executeValuesUnprepared: (sql, params) => send(sql, params, "values", false),
+          executeValues: (sql, params) => rows(sql, params, "values", true),
+          executeValuesUnprepared: (sql, params) => rows(sql, params, "values", false),
           executeUnprepared: (sql, params, transformRows) =>
             transformRows
-              ? Effect.map(send(sql, params ?? [], "all", false), transformRows)
-              : send(sql, params ?? [], "all", false),
+              ? Effect.map(rows(sql, params ?? [], "all", false), transformRows)
+              : rows(sql, params ?? [], "all", false),
           executeStream: () => Stream.die("streaming queries are not supported"),
         };
         const stop = (message: string) => {
