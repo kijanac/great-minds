@@ -384,7 +384,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       if (file === null) return yield* sourceChanged();
       const current = yield* currentIncarnation(source);
       if (current === undefined) return yield* sourceChanged();
-      const control = readSourceControl(file.content);
+      const control = yield* readSourceControl(file.content);
       const identity = control ?? (yield* identityOf(file.content));
       if (
         identity.sourceId !== source.id ||
@@ -469,7 +469,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       const current = yield* currentIncarnation(source);
       if (current === undefined) return;
       if (file === null) return yield* new StorageFileMissing({ path: source.filePath });
-      const control = readSourceControl(file.content);
+      const control = yield* readSourceControl(file.content);
       if (control !== undefined) {
         if (control.sourceId === source.id && control.incarnationId === source.incarnationId) {
           return yield* new StorageFileMissing({ path: source.filePath });
@@ -726,7 +726,7 @@ const makeSourceDocuments = Effect.gen(function* () {
     Effect.gen(function* () {
       const file = yield* readVersioned(deletion.vaultId, deletion.filePath);
       if (file !== null) {
-        const control = readSourceControl(file.content);
+        const control = yield* readSourceControl(file.content);
         const identity = control ?? (yield* identityOf(file.content));
         if (identity.sourceId !== deletion.sourceId) return true;
         if (identity.incarnationId !== deletion.id) return true;

@@ -228,7 +228,7 @@ export const ContentStorageLive = Layer.effect(
     const readContent = (owner: StorageOwner, path: string) =>
       Effect.gen(function* () {
         const content = yield* readText(objects, ownerPrefix(owner), path);
-        if (isSourcePath(owner, path) && readSourceControl(content) !== undefined) {
+        if (isSourcePath(owner, path) && (yield* readSourceControl(content)) !== undefined) {
           return yield* fileMissing(path);
         }
         return content;

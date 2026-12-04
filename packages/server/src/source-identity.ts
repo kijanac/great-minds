@@ -24,10 +24,12 @@ export type SourceControl = typeof SourceControlJson.Type;
 export const encodeSourceControl = (control: SourceControl) =>
   `${sourceControlPrefix}${Schema.encodeSync(SourceControlJson)(control)}\n`;
 
-export const readSourceControl = (content: string): SourceControl | undefined =>
+export const readSourceControl = (content: string): Effect.Effect<SourceControl | undefined> =>
   content.startsWith(sourceControlPrefix)
-    ? Schema.decodeUnknownSync(SourceControlJson)(content.slice(sourceControlPrefix.length))
-    : undefined;
+    ? Schema.decodeUnknownEffect(SourceControlJson)(content.slice(sourceControlPrefix.length)).pipe(
+        Effect.orDie,
+      )
+    : Effect.succeed(undefined);
 
 export const parseCanonicalSourceUrl = (
   rawUrl: string,
