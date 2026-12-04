@@ -20,9 +20,7 @@ export interface UploadFile {
 export class UploadRejected extends Data.TaggedError("UploadRejected")<{
   readonly status: number;
 }> {
-  override get message() {
-    return `Upload returned ${this.status}`;
-  }
+  override readonly message = `Upload returned ${this.status}`;
 }
 
 export const fingerprint = async (content: Blob) => {

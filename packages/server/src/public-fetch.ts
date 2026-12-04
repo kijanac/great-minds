@@ -1,6 +1,7 @@
 import { lookup } from "node:dns";
 import { isIP, type LookupFunction } from "node:net";
 
+import { Data, Effect, Stream } from "effect";
 import ipaddr from "ipaddr.js";
 import {
   Agent,
@@ -61,16 +62,32 @@ export const fetchPublicUrl = (url: string, init?: Omit<FetchRequestInit, "dispa
 export const fetchAnyUrl = (url: string, init?: Omit<FetchRequestInit, "dispatcher">) =>
   fetch(url, init);
 
-export const responseBytesCapped = async (response: FetchResponse, maxBytes: number) => {
-  if (response.body === null) return Buffer.alloc(0);
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for await (const chunk of response.body) {
-    received += chunk.byteLength;
-    if (received > maxBytes) {
-      throw new Error(`Response body exceeds the ${maxBytes}-byte limit`);
-    }
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-};
+export class ResponseTooLarge extends Data.TaggedError("ResponseTooLarge")<{
+  readonly maxBytes: number;
+}> {
+  override readonly message = `Response body exceeds the ${this.maxBytes}-byte limit`;
+}
+
+export class ResponseUnreadable extends Data.TaggedError("ResponseUnreadable")<{
+  readonly cause: unknown;
+}> {}
+
+export const responseBytesCapped = (response: FetchResponse, maxBytes: number) =>
+  response.body === null
+    ? Effect.succeed(Buffer.alloc(0))
+    : Stream.fromAsyncIterable(response.body, (cause) => new ResponseUnreadable({ cause })).pipe(
+        Stream.runFoldEffect(
+          (): { readonly chunks: readonly Uint8Array[]; readonly received: number } => ({
+            chunks: [],
+            received: 0,
+          }),
+          (read, chunk: Uint8Array) =>
+            read.received + chunk.byteLength > maxBytes
+              ? Effect.fail(new ResponseTooLarge({ maxBytes }))
+              : Effect.succeed({
+                  chunks: [...read.chunks, chunk],
+                  received: read.received + chunk.byteLength,
+                }),
+        ),
+        Effect.map((read) => Buffer.concat(read.chunks)),
+      );

@@ -1,4 +1,5 @@
 import type { PageInfo, PageParams } from "@great-minds/domain";
+import { Effect } from "effect";
 
 type PageEnvelope<A> = {
   readonly items: readonly A[];
@@ -22,10 +23,7 @@ export const pageEnvelope = <A>(
   },
 });
 
-export const oneTotal = (rows: readonly CountRow[]) => {
-  const row = rows[0];
-  if (row === undefined) {
-    throw new Error("count query returned no rows");
-  }
-  return row.total;
-};
+export const oneTotal = ([row]: readonly CountRow[]) =>
+  row === undefined
+    ? Effect.die(new Error("count query returned no rows"))
+    : Effect.succeed(row.total);

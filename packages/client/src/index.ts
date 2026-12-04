@@ -1,5 +1,5 @@
 export { domainErrorDetail, errorMessage } from "./errors.ts";
-export { newUuid } from "./ids.ts";
+export { newUuid } from "@great-minds/domain";
 export { allVaults, exportSession, followJob, followReply, replyRequest } from "./operations.ts";
 export {
   changedNothing,

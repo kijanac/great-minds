@@ -165,6 +165,7 @@
   {/snippet}
 
   {#if create.data}
+    {@const rawKey = create.data.raw_key}
     <div class="mb-6 rounded-sm border border-gold-dim bg-gold/10 p-4">
       <div class="mb-3 flex items-start justify-between gap-3">
         <div class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-gold">
@@ -184,12 +185,12 @@
         <code
           class="flex-1 rounded-sm bg-ink-raised px-3 py-2 font-mono text-[length:var(--text-small)] break-all text-warm"
         >
-          {create.data.raw_key}
+          {rawKey}
         </code>
         <Button
           variant="ghost"
           size="icon-sm"
-          onclick={() => void copy(create.data!.raw_key)}
+          onclick={() => void copy(rawKey)}
           class="shrink-0 text-warm-ghost hover:text-gold"
           aria-label="copy"
         >

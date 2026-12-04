@@ -1,12 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 
 import { VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
   Conflict,
+  errorDetails,
   Forbidden,
   type IngestedDocument,
+  newUuid,
   NotFound,
   type RawSource,
   type ReferencePromote,
@@ -21,7 +22,6 @@ import { Context, Effect, Layer } from "effect";
 import { linkRunToIntent, queueCompile } from "./compile-intents.ts";
 import { AppConfig } from "./config.ts";
 import { htmlToMarkdown, markdownWithTitle, pdfToMarkdown } from "./conversion.ts";
-import { errorDetails } from "./error-details.ts";
 import { buildDocument, sessionExchangeDocumentInput } from "./markdown.ts";
 import { PipelineRunsService, type RunNotActive } from "./pipeline-runs.ts";
 import { ProposalsService } from "./proposals.ts";
@@ -35,7 +35,7 @@ import {
 } from "./source-identity.ts";
 import { type SourceAdmission, SourceDocumentsService } from "./source-documents.ts";
 import { UserDocumentsService } from "./user-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { ClockService } from "./clock.ts";
 
 type IngestServiceShape = {
@@ -112,11 +112,12 @@ export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: 
         detail: `Unsupported URL content-type: ${contentType}`,
       });
     }
-    const body = yield* Effect.tryPromise({
-      try: () => responseBytesCapped(response, MAX_URL_RESPONSE_BYTES),
-      catch: (error) =>
-        new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
-    });
+    const body = yield* responseBytesCapped(response, MAX_URL_RESPONSE_BYTES).pipe(
+      Effect.mapError(
+        (error) =>
+          new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
+      ),
+    );
     if (contentType === "application/pdf") {
       const converted = yield* Effect.tryPromise({
         try: () => pdfToMarkdown(body),
@@ -223,7 +224,7 @@ export const IngestServiceLive = Layer.effect(
       ingestRaw: (userId, vaultId, input) =>
         Effect.gen(function* () {
           yield* access.requireOwner(userId, vaultId);
-          const sourceId = Uuid.make(randomUUID(), { disableChecks: true });
+          const sourceId = newUuid();
           const source = yield* sourceDocumentsWrite.admit(
             vaultId,
             sourceId,
@@ -263,7 +264,7 @@ export const IngestServiceLive = Layer.effect(
             return yield* new BadRequest({ detail: "body is empty" });
           }
           const now = yield* clock.now;
-          const sourceId = Uuid.make(randomUUID(), { disableChecks: true });
+          const sourceId = newUuid();
           const dest = userSuggestionDest(now, input.anchored_to, sourceId);
           const content = userSuggestionContent(input);
           const frontmatter = {

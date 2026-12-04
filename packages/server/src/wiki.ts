@@ -11,7 +11,7 @@ import { Context, Effect, Layer } from "effect";
 
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { wikiOverview } from "./document-metadata.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { liveArticleConditions, liveInboundLinks } from "./wiki-articles.ts";
 
 type WikiServiceShape = {
@@ -86,7 +86,7 @@ export const listArticlePage = (
         .limit(params.limit)
         .offset(params.offset),
     );
-    return pageEnvelope(rows.map(wikiOverview), params, oneTotal(countRows));
+    return pageEnvelope(rows.map(wikiOverview), params, yield* oneTotal(countRows));
   });
 
 export const WikiServiceLive = Layer.effect(

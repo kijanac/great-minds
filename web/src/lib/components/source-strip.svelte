@@ -58,12 +58,13 @@
   >
     {#each cells as sections, cell (cell)}
       {@const fresh = arrivedCells.indexOf(cell)}
+      {@const [first = 0] = sections}
       <svelte:element
         this={onPick ? "button" : "i"}
         type={onPick ? "button" : undefined}
         role={onPick ? "button" : undefined}
-        aria-label={onPick ? sectionLabel(sections[0]!) : undefined}
-        onclick={onPick ? () => onPick(sections[0]!) : undefined}
+        aria-label={onPick ? sectionLabel(first) : undefined}
+        onclick={onPick ? () => onPick(first) : undefined}
         class:read={any(sections, step.read)}
         class:fetching={any(sections, step.fetching) && !any(sections, step.read)}
         class:cited={any(sections, step.cited)}

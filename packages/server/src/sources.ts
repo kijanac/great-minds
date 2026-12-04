@@ -21,7 +21,7 @@ import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 type SourcesServiceShape = {
   readonly listSources: (
@@ -102,7 +102,7 @@ export const SourcesServiceLive = Layer.effect(
                 .limit(query.limit)
                 .offset(query.offset),
             );
-          return pageEnvelope(rows.map(sourceSummary), query, oneTotal(countRows));
+          return pageEnvelope(rows.map(sourceSummary), query, yield* oneTotal(countRows));
         }),
       querySources: (userId, vaultId, query) =>
         Effect.gen(function* () {

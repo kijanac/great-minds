@@ -21,7 +21,7 @@ import { makeReplyAdmission } from "../src/conversation-history/admission.ts";
 import { parseHistory } from "../src/conversation-history/history.ts";
 import { makeHistoryStore } from "../src/conversation-history/store.ts";
 import { openLocalConditionalObjectStore } from "../src/storage/local-conditional-object-store.ts";
-import { VaultAccessService, VaultAccessServiceLive } from "../src/vaults.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "../src/vault-access.ts";
 import {
   replyHistoryTestDatabaseUrl,
   runHistoryDatabase,

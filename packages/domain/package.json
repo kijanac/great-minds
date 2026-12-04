@@ -7,6 +7,10 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./src/index.ts"
+    },
+    "./command-line": {
+      "types": "./src/command-line.ts",
+      "import": "./src/command-line.ts"
     }
   },
   "scripts": {

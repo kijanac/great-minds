@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -11,32 +10,30 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { type ApiKey, Email, Uuid } from "@great-minds/domain";
+import { type ApiKey, causeFields, Email, unlessInterrupted, Uuid } from "@great-minds/domain";
+import { printJson, reportFailure, vaultMatches } from "@great-minds/domain/command-line";
 import { and, eq, isNull } from "drizzle-orm";
 import { Cause, Config, Console, Data, Effect, Exit, Layer, Option, type Redacted } from "effect";
-import { Argument, CliError, Command, Flag } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
+
+import manifest from "../package.json" with { type: "json" };
 
 import { makeAppLayers } from "./app-layer.ts";
 import { AuthService, AuthServiceLive } from "./auth.ts";
 import { ClockLive, ClockService } from "./clock.ts";
 import { AppConfig, AppConfigLive } from "./config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./db.ts";
-import { errorDetails } from "./error-details.ts";
 import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
 import { openServer } from "./server.ts";
 import { ensureStorageReady } from "./storage.ts";
 
 class UserNotFound extends Data.TaggedError("UserNotFound")<{ readonly email: string }> {
-  override get message() {
-    return `no active user with email ${this.email}`;
-  }
+  override readonly message = `no active user with email ${this.email}`;
 }
 
 class KeyScopeInvalid extends Data.TaggedError("KeyScopeInvalid")<{ readonly detail: string }> {
-  override get message() {
-    return this.detail;
-  }
+  override readonly message = this.detail;
 }
 
 const logEvent = (body: Record<string, unknown>) =>
@@ -53,7 +50,7 @@ const serve = Effect.gen(function* () {
   const config = yield* AppConfig;
   yield* migrate(config.databaseUrl);
   yield* ensureStorageReady(config);
-  yield* logEvent({ event: "storage_ready", backend: config.storageBackend });
+  yield* logEvent({ event: "storage_ready", backend: config.storage.kind });
   const layers = makeAppLayers({ config: Layer.succeed(AppConfig, config) });
   const configDir = yield* Config.option(Config.NonEmptyString("GM_CONFIG_DIR"));
   const localSocket = join(
@@ -69,14 +66,14 @@ const serve = Effect.gen(function* () {
 }).pipe(
   Effect.scoped,
   Effect.provide(AppConfigLive),
-  Effect.catchCause((cause) =>
-    Cause.hasInterruptsOnly(cause)
-      ? Effect.failCause(cause)
-      : logEvent({
-          event: "server_failed",
-          level: "error",
-          error_message: Cause.pretty(cause),
-        }).pipe(Effect.andThen(Effect.sync(() => (process.exitCode = 1)))),
+  Effect.catchCause(
+    unlessInterrupted((cause) =>
+      logEvent({
+        event: "server_failed",
+        level: "error",
+        ...causeFields(cause),
+      }).pipe(Effect.andThen(Effect.sync(() => (process.exitCode = 1)))),
+    ),
   ),
 );
 
@@ -118,11 +115,7 @@ const jsonFlag = Flag.Boolean("json").pipe(
   Flag.withDefault(false),
 );
 
-const printJson = (value: unknown) => Console.log(JSON.stringify(value, null, 2));
-
 const day = (date: Date) => date.toISOString().slice(0, 10);
-
-const normalized = (value: string) => value.trim().toLowerCase();
 
 const userVaults = (userId: Uuid) =>
   Effect.flatMap(VaultFiles, (vaultFiles) =>
@@ -146,9 +139,7 @@ const chooseVault = (
   reachable: ReadonlyArray<{ readonly id: Uuid; readonly name: string }>,
   wanted: string,
 ) => {
-  const matches = reachable.filter(
-    (vault) => vault.id === normalized(wanted) || normalized(vault.name) === normalized(wanted),
-  );
+  const matches = reachable.filter((vault) => vaultMatches(vault, wanted));
   const [match, ...others] = matches;
   if (match !== undefined && others.length === 0) return Effect.succeed(match.id);
   return Effect.fail(
@@ -422,25 +413,9 @@ const greatMinds = Command.make("great-minds").pipe(
   ]),
 );
 
-const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-
-const program = Command.runWith(greatMinds, { version: String(version) })(
+const program = Command.runWith(greatMinds, { version: manifest.version })(
   process.argv.slice(2),
-).pipe(
-  Effect.catchCause((cause) => {
-    if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
-    const failure = Cause.squash(cause);
-    return Effect.sync(() => {
-      if (CliError.isCliError(failure)) {
-        if (failure._tag !== "ShowHelp" || failure.errors.length > 0) process.exitCode = 1;
-        return;
-      }
-      process.stderr.write(`great-minds: ${errorDetails(failure).message}\n`);
-      process.exitCode = 1;
-    });
-  }),
-  Effect.provide(NodeServices.layer),
-);
+).pipe(Effect.catchCause(reportFailure("great-minds")), Effect.provide(NodeServices.layer));
 
 NodeRuntime.runMain(program, {
   disableErrorReporting: true,

@@ -77,7 +77,7 @@ export function readDocument(path: string, signal?: AbortSignal): Promise<DocRes
 
 export function readSourceDocument(sourceId: Uuid, signal?: AbortSignal): Promise<DocResponse> {
   return run(
-    api.sources.readSource({ params: { vault_id: selectedVault(), source_id: sourceId } }),
+    api.documents.readSource({ params: { vault_id: selectedVault(), source_id: sourceId } }),
     { signal },
   );
 }

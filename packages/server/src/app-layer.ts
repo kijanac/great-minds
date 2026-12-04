@@ -45,6 +45,7 @@ import {
   ProposalsServiceLive,
 } from "./proposals.ts";
 import { QueryService, QueryServiceLive } from "./query.ts";
+import { SearchService, SearchServiceLive } from "./search.ts";
 import {
   RepliesService,
   RepliesServiceLive,
@@ -82,13 +83,10 @@ import {
   WebSessionServiceLive,
 } from "./web-sessions.ts";
 import { UserDocumentsService, UserDocumentsServiceLive } from "./user-documents.ts";
-import {
-  DeletionReconcilerLoopLive,
-  VaultAccessService,
-  VaultAccessServiceLive,
-  VaultsService,
-  VaultsServiceLive,
-} from "./vaults.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "./vault-access.ts";
+import { DeletionReconcilerLoopLive, VaultDeletion, VaultDeletionLive } from "./vault-deletion.ts";
+import { VaultMembers, VaultMembersLive } from "./vault-members.ts";
+import { VaultsService, VaultsServiceLive } from "./vaults.ts";
 import { WikiService, WikiServiceLive } from "./wiki.ts";
 import {
   UrlIngestReconcilerLoopLive,
@@ -109,6 +107,8 @@ export type AppLayerServices =
   | WebSessionService
   | VaultAccessService
   | VaultsService
+  | VaultMembers
+  | VaultDeletion
   | WikiService
   | SourcesService
   | SourceDocumentsService
@@ -130,6 +130,7 @@ export type AppLayerServices =
   | CostLookupService
   | ParallelSearchService
   | QueryService
+  | SearchService
   | RepliesService
   | ReplyAdmission
   | ReplySettlement
@@ -210,6 +211,8 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
       Layer.mergeAll(
         ProposalsServiceLive,
         VaultsServiceLive,
+        VaultMembersLive,
+        VaultDeletionLive,
         WikiServiceLive,
         AttentionServiceLive,
         CostsServiceLive,
@@ -218,8 +221,10 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
         UrlIngestServiceLive,
         CompilePhasesLive,
         ReplyAdmissionLive,
+        QueryServiceLive,
       ),
     ),
+    Layer.provideMerge(SearchServiceLive),
     Layer.provideMerge(
       Layer.mergeAll(
         VaultAccessServiceLive,
@@ -228,7 +233,6 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
         UserDocumentsServiceLive,
         WebSessionServiceLive,
         OAuthLive,
-        QueryServiceLive,
         ReplySettlementLive,
       ),
     ),

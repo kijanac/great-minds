@@ -6,7 +6,7 @@ import {
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 export const SET_ASIDE_AFTER = 3;
 
@@ -43,13 +43,13 @@ export const failedAttempts = (db: VaultDatabase, vaultId: Uuid, phase: string, 
         .limit(1),
     )
     .pipe(
-      Effect.map(([row]) =>
+      Effect.flatMap(([row]) =>
         row === undefined
-          ? 0
-          : Option.match(Schema.decodeUnknownOption(FailureRecord)(row.value), {
-              onNone: () => 0,
-              onSome: (record) => record.attempts,
-            }),
+          ? Effect.succeed(0)
+          : Schema.decodeUnknownEffect(FailureRecord)(row.value).pipe(
+              Effect.map((record) => record.attempts),
+              Effect.orDie,
+            ),
       ),
     );
 

@@ -1,4 +1,4 @@
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery, skipToken } from "@tanstack/svelte-query";
 
 import { fetchAttention } from "#lib/api/attention.ts";
 import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
@@ -18,11 +18,13 @@ const group = (
 ): AttentionGroup[] => (count === 0 ? [] : [{ count, label: count === 1 ? one : many, items }]);
 
 export function useAttention() {
-  const query = createQuery(() => ({
-    queryKey: ["vault", activeVault.id, "attention"],
-    queryFn: () => fetchAttention(activeVault.id!),
-    enabled: !!activeVault.id,
-  }));
+  const query = createQuery(() => {
+    const vaultId = activeVault.id;
+    return {
+      queryKey: ["vault", vaultId, "attention"],
+      queryFn: vaultId ? () => fetchAttention(vaultId) : skipToken,
+    };
+  });
 
   const updateGroups = $derived.by(() => {
     const report = query.data;

@@ -18,7 +18,7 @@ import { HistoryStore } from "../../src/conversation-history/store.ts";
 import { promptContentHash } from "../../src/crypto.ts";
 import type { LlmMessage } from "../../src/llm.ts";
 import { RandomBytesService } from "../../src/random.ts";
-import { VaultAccessService } from "../../src/vaults.ts";
+import { VaultAccessService } from "../../src/vault-access.ts";
 
 export const seedConversationReply = (
   userId: Uuid,

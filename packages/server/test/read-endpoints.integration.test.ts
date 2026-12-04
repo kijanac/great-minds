@@ -21,7 +21,7 @@ import {
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
 import { onlyVault } from "./fixtures/test-db.ts";
-import { SessionResponse, SessionId, Uuid } from "@great-minds/domain";
+import { Email, SessionId, SessionResponse, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -37,7 +37,7 @@ import {
 } from "../src/conversation-history/store.ts";
 import { RandomBytesService } from "../src/random.ts";
 import { PdfRenderer } from "../src/publication/pdf.ts";
-import { VaultAccessService } from "../src/vaults.ts";
+import { VaultAccessService } from "../src/vault-access.ts";
 import { command } from "./fixtures/reply-admission.ts";
 import { completion } from "./fixtures/conversation-history.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
@@ -180,12 +180,7 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir,
-  storageBackend: "local",
-  s3Endpoint: Option.none(),
-  s3Region: Option.none(),
-  s3AccessKeyId: Option.none(),
-  s3SecretAccessKey: Option.none(),
-  s3Bucket: Option.none(),
+  storage: { kind: "local" },
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -366,17 +361,17 @@ const seedFixtures = async (): Promise<Fixture> => {
           d.insert(users).values([
             {
               id: id.alice,
-              email: "alice@example.com",
+              email: Email.make("alice@example.com"),
               createdAt: new Date("2026-07-01T00:00:00.000Z"),
             },
             {
               id: id.bob,
-              email: "bob@example.com",
+              email: Email.make("bob@example.com"),
               createdAt: new Date("2026-07-01T00:01:00.000Z"),
             },
             {
               id: id.mallory,
-              email: "mallory@example.com",
+              email: Email.make("mallory@example.com"),
               createdAt: new Date("2026-07-01T00:02:00.000Z"),
             },
           ]),

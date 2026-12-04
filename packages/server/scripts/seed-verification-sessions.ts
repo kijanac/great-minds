@@ -16,7 +16,7 @@ import { StructuredLoggerLive } from "../src/logging.ts";
 import { RandomBytesLive } from "../src/random.ts";
 import { sourceIdForKey } from "../src/source-identity.ts";
 import { HistoryStoreLive, StorageBackendLive } from "../src/storage.ts";
-import { VaultAccessServiceLive } from "../src/vaults.ts";
+import { VaultAccessServiceLive } from "../src/vault-access.ts";
 import { seedConversationReply } from "./lib/seed-conversation.ts";
 
 const SeedExchange = Schema.Struct({
