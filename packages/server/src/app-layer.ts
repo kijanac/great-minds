@@ -5,6 +5,7 @@ import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 import { AttentionService, AttentionServiceLive } from "./attention.ts";
 import { AuthService, AuthServiceLive, SignInCodeRetentionLoopLive } from "./auth.ts";
 import { OAuth, OAuthLive, OAuthRetentionLoopLive } from "./oauth.ts";
+import { Oidc, OidcLive, OidcRecheckLoopLive } from "./oidc.ts";
 import { RunSettlementLoopLive } from "./run-settlement.ts";
 import {
   CompileIntentReconcilerLive,
@@ -140,7 +141,8 @@ export type AppLayerServices =
   | RandomBytesService
   | AuthService
   | PasskeysService
-  | OAuth;
+  | OAuth
+  | Oidc;
 
 export type AppLayerOverrides = {
   readonly config?: Layer.Layer<AppConfig>;
@@ -198,6 +200,7 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
     RepliesServiceLive,
     SharesServiceLive,
     SessionExportsServiceLive,
+    OidcLive,
   ).pipe(
     Layer.provideMerge(Layer.mergeAll(SessionsServiceLive, PasskeysServiceLive)),
     Layer.provideMerge(
@@ -251,6 +254,7 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
     SignInCodeRetentionLoopLive,
     OAuthRetentionLoopLive,
     WebSessionRetentionLoopLive,
+    OidcRecheckLoopLive,
     StorageMaintenanceLoopLive,
   ).pipe(
     Layer.provide(CompileIntentReconcilerLive),

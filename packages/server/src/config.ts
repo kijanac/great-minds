@@ -14,10 +14,23 @@ export type Provider = {
 
 export type ModelPrice = { readonly inputPerMillion: number; readonly outputPerMillion: number };
 
+export type SignInMethod = "passkey" | "email" | "oidc";
+
+export type OidcProvider = {
+  readonly issuer: URL;
+  readonly clientId: string;
+  readonly clientSecret: Redacted.Redacted<string>;
+  readonly name: string;
+  readonly scopes: readonly string[];
+  readonly recheck: Option.Option<{ readonly url: URL; readonly seconds: number }>;
+};
+
 export type AppConfigShape = {
   readonly databaseUrl: Redacted.Redacted<string>;
   readonly jwtSecret: Redacted.Redacted<string>;
   readonly authCodeExpiryMinutes: number;
+  readonly signInMethods: ReadonlySet<SignInMethod>;
+  readonly oidc: Option.Option<OidcProvider>;
   readonly webauthnRpId: string;
   readonly webauthnOrigins: readonly string[];
   readonly webauthnRpName: string;
@@ -155,6 +168,23 @@ const providerNames = commaList("PROVIDERS", "").pipe(
   ),
 );
 
+const SIGN_IN_METHODS = ["passkey", "email", "oidc"] as const;
+
+const signInMethods = commaList("SIGN_IN_METHODS", "passkey,email").pipe(
+  Config.mapEffect((names) =>
+    Effect.forEach(names, (name) =>
+      Schema.decodeUnknownEffect(Schema.Literals(SIGN_IN_METHODS))(name).pipe(
+        Effect.mapError((error) => new Config.ConfigError(error)),
+      ),
+    ),
+  ),
+  Config.mapEffect((methods) =>
+    methods.length === 0
+      ? Effect.fail(configError("SIGN_IN_METHODS must name at least one method"))
+      : Effect.succeed(new Set<SignInMethod>(methods)),
+  ),
+);
+
 const PRICE_ENTRY = /^(.+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/;
 
 const modelPrices = commaList("MODEL_PRICES", "").pipe(
@@ -180,6 +210,22 @@ const appConfig = Config.all({
   databaseUrl: redactedNonEmpty("DATABASE_URL"),
   jwtSecret: redactedNonEmpty("JWT_SECRET"),
   authCodeExpiryMinutes: positiveInt("AUTH_CODE_EXPIRY_MINUTES").pipe(Config.withDefault(10)),
+  signInMethods: signInMethods,
+  oidc: Config.option(
+    Config.all({
+      issuer: Config.URL("OIDC_ISSUER"),
+      clientId: nonEmptyString("OIDC_CLIENT_ID"),
+      clientSecret: redactedNonEmpty("OIDC_CLIENT_SECRET"),
+      name: nonEmptyString("OIDC_NAME"),
+      scopes: commaList("OIDC_SCOPES", ""),
+      recheck: Config.option(
+        Config.all({
+          url: Config.URL("OIDC_RECHECK_URL"),
+          seconds: positiveInt("OIDC_RECHECK_SECONDS").pipe(Config.withDefault(900)),
+        }),
+      ),
+    }),
+  ),
   webauthnRpId: nonEmptyString("WEBAUTHN_RP_ID").pipe(Config.withDefault("localhost")),
   webauthnOrigins: commaList("WEBAUTHN_ORIGINS", "http://localhost:5173"),
   webauthnRpName: nonEmptyString("WEBAUTHN_RP_NAME").pipe(Config.withDefault("Great Minds")),
@@ -256,6 +302,13 @@ const appConfig = Config.all({
     }
     if (config.publicWebUrl.protocol !== "http:" && config.publicWebUrl.protocol !== "https:") {
       return Effect.fail(configError("PUBLIC_WEB_URL must use HTTP or HTTPS"));
+    }
+    if (config.signInMethods.has("oidc") && Option.isNone(config.oidc)) {
+      return Effect.fail(
+        configError(
+          "SIGN_IN_METHODS=oidc requires OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_NAME",
+        ),
+      );
     }
     if (config.storageBackend === "local") {
       return Effect.succeed(config);

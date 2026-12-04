@@ -93,6 +93,8 @@ type WebSessionServiceShape = {
   ) => Effect.Effect<void, Forbidden | NotFound>;
   readonly revokeOthers: (userId: Uuid, current: Uuid | null) => Effect.Effect<void, Forbidden>;
   readonly confirm: (sessionId: Uuid) => Effect.Effect<void>;
+  readonly owner: (sessionId: Uuid) => Effect.Effect<Uuid | null>;
+  readonly endAll: (userId: Uuid) => Effect.Effect<void>;
   readonly purgeOnce: () => Effect.Effect<number>;
   readonly setCookie: (
     token: string,
@@ -104,8 +106,7 @@ export class WebSessionService extends Context.Service<WebSessionService, WebSes
   "@great-minds/server/WebSessionService",
 ) {}
 
-const notConfirmed = () =>
-  new Forbidden({ detail: "Confirm it's you with a passkey or an email code first." });
+const notConfirmed = () => new Forbidden({ detail: "Confirm it's you first." });
 
 export const WebSessionServiceLive = Layer.effect(
   WebSessionService,
@@ -267,6 +268,23 @@ export const WebSessionServiceLive = Layer.effect(
             )
             .pipe(Effect.orDie);
         }),
+      owner: (sessionId) =>
+        db
+          .query((d) =>
+            d
+              .select({ userId: webSessions.userId })
+              .from(webSessions)
+              .where(eq(webSessions.id, sessionId))
+              .limit(1),
+          )
+          .pipe(
+            Effect.map((rows) => rows[0]?.userId ?? null),
+            Effect.orDie,
+          ),
+      endAll: (userId) =>
+        db
+          .write((d) => d.delete(webSessions).where(eq(webSessions.userId, userId)))
+          .pipe(Effect.asVoid, Effect.orDie),
       confirm: (sessionId) =>
         Effect.gen(function* () {
           const now = yield* clock.now;

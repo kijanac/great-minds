@@ -223,6 +223,7 @@ const signInRoutes =
       return json(200, {
         user_id: vaultId,
         email: "reader@example.com",
+        admin: false,
         can_use_models: true,
         key: null,
       });
@@ -378,7 +379,13 @@ describe("a saved sign-in", () => {
 
 describe("gm login --with-token", () => {
   const me = (key: unknown) => () =>
-    json(200, { user_id: vaultId, email: "reader@example.com", can_use_models: true, key });
+    json(200, {
+      user_id: vaultId,
+      email: "reader@example.com",
+      admin: false,
+      can_use_models: true,
+      key,
+    });
   const scope = { key_id: keyId, vault_ids: null, can_ask: true, can_change: false };
 
   it("checks the key with the server, saves it and names the key it replaces", async () => {

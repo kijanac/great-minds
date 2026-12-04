@@ -279,8 +279,32 @@ export const ApiKeyWithSecret = Schema.Struct({
 });
 export type ApiKeyWithSecret = typeof ApiKeyWithSecret.Type;
 
-export const SignInMethods = Schema.Struct({ email: Schema.Boolean });
+export const SignInMethods = Schema.Struct({
+  codes: Schema.Boolean,
+  email: Schema.Boolean,
+  passkey: Schema.Boolean,
+  oidc: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+});
 export type SignInMethods = typeof SignInMethods.Type;
+
+export const AccessState = Schema.Literals(["pending", "granted", "denied"] as const);
+export type AccessState = typeof AccessState.Type;
+
+export const AccessEntry = Schema.Struct({
+  id: Uuid,
+  user_id: Schema.NullOr(Uuid),
+  name: Schema.NullOr(Schema.String),
+  email: Schema.NullOr(Schema.String),
+  access: AccessState,
+  requested_at: IsoDateTime,
+  decided_at: Schema.NullOr(IsoDateTime),
+});
+export type AccessEntry = typeof AccessEntry.Type;
+
+export const AccessDecision = Schema.Struct({
+  access: Schema.Literals(["granted", "denied"] as const),
+});
+export type AccessDecision = typeof AccessDecision.Type;
 
 export const SignInLink = Schema.Struct({ url: Schema.String, expires_at: IsoDateTime });
 export type SignInLink = typeof SignInLink.Type;
@@ -357,6 +381,7 @@ export const credentialName = (current: AuthContext) =>
 export const Me = Schema.Struct({
   user_id: Uuid,
   email: Schema.NullOr(Email),
+  admin: Schema.Boolean,
   can_use_models: Schema.Boolean,
   key: Schema.NullOr(Schema.Struct({ key_id: Uuid, ...KeyScope.fields })),
 });
@@ -1784,6 +1809,16 @@ const AuthApiGroup = HttpApiGroup.make("auth").add(
   HttpApiEndpoint.get("signInMethods", "/auth/methods", {
     success: SignInMethods,
   }),
+  HttpApiEndpoint.get("listAccess", "/auth/access", {
+    success: Schema.Array(AccessEntry),
+    error: ForbiddenResponse,
+  }).middleware(AuthMiddleware),
+  HttpApiEndpoint.post("decideAccess", "/auth/access/:id", {
+    params: { id: Uuid },
+    payload: AccessDecision,
+    success: HttpApiSchema.NoContent,
+    error: ForbiddenNotFoundValidationErrors,
+  }).middleware(AuthMiddleware),
   HttpApiEndpoint.post("createSignInLink", "/auth/links", {
     success: SignInLink.pipe(HttpApiSchema.status("Created")),
     error: ForbiddenResponse,
@@ -2409,6 +2444,8 @@ export const endpointPermissions: { readonly [Name in EndpointName]: Permission 
   deletePasskey: "account",
   createApiKey: "account",
   createSignInLink: "account",
+  listAccess: "account",
+  decideAccess: "account",
   getOAuthRequest: "account",
   listConnections: "account",
   revokeConnection: "account",

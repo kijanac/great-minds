@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   apiKeys,
   authCodes,
+  oidcIdentities,
   pipelineRuns,
   sourceProposals,
   urlIngestRequests,
@@ -25,6 +26,7 @@ import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { AuthService } from "../src/auth.ts";
+import { Oidc } from "../src/oidc.ts";
 import { ClockService, makeTestClock } from "../src/clock.ts";
 import { AppConfig, type AppConfigShape } from "../src/config.ts";
 import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
@@ -35,6 +37,7 @@ import { VaultsService } from "../src/vaults.ts";
 import { WebSessionService } from "../src/web-sessions.ts";
 import { openMcp, readMcpResponse as messageOf } from "./fixtures/mcp.ts";
 import { authHeaders, issueSession, sessionCredential } from "./fixtures/web-session.ts";
+import { type IssuerPerson, startOidcIssuer } from "./fixtures/oidc-issuer.ts";
 import {
   replyHistoryTestDatabaseUrl,
   resetWorkflowQueue,
@@ -51,7 +54,8 @@ type TestDbServices =
   | VaultsService
   | ClockService
   | StructuredLogger
-  | WebSessionService;
+  | WebSessionService
+  | Oidc;
 
 type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
@@ -80,6 +84,8 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   databaseUrl: Redacted.make(url),
   jwtSecret: Redacted.make("integration-test-jwt-secret"),
   authCodeExpiryMinutes: 10,
+  signInMethods: new Set(["passkey", "email"] as const),
+  oidc: Option.none(),
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
   webauthnRpName: "Great Minds",
@@ -133,14 +139,14 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   serverPort: 0,
 });
 
-const buildTestState = async () => {
+const buildTestState = async (adjust: (config: AppConfigShape) => AppConfigShape = (c) => c) => {
   const clock = makeTestClock(initialTime);
   const mailer = makeTestMailer();
   await resetWorkflowQueue();
   const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-auth-"));
   const configLayer = Layer.succeed(
     AppConfig,
-    testConfig(replyHistoryTestDatabaseUrl, storageRoot),
+    adjust(testConfig(replyHistoryTestDatabaseUrl, storageRoot)),
   );
   const appLayer = makeAppLayer({
     workflowEngine: TestWorkflowEngineLive,
@@ -163,6 +169,7 @@ const resetDatabase = () =>
       yield* db.account.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
       yield* db.account.write((d) => d.delete(webauthnChallenges)).pipe(Effect.orDie);
       yield* db.account.write((d) => d.delete(webauthnCredentials)).pipe(Effect.orDie);
+      yield* db.account.write((d) => d.delete(oidcIdentities)).pipe(Effect.orDie);
       yield* db.reset;
     }),
   );
@@ -415,9 +422,19 @@ describe("auth HTTP integration", () => {
   });
 
   it("reports email sign-in as unavailable and accepts a code issued on the server", async () => {
-    expect((await api("GET", "/auth/methods")).body).toEqual({ email: true });
+    expect((await api("GET", "/auth/methods")).body).toEqual({
+      codes: true,
+      email: true,
+      passkey: true,
+      oidc: null,
+    });
     currentState().mailer.settings.configured = false;
-    expect((await api("GET", "/auth/methods")).body).toEqual({ email: false });
+    expect((await api("GET", "/auth/methods")).body).toEqual({
+      codes: true,
+      email: false,
+      passkey: true,
+      oidc: null,
+    });
 
     const email = Schema.decodeUnknownSync(Email)("operator@example.com");
     const code = await runDb(Effect.flatMap(AuthService, (auth) => auth.issueSignInCode(email)));
@@ -656,7 +673,7 @@ describe("auth HTTP integration", () => {
     const unconfirmed = await api("DELETE", `/auth/sessions/${firstId}`, undefined, second);
     expect(unconfirmed.status).toBe(403);
     expect(unconfirmed.body).toMatchObject({
-      detail: "Confirm it's you with a passkey or an email code first.",
+      detail: "Confirm it's you first.",
     });
     expect((await api("DELETE", `/auth/sessions/${firstId}`, undefined, stranger)).status).toBe(
       403,
@@ -1964,4 +1981,305 @@ describe("auth HTTP integration", () => {
     expect(after.memberships).toHaveLength(0);
     expect(after.bystanderVaults).toHaveLength(1);
   });
+});
+
+describe("OIDC sign-in", () => {
+  const clientId = "great-minds-test";
+  const clientSecret = "oidc-test-secret";
+  let issuer: Awaited<ReturnType<typeof startOidcIssuer>>;
+
+  beforeAll(async () => {
+    issuer = await startOidcIssuer(clientId, clientSecret);
+    state = await buildTestState((config) => ({
+      ...config,
+      signInMethods: new Set(["oidc"] as const),
+      oidc: Option.some({
+        issuer: new URL(issuer.issuer),
+        clientId,
+        clientSecret: Redacted.make(clientSecret),
+        name: "Vanguard",
+        scopes: ["member_profile:read"],
+        recheck: Option.some({ url: new URL(`${issuer.issuer}/me`), seconds: 900 }),
+      }),
+    }));
+  });
+
+  beforeEach(async () => {
+    currentState().clock.set(initialTime);
+    issuer.authorizeRequests.length = 0;
+    await resetDatabase();
+  });
+
+  afterAll(async () => {
+    const current = state;
+    state = undefined;
+    if (current !== undefined) {
+      await current.started.close();
+      await rm(current.storageRoot, { recursive: true, force: true });
+    }
+    await issuer.close();
+  });
+
+  const cookieValue = (cookies: readonly string[], name: string) =>
+    cookies
+      .find((line) => line.startsWith(`${name}=`))
+      ?.slice(name.length + 1)
+      .split(";")[0];
+
+  const viaOidc = async (person: IssuerPerson, query = "", credential?: string) => {
+    issuer.signInAs(person);
+    const base = currentState().started.url;
+    const start = await fetch(`${base}/v1/auth/oidc/start${query}`, {
+      redirect: "manual",
+      headers: credential === undefined ? {} : authHeaders(credential),
+    });
+    expect(start.status).toBe(303);
+    const pending = cookieValue(start.headers.getSetCookie(), "gm_oidc");
+    const authorize = await fetch(start.headers.get("location") ?? "", { redirect: "manual" });
+    const back = new URL(authorize.headers.get("location") ?? "");
+    const callback = await fetch(`${base}${back.pathname}${back.search}`, {
+      redirect: "manual",
+      headers: pending === undefined ? {} : { cookie: `gm_oidc=${pending}` },
+    });
+    const session = cookieValue(callback.headers.getSetCookie(), "gm_session");
+    return {
+      status: callback.status,
+      location: callback.headers.get("location") ?? "",
+      session: session === undefined || session === "" ? undefined : sessionCredential(session),
+    };
+  };
+
+  const makeAdmin = async (email: string) => {
+    const userId = await runDb(
+      Effect.gen(function* () {
+        const auth = yield* AuthService;
+        const id = yield* auth.ensureUser(Schema.decodeUnknownSync(Email)(email));
+        yield* auth.setAdmin(id, true);
+        return id;
+      }),
+    );
+    const signedIn = await viaOidc({ sub: "admin-sub", email, name: "Admin" });
+    expect(signedIn.session).toBeDefined();
+    return { userId, session: signedIn.session! };
+  };
+
+  it("offers only the configured provider and refuses email codes and passkeys", async () => {
+    expect((await api("GET", "/auth/methods")).body).toEqual({
+      codes: false,
+      email: false,
+      passkey: false,
+      oidc: { name: "Vanguard" },
+    });
+    expect((await api("POST", "/auth/request-code", { email: "a@example.com" })).status).toBe(503);
+    expect(
+      (await api("POST", "/auth/verify-code", { email: "a@example.com", code: "123456" })).status,
+    ).toBe(403);
+  });
+
+  it("matches an existing account by verified email and keeps its id", async () => {
+    const existing = await runDb(
+      Effect.flatMap(AuthService, (auth) =>
+        auth.ensureUser(Schema.decodeUnknownSync(Email)("member@example.com")),
+      ),
+    );
+    const signedIn = await viaOidc({ sub: "member-sub", email: "Member@Example.com" });
+    expect(signedIn.location).toBe("http://localhost:5173/");
+    const me = asRecord((await api("GET", "/auth/me", undefined, signedIn.session)).body);
+    expect(me.user_id).toBe(existing);
+    expect(me.admin).toBe(false);
+
+    const again = await viaOidc({ sub: "member-sub", email: "renamed@example.com" });
+    expect(asRecord((await api("GET", "/auth/me", undefined, again.session)).body).user_id).toBe(
+      existing,
+    );
+  });
+
+  it("holds unknown people and unverified emails until an admin grants them", async () => {
+    await runDb(
+      Effect.flatMap(AuthService, (auth) =>
+        auth.ensureUser(Schema.decodeUnknownSync(Email)("victim@example.com")),
+      ),
+    );
+    const admin = await makeAdmin("admin@example.com");
+
+    const spoof = await viaOidc({
+      sub: "spoof-sub",
+      email: "victim@example.com",
+      emailVerified: false,
+      name: "Not Victim",
+    });
+    expect(spoof.location).toBe("http://localhost:5173/login?access=pending");
+    expect(spoof.session).toBeUndefined();
+
+    const stranger = await viaOidc({
+      sub: "new-sub",
+      email: "new@example.com",
+      name: "New Person",
+    });
+    expect(stranger.location).toBe("http://localhost:5173/login?access=pending");
+
+    const plain = await signInAsPlainUser("plain@example.com");
+    expect((await api("GET", "/auth/access", undefined, plain)).status).toBe(403);
+
+    const listed = asArray((await api("GET", "/auth/access", undefined, admin.session)).body).map(
+      asRecord,
+    );
+    expect(listed.slice(0, 2).map((entry) => entry.access)).toEqual(["pending", "pending"]);
+    expect(
+      listed
+        .map((entry) => [entry.name, entry.access])
+        .toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ["Admin", "granted"],
+      ["New Person", "pending"],
+      ["Not Victim", "pending"],
+      ["plain", "granted"],
+    ]);
+    expect(listed.find((entry) => entry.name === "Not Victim")?.email).toBeNull();
+
+    const person = String(listed.find((entry) => entry.name === "New Person")?.id);
+    expect(
+      (await api("POST", `/auth/access/${person}`, { access: "granted" }, admin.session)).status,
+    ).toBe(204);
+    const granted = await viaOidc({ sub: "new-sub", email: "new@example.com", name: "New Person" });
+    expect(granted.session).toBeDefined();
+    expect(asRecord((await api("GET", "/auth/me", undefined, granted.session)).body).email).toBe(
+      "new@example.com",
+    );
+
+    const self = String(listed.find((entry) => entry.name === "Admin")?.id);
+    expect(
+      (await api("POST", `/auth/access/${self}`, { access: "denied" }, admin.session)).status,
+    ).toBe(403);
+  });
+
+  it("removing someone ends their sessions and keys and keeps them out", async () => {
+    const admin = await makeAdmin("admin@example.com");
+    await runDb(
+      Effect.flatMap(AuthService, (auth) =>
+        auth.ensureUser(Schema.decodeUnknownSync(Email)("leaver@example.com")),
+      ),
+    );
+    const leaver = await viaOidc({
+      sub: "leaver-sub",
+      email: "leaver@example.com",
+      name: "Leaver",
+    });
+    const key = asString(
+      asRecord((await api("POST", "/auth/api-keys", { label: "script" }, leaver.session)).body)
+        .raw_key,
+      "raw key",
+    );
+    const entry = asArray((await api("GET", "/auth/access", undefined, admin.session)).body)
+      .map(asRecord)
+      .find((row) => row.name === "Leaver");
+    expect(
+      (await api("POST", `/auth/access/${String(entry?.id)}`, { access: "denied" }, admin.session))
+        .status,
+    ).toBe(204);
+    expect((await api("GET", "/auth/me", undefined, leaver.session)).status).toBe(401);
+    expect((await api("GET", "/auth/me", undefined, key)).status).toBe(401);
+    const back = await viaOidc({ sub: "leaver-sub", email: "leaver@example.com" });
+    expect(back.location).toBe("http://localhost:5173/login?access=denied");
+    expect(back.session).toBeUndefined();
+  });
+
+  it("refuses a callback without its own pending sign-in", async () => {
+    issuer.signInAs({ sub: "x", email: "x@example.com" });
+    const base = currentState().started.url;
+    const start = await fetch(`${base}/v1/auth/oidc/start`, { redirect: "manual" });
+    const authorize = await fetch(start.headers.get("location") ?? "", { redirect: "manual" });
+    const back = new URL(authorize.headers.get("location") ?? "");
+    const callback = await fetch(`${base}${back.pathname}${back.search}`, { redirect: "manual" });
+    expect(callback.headers.get("location")).toBe("http://localhost:5173/login?error=oidc");
+    expect(cookieValue(callback.headers.getSetCookie(), "gm_session")).toBeUndefined();
+  });
+
+  it("confirms a browser by signing in again at the provider", async () => {
+    const admin = await makeAdmin("admin@example.com");
+    const other = await viaOidc({ sub: "admin-sub", email: "admin@example.com" });
+    const sessions = asArray(
+      asRecord((await api("GET", "/auth/sessions", undefined, admin.session)).body).sessions,
+    ).map(asRecord);
+    const otherId = String(sessions.find((session) => !session.current)?.id);
+
+    currentState().clock.set(new Date(initialTime.getTime() + 12 * 60 * 1000));
+    expect(
+      (await api("DELETE", `/auth/sessions/${otherId}`, undefined, admin.session)).status,
+    ).toBe(403);
+    const confirmed = await viaOidc(
+      { sub: "admin-sub", email: "admin@example.com" },
+      "?confirm=1&next=/settings",
+      admin.session,
+    );
+    expect(confirmed.location).toBe("http://localhost:5173/settings");
+    expect(confirmed.session).toBeUndefined();
+    const params = issuer.authorizeRequests.at(-1);
+    expect(params?.get("prompt")).toBe("login");
+    expect(params?.get("max_age")).toBe("0");
+    expect(
+      (await api("DELETE", `/auth/sessions/${otherId}`, undefined, admin.session)).status,
+    ).toBe(204);
+    expect((await api("GET", "/auth/me", undefined, other.session)).status).toBe(401);
+
+    const wrongPerson = await viaOidc(
+      { sub: "someone-else", email: "someone@example.com" },
+      "?confirm=1",
+      admin.session,
+    );
+    expect(wrongPerson.location).toBe("http://localhost:5173/login?access=pending");
+  });
+
+  it("ends access when the provider refuses the person later, but not when it is down", async () => {
+    const admin = await makeAdmin("admin@example.com");
+    await runDb(
+      Effect.flatMap(AuthService, (auth) =>
+        auth.ensureUser(Schema.decodeUnknownSync(Email)("member@example.com")),
+      ),
+    );
+    const member = await viaOidc({ sub: "member-sub", email: "member@example.com", name: "M" });
+    const key = asString(
+      asRecord((await api("POST", "/auth/api-keys", { label: "script" }, member.session)).body)
+        .raw_key,
+      "raw key",
+    );
+    const recheck = () => runDb(Effect.flatMap(Oidc, (oidc) => oidc.recheckAll));
+
+    expect(await recheck()).toBe(2);
+    expect((await api("GET", "/auth/me", undefined, member.session)).status).toBe(200);
+
+    issuer.failMe(503);
+    issuer.setStanding("member-sub", "former");
+    await recheck();
+    expect((await api("GET", "/auth/me", undefined, member.session)).status).toBe(200);
+
+    issuer.failMe(null);
+    await recheck();
+    expect((await api("GET", "/auth/me", undefined, member.session)).status).toBe(401);
+    expect((await api("GET", "/auth/me", undefined, key)).status).toBe(401);
+    expect((await viaOidc({ sub: "member-sub", email: "member@example.com" })).location).toBe(
+      "http://localhost:5173/login?access=denied",
+    );
+
+    issuer.setStanding("admin-sub", "deleted");
+    expect(await recheck()).toBe(1);
+    expect((await api("GET", "/auth/me", undefined, admin.session)).status).toBe(401);
+  });
+
+  it("asks for the configured extra scopes", async () => {
+    await viaOidc({ sub: "s", email: "s@example.com" });
+    expect(issuer.authorizeRequests.at(-1)?.get("scope")).toBe(
+      "openid profile email member_profile:read",
+    );
+  });
+
+  const signInAsPlainUser = async (email: string) => {
+    await runDb(
+      Effect.flatMap(AuthService, (auth) =>
+        auth.ensureUser(Schema.decodeUnknownSync(Email)(email)),
+      ),
+    );
+    const signedIn = await viaOidc({ sub: `${email}-sub`, email, name: "plain" });
+    return signedIn.session!;
+  };
 });

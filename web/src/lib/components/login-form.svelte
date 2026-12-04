@@ -15,12 +15,32 @@
   import { domainErrorDetail } from "@great-minds/client";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
+  import { useQueryClient } from "@tanstack/svelte-query";
+  import {
+    providerSignInUrl,
+    signInMethodsQuery,
+    useSignInMethods,
+  } from "#lib/hooks/use-sign-in-methods.svelte.ts";
 
   type Step = "email" | "code";
 
   const next = $derived.by(() => {
     const target = page.url.searchParams.get("next") ?? "/";
     return target.startsWith("/") && !target.startsWith("//") ? target : "/";
+  });
+
+  const methods = useSignInMethods();
+  const provider = $derived(methods.data?.oidc ?? null);
+  const codeSignIn = $derived(methods.data?.codes ?? true);
+  const queryClient = useQueryClient();
+  const notice = $derived.by(() => {
+    const access = page.url.searchParams.get("access");
+    if (access === "pending")
+      return "You're signed in, but you don't have access yet. Ask whoever runs this Great Minds server to let you in.";
+    if (access === "denied") return "You don't have access to this Great Minds server.";
+    if (page.url.searchParams.get("error") === "oidc")
+      return `Signing in with ${provider?.name ?? "your account"} didn't work. Try again.`;
+    return "";
   });
 
   let step = $state<Step>("email");
@@ -69,13 +89,7 @@
           if (active) loading = false;
         });
     }
-    void run(api.auth.signInMethods())
-      .then((methods) => {
-        if (active) emailSignIn = methods.email;
-      })
-      .catch(() => undefined);
-    passkeysSupported = browserSupportsWebAuthn();
-    if (passkeysSupported && !isSafari) {
+    const startAutofill = () => {
       void browserSupportsWebAuthnAutofill()
         .then((supported) => {
           if (!supported || !active) return;
@@ -86,7 +100,16 @@
         .catch((reason: unknown) => {
           console.warn("Conditional passkey sign-in ended", reason);
         });
-    }
+    };
+    void queryClient
+      .ensureQueryData(signInMethodsQuery)
+      .then((offered) => {
+        if (!active) return;
+        emailSignIn = offered.email;
+        passkeysSupported = offered.passkey && browserSupportsWebAuthn();
+        if (passkeysSupported && !isSafari) startAutofill();
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
       WebAuthnAbortService.cancelCeremony();
@@ -162,14 +185,20 @@
   <div class="w-full max-w-sm space-y-8 px-6">
     <div class="text-center">
       <h1 class="font-serif text-title text-warm">Great Minds</h1>
-      <p class="mt-2 text-small text-warm-faint">
-        {step === "email"
-          ? "Enter your email to sign in"
-          : emailSignIn
-            ? `Code sent to ${email}`
-            : `Enter the sign-in code your server's operator gave you for ${email}`}
-      </p>
+      {#if codeSignIn}
+        <p class="mt-2 text-small text-warm-faint">
+          {step === "email"
+            ? "Enter your email to sign in"
+            : emailSignIn
+              ? `Code sent to ${email}`
+              : `Enter the sign-in code your server's operator gave you for ${email}`}
+        </p>
+      {/if}
     </div>
+
+    {#if notice && !error}
+      <p class="text-center text-small text-warm-faint">{notice}</p>
+    {/if}
 
     {#if error}
       <Alert variant="destructive" class="rounded-sm border-red-400/25 bg-red-400/5">
@@ -179,7 +208,27 @@
       </Alert>
     {/if}
 
-    {#if step === "email"}
+    {#if provider !== null}
+      <a
+        href={providerSignInUrl(next)}
+        class="block w-full rounded-sm bg-gold px-4 py-3 text-center font-mono text-small font-semibold text-primary-foreground transition-colors hover:bg-gold-hover"
+      >
+        Sign in with {provider.name}
+      </a>
+    {/if}
+
+    {#if !codeSignIn}
+      {#if passkeysSupported}
+        <button
+          type="button"
+          onclick={() => void handlePasskeySignIn()}
+          disabled={passkeyLoading}
+          class="w-full py-2 text-center font-mono text-caption tracking-[0.04em] text-warm-faint transition-colors hover:text-warm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold disabled:opacity-50"
+        >
+          {passkeyLoading ? "waiting for passkey…" : "sign in with a passkey"}
+        </button>
+      {/if}
+    {:else if step === "email"}
       <form onsubmit={handleRequestCode} class="space-y-4">
         <Label for="login-email" class="sr-only">Email address</Label>
         <!-- svelte-ignore a11y_autofocus -->

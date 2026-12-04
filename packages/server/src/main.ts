@@ -244,6 +244,25 @@ const sponsorCommand = (sponsored: boolean) =>
     ),
   );
 
+const adminCommand = (admin: boolean) =>
+  Command.make(admin ? "admin" : "unadmin", { email: emailFlag }, ({ email }) =>
+    Effect.gen(function* () {
+      const auth = yield* AuthService;
+      yield* auth.setAdmin(yield* existingUser(email), admin);
+      yield* Console.log(
+        admin
+          ? `${email} can now manage who may use this server.`
+          : `${email} can no longer manage who may use this server.`,
+      );
+    }).pipe(Effect.provide(AdminLive)),
+  ).pipe(
+    Command.withDescription(
+      admin
+        ? "Let a user grant and remove access to this server in Settings"
+        : "Stop a user from managing access to this server",
+    ),
+  );
+
 const usersListCommand = Command.make("list", { json: jsonFlag }, ({ json }) =>
   Effect.gen(function* () {
     const auth = yield* AuthService;
@@ -392,6 +411,8 @@ const greatMinds = Command.make("great-minds").pipe(
         usersListCommand,
         sponsorCommand(true),
         sponsorCommand(false),
+        adminCommand(true),
+        adminCommand(false),
       ]),
     ),
     Command.make("keys").pipe(

@@ -50,7 +50,7 @@ import { AttentionService } from "./attention.ts";
 import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "./auth.ts";
 import { clientAddress } from "./client-address.ts";
 import { Mailer } from "./mailer.ts";
-import { AppConfig } from "./config.ts";
+import { AppConfig, type SignInMethod } from "./config.ts";
 import { CostsService } from "./costs.ts";
 import { DocumentsService } from "./documents.ts";
 import { domainErrorResponse } from "./http-errors.ts";
@@ -60,6 +60,7 @@ import { JobsService } from "./jobs.ts";
 import { StructuredLogger } from "./logging.ts";
 import { McpRoutesLive } from "./mcp.ts";
 import { OAuth } from "./oauth.ts";
+import { Oidc } from "./oidc.ts";
 import { PasskeysService } from "./passkeys.ts";
 import { ProposalsService } from "./proposals.ts";
 import { QueryService } from "./query.ts";
@@ -124,6 +125,11 @@ const signIn = <E, R>(verified: Effect.Effect<Uuid, E, R>) =>
     const token = yield* sessions.create(userId, browserLabel(request.headers["user-agent"]));
     yield* sessions.setCookie(token);
   });
+
+const offered = (method: SignInMethod, detail: string) =>
+  Effect.flatMap(AppConfig, (config) =>
+    config.signInMethods.has(method) ? Effect.void : Effect.fail(new Forbidden({ detail })),
+  );
 
 const confirmSession = <E, R>(verified: Effect.Effect<Uuid, E, R>) =>
   Effect.gen(function* () {
@@ -280,12 +286,21 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       Effect.gen(function* () {
         const auth = yield* AuthService;
         const config = yield* AppConfig;
+        if (!config.signInMethods.has("email"))
+          return yield* new ServiceUnavailable({
+            detail: "Email sign-in isn't offered on this server",
+          });
         const request = yield* HttpServerRequest.HttpServerRequest;
         yield* auth.requestCode(payload.email, clientAddress(request, config.clientIpHeader));
       }),
     )
     .handle("verifyCode", ({ payload }) =>
-      signIn(Effect.flatMap(AuthService, (auth) => auth.verifyCode(payload.email, payload.code))),
+      signIn(
+        Effect.andThen(
+          offered("email", "Email sign-in isn't offered on this server"),
+          Effect.flatMap(AuthService, (auth) => auth.verifyCode(payload.email, payload.code)),
+        ),
+      ),
     )
     .handle("logout", () =>
       Effect.gen(function* () {
@@ -318,10 +333,16 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       }),
     )
     .handle("confirmPasskey", ({ payload }) =>
-      confirmSession(Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload))),
+      confirmSession(
+        Effect.andThen(
+          offered("passkey", "Passkeys aren't used on this server"),
+          Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload)),
+        ),
+      ),
     )
     .handle("confirmCode", ({ payload }) =>
       Effect.gen(function* () {
+        yield* offered("email", "Email codes aren't offered on this server");
         const auth = yield* AuthService;
         const current = yield* CurrentAuth;
         yield* confirmSession(
@@ -350,13 +371,22 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       }),
     )
     .handle("verifyPasskey", ({ payload }) =>
-      signIn(Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload))),
+      signIn(
+        Effect.andThen(
+          offered("passkey", "Passkeys aren't used on this server"),
+          Effect.flatMap(PasskeysService, (passkeys) => passkeys.verify(payload)),
+        ),
+      ),
     )
     .handle("listPasskeys", () =>
       asUser(PasskeysService, (passkeys, userId) => passkeys.list(userId)),
     )
     .handle("deletePasskey", ({ params }) =>
       asUser(PasskeysService, (passkeys, userId) => passkeys.delete(userId, params.id)),
+    )
+    .handle("listAccess", () => asUser(Oidc, (oidc, userId) => oidc.list(userId)))
+    .handle("decideAccess", ({ params, payload }) =>
+      asUser(Oidc, (oidc, userId) => oidc.decide(userId, params.id, payload.access)),
     )
     .handle("createSignInLink", () =>
       asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
@@ -414,20 +444,40 @@ const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth", (han
       }),
     )
     .handle("getMe", () =>
-      Effect.map(CurrentAuth, (current) => ({
-        user_id: current.user_id,
-        email: current.email,
-        can_use_models: modelRefusal(current) === undefined,
-        key:
-          current.key_id === null || current.scope === null
-            ? null
-            : { key_id: current.key_id, ...current.scope },
-      })),
+      Effect.gen(function* () {
+        const current = yield* CurrentAuth;
+        const auth = yield* AuthService;
+        return {
+          user_id: current.user_id,
+          email: current.email,
+          admin: yield* auth.isAdmin(current.user_id),
+          can_use_models: modelRefusal(current) === undefined,
+          key:
+            current.key_id === null || current.scope === null
+              ? null
+              : { key_id: current.key_id, ...current.scope },
+        };
+      }),
     )
     .handle("deleteMe", () =>
       asUser(VaultsService, (vaultsService, userId) => vaultsService.deleteAccount(userId)),
     )
-    .handle("signInMethods", () => Effect.map(Mailer, (mailer) => ({ email: mailer.configured }))),
+    .handle("signInMethods", () =>
+      Effect.gen(function* () {
+        const mailer = yield* Mailer;
+        const config = yield* AppConfig;
+        const methods = config.signInMethods;
+        return {
+          codes: methods.has("email"),
+          email: methods.has("email") && mailer.configured,
+          passkey: methods.has("passkey"),
+          oidc:
+            methods.has("oidc") && Option.isSome(config.oidc)
+              ? { name: config.oidc.value.name }
+              : null,
+        };
+      }),
+    ),
 );
 
 const RefsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "refs", (handlers) =>
@@ -946,6 +996,7 @@ const appRoutes = (webDir: Option.Option<string>) =>
     ApiLive,
     McpRoutesLive,
     Layer.unwrap(Effect.map(OAuth, (oauth) => oauth.routes)),
+    Layer.unwrap(Effect.map(Oidc, (oidc) => oidc.routes)),
   );
 
 const ServerLive = (nodeServer: Server, options: StartServerOptions) => {

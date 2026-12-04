@@ -17,5 +17,8 @@ export function useMe() {
     get canUseModels() {
       return me.data?.can_use_models ?? true;
     },
+    get admin() {
+      return me.data?.admin ?? false;
+    },
   };
 }

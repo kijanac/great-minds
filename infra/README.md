@@ -57,6 +57,11 @@ release job) and `HOST_ROLE_KEY`/`_SECRET` (host role workflow).
 3. Create a key on `great-minds-server`. On the VM, put it in `/etc/great-minds/env.secrets`
    (0600) as `S3_ACCESS_KEY_ID=` / `S3_SECRET_ACCESS_KEY=`, with `JWT_SECRET=`,
    `OPENROUTER_API_KEY=`, `RESEND_API_KEY=`, `RESEND_FROM_EMAIL=` and `PARALLEL_API_KEY=` if used.
+   To sign in with an OIDC provider instead of email codes, add `SIGN_IN_METHODS=oidc`,
+   `OIDC_ISSUER=`, `OIDC_CLIENT_ID=`, `OIDC_CLIENT_SECRET=` and `OIDC_NAME=` there too.
+   To have the provider cut people off after sign-in, also set `OIDC_RECHECK_URL=` (an
+   endpoint that answers 401/403 for people who have lost access) and, if that endpoint
+   needs them, `OIDC_SCOPES=`.
    Then run `sudo sh /opt/great-minds/ops/bootstrap.sh` again: it writes the server's read key
    (`/etc/ship/artifacts.conf`), which starts the log shipper and the first `base-pull`. That
    fetches the server role (published on merges to `main`), which derives Litestream's and the
