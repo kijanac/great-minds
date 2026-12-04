@@ -1,5 +1,4 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import type { IncomingMessage, ServerResponse } from "node:http";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
@@ -96,8 +95,8 @@ const newSigningKey = () => {
 };
 
 const toNode = (request: HttpServerRequest.HttpServerRequest) => ({
-  req: NodeHttpServerRequest.toIncomingMessage(request) as IncomingMessage,
-  res: NodeHttpServerRequest.toServerResponse(request) as ServerResponse,
+  req: NodeHttpServerRequest.toIncomingMessage(request),
+  res: NodeHttpServerRequest.toServerResponse(request),
 });
 
 export const OAuthLive = Layer.effect(
