@@ -11,12 +11,13 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Stream } from "effect";
+import { Cause, Context, Effect, Layer, Option, Stream } from "effect";
 
 import { ClockService } from "./clock.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "./config.ts";
 import { promptContentHash } from "./crypto.ts";
 import type { EmbeddingBatchFailed } from "./embeddings.ts";
+import { causeFields } from "./error-details.ts";
 import { CostLookupService, recordPrompt } from "./llm-costs.ts";
 import {
   LanguageModel,
@@ -24,7 +25,7 @@ import {
   type ModelProviderError,
   type RetryableModelError,
 } from "./llm.ts";
-import { errorFields, StructuredLogger, unlessInterrupted } from "./logging.ts";
+import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { ParallelSearchService } from "./parallel.ts";
 import { loadPrompt } from "./prompts.ts";
 import { recordGeneration, settleCosts } from "./research/costs.ts";
@@ -309,7 +310,11 @@ export const QueryServiceLive = Layer.effect(
     ): Effect.Effect<QueryModelAttemptResult> =>
       Effect.gen(function* () {
         const transient = error._tag === "RetryableModelError" || error.transient === true;
-        const fields = { correlation_id: context.correlationId, model, ...errorFields(error) };
+        const fields = {
+          correlation_id: context.correlationId,
+          model,
+          ...causeFields(Cause.fail(error)),
+        };
         yield* transient
           ? logger.warn("query.stream_retryable", fields)
           : logger.error("query.stream_failed", fields);
@@ -341,7 +346,7 @@ export const QueryServiceLive = Layer.effect(
               logger.error("query.stream_failed", {
                 correlation_id: context.correlationId,
                 model,
-                ...errorFields(defect),
+                ...causeFields(Cause.die(defect)),
               }),
             ),
           ),
@@ -398,13 +403,6 @@ export const QueryServiceLive = Layer.effect(
         } satisfies QueryModelAttemptResult;
       });
 
-    const logToolFailure = (context: QueryExecutionState, error: unknown) =>
-      logger.error("query.stream_failed", {
-        correlation_id: context.correlationId,
-        model: context.selectedModel,
-        ...errorFields(error),
-      });
-
     const executeTool = (context: QueryExecutionState, toolCall: QueryPreparedToolCall) =>
       Effect.gen(function* () {
         context.trace.toolCalls += 1;
@@ -414,8 +412,15 @@ export const QueryServiceLive = Layer.effect(
           Effect.catchTag("ToolMiss", (error) =>
             Effect.succeed<ToolResult>({ content: error.message }),
           ),
-          Effect.tapError((error) => logToolFailure(context, error)),
-          Effect.tapDefect((defect) => logToolFailure(context, defect)),
+          Effect.tapCause(
+            unlessInterrupted((cause) =>
+              logger.error("query.stream_failed", {
+                correlation_id: context.correlationId,
+                model: context.selectedModel,
+                ...causeFields(cause),
+              }),
+            ),
+          ),
         );
         context.messages.push({
           role: "tool",
@@ -579,12 +584,12 @@ export const QueryServiceLive = Layer.effect(
           return context;
         }).pipe(
           Effect.tapCause(
-            unlessInterrupted((error) =>
+            unlessInterrupted((cause) =>
               logger.error("query.stream_setup_failed", {
                 correlation_id: correlationId,
                 vault_id: vaultId,
                 user_id: userId,
-                ...errorFields(error),
+                ...causeFields(cause),
               }),
             ),
           ),
@@ -598,12 +603,12 @@ export const QueryServiceLive = Layer.effect(
       finalizeExecution: (state) =>
         finalize(state).pipe(
           Effect.catchCause(
-            unlessInterrupted((error) =>
+            unlessInterrupted((cause) =>
               logger.error("query.stream_finalize_failed", {
                 correlation_id: state.correlationId,
                 vault_id: state.vaultId,
                 user_id: state.userId,
-                ...errorFields(error),
+                ...causeFields(cause),
               }),
             ),
           ),
