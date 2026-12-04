@@ -34,7 +34,9 @@ export const queryDocumentsTool = researchTool({
   pending,
   run: (env, context, args) =>
     Effect.gen(function* () {
-      const config = yield* env.vaultConfig(context.vaultId);
+      const config = yield* env
+        .vaultConfig(context.vaultId)
+        .pipe(Effect.mapError((error) => new ToolMiss({ message: error.message })));
       const limit = Math.max(1, Math.min(50, args.limit ?? 20));
       const offset = Math.max(0, args.offset ?? 0);
       const page = yield* querySourceRows(

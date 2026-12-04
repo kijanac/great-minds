@@ -29,6 +29,7 @@ import {
 } from "./compile-contract.ts";
 import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
+import type { VaultConfigMalformed } from "./vault-config.ts";
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, contentHash, fileContentHash } from "./crypto.ts";
 import { type EmbeddingBatchFailed, EmbeddingsService } from "./embeddings.ts";
@@ -116,7 +117,7 @@ const chunkDocument = (
   return result;
 };
 
-type PhaseError = EmbeddingBatchFailed | StorageFileMissing;
+type PhaseError = EmbeddingBatchFailed | StorageFileMissing | VaultConfigMalformed;
 
 type CompilePhasesShape = {
   readonly archiveTransitions: (

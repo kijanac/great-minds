@@ -613,19 +613,27 @@ export const RepliesServiceLive = Layer.effect(
             );
         const vault = vaultRows[0];
         if (vault === undefined) return yield* invariantBroken(row.id, "no vault");
-        const queryState = yield* query.prepareExecution(
-          row.userId,
-          row.vaultId,
-          {
-            question: transcript.question,
-            typedQuestion: transcript.typedQuestion,
-            mode: accepted.mode,
-            vaultLabel: vault.name,
-            originPath: accepted.command.origin_path,
-            originScope: accepted.command.origin_scope,
-          },
-          transcript.prior,
+        const prepared = yield* Effect.result(
+          query.prepareExecution(
+            row.userId,
+            row.vaultId,
+            {
+              question: transcript.question,
+              typedQuestion: transcript.typedQuestion,
+              mode: accepted.mode,
+              vaultLabel: vault.name,
+              originPath: accepted.command.origin_path,
+              originScope: accepted.command.origin_scope,
+            },
+            transcript.prior,
+          ),
         );
+        if (prepared._tag === "Failure") {
+          const failed = failedControl(0, generationFailed(prepared.failure.message));
+          yield* freezeOutcome(row, undefined, failed);
+          return failed;
+        }
+        const queryState = prepared.success;
         const control = readyControl(row.generationCursor);
         const checkpoint: ReplyCheckpoint = {
           version: checkpointVersion,

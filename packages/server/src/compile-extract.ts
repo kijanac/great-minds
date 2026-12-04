@@ -32,12 +32,7 @@ import {
   SET_ASIDE_AFTER,
   SET_ASIDE_MESSAGE,
 } from "./failure-ledger.ts";
-import {
-  defaultVaultConfigFile,
-  readVaultConfig,
-  type EnrichedField,
-  type VaultConfigFile,
-} from "./vault-config.ts";
+import { readVaultConfig, type EnrichedField, type VaultConfigFile } from "./vault-config.ts";
 
 class MalformedLlmOutput extends Data.TaggedError("MalformedLlmOutput")<{
   readonly message: string;
@@ -244,9 +239,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
 
   const extract = (vaultId: Uuid, runId: Uuid) =>
     Effect.gen(function* () {
-      const vaultConfig = yield* readVaultConfig(storage, vaultId).pipe(
-        Effect.catchTag("VaultConfigMalformed", () => Effect.succeed(defaultVaultConfigFile)),
-      );
+      const vaultConfig = yield* readVaultConfig(storage, vaultId);
       const promptTemplate = yield* loadPrompt(storage, vaultId, "extract");
       const renderedTemplate = promptTemplate
         .replace("{kinds}", () => vaultConfig.kinds.join(", "))

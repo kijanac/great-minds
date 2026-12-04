@@ -1,5 +1,5 @@
-import type { Uuid } from "@great-minds/domain";
-import { Data, Effect, Option, Schema } from "effect";
+import { type Uuid, Validation } from "@great-minds/domain";
+import { Data, Effect, Schema } from "effect";
 import { parse as parseYaml } from "yaml";
 
 import { type ContentStorage, vaultOwner } from "./storage.ts";
@@ -19,62 +19,65 @@ export type VaultConfigFile = {
 
 export class VaultConfigMalformed extends Data.TaggedError("VaultConfigMalformed")<{
   readonly vaultId: Uuid;
-}> {}
+  readonly problem: string;
+}> {
+  override readonly message = `This vault's config.yaml is invalid: ${this.problem}`;
+}
+
+export const invalidConfig = (error: VaultConfigMalformed) =>
+  new Validation({ detail: error.message });
 
 export const VAULT_CONFIG_PATH = "config.yaml";
 
-export const defaultVaultConfigFile: VaultConfigFile = {
-  thematicHint: "",
-  kinds: ["person", "event", "organization", "concept"],
-  webSearch: false,
-  enrichedFields: [],
-};
+const DEFAULT_KINDS = ["person", "event", "organization", "concept"];
 
-const decodeRecordField = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
-const decodeStringField = Schema.decodeUnknownOption(Schema.String);
-const decodeStringsField = Schema.decodeUnknownOption(Schema.Array(Schema.String));
-const decodeBooleanField = Schema.decodeUnknownOption(Schema.Boolean);
+const unset = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
 
-const vaultConfigFromDocument = (document: {
-  readonly [key: string]: unknown;
-}): VaultConfigFile => {
-  const kinds = Option.getOrElse(
-    decodeStringsField(document.kinds),
-    () => defaultVaultConfigFile.kinds,
-  ).filter((kind) => kind.length > 0);
-  const metadata = Option.getOrElse(decodeRecordField(document.metadata), () => ({}));
-  const enrichedFields: EnrichedField[] = [];
-  for (const [name, raw] of Object.entries(metadata)) {
-    const spec = Option.getOrUndefined(decodeRecordField(raw));
-    if (spec === undefined) continue;
-    enrichedFields.push({
-      name,
-      type: spec.type === "list" ? "list" : "string",
-      description: Option.getOrElse(decodeStringField(spec.description), () => ""),
-    });
-  }
-  return {
-    thematicHint: Option.getOrElse(decodeStringField(document.thematic_hint), () => ""),
-    kinds: kinds.length > 0 ? kinds : defaultVaultConfigFile.kinds,
-    webSearch: Option.getOrElse(decodeBooleanField(document.web_search), () => false),
-    enrichedFields,
-  };
-};
+const ConfigDocument = Schema.NullOr(
+  Schema.Struct({
+    thematic_hint: unset(Schema.String),
+    kinds: unset(Schema.Array(Schema.String)),
+    web_search: unset(Schema.Boolean),
+    metadata: unset(
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          type: unset(Schema.Literals(["string", "list"])),
+          description: unset(Schema.String),
+        }),
+      ),
+    ),
+  }),
+);
 
 const parseVaultConfigFile = (vaultId: Uuid, content: string) =>
-  Effect.gen(function* () {
-    const yaml: unknown = yield* Effect.try({
-      try: () => parseYaml(content),
-      catch: () => new VaultConfigMalformed({ vaultId }),
-    });
-    if (yaml === null) return defaultVaultConfigFile;
-    const document = decodeRecordField(yaml);
-    if (Option.isNone(document)) return yield* new VaultConfigMalformed({ vaultId });
-    return vaultConfigFromDocument(document.value);
-  });
+  Effect.try({
+    try: (): unknown => parseYaml(content),
+    catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+  }).pipe(
+    Effect.flatMap((yaml) =>
+      Schema.decodeUnknownEffect(ConfigDocument)(yaml).pipe(
+        Effect.mapError((error) => error.message),
+      ),
+    ),
+    Effect.mapError((problem) => new VaultConfigMalformed({ vaultId, problem })),
+    Effect.map((document): VaultConfigFile => {
+      const kinds = (document?.kinds ?? []).filter((kind) => kind.length > 0);
+      return {
+        thematicHint: document?.thematic_hint ?? "",
+        kinds: kinds.length > 0 ? kinds : DEFAULT_KINDS,
+        webSearch: document?.web_search ?? false,
+        enrichedFields: Object.entries(document?.metadata ?? {}).map(([name, spec]) => ({
+          name,
+          type: spec.type ?? "string",
+          description: spec.description ?? "",
+        })),
+      };
+    }),
+  );
 
 export const readVaultConfig = (storage: ContentStorage["Service"], vaultId: Uuid) =>
   storage.readText(vaultOwner(vaultId), VAULT_CONFIG_PATH).pipe(
+    Effect.catchTag("StorageFileMissing", () => Effect.succeed("")),
     Effect.flatMap((content) => parseVaultConfigFile(vaultId, content)),
-    Effect.catchTag("StorageFileMissing", () => Effect.succeed(defaultVaultConfigFile)),
   );

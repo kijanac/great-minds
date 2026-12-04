@@ -47,6 +47,7 @@
   let invitePending = $state(false);
   let membersError = $state<string | null>(null);
   let savePending = $state(false);
+  let saveError = $state<string | null>(null);
   let deleteOpen = $state(false);
   let deleting = $state(false);
   let confirmation = $state("");
@@ -94,6 +95,7 @@
 
   async function saveConfig(data: VaultConfigFormSubmit) {
     savePending = true;
+    saveError = null;
     try {
       await updateVaultConfig(vaultId, {
         thematic_hint: data.thematic_hint,
@@ -101,6 +103,8 @@
       await queryClient.invalidateQueries({
         queryKey: ["vault", vaultId, "config"],
       });
+    } catch (error) {
+      saveError = errorMessage(error, "Couldn’t save the editorial focus.");
     } finally {
       savePending = false;
     }
@@ -265,6 +269,11 @@
             onSubmit={saveConfig}
             submitLabel="save changes"
           />
+          {#if saveError}
+            <p role="alert" class="mt-3 text-small whitespace-pre-wrap text-red-400/90">
+              {saveError}
+            </p>
+          {/if}
         {:else}
           {#if config.data.thematic_hint}
             <p
@@ -278,6 +287,12 @@
             </p>
           {/if}
         {/if}
+      </SettingsSection>
+    {:else if config.isError}
+      <SettingsSection title="Editorial focus">
+        <p role="alert" class="text-small whitespace-pre-wrap text-red-400/90">
+          {errorMessage(config.error, "Couldn’t load this vault’s settings.")}
+        </p>
       </SettingsSection>
     {/if}
 

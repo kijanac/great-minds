@@ -37,7 +37,11 @@ import { jsonArguments, prepareTool, toolDefinitions } from "./research/tools.ts
 import { readDocument } from "./research/tools/read-document.ts";
 import { SearchService } from "./search.ts";
 import { ContentStorage } from "./storage.ts";
-import { defaultVaultConfigFile, readVaultConfig, type VaultConfigFile } from "./vault-config.ts";
+import {
+  readVaultConfig,
+  type VaultConfigFile,
+  type VaultConfigMalformed,
+} from "./vault-config.ts";
 import { liveArticleConditions } from "./wiki-articles.ts";
 
 export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
@@ -64,7 +68,7 @@ type QueryServiceShape = {
     vaultId: Uuid,
     input: QueryInput,
     prior: readonly LlmMessage[],
-  ) => Effect.Effect<QueryExecutionState>;
+  ) => Effect.Effect<QueryExecutionState, VaultConfigMalformed>;
   readonly modelAttempt: (
     state: QueryExecutionState,
     onToken: (text: string) => Effect.Effect<void>,
@@ -164,10 +168,7 @@ export const QueryServiceLive = Layer.effect(
     const appConfig = yield* AppConfig;
     const clock = yield* ClockService;
 
-    const vaultConfig = (vaultId: Uuid) =>
-      readVaultConfig(storage, vaultId).pipe(
-        Effect.catchTag("VaultConfigMalformed", () => Effect.succeed(defaultVaultConfigFile)),
-      );
+    const vaultConfig = (vaultId: Uuid) => readVaultConfig(storage, vaultId);
 
     const env: ToolEnv = {
       vaultFiles,

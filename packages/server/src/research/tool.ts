@@ -14,7 +14,7 @@ import type { StructuredLogger } from "../logging.ts";
 import type { ParallelSearchService } from "../parallel.ts";
 import type { SearchService } from "../search.ts";
 import type { ContentStorage } from "../storage.ts";
-import type { VaultConfigFile } from "../vault-config.ts";
+import type { VaultConfigFile, VaultConfigMalformed } from "../vault-config.ts";
 import type { Sources } from "./sources.ts";
 import type { QueryExecutionState } from "./state.ts";
 
@@ -29,7 +29,7 @@ export type ToolEnv = {
   readonly logger: StructuredLogger["Service"];
   readonly config: AppConfig["Service"];
   readonly sources: Sources;
-  readonly vaultConfig: (vaultId: Uuid) => Effect.Effect<VaultConfigFile>;
+  readonly vaultConfig: (vaultId: Uuid) => Effect.Effect<VaultConfigFile, VaultConfigMalformed>;
 };
 
 export type VaultFacts = {
