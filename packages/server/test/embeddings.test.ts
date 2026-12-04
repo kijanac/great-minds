@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { embeddingRequestBody, parseEmbeddingResponse, sizedGroups } from "../src/embeddings.ts";
@@ -39,15 +40,17 @@ describe("embedding provider protocol", () => {
   });
 
   it("decodes little-endian float32 base64 vectors and preserves provider indices", () => {
-    const parsed = parseEmbeddingResponse(
-      {
-        data: [
-          { index: 1, embedding: [0, 2] },
-          { index: 0, embedding: base64Float32Le(3, 4) },
-        ],
-      },
-      2,
-    );
+    const parsed = Effect.runSync(
+      parseEmbeddingResponse(
+        {
+          data: [
+            { index: 1, embedding: [0, 2] },
+            { index: 0, embedding: base64Float32Le(3, 4) },
+          ],
+        },
+        2,
+      ),
+    ).vectors;
 
     expect(parsed[0]?.[0]).toBeCloseTo(0.6);
     expect(parsed[0]?.[1]).toBeCloseTo(0.8);
@@ -56,12 +59,16 @@ describe("embedding provider protocol", () => {
 
   it("rejects duplicate provider indices", () => {
     const data = [0, 0].map((index) => ({ index, embedding: [1] }));
-    expect(() => parseEmbeddingResponse({ data }, 2)).toThrow(ModelProviderError);
+    expect(Effect.runSync(Effect.flip(parseEmbeddingResponse({ data }, 2)))).toBeInstanceOf(
+      ModelProviderError,
+    );
   });
 
   it("rejects malformed provider vectors with a typed provider error", () => {
-    expect(() =>
-      parseEmbeddingResponse({ data: [{ index: 0, embedding: "not base64" }] }, 1),
-    ).toThrow(ModelProviderError);
+    expect(
+      Effect.runSync(
+        Effect.flip(parseEmbeddingResponse({ data: [{ index: 0, embedding: "not base64" }] }, 1)),
+      ),
+    ).toBeInstanceOf(ModelProviderError);
   });
 });

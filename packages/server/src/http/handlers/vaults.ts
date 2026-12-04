@@ -1,6 +1,8 @@
 import { HttpApiBuilder } from "effect/http-api";
 
 import { QueryService } from "../../query.ts";
+import { VaultDeletion } from "../../vault-deletion.ts";
+import { VaultMembers } from "../../vault-members.ts";
 import { VaultsService } from "../../vaults.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
@@ -36,38 +38,27 @@ export const VaultHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "vau
       ),
     )
     .handle("listVaultMembers", ({ params, query }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.listMembers(userId, params.vault_id, query),
-      ),
+      asUser(VaultMembers, (members, userId) => members.list(userId, params.vault_id, query)),
     )
     .handle("inviteVaultMember", ({ params, payload }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.inviteMember(userId, params.vault_id, payload),
-      ),
+      asUser(VaultMembers, (members, userId) => members.invite(userId, params.vault_id, payload)),
     )
     .handle("updateVaultMember", ({ params, payload }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.updateMemberRole(
-          userId,
-          params.vault_id,
-          params.member_user_id,
-          payload.role,
-        ),
+      asUser(VaultMembers, (members, userId) =>
+        members.updateRole(userId, params.vault_id, params.member_user_id, payload.role),
       ),
     )
     .handle("removeVaultMember", ({ params }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.removeMember(userId, params.vault_id, params.member_user_id),
+      asUser(VaultMembers, (members, userId) =>
+        members.remove(userId, params.vault_id, params.member_user_id),
       ),
     )
     .handle("transferVaultOwnership", ({ params, payload }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.transferOwnership(userId, params.vault_id, payload),
+      asUser(VaultMembers, (members, userId) =>
+        members.transferOwnership(userId, params.vault_id, payload),
       ),
     )
     .handle("deleteVault", ({ params }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.deleteVault(userId, params.vault_id),
-      ),
+      asUser(VaultDeletion, (deletion, userId) => deletion.deleteVault(userId, params.vault_id)),
     ),
 );

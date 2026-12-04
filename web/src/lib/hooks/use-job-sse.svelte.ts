@@ -31,7 +31,6 @@ export function useJobSSE(
     const vaultId = jobVaultId();
     void connection;
     if (!id || !vaultId) return;
-    const vaultKey = vaultId;
     if (followed !== id) {
       followed = id;
       snapshot = null;
@@ -40,9 +39,9 @@ export function useJobSSE(
     const controller = new AbortController();
     let ended = false;
 
-    async function follow() {
+    const follow = async () => {
       try {
-        for await (const next of followJob(id!, vaultKey, controller.signal)) {
+        for await (const next of followJob(id, vaultId, controller.signal)) {
           snapshot = next;
         }
         ended = true;
@@ -53,9 +52,9 @@ export function useJobSSE(
       if (controller.signal.aborted) return;
       if (ended && terminal === null) streamError = "Progress stream ended before the run finished";
       void queryClient.invalidateQueries({
-        queryKey: ["vault", vaultKey, "active-job"],
+        queryKey: ["vault", vaultId, "active-job"],
       });
-    }
+    };
 
     void follow();
     return () => controller.abort();

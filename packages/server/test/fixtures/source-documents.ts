@@ -53,7 +53,7 @@ export const versionedSourceStorage = (
       if (
         owner.kind === "vault" &&
         path.startsWith("raw/") &&
-        readSourceControl(content) !== undefined
+        (yield* readSourceControl(content)) !== undefined
       ) {
         return yield* new StorageFileMissing({ path });
       }

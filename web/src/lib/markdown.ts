@@ -13,5 +13,5 @@ const processor = unified()
   .use(rehypeFootnoteSeparators);
 
 export function parseMarkdown(source: string): HastNode {
-  return processor.runSync(processor.parse(source)) as HastNode;
+  return processor.runSync(processor.parse(source));
 }

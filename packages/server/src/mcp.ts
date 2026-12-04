@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   Citation,
   Chunk,
@@ -13,7 +11,7 @@ import {
   RawSource,
   URLSource,
   ReferenceCreate,
-  ReferenceDetail,
+  ReferenceOverview,
   ReferenceDocumentResponse,
   ReferencePage,
   ReferencePromote,
@@ -61,6 +59,7 @@ import {
   UserSuggestion,
   UserSuggestionResult,
   Uuid,
+  newUuid,
 } from "@great-minds/domain";
 import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
@@ -77,12 +76,12 @@ import { UserDocumentsService } from "./user-documents.ts";
 import { parseCanonicalSourceUrl } from "./source-identity.ts";
 import { UrlIngestService } from "./url-ingest.ts";
 import { SessionExportsService } from "./publication/service.ts";
-import { QueryService } from "./query.ts";
+import { SearchService } from "./search.ts";
 import { ProposalsService } from "./proposals.ts";
 import { RepliesService } from "./replies.ts";
 import { SessionsService } from "./sessions.ts";
 import { SourcesService } from "./sources.ts";
-import { VaultAccessService, VaultsService } from "./vaults.ts";
+import { VaultsService } from "./vaults.ts";
 import { WikiService } from "./wiki.ts";
 
 class ToolFailed extends Schema.TaggedError<ToolFailed>()("ToolFailed", {
@@ -95,11 +94,10 @@ class KeyRefused extends Schema.Error<KeyRefused>("KeyRefused")({
   code: Schema.tag(-32003),
 }) {}
 
-type ToolError = { readonly detail: string } | { readonly message: string };
-const failed = (error: ToolError) =>
-  new ToolFailed({ message: "detail" in error ? error.detail : error.message });
-const asUser = <A, E extends ToolError, R>(run: (user: Uuid) => Effect.Effect<A, E, R>) =>
-  Effect.flatMap(CurrentAuth, (current) => run(current.user_id)).pipe(Effect.mapError(failed));
+const failed = (error: { readonly detail: string }) => new ToolFailed({ message: error.detail });
+const asUser = <A, E extends { readonly detail: string }, R>(
+  run: (user: Uuid) => Effect.Effect<A, E, R>,
+) => Effect.flatMap(CurrentAuth, (current) => run(current.user_id)).pipe(Effect.mapError(failed));
 
 const tool = <
   const Name extends string,
@@ -342,14 +340,14 @@ const GreatMindsTools = Toolkit.make(
     description:
       "Save a public URL in your personal Reading Room. Reuses an already saved URL. Does not add it to a vault or run an Update.",
     parameters: ReferenceCreate,
-    success: ReferenceDetail,
+    success: ReferenceOverview,
     openWorld: true,
   }),
   tool("rename_reference", RefsApi.endpoints.updateReference, {
     description:
       "Change a personal reference's title; null clears the title. Does not change its text.",
     parameters: Schema.Struct({ ...ReferenceIdParams.fields, ...ReferenceUpdate.fields }),
-    success: ReferenceDetail,
+    success: ReferenceOverview,
   }),
   tool("delete_reference", RefsApi.endpoints.deleteReference, {
     description:
@@ -431,13 +429,10 @@ const GreatMindsTools = Toolkit.make(
   }),
 );
 
-const newUuid = () => Uuid.make(randomUUID(), { disableChecks: true });
-
 const ToolHandlers = GreatMindsTools.toLayer(
   Effect.gen(function* () {
     const vaults = yield* VaultsService;
-    const access = yield* VaultAccessService;
-    const queries = yield* QueryService;
+    const search = yield* SearchService;
     const documents = yield* DocumentsService;
     const wiki = yield* WikiService;
     const sessions = yield* SessionsService;
@@ -454,10 +449,7 @@ const ToolHandlers = GreatMindsTools.toLayer(
       list_vaults: (query) => asUser((user) => vaults.listVaults(user, page(query))),
       search_vault: ({ vault_id, query, path }) =>
         asUser((user) =>
-          Effect.gen(function* () {
-            yield* access.requireMember(user, vault_id);
-            return { hits: yield* queries.search(user, vault_id, query, path) };
-          }),
+          Effect.map(search.search(user, vault_id, query, path), (hits) => ({ hits })),
         ),
       read_document: ({ vault_id, path }) =>
         asUser((user) => documents.readDocument(user, vault_id, path)),
@@ -583,17 +575,21 @@ const ToolHandlers = GreatMindsTools.toLayer(
                   ? { kind: "new", idempotency_key: newUuid() }
                   : { kind: "existing", id: session_id },
             });
-            const reply = yield* replies.settled(user, vault_id, created.reply_id);
-            if (reply.status !== "completed")
-              return yield* new ToolFailed({
-                message: `The answer ${reply.status}${reply.error === null ? "" : `: ${reply.error}`}`,
-              });
-            return {
-              answer: reply.answer.trim(),
-              citations: reply.citations,
-              session_id: reply.session_id,
-            };
+            return yield* replies.settled(user, vault_id, created.reply_id);
           }),
+        ).pipe(
+          Effect.filterOrFail(
+            (reply) => reply.status === "completed",
+            (reply) =>
+              new ToolFailed({
+                message: `The answer ${reply.status}${reply.error === null ? "" : `: ${reply.error}`}`,
+              }),
+          ),
+          Effect.map((reply) => ({
+            answer: reply.answer.trim(),
+            citations: reply.citations,
+            session_id: reply.session_id,
+          })),
         ),
     });
   }),

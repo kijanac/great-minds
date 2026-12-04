@@ -7,6 +7,7 @@ import { AttentionApi } from "./attention.ts";
 import { AuthApi } from "./auth.ts";
 import { CostsApi } from "./costs.ts";
 import { DocumentsApi } from "./documents.ts";
+import { RequestValidation } from "./errors.ts";
 import { IngestApi } from "./ingest.ts";
 import { JobsApi } from "./jobs.ts";
 import { ProposalsApi } from "./proposals.ts";
@@ -24,6 +25,7 @@ export * from "./auth.ts";
 export * from "./citations.ts";
 export * from "./costs.ts";
 export * from "./documents.ts";
+export * from "./error-details.ts";
 export * from "./errors.ts";
 export * from "./ingest.ts";
 export * from "./jobs.ts";
@@ -38,6 +40,7 @@ export * from "./research.ts";
 export * from "./sessions.ts";
 export * from "./shares.ts";
 export * from "./sources.ts";
+export * from "./user-agent.ts";
 export * from "./vaults.ts";
 export * from "./wiki.ts";
 
@@ -47,20 +50,22 @@ const MetaApi = HttpApiGroup.make("meta").add(
   }),
 );
 
-export const GreatMindsApi = HttpApi.make("great-minds").add(
-  MetaApi,
-  AuthApi,
-  VaultsApi,
-  SourcesApi,
-  IngestApi,
-  ProposalsApi,
-  JobsApi,
-  AttentionApi,
-  WikiApi,
-  DocumentsApi,
-  SessionsApi,
-  RepliesApi,
-  RefsApi,
-  SharesApi,
-  CostsApi,
-);
+export const GreatMindsApi = HttpApi.make("great-minds")
+  .add(
+    MetaApi,
+    AuthApi,
+    VaultsApi,
+    SourcesApi,
+    IngestApi,
+    ProposalsApi,
+    JobsApi,
+    AttentionApi,
+    WikiApi,
+    DocumentsApi,
+    SessionsApi,
+    RepliesApi,
+    RefsApi,
+    SharesApi,
+    CostsApi,
+  )
+  .middleware(RequestValidation);

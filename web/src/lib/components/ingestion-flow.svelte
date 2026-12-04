@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { uploadKind, type Uuid } from "@great-minds/domain";
+  import { errorDetails, uploadKind, type Uuid } from "@great-minds/domain";
   import { Effect } from "effect";
   import Plus from "@lucide/svelte/icons/plus";
   import Upload from "@lucide/svelte/icons/upload";
@@ -8,7 +8,7 @@
 
   import { checkDupes, hashFile, type HashedFile } from "#lib/api/ingest.ts";
   import { run } from "#lib/api/app.ts";
-  import { newUuid } from "@great-minds/client";
+  import { errorMessage, newUuid } from "@great-minds/client";
   import { useFileUpload } from "#lib/hooks/use-file-ingest.svelte.ts";
   import type { DroppedFile } from "#lib/types.ts";
 
@@ -162,8 +162,7 @@
   }
 
   function readFailure(kind: "file" | "folder", path: string, cause: unknown): Error {
-    const reason = cause instanceof Error ? cause.message || cause.name : String(cause);
-    return new Error(`Unable to read ${kind} ${path}: ${reason}`);
+    return new Error(`Unable to read ${kind} ${path}: ${errorDetails(cause).message}`);
   }
 
   function readFileEntry(entry: FileSystemFileEntry, path: string): Promise<File> {
@@ -306,7 +305,7 @@
                       ...file,
                       status: "error",
                       selected: false,
-                      error: error instanceof Error ? error.message : "hash failed",
+                      error: errorMessage(error, "hash failed"),
                     }
                   : file,
               );
@@ -346,10 +345,11 @@
     event.preventDefault();
     dragCounter = 0;
     isDragOver = false;
+    if (event.dataTransfer === null) return;
     try {
-      startWithFiles(await filesFromDrop(event.dataTransfer!));
+      startWithFiles(await filesFromDrop(event.dataTransfer));
     } catch (error) {
-      importError = error instanceof Error ? error.message : "Unable to read dropped items";
+      importError = errorMessage(error, "Unable to read dropped items");
     }
   }
 

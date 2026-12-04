@@ -13,7 +13,7 @@ import {
   wikiArticles,
   AccountDatabase,
 } from "@great-minds/database";
-import { Uuid } from "@great-minds/domain";
+import { errorDetails, newUuid, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
@@ -31,8 +31,7 @@ import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, contentHash, fileContentHash } from "./crypto.ts";
-import { EmbeddingsService, isTimeoutError } from "./embeddings.ts";
-import { errorDetails } from "./error-details.ts";
+import { EmbeddingsService } from "./embeddings.ts";
 import { LanguageModel } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
@@ -318,11 +317,7 @@ export const CompilePhasesLive = Layer.effect(
             (group) =>
               Effect.gen(function* () {
                 const together = yield* embedPieces(group);
-                if (
-                  together._tag === "Success" ||
-                  group.length === 1 ||
-                  !isTimeoutError(together.failure)
-                )
+                if (together._tag === "Success" || group.length === 1 || !together.failure.timedOut)
                   return [{ group, result: together }];
                 return yield* Effect.forEach(group, (piece) =>
                   embedPieces([piece]).pipe(Effect.map((result) => ({ group: [piece], result }))),
@@ -332,7 +327,7 @@ export const CompilePhasesLive = Layer.effect(
           );
           for (const { group, result } of embedded.flat()) {
             if (result._tag === "Failure") {
-              if (!isTimeoutError(result.failure)) return yield* Effect.fail(result.failure);
+              if (!result.failure.timedOut) return yield* Effect.fail(result.failure);
               const details = errorDetails(result.failure.cause);
               const [piece] = group;
               if (piece === undefined) continue;
@@ -364,7 +359,9 @@ export const CompilePhasesLive = Layer.effect(
                 const embedding = result.success[position];
                 position += 1;
                 if (embedding === undefined)
-                  throw new Error(`Embedding ${position - 1} missing from batch`);
+                  return yield* Effect.die(
+                    new Error(`Embedding ${position - 1} missing from batch`),
+                  );
                 documentRows.push({
                   vaultId,
                   path: document.file.path,
@@ -517,7 +514,7 @@ export const CompilePhasesLive = Layer.effect(
           d
             .insert(wikiArticles)
             .values({
-              id: Uuid.make(crypto.randomUUID(), { disableChecks: true }),
+              id: newUuid(),
               vaultId,
               topicId: topic.topicId,
               filePath: path,

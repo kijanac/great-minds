@@ -6,7 +6,7 @@ import {
   vaults,
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -95,7 +95,7 @@ beforeEach(async () => {
       yield* db.account.write((d) => d.delete(llmCostEvents));
       yield* db.reset;
       yield* db.account.write((d) =>
-        d.insert(users).values({ id: id.user, email: "asks@example.com" }),
+        d.insert(users).values({ id: id.user, email: Email.make("asks@example.com") }),
       );
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
@@ -122,7 +122,7 @@ describe("saved model questions", () => {
     expect(state.costs.map((row) => row.userId)).toEqual([id.user]);
   });
 
-  it("asks again when a saved answer no longer reads, and replaces it", async () => {
+  it("stops, without asking again, when a saved answer no longer reads", async () => {
     await withRunner(id.run, (runner) => runner.ask(question("Is A part of B?")));
     await runHistoryDatabase(
       Effect.flatMap(testDb, (db) =>
@@ -134,11 +134,12 @@ describe("saved model questions", () => {
         ),
       ),
     );
-    const again = await withRunner(id.rerun, (runner) => runner.ask(question("Is A part of B?")));
-    expect(again).toEqual({ verdict: "yes" });
-    expect(calls).toHaveLength(2);
+    await expect(
+      withRunner(id.rerun, (runner) => runner.ask(question("Is A part of B?"))),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(1);
     const state = await rows();
-    expect(state.saved.map((row) => row.value)).toEqual([{ verdict: "yes" }]);
+    expect(state.saved.map((row) => row.value)).toEqual([{ verdict: "perhaps" }]);
   });
 
   it("records the cost of a cut-off or malformed reply but saves no answer, so the next run asks again", async () => {

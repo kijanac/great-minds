@@ -38,9 +38,6 @@ export const ReferenceOverview = Schema.Struct({
 });
 export type ReferenceOverview = typeof ReferenceOverview.Type;
 
-export const ReferenceDetail = ReferenceOverview;
-export type ReferenceDetail = typeof ReferenceDetail.Type;
-
 export const ReferencePage = pageOf(ReferenceOverview);
 export type ReferencePage = typeof ReferencePage.Type;
 
@@ -59,7 +56,7 @@ export const RefsApi = HttpApiGroup.make("refs")
   .add(
     HttpApiEndpoint.post("createReference", "/me/refs", {
       payload: ReferenceCreate,
-      success: [ReferenceDetail.pipe(HttpApiSchema.status("Created")), ReferenceDetail],
+      success: [ReferenceOverview.pipe(HttpApiSchema.status("Created")), ReferenceOverview],
       error: [BadRequest, Validation],
     }).annotate(Requires, "change"),
     HttpApiEndpoint.get("listReferences", "/me/refs", {
@@ -80,7 +77,7 @@ export const RefsApi = HttpApiGroup.make("refs")
     HttpApiEndpoint.patch("updateReference", "/me/refs/:reference_id", {
       params: ReferenceIdParams,
       payload: ReferenceUpdate,
-      success: ReferenceDetail,
+      success: ReferenceOverview,
       error: [BadRequest, NotFound, Validation],
     }).annotate(Requires, "change"),
   )

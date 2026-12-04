@@ -5,16 +5,10 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 import { AuthMiddleware, Requires } from "./access.ts";
 import { BadRequest, Conflict, Forbidden, NotFound, Validation } from "./errors.ts";
-import { PageInfo, PageParamsQuery, pageOf } from "./pagination.ts";
+import { PageParamsQuery, pageOf } from "./pagination.ts";
 import { IsoDateTime, SessionId, Uuid } from "./primitives.ts";
 import { Proposal } from "./proposals.ts";
 import { VaultIdParams } from "./vaults.ts";
-
-export const FacetCount = Schema.Struct({
-  value: Schema.String,
-  count: Schema.Number,
-});
-export type FacetCount = typeof FacetCount.Type;
 
 export const SourceDocumentSummary = Schema.Struct({
   id: Uuid,
@@ -33,16 +27,7 @@ export const SourceDocumentSummary = Schema.Struct({
 });
 export type SourceDocumentSummary = typeof SourceDocumentSummary.Type;
 
-export const SourceDocumentFacets = Schema.Struct({
-  source_types: Schema.Array(FacetCount),
-});
-export type SourceDocumentFacets = typeof SourceDocumentFacets.Type;
-
-export const SourceDocumentPage = Schema.Struct({
-  items: Schema.Array(SourceDocumentSummary),
-  pagination: PageInfo,
-  facets: SourceDocumentFacets,
-});
+export const SourceDocumentPage = pageOf(SourceDocumentSummary);
 export type SourceDocumentPage = typeof SourceDocumentPage.Type;
 
 export const SourceQueryPage = pageOf(SourceDocumentSummary);
@@ -61,7 +46,6 @@ export const PartialDate = Schema.String.pipe(
 );
 
 export const SourceSort = Schema.Literals(["date", "date_desc", "title"]);
-export type SourceSort = typeof SourceSort.Type;
 
 export const SourceQuery = Schema.Struct({
   tags: Schema.optionalKey(

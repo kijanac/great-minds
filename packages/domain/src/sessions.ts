@@ -123,12 +123,10 @@ export type SessionResponse = typeof SessionResponse.Type;
 export const OriginSessionsQuery = Schema.Struct({
   doc_path: Schema.String,
 });
-export type OriginSessionsQuery = typeof OriginSessionsQuery.Type;
 
 export const SessionMarkdown = Schema.String.pipe(
   HttpApiSchema.asText({ contentType: "text/markdown" }),
 );
-export type SessionMarkdown = typeof SessionMarkdown.Type;
 
 export const PublicationPaper = Schema.Literals(["a4", "us-letter"]);
 export type PublicationPaper = typeof PublicationPaper.Type;

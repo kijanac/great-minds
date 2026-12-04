@@ -12,16 +12,16 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
 import { StructuredLogger } from "./logging.ts";
 import { parseFrontmatter } from "./markdown.ts";
 import { sharedSessionPublication } from "./publication/markdown.ts";
-import { RandomBytesService, formatUuid7 } from "./random.ts";
+import { RandomBytesService, uuid7 } from "./random.ts";
 import { SessionsService } from "./sessions.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { UserDocumentsService } from "./user-documents.ts";
 
 type ShareRow = typeof shares.$inferSelect;
@@ -52,8 +52,6 @@ const shareOverview = (row: ShareRow): ShareOverview => ({
   created_at: row.createdAt,
   revoked_at: row.revokedAt,
 });
-
-const sessionIdOf = Schema.decodeSync(SessionId);
 
 export const SharesServiceLive = Layer.effect(
   SharesService,
@@ -144,7 +142,7 @@ export const SharesServiceLive = Layer.effect(
       create: (userId, input) =>
         Effect.gen(function* () {
           if (input.subject_kind === "session") {
-            const session = yield* findSessionByOwner(userId, sessionIdOf(input.subject_id));
+            const session = yield* findSessionByOwner(userId, SessionId.make(input.subject_id));
             if (session === undefined) {
               return yield* new NotFound({ detail: "Session not found" });
             }
@@ -169,14 +167,14 @@ export const SharesServiceLive = Layer.effect(
           }
 
           const now = yield* clock.now;
-          const idBytes = yield* randomBytes.bytes(16);
+          const id = yield* uuid7(randomBytes, now.getTime());
           const token = yield* mintToken();
           const includeAnnotations = input.include_annotations ?? true;
           const [row] = yield* db.write((d) =>
             d
               .insert(shares)
               .values({
-                id: formatUuid7(now.getTime(), idBytes),
+                id,
                 token,
                 subjectKind: input.subject_kind,
                 subjectId: input.subject_id,
@@ -236,7 +234,7 @@ export const SharesServiceLive = Layer.effect(
           }
 
           if (row.subjectKind === "session") {
-            const session = yield* findSessionByOwner(row.createdBy, sessionIdOf(row.subjectId));
+            const session = yield* findSessionByOwner(row.createdBy, SessionId.make(row.subjectId));
             if (session === undefined) {
               return yield* new NotFound({ detail: "Share not found" });
             }

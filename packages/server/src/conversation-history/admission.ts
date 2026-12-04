@@ -19,8 +19,8 @@ import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 
 import { ClockService } from "../clock.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../config.ts";
-import { formatUuid7, RandomBytesService } from "../random.ts";
-import { VaultAccessService } from "../vaults.ts";
+import { RandomBytesService, uuid7 } from "../random.ts";
+import { VaultAccessService } from "../vault-access.ts";
 import {
   type ConversationHistory,
   hasUsableAnswer,
@@ -322,15 +322,15 @@ export const makeReplyAdmission = (
 
       return yield* db.transaction((tx) =>
         Effect.gen(function* () {
+          const submitted = () =>
+            tx.select().from(replies).where(eq(replies.id, command.reply_id)).limit(1);
           let sessionId: SessionId;
           if (target.kind === "new") {
             const createdAt = new Date(target.conversation.created_at);
             const [created] = yield* tx
               .insert(sessions)
               .values({
-                id: SessionId.make(formatUuid7(createdAt.getTime(), yield* random.bytes(16)), {
-                  disableChecks: true,
-                }),
+                id: SessionId.make(yield* uuid7(random, createdAt.getTime())),
                 vaultId,
                 userId,
                 query: command.question,
@@ -342,11 +342,7 @@ export const makeReplyAdmission = (
               .onConflictDoNothing()
               .returning({ id: sessions.id });
             if (created === undefined) {
-              const [concurrent] = yield* tx
-                .select()
-                .from(replies)
-                .where(eq(replies.id, command.reply_id))
-                .limit(1);
+              const [concurrent] = yield* submitted();
               if (concurrent !== undefined)
                 return yield* replay(concurrent, userId, vaultId, command, previousReplyId);
               return yield* new Conflict({
@@ -365,11 +361,7 @@ export const makeReplyAdmission = (
             .limit(1);
           if (session === undefined || session.userId !== userId)
             return yield* new NotFound({ detail: "Session not found" });
-          const [concurrent] = yield* tx
-            .select()
-            .from(replies)
-            .where(eq(replies.id, command.reply_id))
-            .limit(1);
+          const [concurrent] = yield* submitted();
           if (concurrent !== undefined)
             return yield* replay(concurrent, userId, vaultId, command, previousReplyId);
           const [live] = yield* tx
@@ -446,11 +438,7 @@ export const makeReplyAdmission = (
             .onConflictDoNothing({ target: replies.id })
             .returning();
           if (inserted !== undefined) return responseFor(inserted);
-          const [winner] = yield* tx
-            .select()
-            .from(replies)
-            .where(eq(replies.id, command.reply_id))
-            .limit(1);
+          const [winner] = yield* submitted();
           if (winner === undefined)
             return yield* Effect.die(new Error("Conflicting reply disappeared"));
           return yield* replay(winner, userId, vaultId, command, previousReplyId);

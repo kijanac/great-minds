@@ -16,7 +16,7 @@ import { Mailer } from "../../mailer.ts";
 import { OAuth } from "../../oauth.ts";
 import { Oidc } from "../../oidc.ts";
 import { PasskeysService } from "../../passkeys.ts";
-import { VaultsService } from "../../vaults.ts";
+import { VaultDeletion } from "../../vault-deletion.ts";
 import { browserLabel, crossSiteRefusal, WebSessionService } from "../../web-sessions.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
@@ -221,7 +221,7 @@ export const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth
       }),
     )
     .handle("deleteMe", () =>
-      asUser(VaultsService, (vaultsService, userId) => vaultsService.deleteAccount(userId)),
+      asUser(VaultDeletion, (deletion, userId) => deletion.deleteAccount(userId)),
     )
     .handle("signInMethods", () =>
       Effect.gen(function* () {

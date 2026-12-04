@@ -21,8 +21,9 @@ import { testDb } from "./fixtures/test-db.ts";
 import {
   CreateReplyRequest,
   CreateReplyResponse,
-  SessionResponse,
+  Email,
   SessionId,
+  SessionResponse,
   ShareOverview,
   Uuid,
 } from "@great-minds/domain";
@@ -44,7 +45,7 @@ import {
 } from "../src/llm.ts";
 import { searchQueryInput } from "../src/embeddings.ts";
 import { ParallelSearchService } from "../src/parallel.ts";
-import { sanitizedStreamError, searchWords, truncatedAnswerError } from "../src/query.ts";
+import { sanitizedStreamError, truncatedAnswerError } from "../src/query.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { RepliesService, ReplyWorkflow } from "../src/replies.ts";
 import { startServer } from "../src/server.ts";
@@ -160,12 +161,7 @@ const testConfig = (
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir,
-  storageBackend: "local",
-  s3Endpoint: Option.none(),
-  s3Region: Option.none(),
-  s3AccessKeyId: Option.none(),
-  s3SecretAccessKey: Option.none(),
-  s3Bucket: Option.none(),
+  storage: { kind: "local" },
   openRouterApiKey: overrides.openRouterApiKey ?? Option.some(Redacted.make("test-openrouter-key")),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -240,7 +236,12 @@ const insertUser = (userId: Uuid, email: string) =>
       const db = yield* testDb;
       yield* db.account
         .write((d) =>
-          d.insert(users).values({ id: userId, email, createdAt: initialTime, sponsored: true }),
+          d.insert(users).values({
+            id: userId,
+            email: Email.make(email),
+            createdAt: initialTime,
+            sponsored: true,
+          }),
         )
         .pipe(Effect.orDie);
     }),
@@ -324,7 +325,7 @@ const seedFixtures = async (webSearch: boolean) => {
         .write((d) =>
           d.insert(users).values({
             id: id.alice,
-            email: "alice-query@example.com",
+            email: Email.make("alice-query@example.com"),
             createdAt: initialTime,
             sponsored: true,
           }),
@@ -1332,12 +1333,13 @@ describe("query stream", () => {
     expect(language.streamCalls).toHaveLength(0);
     expect(log.mock.calls).toContainEqual([
       "reply_generation_step_failed",
-      {
+      expect.objectContaining({
         reply_id: accepted.reply_id,
         generation_cursor: 0,
-        error_tag: "StorageBackendError",
+        error_type: "Error",
         error_message: diagnostic,
-      },
+        stack: expect.stringContaining("StorageBackendError"),
+      }),
     ]);
     unavailable = false;
     await runDb(Effect.flatMap(RepliesService, (service) => service.reconcileOnce()));
@@ -2697,8 +2699,55 @@ describe("query stream", () => {
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Fallback" });
   });
 
-  it("keeps accented and non-Latin words in the full-text query", () => {
-    expect(searchWords("naïve café, on Ленин!")).toEqual(["naïve", "café", "Ленин"]);
+  it("finds hyphenated, punctuated and non-Latin words by full text", async () => {
+    const queries = ["self-determination", "Ленин!", "café, naïve"];
+    const embeddings = makeEmbeddings(
+      new Map(queries.map((query) => [searchQueryInput(query), vector1024([1, 0, 0])])),
+    );
+    await startHarness({ language: makeScriptedLanguageModel({ streams: [] }), embeddings });
+    const bodies = {
+      "raw/texts/nations.md": "The right of nations to self-determination.",
+      "raw/texts/lenin.md": "Ленин писал об этом в апреле.",
+      "raw/texts/cafe.md": "A naïve plan made in a café.",
+    };
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db
+          .vault(id.vault)
+          .write((d) => d.delete(searchIndex))
+          .pipe(Effect.orDie);
+        yield* db
+          .vault(id.vault)
+          .write((d) =>
+            d.insert(searchIndex).values(
+              Object.entries(bodies).map(([path, body]) => ({
+                vaultId: id.vault,
+                path,
+                chunkIndex: 0,
+                heading: "",
+                body,
+                contentHash: path,
+              })),
+            ),
+          )
+          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).quantizeSearchIndex;
+      }),
+    );
+    const found = async (query: string) => {
+      const response = await fetch(
+        `${currentState().started.url}/v1/vaults/${id.vault}/search?q=${encodeURIComponent(query)}`,
+        { headers: authHeaders(currentState().token) },
+      );
+      expect(response.status).toBe(200);
+      const hits: { readonly path: string }[] = await response.json();
+      return hits.map((hit) => hit.path);
+    };
+
+    expect(await found("self-determination")).toEqual(["raw/texts/nations.md"]);
+    expect(await found("Ленин!")).toEqual(["raw/texts/lenin.md"]);
+    expect(await found("café, naïve")).toEqual(["raw/texts/cafe.md"]);
   });
 
   it("falls through to the next model on a transient provider failure and fails a truncated answer", async () => {

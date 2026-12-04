@@ -7,13 +7,12 @@ import {
 } from "@great-minds/database";
 import { passageId, type Uuid } from "@great-minds/domain";
 import { asc, eq } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Array, Effect, Schema } from "effect";
 
 import { append } from "./collections.ts";
-import type { AskRunner, Progress } from "./compile-asks.ts";
+import { type AskRunner, failuresOf, type Progress } from "./compile-asks.ts";
 import type { ReasoningEffort } from "./config.ts";
 import { responseFormat } from "./compile-themes.ts";
-import { sortedFailures } from "./failure-ledger.ts";
 
 const ArticleBody = Schema.String.pipe(
   Schema.check(
@@ -44,8 +43,6 @@ export type WriterSettings = {
   readonly concurrency: number;
   readonly progress: Progress;
 };
-
-type FailedArticle = { readonly failedTitle: string; readonly setAside: boolean };
 
 export type PublishedArticle = {
   readonly id: Uuid;
@@ -211,17 +208,13 @@ export const writeArticles = (
             answer: WrittenArticle,
           })
           .pipe(
-            Effect.map((answer): PublishedArticle | FailedArticle => ({
+            Effect.map((answer): PublishedArticle => ({
               id: article.id,
               markdown: withFootnotes(answer.body, numbered),
               tags: normalizeTags(answer.tags),
             })),
-            Effect.catchTag("AskFailed", (error) =>
-              Effect.succeed<FailedArticle>({
-                failedTitle: article.title,
-                setAside: error.reason === "set_aside",
-              }),
-            ),
+            Effect.mapError((error) => ({ item: article.title, reason: error.reason })),
+            Effect.result,
             Effect.tap(() =>
               Effect.suspend(() => {
                 writtenCount += 1;
@@ -232,14 +225,6 @@ export const writeArticles = (
       },
       { concurrency: settings.concurrency },
     );
-    const published = written.flatMap((article) => ("failedTitle" in article ? [] : [article]));
-    const failedArticles = sortedFailures({
-      failed: written.flatMap((article) =>
-        "failedTitle" in article && !article.setAside ? [article.failedTitle] : [],
-      ),
-      setAside: written.flatMap((article) =>
-        "failedTitle" in article && article.setAside ? [article.failedTitle] : [],
-      ),
-    });
-    return { articles: published, failedArticles };
+    const [published, failed] = Array.separate(written);
+    return { articles: published, failedArticles: failuresOf(failed) };
   });

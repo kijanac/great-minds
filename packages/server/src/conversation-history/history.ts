@@ -32,18 +32,15 @@ export class HistoryInvalid extends Data.TaggedError("HistoryInvalid")<{
     | "origin"
     | "history_receipt";
 }> {
-  override get message() {
-    return this.line === null ? this.reason : `${this.reason} at line ${this.line}`;
-  }
+  override readonly message =
+    this.line === null ? this.reason : `${this.reason} at line ${this.line}`;
 }
 
 export class HistoryConflict extends Data.TaggedError("HistoryConflict")<{
   readonly session_id: SessionId;
   readonly record: string;
 }> {
-  override get message() {
-    return `${this.record} is already recorded with different content`;
-  }
+  override readonly message = `${this.record} is already recorded with different content`;
 }
 
 export type HistoryRevision = {
@@ -82,6 +79,7 @@ export type ConversationHistory = {
 
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
+const decodeJson = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown));
 const decodeRecord = Schema.decodeUnknownResult(HistoryRecord, { onExcessProperty: "error" });
 const encodeRecord = Schema.encodeSync(HistoryRecord, { onExcessProperty: "error" });
 const decodeFormat = Schema.decodeUnknownResult(
@@ -180,26 +178,19 @@ export const parseHistory = (
 ): Result.Result<ConversationHistory, HistoryInvalid> => {
   const invalid = (reason: HistoryInvalid["reason"], line: number | null) =>
     Result.fail(new HistoryInvalid({ session_id: sessionId, line, reason }));
-  let text: string;
-  try {
-    text = decoder.decode(bytes);
-  } catch {
-    return invalid("invalid_utf8", null);
-  }
+  const decoded = Result.try(() => decoder.decode(bytes));
+  if (Result.isFailure(decoded)) return invalid("invalid_utf8", null);
+  const text = decoded.success;
   if (text.length === 0) return invalid("empty_history", null);
   if (!text.endsWith("\n")) return invalid("missing_newline", null);
   const records: HistoryRecord[] = [];
   for (const [index, line] of text.slice(0, -1).split("\n").entries()) {
     if (line.trim().length === 0) return invalid("blank_line", index + 1);
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch {
-      return invalid("invalid_json", index + 1);
-    }
-    if (index === 0 && Result.isFailure(decodeFormat(value)))
+    const value = decodeJson(line);
+    if (Result.isFailure(value)) return invalid("invalid_json", index + 1);
+    if (index === 0 && Result.isFailure(decodeFormat(value.success)))
       return invalid("unsupported_format", 1);
-    const record = decodeRecord(value);
+    const record = decodeRecord(value.success);
     if (Result.isFailure(record)) return invalid("invalid_record", index + 1);
     records.push(record.success);
   }
@@ -252,8 +243,6 @@ export const verifyHistoryReceipt = (
   receipt: HistoryRevision,
 ): Result.Result<void, HistoryInvalid> => {
   if (
-    !Number.isSafeInteger(receipt.last_seq) ||
-    receipt.last_seq < 1 ||
     receipt.last_seq > history.revision.last_seq ||
     (receipt.last_seq === history.revision.last_seq
       ? history.revision.sha256

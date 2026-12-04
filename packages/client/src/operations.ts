@@ -9,10 +9,10 @@ import {
   type SessionOrigin,
   type Uuid,
   type Vault,
+  newUuid,
 } from "@great-minds/domain";
 import { Effect, Stream } from "effect";
 
-import { newUuid } from "./ids.ts";
 import type { Api } from "./runtime.ts";
 import { followSnapshots } from "./sse.ts";
 
@@ -51,7 +51,7 @@ export const exportSession = (
     })
     .pipe(
       Effect.map(([body, response]) => ({
-        body,
+        bytes: typeof body === "string" ? new TextEncoder().encode(body) : body,
         filename:
           /filename="([^"]+)"/u.exec(response.headers["content-disposition"] ?? "")?.[1] ??
           `conversation.${payload.format === "pdf" ? "pdf" : "md"}`,
