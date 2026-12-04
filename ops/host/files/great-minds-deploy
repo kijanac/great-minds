@@ -4,9 +4,25 @@
 # in "current" (.github/workflows/ci.yml, release). Nothing connects in to deploy. The image carries
 # the API and the built web app; the web files are copied out for Caddy. A release that does not
 # come up is rolled back and not tried again.
+#
+# A tab opened before a deploy still asks for that release's hashed scripts, so every run copies
+# those of each release folder here into kept/ and marks them as seen now. Caddy serves from kept/
+# what the running release no longer has; a file no release here has had for 30 days is removed.
 set -eu
 exec 9>/run/great-minds-deploy.lock
 flock -n 9 || exit 0
+kept=/var/lib/great-minds-web/kept
+for dir in /var/lib/great-minds-web/*/_app/immutable; do
+  release=${dir%/_app/immutable}
+  case "${release##*/}" in *[!0-9a-f]*) continue ;; esac
+  mkdir -p "$kept/_app/immutable"
+  cp -Ru "$dir/." "$kept/_app/immutable/"
+  (cd "$kept/_app/immutable" && find "$dir" -type f -printf '%P\0' | xargs -0 -r touch -c)
+done
+if [ -d "$kept" ]; then
+  find "$kept" -type f -mtime +30 -delete
+  find "$kept" -mindepth 1 -type d -empty -delete
+fi
 conf=/etc/great-minds/pull.conf
 [ -s "$conf" ] || exit 0
 bucket=https://sos-ch-dk-2.exo.io/soclib-great-minds-releases
@@ -59,7 +75,7 @@ if up; then
   for dir in /var/lib/great-minds-web/*/; do
     dir=${dir%/}
     [ -L "$dir" ] && continue
-    [ "$dir" = "$web" ] || [ "$dir" = "$previous_web" ] || rm -rf "$dir"
+    [ "$dir" = "$web" ] || [ "$dir" = "$previous_web" ] || [ "$dir" = "$kept" ] || rm -rf "$dir"
   done
 else
   echo "release $id: did not come up; going back"
