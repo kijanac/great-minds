@@ -32,7 +32,7 @@
     orientation = "horizontal",
     variant = "default",
     ...restProps
-  }: ToggleGroupPrimitive.RootProps &
+  }: Extract<ToggleGroupPrimitive.RootProps, { type: "single" }> &
     ToggleVariants & {
       spacing?: number;
       orientation?: "horizontal" | "vertical";
@@ -54,12 +54,8 @@
   });
 </script>
 
-<!--
-Discriminated Unions + Destructing (required for bindable) do not
-get along, so we shut typescript up by casting `value` to `never`.
--->
 <ToggleGroupPrimitive.Root
-  bind:value={value as never}
+  bind:value
   bind:ref
   {orientation}
   data-slot="toggle-group"
