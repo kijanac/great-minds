@@ -5,7 +5,6 @@ import {
   BadRequest,
   NotFound,
   type SearchablePageParams,
-  type ReferenceDetail,
   type ReferenceDocumentResponse,
   type ReferenceOverview,
   type ReferencePage,
@@ -29,7 +28,7 @@ import { ContentStorage, userOwner } from "./storage.ts";
 type UserDocumentRow = typeof userDocuments.$inferSelect;
 
 type CreateReferenceResult = {
-  readonly reference: ReferenceDetail;
+  readonly reference: ReferenceOverview;
   readonly created: boolean;
 };
 
@@ -60,7 +59,7 @@ type UserDocumentsServiceShape = {
     userId: Uuid,
     referenceId: Uuid,
     input: ReferenceUpdate,
-  ) => Effect.Effect<ReferenceDetail, NotFound>;
+  ) => Effect.Effect<ReferenceOverview, NotFound>;
 };
 
 export class UserDocumentsService extends Context.Service<

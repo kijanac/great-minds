@@ -11,7 +11,7 @@ import {
   RawSource,
   URLSource,
   ReferenceCreate,
-  ReferenceDetail,
+  ReferenceOverview,
   ReferenceDocumentResponse,
   ReferencePage,
   ReferencePromote,
@@ -340,14 +340,14 @@ const GreatMindsTools = Toolkit.make(
     description:
       "Save a public URL in your personal Reading Room. Reuses an already saved URL. Does not add it to a vault or run an Update.",
     parameters: ReferenceCreate,
-    success: ReferenceDetail,
+    success: ReferenceOverview,
     openWorld: true,
   }),
   tool("rename_reference", RefsApi.endpoints.updateReference, {
     description:
       "Change a personal reference's title; null clears the title. Does not change its text.",
     parameters: Schema.Struct({ ...ReferenceIdParams.fields, ...ReferenceUpdate.fields }),
-    success: ReferenceDetail,
+    success: ReferenceOverview,
   }),
   tool("delete_reference", RefsApi.endpoints.deleteReference, {
     description:
