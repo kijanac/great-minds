@@ -40,15 +40,6 @@ export function formatShortDate(date: Date | null): string {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-export function formatRelativeDate(date: Date): string {
-  const now = new Date();
-  const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
-  if (diffDays === 0) return "today";
-  if (diffDays === 1) return "yesterday";
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
 // Fallback used only when no LLM-generated title is available. Include
 // parent dir for nested paths so numbered chapter files (e.g.
 // .../market/02.md) don't collapse to ambiguous labels like "02".

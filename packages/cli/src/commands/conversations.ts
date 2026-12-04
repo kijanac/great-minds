@@ -5,6 +5,7 @@ import {
   SessionId,
   Uuid,
 } from "@great-minds/domain";
+import { exportSession as exportSessionFile } from "@great-minds/client";
 import { printJson } from "@great-minds/domain/command-line";
 import { Console, Effect, FileSystem, Option, Record, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -101,10 +102,10 @@ export const readSession = (input: {
       return yield* printJson(
         yield* connection.use(connection.api.sessions.readSession({ params })),
       );
-    const markdown = yield* connection.use(
-      connection.api.sessions.exportSession({ params, payload: { format: "markdown" } }),
+    const file = yield* connection.use(
+      exportSessionFile(connection.api, vaultId, input.session, { format: "markdown" }),
     );
-    yield* Console.log(typeof markdown === "string" ? markdown : "");
+    yield* Console.log(new TextDecoder().decode(file.bytes));
   });
 
 export const exportSession = (input: {
@@ -119,22 +120,14 @@ export const exportSession = (input: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const { connection, vaultId } = yield* vaultConnection(input.vault);
-    const params = { vault_id: vaultId, session_id: input.session };
     const file = yield* connection.use(
-      connection.api.sessions.exportSession({
-        params,
-        payload: {
-          ...(Option.isSome(input.messages) ? { messages: input.messages.value } : {}),
-          format: input.format,
-          paper: input.paper,
-        },
+      exportSessionFile(connection.api, vaultId, input.session, {
+        ...(Option.isSome(input.messages) ? { messages: input.messages.value } : {}),
+        format: input.format,
+        paper: input.paper,
       }),
     );
-    yield* fs.writeFile(
-      input.output,
-      typeof file === "string" ? new TextEncoder().encode(file) : file,
-      { flag: "wx", mode: 0o600 },
-    );
+    yield* fs.writeFile(input.output, file.bytes, { flag: "wx", mode: 0o600 });
     if (input.json) return yield* printJson({ path: input.output, format: input.format });
     yield* Console.log(`Saved ${input.format === "pdf" ? "PDF" : "Markdown"} to ${input.output}`);
   });

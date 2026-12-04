@@ -34,9 +34,7 @@ type StartServerOptions = {
 };
 
 class LocalSocketInUse extends Data.TaggedError("LocalSocketInUse")<{ readonly path: string }> {
-  override get message() {
-    return `${this.path} is in use by another server, or is not a socket`;
-  }
+  override readonly message = `${this.path} is in use by another server, or is not a socket`;
 }
 
 type StartedServer = {

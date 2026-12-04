@@ -29,15 +29,11 @@ import { openServer } from "./server.ts";
 import { ensureStorageReady } from "./storage.ts";
 
 class UserNotFound extends Data.TaggedError("UserNotFound")<{ readonly email: string }> {
-  override get message() {
-    return `no active user with email ${this.email}`;
-  }
+  override readonly message = `no active user with email ${this.email}`;
 }
 
 class KeyScopeInvalid extends Data.TaggedError("KeyScopeInvalid")<{ readonly detail: string }> {
-  override get message() {
-    return this.detail;
-  }
+  override readonly message = this.detail;
 }
 
 const logEvent = (body: Record<string, unknown>) =>

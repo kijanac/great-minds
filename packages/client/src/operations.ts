@@ -51,7 +51,7 @@ export const exportSession = (
     })
     .pipe(
       Effect.map(([body, response]) => ({
-        body,
+        bytes: typeof body === "string" ? new TextEncoder().encode(body) : body,
         filename:
           /filename="([^"]+)"/u.exec(response.headers["content-disposition"] ?? "")?.[1] ??
           `conversation.${payload.format === "pdf" ? "pdf" : "md"}`,

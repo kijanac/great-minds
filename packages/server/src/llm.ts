@@ -26,7 +26,6 @@ export const LlmTextContentPartSchema = Schema.Struct({
   text: Schema.String,
   cache_control: Schema.optionalKey(Schema.Struct({ type: Schema.Literal("ephemeral") })),
 });
-export type LlmTextContentPart = typeof LlmTextContentPartSchema.Type;
 
 export const LlmAssistantToolCallSchema = Schema.Struct({
   id: Schema.String,
@@ -49,8 +48,6 @@ export const LlmMessageSchema = Schema.Union([
   }),
 ]);
 export type LlmMessage = typeof LlmMessageSchema.Type;
-export type LlmToolMessage = Extract<LlmMessage, { role: "tool" }>;
-export type LlmTextMessage = Exclude<LlmMessage, LlmToolMessage>;
 
 export type LlmToolCallDelta = {
   readonly index: number;
@@ -133,6 +130,7 @@ export class ModelProviderError extends Data.TaggedError("ModelProviderError")<{
   readonly cause?: unknown;
   readonly issue?: Schema.SchemaError["issue"];
   readonly transient?: boolean;
+  readonly timedOut?: boolean;
 }> {}
 
 export const stripJsonFence = (raw: string) =>
@@ -174,66 +172,56 @@ const providerHeaders = (apiKey: string | undefined) => ({
   "content-type": "application/json",
 });
 
+const maybe = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
+
 const WireUsage = Schema.Struct({
-  prompt_tokens: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-  completion_tokens: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-  total_tokens: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-  cost: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  prompt_tokens: maybe(Schema.Number),
+  completion_tokens: maybe(Schema.Number),
+  total_tokens: maybe(Schema.Number),
+  cost: maybe(Schema.Number),
 });
 
 const WireToolCallDelta = Schema.Struct({
-  index: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-  id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  function: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        name: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        arguments: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      }),
-    ),
+  index: maybe(Schema.Number),
+  id: maybe(Schema.String),
+  function: maybe(
+    Schema.Struct({
+      name: maybe(Schema.String),
+      arguments: maybe(Schema.String),
+    }),
   ),
 });
 
 const WireStreamChunk = Schema.Struct({
   error: Schema.optionalKey(Schema.Unknown),
-  id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  usage: Schema.optionalKey(Schema.NullOr(WireUsage)),
-  choices: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Array(
-        Schema.Struct({
-          delta: Schema.optionalKey(
-            Schema.NullOr(
-              Schema.Struct({
-                content: Schema.optionalKey(Schema.NullOr(Schema.String)),
-                reasoning_content: Schema.optionalKey(Schema.NullOr(Schema.String)),
-                tool_calls: Schema.optionalKey(Schema.NullOr(Schema.Array(WireToolCallDelta))),
-              }),
-            ),
-          ),
-          finish_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        }),
-      ),
+  id: maybe(Schema.String),
+  usage: maybe(WireUsage),
+  choices: maybe(
+    Schema.Array(
+      Schema.Struct({
+        delta: maybe(
+          Schema.Struct({
+            content: maybe(Schema.String),
+            reasoning_content: maybe(Schema.String),
+            tool_calls: maybe(Schema.Array(WireToolCallDelta)),
+          }),
+        ),
+        finish_reason: maybe(Schema.String),
+      }),
     ),
   ),
 });
 const decodeWireStreamChunk = Schema.decodeEffect(Schema.fromJsonString(WireStreamChunk));
 
 const WireCompletion = Schema.Struct({
-  id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  usage: Schema.optionalKey(Schema.NullOr(WireUsage)),
-  choices: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Array(
-        Schema.Struct({
-          message: Schema.optionalKey(
-            Schema.NullOr(
-              Schema.Struct({ content: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
-            ),
-          ),
-          finish_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        }),
-      ),
+  id: maybe(Schema.String),
+  usage: maybe(WireUsage),
+  choices: maybe(
+    Schema.Array(
+      Schema.Struct({
+        message: maybe(Schema.Struct({ content: maybe(Schema.String) })),
+        finish_reason: maybe(Schema.String),
+      }),
     ),
   ),
 });

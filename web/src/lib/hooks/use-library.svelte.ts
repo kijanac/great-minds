@@ -31,7 +31,7 @@ const START_HERE = 8;
 
 export function invalidateSourceLists(queryClient: QueryClient, vaultId: Uuid | null) {
   return Promise.all(
-    ["library-sources", "library-facets"].map((list) =>
+    ["library-sources", "library-source-count"].map((list) =>
       queryClient.invalidateQueries({ queryKey: ["vault", vaultId, list] }),
     ),
   );
@@ -77,15 +77,10 @@ export function useLibrary(
     return () => window.clearTimeout(timeout);
   });
 
-  const facets = createQuery(() => ({
-    queryKey: ["vault", activeVault.id, "library-facets", searchQuery, activeTag],
-    queryFn: () =>
-      fetchSourceDocuments({
-        search: searchQuery || undefined,
-        tag: activeTag || undefined,
-        limit: 0,
-      }),
-    enabled: !!activeVault.id,
+  const sourceCount = createQuery(() => ({
+    queryKey: ["vault", activeVault.id, "library-source-count"],
+    queryFn: () => fetchSourceDocuments({ limit: 0 }),
+    enabled: !!activeVault.id && showContents,
   }));
 
   const contents = createQuery(() => ({
@@ -150,7 +145,9 @@ export function useLibrary(
 
   const panel = usePanelContent(selectedCard);
 
-  const sourceTotal = $derived(facets.data ? facets.data.pagination.total : null);
+  const sourceTotal = $derived(
+    (showContents ? sourceCount.data : sources.data?.pages[0])?.pagination.total ?? null,
+  );
   // Wiki pin: a wiki article whose title or slug matches the active tag
   // (case-insensitive), surfaced from the already-fetched articles as a
   // distinct synthesis row. Absence is normal.
@@ -257,7 +254,7 @@ export function useLibrary(
       return times.length === 0 ? null : new Date(Math.max(...times));
     },
     get loading() {
-      return articles.isLoading || sources.isLoading || facets.isLoading;
+      return articles.isLoading || sources.isLoading;
     },
     panel,
     get pinArticle() {

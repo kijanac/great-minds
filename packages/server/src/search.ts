@@ -103,18 +103,18 @@ export const SearchServiceLive = Layer.effect(
             ? sql`vector_quantize_scan('search_index', 'embedding', ${queryVector}, ${limit}) as nearest`
             : sql`(select rowid, distance_cosine_f16(embedding, ${queryVector}) as distance from search_index where vault_id = ${vaultId} and path = ${path} and embedding is not null order by distance limit ${limit}) as nearest`;
         const distance = sql<number>`nearest.distance`;
+        const chunkColumns = {
+          vaultId: searchIndex.vaultId,
+          path: searchIndex.path,
+          chunkIndex: searchIndex.chunkIndex,
+          heading: searchIndex.heading,
+          body: searchIndex.body,
+        };
         const [bm25Rows, vectorRows] = yield* Effect.all(
           [
             vaultFiles.vault(vaultId).query((d) =>
               d
-                .select({
-                  vaultId: searchIndex.vaultId,
-                  path: searchIndex.path,
-                  chunkIndex: searchIndex.chunkIndex,
-                  heading: searchIndex.heading,
-                  body: searchIndex.body,
-                  score: rank,
-                })
+                .select({ ...chunkColumns, score: rank })
                 .from(matched)
                 .crossJoin(searchIndex)
                 .where(and(...bm25Conditions))
@@ -123,14 +123,7 @@ export const SearchServiceLive = Layer.effect(
             ),
             vaultFiles.vault(vaultId).query((d) =>
               d
-                .select({
-                  vaultId: searchIndex.vaultId,
-                  path: searchIndex.path,
-                  chunkIndex: searchIndex.chunkIndex,
-                  heading: searchIndex.heading,
-                  body: searchIndex.body,
-                  score: sql<number>`1 - (${distance})`,
-                })
+                .select({ ...chunkColumns, score: sql<number>`1 - (${distance})` })
                 .from(nearest)
                 .crossJoin(searchIndex)
                 .where(and(sql`${searchIndex}.rowid = nearest.rowid`, ...vectorConditions))

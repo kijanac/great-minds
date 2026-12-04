@@ -12,7 +12,7 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
@@ -52,8 +52,6 @@ const shareOverview = (row: ShareRow): ShareOverview => ({
   created_at: row.createdAt,
   revoked_at: row.revokedAt,
 });
-
-const sessionIdOf = Schema.decodeSync(SessionId);
 
 export const SharesServiceLive = Layer.effect(
   SharesService,
@@ -144,7 +142,7 @@ export const SharesServiceLive = Layer.effect(
       create: (userId, input) =>
         Effect.gen(function* () {
           if (input.subject_kind === "session") {
-            const session = yield* findSessionByOwner(userId, sessionIdOf(input.subject_id));
+            const session = yield* findSessionByOwner(userId, SessionId.make(input.subject_id));
             if (session === undefined) {
               return yield* new NotFound({ detail: "Session not found" });
             }
@@ -236,7 +234,7 @@ export const SharesServiceLive = Layer.effect(
           }
 
           if (row.subjectKind === "session") {
-            const session = yield* findSessionByOwner(row.createdBy, sessionIdOf(row.subjectId));
+            const session = yield* findSessionByOwner(row.createdBy, SessionId.make(row.subjectId));
             if (session === undefined) {
               return yield* new NotFound({ detail: "Share not found" });
             }

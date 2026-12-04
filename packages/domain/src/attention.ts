@@ -13,7 +13,6 @@ export const UnplacedLink = Schema.Struct({
   target_slug: Schema.String,
   target_title: Schema.String,
 });
-export type UnplacedLink = typeof UnplacedLink.Type;
 
 export const AttentionReport = Schema.Struct({
   unwritten_articles: Schema.Array(Schema.String),

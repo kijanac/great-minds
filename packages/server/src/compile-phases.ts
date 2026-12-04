@@ -31,7 +31,7 @@ import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, contentHash, fileContentHash } from "./crypto.ts";
-import { EmbeddingsService, isTimeoutError } from "./embeddings.ts";
+import { EmbeddingsService } from "./embeddings.ts";
 import { LanguageModel } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
@@ -317,11 +317,7 @@ export const CompilePhasesLive = Layer.effect(
             (group) =>
               Effect.gen(function* () {
                 const together = yield* embedPieces(group);
-                if (
-                  together._tag === "Success" ||
-                  group.length === 1 ||
-                  !isTimeoutError(together.failure)
-                )
+                if (together._tag === "Success" || group.length === 1 || !together.failure.timedOut)
                   return [{ group, result: together }];
                 return yield* Effect.forEach(group, (piece) =>
                   embedPieces([piece]).pipe(Effect.map((result) => ({ group: [piece], result }))),
@@ -331,7 +327,7 @@ export const CompilePhasesLive = Layer.effect(
           );
           for (const { group, result } of embedded.flat()) {
             if (result._tag === "Failure") {
-              if (!isTimeoutError(result.failure)) return yield* Effect.fail(result.failure);
+              if (!result.failure.timedOut) return yield* Effect.fail(result.failure);
               const details = errorDetails(result.failure.cause);
               const [piece] = group;
               if (piece === undefined) continue;

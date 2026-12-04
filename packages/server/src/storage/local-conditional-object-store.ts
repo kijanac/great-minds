@@ -8,25 +8,19 @@ import { Data, Effect, type Scope, Semaphore } from "effect";
 import { rawFileHash } from "../crypto.ts";
 import {
   type ConditionalObjectStore,
+  hasCode,
   ObjectMissing,
   ObjectVersionConflict,
   type StorageBackendError,
   storageBackendError,
+  tryFs,
 } from "./object-store.ts";
 
 export class LocalHistoryWriterBusy extends Data.TaggedError("LocalHistoryWriterBusy")<{
   readonly directory: string;
 }> {
-  override get message() {
-    return `Another Great Minds process is already using the data folder ${this.directory}. Only one server can run on a data folder at a time.`;
-  }
+  override readonly message = `Another Great Minds process is already using the data folder ${this.directory}. Only one server can run on a data folder at a time.`;
 }
-
-const hasCode = (error: unknown, code: string) =>
-  typeof error === "object" && error !== null && "code" in error && error.code === code;
-
-const tryFs = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: (error) => error });
 
 const unlessCode =
   <B>(code: string, fallback: B) =>

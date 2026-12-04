@@ -1,5 +1,5 @@
 import { errorDetails } from "@great-minds/domain";
-import { Data, type Effect } from "effect";
+import { Data, Effect } from "effect";
 
 export type ObjectStoreOperation = "read" | "write" | "delete" | "list" | "exists" | "prepare";
 
@@ -27,6 +27,12 @@ export const storageBackendError = (
     message: details.message,
   });
 };
+
+export const hasCode = (error: unknown, code: string) =>
+  typeof error === "object" && error !== null && "code" in error && error.code === code;
+
+export const tryFs = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (error) => error });
 
 export type ObjectEntry = {
   readonly key: string;

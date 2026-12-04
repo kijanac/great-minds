@@ -18,6 +18,11 @@ export class CostsService extends Context.Service<CostsService, CostsServiceShap
   "@great-minds/server/CostsService",
 ) {}
 
+const sums = {
+  totalUsd: sql<string>`printf('%.6f', coalesce(sum(${llmCostEvents.costUsd}), 0))`,
+  eventCount: sql<number>`count(${llmCostEvents.id})`,
+};
+
 export const CostsServiceLive = Layer.effect(
   CostsService,
   Effect.gen(function* () {
@@ -33,8 +38,7 @@ export const CostsServiceLive = Layer.effect(
         const totals = yield* db.query((d) =>
           d
             .select({
-              totalUsd: sql<string>`printf('%.6f', coalesce(sum(${llmCostEvents.costUsd}), 0))`,
-              eventCount: sql<number>`count(${llmCostEvents.id})`,
+              ...sums,
             })
             .from(llmCostEvents)
             .where(where),
@@ -43,8 +47,7 @@ export const CostsServiceLive = Layer.effect(
           d
             .select({
               key: sql<string>`coalesce(${llmCostEvents.vaultId}, '(no-vault)')`,
-              totalUsd: sql<string>`printf('%.6f', coalesce(sum(${llmCostEvents.costUsd}), 0))`,
-              eventCount: sql<number>`count(${llmCostEvents.id})`,
+              ...sums,
             })
             .from(llmCostEvents)
             .where(where)
@@ -55,8 +58,7 @@ export const CostsServiceLive = Layer.effect(
           d
             .select({
               key: llmCostEvents.eventType,
-              totalUsd: sql<string>`printf('%.6f', coalesce(sum(${llmCostEvents.costUsd}), 0))`,
-              eventCount: sql<number>`count(${llmCostEvents.id})`,
+              ...sums,
             })
             .from(llmCostEvents)
             .where(where)

@@ -39,7 +39,7 @@ const Pending = Schema.Struct({
   confirm: Schema.NullOr(Uuid),
   at: Schema.Number,
 });
-const decodePending = Schema.decodeUnknownSync(Schema.fromJsonString(Pending));
+const decodePending = Schema.decodeUnknownOption(Schema.fromJsonString(Pending));
 const decodeEmail = Schema.decodeUnknownOption(Email);
 
 const safeNext = (value: string | null) =>
@@ -239,16 +239,19 @@ export const OidcLive = Layer.effect(
       ).pipe(Effect.orDie);
     }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("start_failed", cause))));
 
+    const identityOf = (subject: string) =>
+      db.query((d) =>
+        d
+          .select()
+          .from(oidcIdentities)
+          .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
+          .limit(1),
+      );
+
     const identityFor = (subject: string, email: Email | null, name: string | null) =>
       Effect.gen(function* () {
         const now = yield* clock.now;
-        const [known] = yield* db.query((d) =>
-          d
-            .select()
-            .from(oidcIdentities)
-            .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
-            .limit(1),
-        );
+        const [known] = yield* identityOf(subject);
         if (known !== undefined) {
           yield* db.write((d) =>
             d
@@ -289,13 +292,7 @@ export const OidcLive = Layer.effect(
             .returning(),
         );
         if (created !== undefined) return created;
-        const [raced] = yield* db.query((d) =>
-          d
-            .select()
-            .from(oidcIdentities)
-            .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
-            .limit(1),
-        );
+        const [raced] = yield* identityOf(subject);
         if (raced === undefined) return yield* Effect.die(new Error("oidc identity insert lost"));
         return raced;
       }).pipe(Effect.orDie);
@@ -345,10 +342,10 @@ export const OidcLive = Layer.effect(
       const request = yield* HttpServerRequest.HttpServerRequest;
       const now = yield* clock.now;
       const sealed = request.cookies[PENDING_COOKIE];
-      const pending =
-        sealed === undefined
-          ? Option.none()
-          : Option.liftThrowable(() => decodePending(unseal(key, sealed)))();
+      const pending = Option.fromUndefinedOr(sealed).pipe(
+        Option.flatMap((cookie) => unseal(key, cookie)),
+        Option.flatMap(decodePending),
+      );
       if (Option.isNone(pending) || now.getTime() - pending.value.at > PENDING_MS)
         return yield* refused("no_pending_sign_in");
       const { state, nonce, verifier, next, confirm } = pending.value;
@@ -420,9 +417,14 @@ export const OidcLive = Layer.effect(
       Effect.gen(function* () {
         const oidc = yield* configuration;
         const refreshed = yield* Effect.result(
-          Effect.tryPromise({
-            try: () => client.refreshTokenGrant(oidc, unseal(tokenKey, row.refreshToken)),
-            catch: (cause) => cause,
+          Option.match(unseal(tokenKey, row.refreshToken), {
+            onNone: () =>
+              Effect.fail<unknown>(new Error("the saved refresh token cannot be opened")),
+            onSome: (token) =>
+              Effect.tryPromise({
+                try: () => client.refreshTokenGrant(oidc, token),
+                catch: (cause): unknown => cause,
+              }),
           }),
         );
         if (refreshed._tag === "Failure") {

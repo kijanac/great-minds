@@ -32,18 +32,15 @@ export class HistoryInvalid extends Data.TaggedError("HistoryInvalid")<{
     | "origin"
     | "history_receipt";
 }> {
-  override get message() {
-    return this.line === null ? this.reason : `${this.reason} at line ${this.line}`;
-  }
+  override readonly message =
+    this.line === null ? this.reason : `${this.reason} at line ${this.line}`;
 }
 
 export class HistoryConflict extends Data.TaggedError("HistoryConflict")<{
   readonly session_id: SessionId;
   readonly record: string;
 }> {
-  override get message() {
-    return `${this.record} is already recorded with different content`;
-  }
+  override readonly message = `${this.record} is already recorded with different content`;
 }
 
 export type HistoryRevision = {
@@ -246,8 +243,6 @@ export const verifyHistoryReceipt = (
   receipt: HistoryRevision,
 ): Result.Result<void, HistoryInvalid> => {
   if (
-    !Number.isSafeInteger(receipt.last_seq) ||
-    receipt.last_seq < 1 ||
     receipt.last_seq > history.revision.last_seq ||
     (receipt.last_seq === history.revision.last_seq
       ? history.revision.sha256

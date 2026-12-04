@@ -6,7 +6,6 @@ import {
   type SessionExportRequest,
   type SessionOrigin,
   type SessionOverview,
-  type SessionPage,
   type SessionResponse,
   type SessionId,
   type Uuid,
@@ -18,14 +17,6 @@ import { exportSession as exportSessionFile, withApiErrors } from "@great-minds/
 
 export type { OriginScope, SessionOrigin };
 export type SessionSummary = SessionOverview;
-
-const firstPage = { limit: 50, offset: 0 } as const;
-
-export function listSessions(
-  params: { limit: number; offset: number } = firstPage,
-): Promise<SessionPage> {
-  return run(api.sessions.listSessions({ params: { vault_id: selectedVault() }, query: params }));
-}
 
 export type AccountConversation = AccountConversationPage["items"][number];
 

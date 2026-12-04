@@ -85,8 +85,8 @@ type OAuthShape = {
 export class OAuth extends Context.Service<OAuth, OAuthShape>()("@great-minds/server/OAuth") {}
 
 const SigningJwk = Schema.Record(Schema.String, Schema.Unknown);
-const decodeJwk = Schema.decodeUnknownSync(Schema.fromJsonString(SigningJwk));
-const decodePayload = Schema.decodeUnknownSync(Schema.fromJsonString(SigningJwk));
+const decodeJwk = Schema.decodeUnknownOption(Schema.fromJsonString(SigningJwk));
+const decodePayload = Schema.decodeUnknownEffect(Schema.fromJsonString(SigningJwk));
 
 const newSigningKey = () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -123,7 +123,7 @@ export const OAuthLive = Layer.effect(
       .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
       .map((row) => ({
         kid: row.kid,
-        jwk: Option.liftThrowable(() => decodeJwk(unseal(sealingKey, row.sealedKey)))(),
+        jwk: Option.flatMap(unseal(sealingKey, row.sealedKey), decodeJwk),
       }));
     const unreadable = opened.filter((key) => Option.isNone(key.jwk)).map((key) => key.kid);
     if (unreadable.length > 0) {
@@ -169,7 +169,7 @@ export const OAuthLive = Layer.effect(
             const row = rows[0];
             if (row === undefined || (row.expiresAt !== null && row.expiresAt <= now))
               return undefined;
-            return decodePayload(row.payload);
+            return yield* decodePayload(row.payload).pipe(Effect.orDie);
           }),
         );
       return {

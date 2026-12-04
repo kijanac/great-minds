@@ -51,6 +51,15 @@ type PersistedRequest = {
   readonly dispatchedAt: Date | null;
 };
 
+const requestColumns = {
+  id: urlIngestRequests.id,
+  vaultId: pipelineRuns.vaultId,
+  createdBy: urlIngestRequests.createdBy,
+  canonicalUrl: urlIngestRequests.canonicalUrl,
+  origin: urlIngestRequests.origin,
+  dispatchedAt: urlIngestRequests.dispatchedAt,
+};
+
 export const UrlIngestServiceLive = Layer.effect(
   UrlIngestService,
   Effect.gen(function* () {
@@ -140,14 +149,7 @@ export const UrlIngestServiceLive = Layer.effect(
           }
 
           const requestRows = yield* tx
-            .select({
-              id: urlIngestRequests.id,
-              vaultId: pipelineRuns.vaultId,
-              createdBy: urlIngestRequests.createdBy,
-              canonicalUrl: urlIngestRequests.canonicalUrl,
-              origin: urlIngestRequests.origin,
-              dispatchedAt: urlIngestRequests.dispatchedAt,
-            })
+            .select(requestColumns)
             .from(urlIngestRequests)
             .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
             .where(eq(urlIngestRequests.id, jobId))
@@ -243,14 +245,7 @@ export const UrlIngestServiceLive = Layer.effect(
           for (const db of yield* vaultFiles.all) {
             const rows = yield* db.query((d) =>
               d
-                .select({
-                  id: urlIngestRequests.id,
-                  vaultId: pipelineRuns.vaultId,
-                  createdBy: urlIngestRequests.createdBy,
-                  canonicalUrl: urlIngestRequests.canonicalUrl,
-                  origin: urlIngestRequests.origin,
-                  dispatchedAt: urlIngestRequests.dispatchedAt,
-                })
+                .select(requestColumns)
                 .from(urlIngestRequests)
                 .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
                 .where(and(isNull(urlIngestRequests.dispatchedAt), isActiveRun))

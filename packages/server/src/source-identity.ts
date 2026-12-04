@@ -11,7 +11,6 @@ export type CanonicalSourceUrl = string & {
   readonly [CanonicalSourceUrlBrand]: true;
 };
 
-const decodeUuid = Schema.decodeUnknownSync(Uuid);
 const sourceControlPrefix = "great-minds-source-state-v1\n";
 const SourceControlJson = Schema.fromJsonString(
   Schema.Struct({
@@ -25,10 +24,12 @@ export type SourceControl = typeof SourceControlJson.Type;
 export const encodeSourceControl = (control: SourceControl) =>
   `${sourceControlPrefix}${Schema.encodeSync(SourceControlJson)(control)}\n`;
 
-export const readSourceControl = (content: string): SourceControl | undefined =>
+export const readSourceControl = (content: string): Effect.Effect<SourceControl | undefined> =>
   content.startsWith(sourceControlPrefix)
-    ? Schema.decodeUnknownSync(SourceControlJson)(content.slice(sourceControlPrefix.length))
-    : undefined;
+    ? Schema.decodeUnknownEffect(SourceControlJson)(content.slice(sourceControlPrefix.length)).pipe(
+        Effect.orDie,
+      )
+    : Effect.succeed(undefined);
 
 export const parseCanonicalSourceUrl = (
   rawUrl: string,
@@ -77,17 +78,15 @@ export const sourceIdForKey = (vaultId: Uuid, key: string): Uuid => {
   );
 };
 
-export const sourceIdentityFromFrontmatter = (frontmatter: Readonly<Record<string, unknown>>) => ({
-  sourceId: decodeUuid(frontmatter.source_id),
-  incarnationId:
-    frontmatter.source_incarnation === undefined
-      ? null
-      : decodeUuid(frontmatter.source_incarnation),
-  canonicalUrl:
-    frontmatter.canonical_url === undefined
-      ? null
-      : Schema.decodeUnknownSync(Schema.String)(frontmatter.canonical_url),
-});
+const decodeSourceHeader = Schema.decodeUnknownEffect(
+  Schema.Struct({ source_id: Uuid, source_incarnation: Schema.optionalKey(Uuid) }),
+);
+
+export const sourceIdentityFromFrontmatter = (frontmatter: Readonly<Record<string, unknown>>) =>
+  Effect.map(decodeSourceHeader(frontmatter), (header) => ({
+    sourceId: header.source_id,
+    incarnationId: header.source_incarnation ?? null,
+  }));
 
 export const identifySourceMarkdown = (
   content: string,
