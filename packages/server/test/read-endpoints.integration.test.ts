@@ -3070,7 +3070,7 @@ describe("read-only HTTP integration", () => {
     expect((await query({}, malloryToken)).status).toBe(403);
   });
 
-  it("lists raw sources with search, source-type facets, nullability, and authz", async () => {
+  it("lists raw sources with search, source-type filter, nullability, and authz", async () => {
     const { aliceToken, malloryToken } = currentFixture();
     const listed = await api("GET", `/vaults/${id.vaultAlpha}/raw/sources`, aliceToken);
     expect(listed.status).toBe(200);
@@ -3092,14 +3092,6 @@ describe("read-only HTTP integration", () => {
       tags: [],
       derived_extras: {},
     });
-    const facets = asRecord(listed.body).facets as {
-      source_types: ReadonlyArray<{ value: string; count: number }>;
-    };
-    expect([...facets.source_types].sort((a, b) => a.value.localeCompare(b.value))).toEqual([
-      { value: "article", count: 1 },
-      { value: "book", count: 2 },
-      { value: "speech", count: 1 },
-    ]);
 
     const searched = await api(
       "GET",
@@ -3111,16 +3103,6 @@ describe("read-only HTTP integration", () => {
       "raw/books/capital.md",
     ]);
     expect(asPage(searched.body).pagination.total).toBe(1);
-    const searchedFacets = asRecord(searched.body).facets as {
-      source_types: ReadonlyArray<{ value: string; count: number }>;
-    };
-    expect([...searchedFacets.source_types].sort((a, b) => a.value.localeCompare(b.value))).toEqual(
-      [
-        { value: "article", count: 1 },
-        { value: "book", count: 2 },
-        { value: "speech", count: 1 },
-      ],
-    );
 
     const emptyParams = await api(
       "GET",
@@ -3147,10 +3129,6 @@ describe("read-only HTTP integration", () => {
       "raw/articles/organization.md",
     ]);
     expect(asPage(byTag.body).pagination.total).toBe(1);
-    const byTagFacets = asRecord(byTag.body).facets as {
-      source_types: ReadonlyArray<{ value: string; count: number }>;
-    };
-    expect(byTagFacets.source_types).toEqual([{ value: "article", count: 1 }]);
 
     const byTagCase = await api(
       "GET",

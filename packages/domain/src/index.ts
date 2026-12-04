@@ -839,12 +839,6 @@ export const WikiListQuery = Schema.Struct({
 });
 export type WikiListQuery = typeof WikiListQuery.Type;
 
-export const FacetCount = Schema.Struct({
-  value: Schema.String,
-  count: Schema.Number,
-});
-export type FacetCount = typeof FacetCount.Type;
-
 export const SourceDocumentSummary = Schema.Struct({
   id: Uuid,
   file_path: Schema.String,
@@ -862,16 +856,7 @@ export const SourceDocumentSummary = Schema.Struct({
 });
 export type SourceDocumentSummary = typeof SourceDocumentSummary.Type;
 
-export const SourceDocumentFacets = Schema.Struct({
-  source_types: Schema.Array(FacetCount),
-});
-export type SourceDocumentFacets = typeof SourceDocumentFacets.Type;
-
-export const SourceDocumentPage = Schema.Struct({
-  items: Schema.Array(SourceDocumentSummary),
-  pagination: PageInfo,
-  facets: SourceDocumentFacets,
-});
+export const SourceDocumentPage = pageOf(SourceDocumentSummary);
 export type SourceDocumentPage = typeof SourceDocumentPage.Type;
 
 export const SourceQueryPage = pageOf(SourceDocumentSummary);

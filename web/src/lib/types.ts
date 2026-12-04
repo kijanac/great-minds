@@ -7,13 +7,13 @@ import type {
   Uuid,
 } from "@great-minds/domain";
 import type { SessionSummary } from "#lib/api/sessions.ts";
-import type { SourceDocumentSummary, SourceTypeFacet } from "#lib/api/sources.ts";
+import type { SourceDocumentSummary } from "#lib/api/sources.ts";
 import type { WikiArticleOverview } from "#lib/api/wiki.ts";
 import type { Conversation } from "#lib/conversation.svelte.ts";
 
 export type SourceRef = ReplySource;
 
-export type { SessionSummary, SourceDocumentSummary, SourceTypeFacet, WikiArticleOverview };
+export type { SessionSummary, SourceDocumentSummary, WikiArticleOverview };
 
 export interface Exchange {
   id: Uuid;
