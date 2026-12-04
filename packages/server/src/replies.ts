@@ -17,6 +17,7 @@ import {
   ServiceUnavailable,
   SessionActivity,
   ThinkingSource,
+  unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
@@ -35,7 +36,7 @@ import {
 import { type GenerationMetadata, ReplyFailure } from "./conversation-history/schema.ts";
 import { ReplySettlement, type ReplySettlementResult } from "./conversation-history/settlement.ts";
 import type { LlmMessage } from "./llm.ts";
-import { StructuredLogger, unlessInterrupted } from "./logging.ts";
+import { StructuredLogger } from "./logging.ts";
 import { ProgressChanges } from "./progress-changes.ts";
 import {
   QueryExecutionState,

@@ -10,7 +10,7 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { type ApiKey, causeFields, Email, Uuid } from "@great-minds/domain";
+import { type ApiKey, causeFields, Email, unlessInterrupted, Uuid } from "@great-minds/domain";
 import { printJson, reportFailure, vaultMatches } from "@great-minds/domain/command-line";
 import { and, eq, isNull } from "drizzle-orm";
 import { Cause, Config, Console, Data, Effect, Exit, Layer, Option, type Redacted } from "effect";
@@ -70,14 +70,14 @@ const serve = Effect.gen(function* () {
 }).pipe(
   Effect.scoped,
   Effect.provide(AppConfigLive),
-  Effect.catchCause((cause) =>
-    Cause.hasInterruptsOnly(cause)
-      ? Effect.failCause(cause)
-      : logEvent({
-          event: "server_failed",
-          level: "error",
-          ...causeFields(cause),
-        }).pipe(Effect.andThen(Effect.sync(() => (process.exitCode = 1)))),
+  Effect.catchCause(
+    unlessInterrupted((cause) =>
+      logEvent({
+        event: "server_failed",
+        level: "error",
+        ...causeFields(cause),
+      }).pipe(Effect.andThen(Effect.sync(() => (process.exitCode = 1)))),
+    ),
   ),
 );
 

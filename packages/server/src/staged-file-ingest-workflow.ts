@@ -10,6 +10,7 @@ import {
   Conflict,
   FileFingerprint,
   formatError,
+  unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -21,7 +22,7 @@ import { queueCompile, linkRunToIntent } from "./compile-intents.ts";
 import { stagedFileToMarkdown } from "./conversion.ts";
 import { fileContentHash, rawFileHash } from "./crypto.ts";
 import { buildDocument } from "./markdown.ts";
-import { StructuredLogger, unlessInterrupted } from "./logging.ts";
+import { StructuredLogger } from "./logging.ts";
 import {
   endedByRunNotActive,
   PipelineRunsService,

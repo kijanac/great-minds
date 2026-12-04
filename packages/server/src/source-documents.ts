@@ -13,6 +13,7 @@ import {
   Conflict,
   type FileFingerprint,
   SessionId,
+  unlessInterrupted,
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
@@ -21,7 +22,7 @@ import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { backgroundLoop } from "./background-loop.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
 import { parseFrontmatter, serializeFrontmatter } from "./markdown.ts";
-import { StructuredLogger, unlessInterrupted } from "./logging.ts";
+import { StructuredLogger } from "./logging.ts";
 import {
   encodeSourceControl,
   readSourceControl,

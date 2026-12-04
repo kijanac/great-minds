@@ -1,4 +1,4 @@
-import { Cause, Predicate } from "effect";
+import { Cause, Effect, Predicate } from "effect";
 
 export type ErrorDetails = {
   readonly errorType: string;
@@ -78,5 +78,10 @@ export const causeFields = (cause: Cause.Cause<unknown>) => {
     stack: Cause.pretty(cause),
   };
 };
+
+export const unlessInterrupted =
+  <C, A, E, R>(handle: (cause: Cause.Cause<C>) => Effect.Effect<A, E, R>) =>
+  (cause: Cause.Cause<C>) =>
+    Cause.hasInterruptsOnly(cause) ? Effect.interrupt : handle(cause);
 
 export const formatError = (details: ErrorDetails) => `${details.errorType}: ${details.message}`;

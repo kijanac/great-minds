@@ -9,6 +9,7 @@ import {
   type QueryMode,
   type QuerySourceData,
   ServiceUnavailable,
+  unlessInterrupted,
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -25,7 +26,7 @@ import {
   type ModelProviderError,
   type RetryableModelError,
 } from "./llm.ts";
-import { StructuredLogger, unlessInterrupted } from "./logging.ts";
+import { StructuredLogger } from "./logging.ts";
 import { ParallelSearchService } from "./parallel.ts";
 import { loadPrompt } from "./prompts.ts";
 import { recordGeneration, settleCosts } from "./research/costs.ts";

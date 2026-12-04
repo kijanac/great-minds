@@ -8,12 +8,16 @@ import {
   type TransactionClient,
   wikiArticles,
 } from "@great-minds/database";
-import { type PipelineProgressStep, type PipelineWarning, Uuid } from "@great-minds/domain";
+import {
+  type PipelineProgressStep,
+  type PipelineWarning,
+  unlessInterrupted,
+  Uuid,
+} from "@great-minds/domain";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 
 import { SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
-import { unlessInterrupted } from "./logging.ts";
 
 export const isActiveRun = inArray(pipelineRuns.status, ["pending", "running"]);
 

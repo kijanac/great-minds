@@ -8,6 +8,7 @@ import {
   Forbidden,
   newUuid,
   NotFound,
+  unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
@@ -20,7 +21,7 @@ import { backgroundLoop } from "./background-loop.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig, type OidcProvider } from "./config.ts";
 import { derive, seal, unseal } from "./crypto.ts";
-import { StructuredLogger, unlessInterrupted } from "./logging.ts";
+import { StructuredLogger } from "./logging.ts";
 import { OAuth } from "./oauth.ts";
 import { browserLabel, sessionCookieName, WebSessionService } from "./web-sessions.ts";
 

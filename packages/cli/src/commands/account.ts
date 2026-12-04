@@ -149,7 +149,7 @@ const launchBrowser = (url: string) =>
       ChildProcess.make(program, [url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
     );
     return code === 0;
-  }).pipe(Effect.catch(() => Effect.succeed(false)));
+  }).pipe(Effect.catchTag("PlatformError", () => Effect.succeed(false)));
 
 export const open = () =>
   Effect.gen(function* () {

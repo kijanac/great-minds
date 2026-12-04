@@ -19,6 +19,7 @@ import {
   type ProposalPage,
   type ProposalStatus,
   type ProposalUpdate,
+  unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
@@ -27,7 +28,7 @@ import { stringify as stringifyYaml } from "yaml";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { queueCompile } from "./compile-intents.ts";
-import { StructuredLogger, unlessInterrupted } from "./logging.ts";
+import { StructuredLogger } from "./logging.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { identifySourceMarkdown } from "./source-identity.ts";
 import { ProposalStorage } from "./storage.ts";

@@ -1,8 +1,7 @@
-import { causeFields } from "@great-minds/domain";
+import { causeFields, unlessInterrupted } from "@great-minds/domain";
 import { Effect, Option, Schema } from "effect";
 
 import { ModelProviderError, stripJsonFence } from "../../llm.ts";
-import { unlessInterrupted } from "../../logging.ts";
 import type { ParallelSearchResult } from "../../parallel.ts";
 import { researchTool, type ResearchContext, type ToolEnv, type ToolResult } from "../tool.ts";
 
