@@ -44,7 +44,7 @@ export class ForeignKeyViolations extends Data.TaggedError("ForeignKeyViolations
 
 const heldLocks = new Map<
   string,
-  { readonly handle: Promise<fs.promises.FileHandle>; users: number }
+  { readonly handle: Promise<fs.promises.FileHandle | undefined>; users: number }
 >();
 
 const acquireLock = (file: string) => {
@@ -60,11 +60,9 @@ const acquireLock = (file: string) => {
       fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
       0o600,
     );
-    if (!tryLock(opened.fd)) {
-      await opened.close();
-      throw new DatabaseFileBusy({ file });
-    }
-    return opened;
+    if (tryLock(opened.fd)) return opened;
+    await opened.close();
+    return undefined;
   })();
   heldLocks.set(file, { handle, users: 1 });
   handle.catch(() => heldLocks.delete(file));
@@ -77,15 +75,20 @@ const releaseLock = async (file: string) => {
   held.users -= 1;
   if (held.users > 0) return;
   heldLocks.delete(file);
-  await (await held.handle).close();
+  await (await held.handle)?.close();
 };
 
 const lockFile = (file: string) =>
   Effect.acquireRelease(
-    Effect.tryPromise({ try: () => acquireLock(file), catch: (error) => error }).pipe(
-      Effect.catch((error) =>
-        error instanceof DatabaseFileBusy ? Effect.fail(error) : Effect.die(error),
-      ),
+    Effect.flatMap(
+      Effect.promise(() => acquireLock(file)),
+      (handle) =>
+        handle === undefined
+          ? Effect.andThen(
+              Effect.promise(() => releaseLock(file)),
+              Effect.fail(new DatabaseFileBusy({ file })),
+            )
+          : Effect.void,
     ),
     () => Effect.promise(() => releaseLock(file)),
   );

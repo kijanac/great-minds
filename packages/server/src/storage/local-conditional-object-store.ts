@@ -66,18 +66,23 @@ export const openLocalConditionalObjectStore = (
           );
           try {
             if (!(await lock.stat()).isFile()) throw new Error("Invalid history lock file");
-            if (!tryLock(lock.fd)) throw new LocalHistoryWriterBusy({ directory: root });
-            return { root, lock, closed: false };
+            return { root, lock, closed: false, held: tryLock(lock.fd) };
           } catch (error) {
             await lock.close();
             throw error;
           }
         },
-        catch: (error) =>
-          error instanceof LocalHistoryWriterBusy
-            ? error
-            : storageBackendError("prepare", directory, error),
-      }),
+        catch: (error) => storageBackendError("prepare", directory, error),
+      }).pipe(
+        Effect.flatMap((state) =>
+          state.held
+            ? Effect.succeed(state)
+            : Effect.andThen(
+                Effect.promise(() => state.lock.close()),
+                Effect.fail(new LocalHistoryWriterBusy({ directory: state.root })),
+              ),
+        ),
+      ),
       (state) =>
         mutex
           .withPermit(
@@ -140,7 +145,7 @@ export const openLocalConditionalObjectStore = (
               try: async () => {
                 const path = await objectPath(key, false);
                 const bytes = await currentBytes(path);
-                if (bytes === null) throw new ObjectMissing({ key });
+                if (bytes === null) return null;
                 const handle = await open(path, "r");
                 try {
                   await handle.sync();
@@ -151,10 +156,14 @@ export const openLocalConditionalObjectStore = (
                 return { bytes, version: versionOf(bytes) };
               },
               catch: (error) =>
-                error instanceof ObjectMissing || hasCode(error, "ENOENT")
+                hasCode(error, "ENOENT")
                   ? new ObjectMissing({ key })
                   : storageBackendError("read", key, error),
-            }),
+            }).pipe(
+              Effect.flatMap((object) =>
+                object === null ? Effect.fail(new ObjectMissing({ key })) : Effect.succeed(object),
+              ),
+            ),
           ),
         ),
       putIfVersion: (key, expectedVersion, bytes) =>
@@ -164,9 +173,8 @@ export const openLocalConditionalObjectStore = (
               try: async () => {
                 const path = await objectPath(key, true);
                 const current = await currentBytes(path);
-                if ((current === null ? null : versionOf(current)) !== expectedVersion) {
-                  throw new ObjectVersionConflict({ key });
-                }
+                if ((current === null ? null : versionOf(current)) !== expectedVersion)
+                  return false;
                 const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
                 const handle = await open(temporary, "wx", 0o600);
                 try {
@@ -181,12 +189,14 @@ export const openLocalConditionalObjectStore = (
                 } finally {
                   await unlinkIfPresent(temporary);
                 }
+                return true;
               },
-              catch: (error) =>
-                error instanceof ObjectVersionConflict
-                  ? error
-                  : storageBackendError("write", key, error),
-            }),
+              catch: (error) => storageBackendError("write", key, error),
+            }).pipe(
+              Effect.flatMap((written) =>
+                written ? Effect.void : Effect.fail(new ObjectVersionConflict({ key })),
+              ),
+            ),
           ),
         ),
     } satisfies ConditionalObjectStore;
