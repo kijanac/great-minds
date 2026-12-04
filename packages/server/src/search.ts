@@ -47,12 +47,6 @@ export class SearchService extends Context.Service<SearchService, SearchServiceS
   "@great-minds/server/SearchService",
 ) {}
 
-export const searchWords = (query: string) =>
-  query
-    .replace(/[^\p{L}\p{N}_\s]/gu, "")
-    .split(/\s+/)
-    .filter((word) => word.length > 2);
-
 export const SearchServiceLive = Layer.effect(
   SearchService,
   Effect.gen(function* () {
@@ -67,11 +61,11 @@ export const SearchServiceLive = Layer.effect(
           return [];
         }
         const armLimit = maxSearchResults * searchArmMultiplier;
-        const words = searchWords(query);
-        const ftsQuery =
-          words.length === 0
-            ? `"${query.replaceAll('"', '""')}"`
-            : words.map((word) => `"${word}"`).join(" OR ");
+        const ftsQuery = query
+          .trim()
+          .split(/\s+/)
+          .map((term) => `"${term.replaceAll('"', '""')}"`)
+          .join(" OR ");
         const bm25Conditions: SQL[] = [
           eq(searchIndex.vaultId, vaultId),
           sql`${searchIndex}.rowid = matched.rowid`,

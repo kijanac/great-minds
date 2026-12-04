@@ -45,7 +45,6 @@ import {
 import { searchQueryInput } from "../src/embeddings.ts";
 import { ParallelSearchService } from "../src/parallel.ts";
 import { sanitizedStreamError, truncatedAnswerError } from "../src/query.ts";
-import { searchWords } from "../src/search.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { RepliesService, ReplyWorkflow } from "../src/replies.ts";
 import { startServer } from "../src/server.ts";
@@ -2698,8 +2697,55 @@ describe("query stream", () => {
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Fallback" });
   });
 
-  it("keeps accented and non-Latin words in the full-text query", () => {
-    expect(searchWords("naïve café, on Ленин!")).toEqual(["naïve", "café", "Ленин"]);
+  it("finds hyphenated, punctuated and non-Latin words by full text", async () => {
+    const queries = ["self-determination", "Ленин!", "café, naïve"];
+    const embeddings = makeEmbeddings(
+      new Map(queries.map((query) => [searchQueryInput(query), vector1024([1, 0, 0])])),
+    );
+    await startHarness({ language: makeScriptedLanguageModel({ streams: [] }), embeddings });
+    const bodies = {
+      "raw/texts/nations.md": "The right of nations to self-determination.",
+      "raw/texts/lenin.md": "Ленин писал об этом в апреле.",
+      "raw/texts/cafe.md": "A naïve plan made in a café.",
+    };
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db
+          .vault(id.vault)
+          .write((d) => d.delete(searchIndex))
+          .pipe(Effect.orDie);
+        yield* db
+          .vault(id.vault)
+          .write((d) =>
+            d.insert(searchIndex).values(
+              Object.entries(bodies).map(([path, body]) => ({
+                vaultId: id.vault,
+                path,
+                chunkIndex: 0,
+                heading: "",
+                body,
+                contentHash: path,
+              })),
+            ),
+          )
+          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).quantizeSearchIndex;
+      }),
+    );
+    const found = async (query: string) => {
+      const response = await fetch(
+        `${currentState().started.url}/v1/vaults/${id.vault}/search?q=${encodeURIComponent(query)}`,
+        { headers: authHeaders(currentState().token) },
+      );
+      expect(response.status).toBe(200);
+      const hits: { readonly path: string }[] = await response.json();
+      return hits.map((hit) => hit.path);
+    };
+
+    expect(await found("self-determination")).toEqual(["raw/texts/nations.md"]);
+    expect(await found("Ленин!")).toEqual(["raw/texts/lenin.md"]);
+    expect(await found("café, naïve")).toEqual(["raw/texts/cafe.md"]);
   });
 
   it("falls through to the next model on a transient provider failure and fails a truncated answer", async () => {
