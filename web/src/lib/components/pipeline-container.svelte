@@ -1,6 +1,7 @@
 <script lang="ts">
   import { beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
+  import AccountMenu from "#lib/components/account-menu.svelte";
   import type { FileIngestBatch, Uuid } from "@great-minds/domain";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { useQueryClient } from "@tanstack/svelte-query";
@@ -239,6 +240,9 @@
         cancel
       </Button>
     {/if}
+    <div class="ml-auto">
+      <AccountMenu />
+    </div>
   </header>
 
   <div class="min-h-0 flex-1 overflow-y-auto">

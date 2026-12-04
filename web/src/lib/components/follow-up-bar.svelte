@@ -50,7 +50,7 @@
 </script>
 
 <div
-  class="shrink-0 animate-[slide-up_0.28s_cubic-bezier(0.4,0,0.2,1)] border-t border-ink-subtle pt-3 pr-4 pl-[var(--shell-utility-inset)] md:pr-[var(--shell-utility-inset)] pb-[max(0.875rem,env(safe-area-inset-bottom))] motion-reduce:animate-none"
+  class="shrink-0 animate-[slide-up_0.28s_cubic-bezier(0.4,0,0.2,1)] border-t border-ink-subtle pt-3 px-4 md:px-10 pb-[max(0.875rem,env(safe-area-inset-bottom))] motion-reduce:animate-none"
 >
   <form
     data-lean

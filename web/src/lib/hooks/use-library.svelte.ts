@@ -150,7 +150,7 @@ export function useLibrary(
 
   const panel = usePanelContent(selectedCard);
 
-  const sourceTotal = $derived(facets.data?.pagination.total ?? 0);
+  const sourceTotal = $derived(facets.data ? facets.data.pagination.total : null);
   // Wiki pin: a wiki article whose title or slug matches the active tag
   // (case-insensitive), surfaced from the already-fetched articles as a
   // distinct synthesis row. Absence is normal.

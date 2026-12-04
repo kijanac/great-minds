@@ -5,6 +5,7 @@
   import VaultRoll from "#lib/components/vault-roll.svelte";
   import VaultSwitcher from "#lib/components/vault-switcher.svelte";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
+  import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import type { WikiArticleOverview } from "#lib/types.ts";
   import { formatShortDate } from "#lib/utils.ts";
@@ -37,7 +38,7 @@
     loading: boolean;
     error: string | null;
     lastUpdated: Date | null;
-    sourceTotal: number;
+    sourceTotal: number | null;
     updatedSinceVisit: boolean;
     canUpdate: boolean;
     updating: boolean;
@@ -83,7 +84,16 @@
       <h1 class="font-serif text-[length:var(--text-title)] text-warm">
         <VaultRoll name={vaultName} />
       </h1>
-      <VaultSwitcher label="switch vault" />
+      <div class="flex flex-wrap items-center gap-x-4">
+        <VaultSwitcher label="switch vault" />
+        {#if canUpdate && activeVault.id}
+          <a
+            href={`/vaults/${activeVault.id}/settings`}
+            class="inline-flex min-h-8 items-center font-mono text-[length:var(--text-chrome)] text-muted-foreground hover:text-gold"
+            >vault settings</a
+          >
+        {/if}
+      </div>
     </div>
     {#if canUpdate}
       <Button
@@ -103,13 +113,17 @@
     </p>
   {/if}
   <p class="mb-9 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-    {#if lastUpdated}Last updated {formatShortDate(lastUpdated)} ·
-    {/if}<button
-      type="button"
-      onclick={onSources}
-      class="text-warm-faint underline decoration-ink-border underline-offset-[3px] hover:text-warm-dim"
-      >{sourceTotal.toLocaleString("en-US")} sources</button
-    >
+    {#if sourceTotal === null || loading}
+      &nbsp;
+    {:else}
+      {#if lastUpdated}Last updated {formatShortDate(lastUpdated)} ·{" "}
+      {/if}<button
+        type="button"
+        onclick={onSources}
+        class="text-warm-faint underline decoration-ink-border underline-offset-[3px] hover:text-warm-dim"
+        >{sourceTotal.toLocaleString("en-US")} sources</button
+      >
+    {/if}
   </p>
   {@render feed?.()}
   {@render search()}

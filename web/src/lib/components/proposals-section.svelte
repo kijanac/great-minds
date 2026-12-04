@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsSection from "#lib/components/settings-section.svelte";
   import type { MemberRole, ProposalOverview, Uuid } from "@great-minds/domain";
   import Check from "@lucide/svelte/icons/check";
   import X from "@lucide/svelte/icons/x";
@@ -131,13 +132,7 @@
   }
 </script>
 
-<section class="mt-12">
-  <h2
-    class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-  >
-    proposals
-  </h2>
-
+<SettingsSection title="Proposals">
   <ToggleGroup.Root type="single" bind:value={status} variant="outline" size="sm" class="mb-4">
     {#each ["pending", "approved", "rejected", "all"] as value (value)}
       <ToggleGroup.Item {value} class={FILTER_CHIP_CLASS}>{value}</ToggleGroup.Item>
@@ -298,4 +293,4 @@
       + propose a source
     </Button>
   {/if}
-</section>
+</SettingsSection>

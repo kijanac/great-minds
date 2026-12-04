@@ -21,12 +21,8 @@
   const name = $derived(member.email ?? "local account");
 </script>
 
-<div
-  class="grid grid-cols-[minmax(0,1fr)_6rem_2rem] items-center gap-2 rounded-sm px-3 py-2 hover:bg-ink-raised"
->
-  <span class="min-w-0 font-mono text-[length:var(--text-small)] break-all text-warm-dim"
-    >{name}</span
-  >
+<div class="grid grid-cols-[minmax(0,1fr)_6rem_2rem] items-center gap-2 py-2">
+  <span class="min-w-0 font-serif text-[length:var(--text-small)] break-all text-warm">{name}</span>
   {#if member.role === "owner"}
     <span
       class="flex h-8 items-center pl-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"

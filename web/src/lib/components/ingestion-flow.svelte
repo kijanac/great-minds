@@ -69,6 +69,15 @@
 
   let expanded = $state(false);
   let isDragOver = $state(false);
+  let touch = $state(false);
+
+  $effect(() => {
+    const query = window.matchMedia("(pointer: coarse)");
+    const update = () => (touch = query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  });
   let url = $state("");
   let files = $state<IngestableFile[]>([]);
   let dragCounter = 0;
@@ -202,7 +211,8 @@
     });
   }
 
-  function close() {
+  function close(event?: Event) {
+    event?.stopPropagation();
     expanded = false;
     files = [];
     checkingVault = false;
@@ -481,23 +491,36 @@
       inert={!showZone}
       class={`absolute inset-0 grid content-center justify-items-center gap-3 px-7 pt-7 pb-[22px] text-center ${paneClass(showZone)}`}
     >
-      <span
-        class="grid size-[72px] place-items-center rounded-full border border-dashed border-gold"
+      <button
+        type="button"
+        onclick={handleBrowse}
+        disabled={isDragOver}
+        class="group grid justify-items-center gap-3 text-gold"
       >
-        <Upload class="size-5" strokeWidth={1.3} />
-      </span>
-      <p class="font-serif text-[length:var(--text-heading)] text-warm">
-        {isDragOver ? `Drop to add to ${vaultName}` : "Drop files or a folder"}
-      </p>
+        <span
+          class="grid size-[72px] place-items-center rounded-full border border-dashed border-gold transition-colors group-hover:bg-ink-raised group-disabled:group-hover:bg-transparent"
+        >
+          <Upload class="size-5" strokeWidth={1.3} />
+        </span>
+        <span class="font-serif text-[length:var(--text-heading)] text-warm">
+          {isDragOver
+            ? `Drop to add to ${vaultName}`
+            : touch
+              ? "Add files"
+              : "Drop files or a folder"}
+        </span>
+      </button>
       {#if !isDragOver}
-        <p class="font-mono text-[length:var(--text-chrome)] text-muted-foreground">
-          or <button
-            type="button"
-            onclick={handleBrowse}
-            class="text-gold-muted underline underline-offset-[3px] hover:text-gold"
-            >choose files</button
-          >
-        </p>
+        {#if !touch}
+          <p class="font-mono text-[length:var(--text-chrome)] text-muted-foreground">
+            or <button
+              type="button"
+              onclick={handleBrowse}
+              class="text-gold-muted underline underline-offset-[3px] hover:text-gold"
+              >choose files</button
+            >
+          </p>
+        {/if}
         <form
           class="flex w-[min(460px,100%)] gap-1.5 rounded-sm border border-ink-subtle py-1 pr-1 pl-3 focus-within:border-ink-border"
           onsubmit={(event) => {

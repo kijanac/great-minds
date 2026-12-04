@@ -1,0 +1,1 @@
+CREATE INDEX `ix_backlinks_target_article_id` ON `backlinks` (`target_article_id`);
