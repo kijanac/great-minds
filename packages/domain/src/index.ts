@@ -40,6 +40,7 @@ export * from "./research.ts";
 export * from "./sessions.ts";
 export * from "./shares.ts";
 export * from "./sources.ts";
+export * from "./user-agent.ts";
 export * from "./vaults.ts";
 export * from "./wiki.ts";
 

@@ -6,6 +6,7 @@ import {
   Uuid,
   type AuthContext,
   storedEmail,
+  userAgentNames,
   type WebSessions,
   newUuid,
 } from "@great-minds/domain";
@@ -56,28 +57,8 @@ export const crossSiteRefusal = (
 };
 
 export const browserLabel = (userAgent: string | undefined) => {
-  const agent = userAgent ?? "";
-  const browser = agent.includes("Edg/")
-    ? "Edge"
-    : agent.includes("Firefox/")
-      ? "Firefox"
-      : agent.includes("Chrome/") || agent.includes("CriOS/")
-        ? "Chrome"
-        : agent.includes("Safari/")
-          ? "Safari"
-          : "A browser";
-  const os = /iPhone|iPad/.test(agent)
-    ? "iOS"
-    : agent.includes("Mac OS")
-      ? "macOS"
-      : agent.includes("Windows")
-        ? "Windows"
-        : agent.includes("Android")
-          ? "Android"
-          : agent.includes("Linux")
-            ? "Linux"
-            : null;
-  return os === null ? browser : `${browser} on ${os}`;
+  const { browser = "A browser", os } = userAgentNames(userAgent ?? "");
+  return os === undefined ? browser : `${browser} on ${os}`;
 };
 
 type WebSessionServiceShape = {
