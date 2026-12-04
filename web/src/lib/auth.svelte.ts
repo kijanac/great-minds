@@ -62,7 +62,7 @@ class AuthState {
   }
 
   async logout(): Promise<void> {
-    await logout().catch(() => undefined);
+    await logout();
     queryClient.clear();
     clearVaultId();
     this.#apply(null);

@@ -15,12 +15,7 @@
   import { domainErrorDetail } from "@great-minds/client";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
-  import { useQueryClient } from "@tanstack/svelte-query";
-  import {
-    providerSignInUrl,
-    signInMethodsQuery,
-    useSignInMethods,
-  } from "#lib/hooks/use-sign-in-methods.svelte.ts";
+  import { providerSignInUrl, useSignInMethods } from "#lib/hooks/use-sign-in-methods.svelte.ts";
 
   type Step = "email" | "code";
 
@@ -32,7 +27,8 @@
   const methods = useSignInMethods();
   const provider = $derived(methods.data?.oidc ?? null);
   const codeSignIn = $derived(methods.data?.codes ?? true);
-  const queryClient = useQueryClient();
+  const emailSignIn = $derived(methods.data?.email ?? true);
+  const passkeysSupported = $derived((methods.data?.passkey ?? false) && browserSupportsWebAuthn());
   const notice = $derived.by(() => {
     const access = page.url.searchParams.get("access");
     if (access === "pending")
@@ -49,8 +45,8 @@
   let error = $state("");
   let loading = $state(false);
   let passkeyLoading = $state(false);
-  let passkeysSupported = $state(false);
-  let emailSignIn = $state(true);
+  let active = true;
+  let autofillStarted = false;
 
   async function authenticateWithPasskey(
     useBrowserAutofill: boolean,
@@ -73,8 +69,19 @@
     return agent.includes("Safari/") && !/Chrome\/|CriOS\/|Edg\/|Android/.test(agent);
   })();
 
+  $effect(() => {
+    if (!passkeysSupported || isSafari || autofillStarted) return;
+    autofillStarted = true;
+    void browserSupportsWebAuthnAutofill()
+      .then((supported) =>
+        supported && active ? authenticateWithPasskey(true, () => active) : undefined,
+      )
+      .catch((reason: unknown) => {
+        console.warn("Conditional passkey sign-in ended", reason);
+      });
+  });
+
   onMount(() => {
-    let active = true;
     const link = new URLSearchParams(page.url.hash.slice(1)).get("link");
     if (link !== null) {
       replaceState(`${page.url.pathname}${page.url.search}`, {});
@@ -89,27 +96,6 @@
           if (active) loading = false;
         });
     }
-    const startAutofill = () => {
-      void browserSupportsWebAuthnAutofill()
-        .then((supported) => {
-          if (!supported || !active) return;
-          void authenticateWithPasskey(true, () => active).catch((reason: unknown) => {
-            console.warn("Conditional passkey sign-in ended", reason);
-          });
-        })
-        .catch((reason: unknown) => {
-          console.warn("Conditional passkey sign-in ended", reason);
-        });
-    };
-    void queryClient
-      .ensureQueryData(signInMethodsQuery)
-      .then((offered) => {
-        if (!active) return;
-        emailSignIn = offered.email;
-        passkeysSupported = offered.passkey && browserSupportsWebAuthn();
-        if (passkeysSupported && !isSafari) startAutofill();
-      })
-      .catch(() => undefined);
     return () => {
       active = false;
       WebAuthnAbortService.cancelCeremony();
@@ -200,10 +186,10 @@
       <p class="text-center text-small text-warm-faint">{notice}</p>
     {/if}
 
-    {#if error}
+    {#if error || methods.isError}
       <Alert variant="destructive" class="rounded-sm border-red-400/25 bg-red-400/5">
         <AlertDescription class="text-center text-small text-red-400/90">
-          {error}
+          {error || "Couldn’t load this server’s sign-in options. Reload the page to try again."}
         </AlertDescription>
       </Alert>
     {/if}

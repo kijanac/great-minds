@@ -11,6 +11,17 @@
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { MENU_ITEM_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
   import { theme } from "#lib/theme.svelte.ts";
+
+  let signOutFailed = $state(false);
+
+  async function signOut() {
+    signOutFailed = false;
+    try {
+      await auth.logout();
+    } catch {
+      signOutFailed = true;
+    }
+  }
 </script>
 
 {#if auth.isAuthenticated}
@@ -54,11 +65,12 @@
         settings
       </DropdownMenu.Item>
       <DropdownMenu.Item
-        onclick={() => void auth.logout()}
+        closeOnSelect={false}
+        onclick={() => void signOut()}
         class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
       >
         <LogOut class="size-3.5" />
-        sign out
+        {signOutFailed ? "couldn’t sign out, try again" : "sign out"}
       </DropdownMenu.Item>
     </DropdownMenu.Content>
   </DropdownMenu.Root>

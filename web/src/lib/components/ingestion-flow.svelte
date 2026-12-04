@@ -328,6 +328,9 @@
           ? { ...file, status: "duplicate-in-vault", selected: false }
           : file,
       );
+    } catch (error) {
+      if (hashRunId === runId)
+        importError = errorMessage(error, "Couldn’t check which files are already in this vault.");
     } finally {
       if (hashRunId === runId) checkingVault = false;
     }

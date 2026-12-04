@@ -28,10 +28,7 @@ export function checkDupes(
         params: { vault_id: vaultId },
         payload: { client_hashes: clientHashes },
       })
-      .pipe(
-        Effect.map((response) => new Set(response.existing)),
-        Effect.catch(() => Effect.succeed(new Set<FileFingerprint>())),
-      ),
+      .pipe(Effect.map((response) => new Set(response.existing))),
   );
 }
 

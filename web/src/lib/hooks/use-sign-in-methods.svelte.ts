@@ -9,12 +9,10 @@ export const providerSignInUrl = (next: string, confirm = false) => {
   return `${API_BASE}/auth/oidc/start?${params}`;
 };
 
-export const signInMethodsQuery = {
-  queryKey: ["sign-in-methods"],
-  queryFn: () => run(api.auth.signInMethods()),
-  staleTime: Infinity,
-};
-
 export function useSignInMethods() {
-  return createQuery(() => signInMethodsQuery);
+  return createQuery(() => ({
+    queryKey: ["sign-in-methods"],
+    queryFn: () => run(api.auth.signInMethods()),
+    staleTime: Infinity,
+  }));
 }
