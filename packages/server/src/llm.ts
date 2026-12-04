@@ -26,7 +26,6 @@ export const LlmTextContentPartSchema = Schema.Struct({
   text: Schema.String,
   cache_control: Schema.optionalKey(Schema.Struct({ type: Schema.Literal("ephemeral") })),
 });
-export type LlmTextContentPart = typeof LlmTextContentPartSchema.Type;
 
 export const LlmAssistantToolCallSchema = Schema.Struct({
   id: Schema.String,
@@ -50,7 +49,6 @@ export const LlmMessageSchema = Schema.Union([
 ]);
 export type LlmMessage = typeof LlmMessageSchema.Type;
 export type LlmToolMessage = Extract<LlmMessage, { role: "tool" }>;
-export type LlmTextMessage = Exclude<LlmMessage, LlmToolMessage>;
 
 export type LlmToolCallDelta = {
   readonly index: number;
