@@ -13,7 +13,7 @@ import {
   Uuid,
   newUuid,
 } from "@great-minds/domain";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AppConfig } from "./config.ts";
@@ -93,27 +93,19 @@ export const UserDocumentsServiceLive = Layer.effect(
     const config = yield* AppConfig;
     const storage = yield* ContentStorage;
 
-    const getByUrl = (userId: Uuid, url: string) =>
+    const getWhere = (userId: Uuid, match: SQL) =>
       db
         .query((d) =>
           d
             .select()
             .from(userDocuments)
-            .where(and(eq(userDocuments.userId, userId), eq(userDocuments.url, url)))
+            .where(and(eq(userDocuments.userId, userId), match))
             .limit(1),
         )
         .pipe(Effect.map((rows) => rows[0]));
-
+    const getByUrl = (userId: Uuid, url: string) => getWhere(userId, eq(userDocuments.url, url));
     const getByPath = (userId: Uuid, filePath: string) =>
-      db
-        .query((d) =>
-          d
-            .select()
-            .from(userDocuments)
-            .where(and(eq(userDocuments.userId, userId), eq(userDocuments.filePath, filePath)))
-            .limit(1),
-        )
-        .pipe(Effect.map((rows) => rows[0]));
+      getWhere(userId, eq(userDocuments.filePath, filePath));
 
     const validatePath = (path: string) => {
       const safePath = safeReferencePath(path);
