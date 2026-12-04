@@ -44,11 +44,6 @@ class MalformedLlmOutput extends Data.TaggedError("MalformedLlmOutput")<{
   readonly issue?: Schema.SchemaError["issue"];
 }> {}
 
-class MalformedCompileCache extends Data.TaggedError("MalformedCompileCache")<{
-  readonly message: string;
-  readonly issue?: Schema.SchemaError["issue"];
-}> {}
-
 const EXTRACT_ATTEMPTS = 2;
 
 type SourceRow = typeof sourceDocuments.$inferSelect;
@@ -244,15 +239,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           .limit(1),
       );
       if (row === undefined) return undefined;
-      return yield* Schema.decodeUnknownEffect(ExtractCache)(row.value).pipe(
-        Effect.mapError(
-          (error) =>
-            new MalformedCompileCache({
-              message: `extract cache row ${cacheKey} is malformed`,
-              issue: error.issue,
-            }),
-        ),
-      );
+      return yield* Schema.decodeUnknownEffect(ExtractCache)(row.value).pipe(Effect.orDie);
     });
 
   const extract = (vaultId: Uuid, runId: Uuid) =>
@@ -400,9 +387,9 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
                   cached = { sourceCard: yield* extractCard(document, source.body, cacheKey) };
                 }
                 if (cached.sourceCard.documentId !== document.id)
-                  return yield* new MalformedCompileCache({
-                    message: `extract cache row ${cacheKey} belongs to another document`,
-                  });
+                  return yield* Effect.die(
+                    new Error(`extract cache row ${cacheKey} belongs to another document`),
+                  );
                 return cached.sourceCard;
               }),
             );

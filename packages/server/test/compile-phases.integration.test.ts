@@ -686,52 +686,53 @@ describe("M4.3a deterministic compile phases", () => {
       ]),
       document_id: id.source,
     },
-  ])("rejects malformed or foreign extract cache without refetching the LLM: %j", async (card) => {
-    const path = "raw/docs/source.md";
-    const content = serializeFrontmatter(
-      { source_id: id.source, source_incarnation: id.source },
-      "# Source\n\nBody\n",
-    );
-    files.set(path, content);
-    const bodyHash = await insertSource(id.source, path);
-    const template = (await defaultPrompt("extract"))
-      .replace("{kinds}", "person, event, organization, concept")
-      .replace("{vault_enriched_fields}", "");
-    await run(
-      Effect.flatMap(testDb, (db) =>
-        db.vault(id.vault).write((d) =>
-          d.insert(compileCacheEntries).values({
-            vaultId: id.vault,
-            phase: "extract",
-            cacheKey: contentHash(
-              `doc=${id.source}`,
-              bodyHash,
-              `prompt=${promptContentHash(template)}`,
-              `model=${config.extractModel}`,
-            ),
-            value: { source_card: card },
-          }),
-        ),
-      ),
-    );
-    let calls = 0;
-    complete = async () => {
-      calls += 1;
-      throw new Error("unexpected model call for an existing cache row");
-    };
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
-    expect(calls).toBe(0);
-    expect(logEvents).toContainEqual({
-      event: "doc_failed",
-      fields: expect.objectContaining({ error_type: "MalformedCompileCache" }),
-    });
-    expect(files.get(path)).toBe(content);
-    expect(
+  ])(
+    "stops on a malformed or foreign extract cache row without asking the model: %j",
+    async (card) => {
+      const path = "raw/docs/source.md";
+      const content = serializeFrontmatter(
+        { source_id: id.source, source_incarnation: id.source },
+        "# Source\n\nBody\n",
+      );
+      files.set(path, content);
+      const bodyHash = await insertSource(id.source, path);
+      const template = (await defaultPrompt("extract"))
+        .replace("{kinds}", "person, event, organization, concept")
+        .replace("{vault_enriched_fields}", "");
       await run(
-        Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
-      ),
-    ).toEqual([]);
-  });
+        Effect.flatMap(testDb, (db) =>
+          db.vault(id.vault).write((d) =>
+            d.insert(compileCacheEntries).values({
+              vaultId: id.vault,
+              phase: "extract",
+              cacheKey: contentHash(
+                `doc=${id.source}`,
+                bodyHash,
+                `prompt=${promptContentHash(template)}`,
+                `model=${config.extractModel}`,
+              ),
+              value: { source_card: card },
+            }),
+          ),
+        ),
+      );
+      let calls = 0;
+      complete = async () => {
+        calls += 1;
+        throw new Error("unexpected model call for an existing cache row");
+      };
+      await expect(
+        run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run))),
+      ).rejects.toThrow();
+      expect(calls).toBe(0);
+      expect(files.get(path)).toBe(content);
+      expect(
+        await run(
+          Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
+        ),
+      ).toEqual([]);
+    },
+  );
 
   it("fails extract loudly on a non-timeout embedding error", async () => {
     files.set("raw/docs/source.md", "# Source\n\nBody\n");
