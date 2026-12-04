@@ -239,7 +239,7 @@ export const UserDocumentsServiceLive = Layer.effect(
               .limit(params.limit)
               .offset(params.offset),
           );
-          return pageEnvelope(rows.map(referenceOverview), params, oneTotal(countRows));
+          return pageEnvelope(rows.map(referenceOverview), params, yield* oneTotal(countRows));
         }),
       locate,
       loadText,

@@ -23,7 +23,7 @@ import type { StructuredLogger } from "./logging.ts";
 import { markdownParagraphs } from "./markdown.ts";
 import { progressStepper, type PipelineRunsService } from "./pipeline-runs.ts";
 import { loadPrompt } from "./prompts.ts";
-import { formatUuid7, type RandomBytesService } from "./random.ts";
+import { type RandomBytesService, uuid7 } from "./random.ts";
 import type { SourceDocumentsService } from "./source-documents.ts";
 import { READ_CONCURRENCY, type ContentStorage } from "./storage.ts";
 import {
@@ -222,10 +222,10 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
   let lastMintTimestamp = -1;
 
   const mintUuid7 = Effect.gen(function* () {
-    const [now, bytes] = yield* Effect.all([clock.now, randomBytes.bytes(16)]);
+    const now = yield* clock.now;
     const timestamp = Math.max(now.getTime(), lastMintTimestamp + 1);
     lastMintTimestamp = timestamp;
-    return formatUuid7(timestamp, bytes);
+    return yield* uuid7(randomBytes, timestamp);
   });
 
   const getCache = (vaultId: Uuid, cacheKey: string) =>

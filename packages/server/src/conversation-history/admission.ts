@@ -19,7 +19,7 @@ import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 
 import { ClockService } from "../clock.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../config.ts";
-import { formatUuid7, RandomBytesService } from "../random.ts";
+import { RandomBytesService, uuid7 } from "../random.ts";
 import { VaultAccessService } from "../vault-access.ts";
 import {
   type ConversationHistory,
@@ -328,7 +328,7 @@ export const makeReplyAdmission = (
             const [created] = yield* tx
               .insert(sessions)
               .values({
-                id: SessionId.make(formatUuid7(createdAt.getTime(), yield* random.bytes(16)), {
+                id: SessionId.make(yield* uuid7(random, createdAt.getTime()), {
                   disableChecks: true,
                 }),
                 vaultId,

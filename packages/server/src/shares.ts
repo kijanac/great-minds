@@ -19,7 +19,7 @@ import { AppConfig } from "./config.ts";
 import { StructuredLogger } from "./logging.ts";
 import { parseFrontmatter } from "./markdown.ts";
 import { sharedSessionPublication } from "./publication/markdown.ts";
-import { RandomBytesService, formatUuid7 } from "./random.ts";
+import { RandomBytesService, uuid7 } from "./random.ts";
 import { SessionsService } from "./sessions.ts";
 import { VaultAccessService } from "./vault-access.ts";
 import { UserDocumentsService } from "./user-documents.ts";
@@ -169,14 +169,14 @@ export const SharesServiceLive = Layer.effect(
           }
 
           const now = yield* clock.now;
-          const idBytes = yield* randomBytes.bytes(16);
+          const id = yield* uuid7(randomBytes, now.getTime());
           const token = yield* mintToken();
           const includeAnnotations = input.include_annotations ?? true;
           const [row] = yield* db.write((d) =>
             d
               .insert(shares)
               .values({
-                id: formatUuid7(now.getTime(), idBytes),
+                id,
                 token,
                 subjectKind: input.subject_kind,
                 subjectId: input.subject_id,

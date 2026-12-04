@@ -304,8 +304,8 @@ export const VaultsServiceLive = Layer.effect(
           return {
             ...vaultResponse(vault),
             role: scope.role,
-            member_count: oneTotal(memberCounts),
-            article_count: oneTotal(articleCounts),
+            member_count: yield* oneTotal(memberCounts),
+            article_count: yield* oneTotal(articleCounts),
           };
         }),
       renameVault: (userId, vaultId, input) =>

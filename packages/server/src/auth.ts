@@ -125,13 +125,8 @@ export type KeyGrant = {
 
 const LAST_USED_RESOLUTION_MS = 60 * 1000;
 
-const firstUser = (rows: readonly UserRow[]) => {
-  const row = rows[0];
-  if (row === undefined) {
-    throw new Error("expected user row");
-  }
-  return row;
-};
+const firstUser = ([row]: readonly UserRow[]) =>
+  row === undefined ? Effect.die(new Error("expected user row")) : Effect.succeed(row);
 
 const hours = (count: number) => count * 60 * 60 * 1000;
 
@@ -275,7 +270,7 @@ export const AuthServiceLive = Layer.effect(
           .returning();
         const user =
           created[0] ??
-          firstUser(yield* tx.select().from(users).where(eq(users.email, email)).limit(1));
+          (yield* firstUser(yield* tx.select().from(users).where(eq(users.email, email)).limit(1)));
         return user.id;
       });
 
@@ -304,9 +299,8 @@ export const AuthServiceLive = Layer.effect(
           )
           .pipe(Effect.orDie);
         const row = rows[0];
-        if (row === undefined) {
-          throw new Error("api key insert returned no rows");
-        }
+        if (row === undefined)
+          return yield* Effect.die(new Error("api key insert returned no rows"));
         return {
           ...apiKeyResponse(row),
           raw_key: rawKey,

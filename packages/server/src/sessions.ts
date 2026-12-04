@@ -582,7 +582,7 @@ const makeSessions = Effect.gen(function* () {
             .offset(params.offset),
         );
         const overview = yield* originTitles(userId, vaultId, rows);
-        return pageEnvelope(rows.map(overview), params, oneTotal(counts));
+        return pageEnvelope(rows.map(overview), params, yield* oneTotal(counts));
       }),
     listAccountSessions: (userId, params) =>
       Effect.gen(function* () {
@@ -670,7 +670,7 @@ const makeSessions = Effect.gen(function* () {
                 ];
           }),
           params,
-          oneTotal(counts),
+          yield* oneTotal(counts),
         );
       }),
     deleteConversation: (userId, sessionId) =>

@@ -13,7 +13,7 @@ import {
   wikiArticles,
   AccountDatabase,
 } from "@great-minds/database";
-import { errorDetails, Uuid } from "@great-minds/domain";
+import { errorDetails, newUuid, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
@@ -363,7 +363,9 @@ export const CompilePhasesLive = Layer.effect(
                 const embedding = result.success[position];
                 position += 1;
                 if (embedding === undefined)
-                  throw new Error(`Embedding ${position - 1} missing from batch`);
+                  return yield* Effect.die(
+                    new Error(`Embedding ${position - 1} missing from batch`),
+                  );
                 documentRows.push({
                   vaultId,
                   path: document.file.path,
@@ -516,7 +518,7 @@ export const CompilePhasesLive = Layer.effect(
           d
             .insert(wikiArticles)
             .values({
-              id: Uuid.make(crypto.randomUUID(), { disableChecks: true }),
+              id: newUuid(),
               vaultId,
               topicId: topic.topicId,
               filePath: path,

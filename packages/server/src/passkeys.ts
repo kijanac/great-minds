@@ -250,9 +250,8 @@ export const PasskeysServiceLive = Layer.effect(
               .returning(),
           );
           const row = rows[0];
-          if (row === undefined) {
-            throw new Error("WebAuthn credential insert returned no row");
-          }
+          if (row === undefined)
+            return yield* Effect.die(new Error("WebAuthn credential insert returned no row"));
           return yield* readPasskey(row);
         }),
       authenticationOptions: () =>

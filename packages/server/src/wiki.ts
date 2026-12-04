@@ -86,7 +86,7 @@ export const listArticlePage = (
         .limit(params.limit)
         .offset(params.offset),
     );
-    return pageEnvelope(rows.map(wikiOverview), params, oneTotal(countRows));
+    return pageEnvelope(rows.map(wikiOverview), params, yield* oneTotal(countRows));
   });
 
 export const WikiServiceLive = Layer.effect(

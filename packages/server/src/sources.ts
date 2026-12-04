@@ -119,7 +119,7 @@ export const SourcesServiceLive = Layer.effect(
           );
 
           return {
-            ...pageEnvelope(rows.map(sourceSummary), query, oneTotal(countRows)),
+            ...pageEnvelope(rows.map(sourceSummary), query, yield* oneTotal(countRows)),
             facets: {
               source_types: facetRows,
             },

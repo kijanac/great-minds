@@ -289,9 +289,10 @@ export const ProposalsServiceLive = Layer.effect(
 
     const publishApproved = (proposal: DbProposal) =>
       Effect.gen(function* () {
-        if (proposal.sourceIncarnationId === null) {
-          throw new Error(`approved proposal ${proposal.id} has no saved source admission`);
-        }
+        if (proposal.sourceIncarnationId === null)
+          return yield* Effect.die(
+            new Error(`approved proposal ${proposal.id} has no saved source admission`),
+          );
         const source = yield* sourceDocuments
           .admission(proposal.vaultId, proposal.sourceIncarnationId)
           .pipe(Effect.catchTag("Conflict", () => Effect.succeed(undefined)));
@@ -314,9 +315,10 @@ export const ProposalsServiceLive = Layer.effect(
 
     const finishReview = (proposal: DbProposal) =>
       Effect.gen(function* () {
-        if (proposal.status === "PENDING") {
-          throw new Error(`proposal ${proposal.id} has no accepted decision to finish`);
-        }
+        if (proposal.status === "PENDING")
+          return yield* Effect.die(
+            new Error(`proposal ${proposal.id} has no accepted decision to finish`),
+          );
         if (
           proposal.status === "APPROVED" &&
           proposal.contentType !== SOURCE_DELETION_CONTENT_TYPE
@@ -350,9 +352,8 @@ export const ProposalsServiceLive = Layer.effect(
     const reviewResponse = (vaultId: Uuid, proposalId: Uuid) =>
       Effect.gen(function* () {
         const record = yield* getForVault(vaultId, proposalId);
-        if (record === undefined) {
-          throw new Error(`reviewed proposal ${proposalId} not found`);
-        }
+        if (record === undefined)
+          return yield* Effect.die(new Error(`reviewed proposal ${proposalId} not found`));
         return proposalResponse(record);
       });
 
@@ -506,7 +507,7 @@ export const ProposalsServiceLive = Layer.effect(
               .limit(query.limit)
               .offset(query.offset),
           );
-          return pageEnvelope(rows.map(proposalOverview), query, oneTotal(countRows));
+          return pageEnvelope(rows.map(proposalOverview), query, yield* oneTotal(countRows));
         }),
       get: (userId, vaultId, proposalId) =>
         Effect.gen(function* () {

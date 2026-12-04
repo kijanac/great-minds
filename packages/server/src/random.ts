@@ -31,12 +31,9 @@ const formatUuid = (bytes: Uint8Array) => {
 
 const MAX_UUID7_TIMESTAMP = 2 ** 48 - 1;
 
-export const formatUuid7 = (timestampMillis: number, random: Uint8Array) => {
+const formatUuid7 = (timestampMillis: number, random: Uint8Array) => {
   // Intra-millisecond monotonicity is a non-goal: IDs are opaque; updated_at defines ordering.
-  if (random.length < 16) {
-    throw new Error("uuid7 requires at least 16 random bytes");
-  }
-  const bytes = new Uint8Array(random.slice(0, 16));
+  const bytes = new Uint8Array(random);
   const timestamp = Math.min(Math.max(0, Math.trunc(timestampMillis)), MAX_UUID7_TIMESTAMP);
   bytes[0] = Math.floor(timestamp / 2 ** 40);
   bytes[1] = Math.floor(timestamp / 2 ** 32) & 0xff;
@@ -48,6 +45,9 @@ export const formatUuid7 = (timestampMillis: number, random: Uint8Array) => {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   return Uuid.make(formatUuid(bytes), { disableChecks: true });
 };
+
+export const uuid7 = (random: RandomBytesServiceShape, timestampMillis: number) =>
+  Effect.map(random.bytes(16), (bytes) => formatUuid7(timestampMillis, bytes));
 
 export const makeTestRandomBytes = (seed = 0) => {
   let counter = seed;
