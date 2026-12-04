@@ -14,7 +14,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { Cause, Effect, Exit, Option, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
@@ -169,19 +169,23 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
                     ...causeFields(cause),
                   })
                   .pipe(
-                    Effect.as({
-                      file,
-                      unreadable: Option.match(Cause.findErrorOption(cause), {
-                        onSome: (error) =>
-                          error instanceof Conflict
-                            ? error.detail
-                            : "The file could not be read or converted",
-                        onNone: () => "The file could not be read or converted",
+                    Effect.andThen(
+                      Effect.fail({
+                        name: file.name,
+                        hash: file.hash,
+                        error: Option.match(Cause.findErrorOption(cause), {
+                          onSome: (error) =>
+                            error instanceof Conflict
+                              ? error.detail
+                              : "The file could not be read or converted",
+                          onNone: () => "The file could not be read or converted",
+                        }),
                       }),
-                    }),
+                    ),
                   ),
               ),
             ),
+            Effect.result,
           ),
         { concurrency: 4 },
       );
@@ -191,17 +195,25 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       const failures: { name: string; hash: FileFingerprint; error: string }[] = [];
       const seen = new Set<string>();
       const cleanup = payload.files.map((file) => file.hash);
+      const reportIndexed = Effect.suspend(() =>
+        pipeline.updateProgress(
+          vaultId,
+          runId,
+          "source_ingest",
+          "progress",
+          progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "index_documents", {
+            completed: new Set(["prepare_sources", "read_files"]),
+            counts: { index_documents: [ingested + skipped + failures.length, total] },
+          }),
+        ),
+      );
 
       for (const result of converted) {
-        if ("unreadable" in result) {
-          failures.push({
-            name: result.file.name,
-            hash: result.file.hash,
-            error: result.unreadable,
-          });
+        if (Result.isFailure(result)) {
+          failures.push(result.failure);
           continue;
         }
-        const { content, file, source } = result;
+        const { content, file, source } = result.success;
         yield* pipeline.requireActive(vaultId, runId);
         const written = yield* Effect.result(
           sourceDocumentsService.write(source, content, file.hash),
@@ -218,32 +230,10 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           skipped += 1;
         else ingested += 1;
         seen.add(source.id);
-        yield* pipeline.updateProgress(
-          vaultId,
-          runId,
-          "source_ingest",
-          "progress",
-          progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "index_documents", {
-            completed: new Set(["prepare_sources", "read_files"]),
-            counts: {
-              index_documents: [ingested + skipped + failures.length, total],
-            },
-          }),
-        );
+        yield* reportIndexed;
       }
 
-      yield* pipeline.updateProgress(
-        vaultId,
-        runId,
-        "source_ingest",
-        "progress",
-        progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "index_documents", {
-          completed: new Set(["prepare_sources", "read_files"]),
-          counts: {
-            index_documents: [ingested + skipped + failures.length, total],
-          },
-        }),
-      );
+      yield* reportIndexed;
 
       const failedHashes = new Set(failures.map((failure) => failure.hash));
       const completedHashes = payload.files
