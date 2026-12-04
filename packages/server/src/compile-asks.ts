@@ -12,7 +12,13 @@ import { Effect, Schema } from "effect";
 
 import type { ReasoningEffort } from "./config.ts";
 import { contentHash } from "./crypto.ts";
-import { type Failures, failedAttempts, recordFailure, SET_ASIDE_AFTER } from "./failure-ledger.ts";
+import {
+  type Failures,
+  failedAttempts,
+  recordFailure,
+  SET_ASIDE_AFTER,
+  sortedFailures,
+} from "./failure-ledger.ts";
 import { type LanguageModel, type LlmMessage, stripJsonFence } from "./llm.ts";
 import type { StructuredLogger } from "./logging.ts";
 
@@ -43,6 +49,16 @@ export const orNoted =
         }),
       ),
     );
+
+export const failuresOf = (
+  failed: ReadonlyArray<{ readonly item: string; readonly reason: AskFailed["reason"] }>,
+): Failures => {
+  const items = (setAside: boolean) =>
+    failed.flatMap((failure) =>
+      (failure.reason === "set_aside") === setAside ? [failure.item] : [],
+    );
+  return sortedFailures({ failed: items(false), setAside: items(true) });
+};
 
 export type Progress = (step: string, done: number, total: number) => Effect.Effect<void>;
 
