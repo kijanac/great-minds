@@ -166,7 +166,8 @@ export const UrlIngestServiceLive = Layer.effect(
             .where(and(eq(pipelineRuns.id, jobId), eq(pipelineRuns.vaultId, vaultId)))
             .limit(1);
           const job = jobRows[0];
-          if (job === undefined) throw new Error(`URL pipeline run ${jobId} not found`);
+          if (job === undefined)
+            return yield* Effect.die(new Error(`URL pipeline run ${jobId} not found`));
           return { request, response: jobResponse(job) };
         }),
       );

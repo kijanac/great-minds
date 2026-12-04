@@ -197,8 +197,8 @@ const writeText = (objects: ObjectStore, prefix: string, path: string, content: 
 
 const makeStorageBackend = Effect.gen(function* () {
   const config = yield* AppConfig;
-  if (config.storageBackend === "s3") {
-    return { kind: "s3", ...makeS3ObjectStoreBackend(config) } satisfies S3StorageBackend;
+  if (config.storage.kind === "s3") {
+    return { kind: "s3", ...makeS3ObjectStoreBackend(config.storage) } satisfies S3StorageBackend;
   }
   const directory = resolve(config.dataDir);
   yield* Effect.tryPromise({
@@ -380,8 +380,8 @@ export const ProposalStorageLive = Layer.effect(
 );
 
 export const ensureStorageReady = (config: AppConfig["Service"]) =>
-  config.storageBackend === "s3"
-    ? ensureS3Bucket(config)
+  config.storage.kind === "s3"
+    ? ensureS3Bucket(config.storage, config.corsOrigins)
     : pruneLocalStaging(config.dataDir, Date.now() - LOCAL_STAGED_UPLOAD_EXPIRES_MS).pipe(
         Effect.orDie,
       );

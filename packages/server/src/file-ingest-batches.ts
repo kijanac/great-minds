@@ -476,7 +476,8 @@ export const FileIngestBatchesLive = Layer.effect(
           .vault(vaultId)
           .query((d) => selectJobs(d).where(eq(pipelineRuns.id, batch.id)).limit(1));
         const job = rows[0];
-        if (job === undefined) throw new Error(`Pipeline run missing for file ingest ${batch.id}`);
+        if (job === undefined)
+          return yield* Effect.die(new Error(`Pipeline run missing for file ingest ${batch.id}`));
         return jobResponse(job);
       });
 

@@ -64,7 +64,8 @@ export const CostsServiceLive = Layer.effect(
             .orderBy(desc(sql`sum(${llmCostEvents.costUsd})`)),
         );
         const total = totals[0];
-        if (total === undefined) throw new Error("cost aggregate returned no total row");
+        if (total === undefined)
+          return yield* Effect.die(new Error("cost aggregate returned no total row"));
         return {
           total_usd: total.totalUsd,
           event_count: total.eventCount,

@@ -202,7 +202,8 @@ export const UserDocumentsServiceLive = Layer.effect(
                 })
                 .returning();
               const row = rows[0];
-              if (row === undefined) throw new Error("user document insert returned no row");
+              if (row === undefined)
+                return yield* Effect.die(new Error("user document insert returned no row"));
               return { row, created: true };
             }),
           );

@@ -1,7 +1,16 @@
 import { Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-export type StorageBackend = "local" | "s3";
+export type S3Config = {
+  readonly kind: "s3";
+  readonly endpoint: string;
+  readonly region: string;
+  readonly accessKeyId: Redacted.Redacted<string>;
+  readonly secretAccessKey: Redacted.Redacted<string>;
+  readonly bucket: string;
+};
+
+export type StorageConfig = { readonly kind: "local" } | S3Config;
 
 export type ProviderKind = "openrouter" | "openai";
 
@@ -37,12 +46,7 @@ export type AppConfigShape = {
   readonly resendApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly resendFromEmail: Option.Option<string>;
   readonly dataDir: string;
-  readonly storageBackend: StorageBackend;
-  readonly s3Endpoint: Option.Option<string>;
-  readonly s3Region: Option.Option<string>;
-  readonly s3AccessKeyId: Option.Option<Redacted.Redacted<string>>;
-  readonly s3SecretAccessKey: Option.Option<Redacted.Redacted<string>>;
-  readonly s3Bucket: Option.Option<string>;
+  readonly storage: StorageConfig;
   readonly openRouterApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly openRouterApiUrl: string;
   readonly providers: ReadonlyMap<string, Provider>;
@@ -206,6 +210,34 @@ const modelPrices = commaList("MODEL_PRICES", "").pipe(
   Config.map((entries) => new Map(entries)),
 );
 
+const storageConfig = Config.all({
+  backend: Config.Literals(["local", "s3"] as const, "STORAGE_BACKEND").pipe(
+    Config.withDefault("local" as const),
+  ),
+  s3: Config.option(
+    Config.all({
+      endpoint: nonEmptyString("S3_ENDPOINT"),
+      region: nonEmptyString("S3_REGION"),
+      accessKeyId: redactedNonEmpty("S3_ACCESS_KEY_ID"),
+      secretAccessKey: redactedNonEmpty("S3_SECRET_ACCESS_KEY"),
+      bucket: nonEmptyString("S3_BUCKET"),
+    }),
+  ),
+}).pipe(
+  Config.mapEffect(({ backend, s3 }): Effect.Effect<StorageConfig, Config.ConfigError> => {
+    if (backend === "local") return Effect.succeed({ kind: "local" });
+    return Option.match(s3, {
+      onNone: () =>
+        Effect.fail(
+          configError(
+            "STORAGE_BACKEND=s3 requires S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and S3_BUCKET",
+          ),
+        ),
+      onSome: (settings) => Effect.succeed({ kind: "s3", ...settings }),
+    });
+  }),
+);
+
 const appConfig = Config.all({
   databaseUrl: redactedNonEmpty("DATABASE_URL"),
   jwtSecret: redactedNonEmpty("JWT_SECRET"),
@@ -232,14 +264,7 @@ const appConfig = Config.all({
   resendApiKey: Config.option(redactedNonEmpty("RESEND_API_KEY")),
   resendFromEmail: Config.option(nonEmptyString("RESEND_FROM_EMAIL")),
   dataDir: nonEmptyString("DATA_DIR").pipe(Config.withDefault("/data")),
-  storageBackend: Config.Literals(["local", "s3"] as const, "STORAGE_BACKEND").pipe(
-    Config.withDefault("local" as const),
-  ),
-  s3Endpoint: Config.option(nonEmptyString("S3_ENDPOINT")),
-  s3Region: Config.option(nonEmptyString("S3_REGION")),
-  s3AccessKeyId: Config.option(redactedNonEmpty("S3_ACCESS_KEY_ID")),
-  s3SecretAccessKey: Config.option(redactedNonEmpty("S3_SECRET_ACCESS_KEY")),
-  s3Bucket: Config.option(nonEmptyString("S3_BUCKET")),
+  storage: storageConfig,
   openRouterApiKey: Config.option(redactedNonEmpty("OPENROUTER_API_KEY")),
   openRouterApiUrl: nonEmptyString("OPENROUTER_API_URL").pipe(
     Config.withDefault("https://openrouter.ai/api/v1"),
@@ -310,23 +335,7 @@ const appConfig = Config.all({
         ),
       );
     }
-    if (config.storageBackend === "local") {
-      return Effect.succeed(config);
-    }
-    if (
-      Option.isSome(config.s3Endpoint) &&
-      Option.isSome(config.s3Region) &&
-      Option.isSome(config.s3AccessKeyId) &&
-      Option.isSome(config.s3SecretAccessKey) &&
-      Option.isSome(config.s3Bucket)
-    ) {
-      return Effect.succeed(config);
-    }
-    return Effect.fail(
-      configError(
-        "STORAGE_BACKEND=s3 requires S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and S3_BUCKET",
-      ),
-    );
+    return Effect.succeed(config);
   }),
 );
 

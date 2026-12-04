@@ -210,7 +210,8 @@ export const ProposalsServiceLive = Layer.effect(
           })
           .returning();
         const proposal = rows[0];
-        if (proposal === undefined) throw new Error("proposal insert returned no row");
+        if (proposal === undefined)
+          return yield* Effect.die(new Error("proposal insert returned no row"));
         return proposal;
       });
 

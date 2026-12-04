@@ -52,7 +52,7 @@ const serve = Effect.gen(function* () {
   const config = yield* AppConfig;
   yield* migrate(config.databaseUrl);
   yield* ensureStorageReady(config);
-  yield* logEvent({ event: "storage_ready", backend: config.storageBackend });
+  yield* logEvent({ event: "storage_ready", backend: config.storage.kind });
   const layers = makeAppLayers({ config: Layer.succeed(AppConfig, config) });
   const configDir = yield* Config.option(Config.NonEmptyString("GM_CONFIG_DIR"));
   const localSocket = join(
