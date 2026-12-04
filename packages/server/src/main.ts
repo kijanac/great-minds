@@ -21,7 +21,7 @@ import { AuthService, AuthServiceLive } from "./auth.ts";
 import { ClockLive, ClockService } from "./clock.ts";
 import { AppConfig, AppConfigLive } from "./config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./db.ts";
-import { errorDetails } from "./error-details.ts";
+import { causeFields, errorDetails } from "./error-details.ts";
 import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
 import { openServer } from "./server.ts";
@@ -75,7 +75,7 @@ const serve = Effect.gen(function* () {
       : logEvent({
           event: "server_failed",
           level: "error",
-          error_message: Cause.pretty(cause),
+          ...causeFields(cause),
         }).pipe(Effect.andThen(Effect.sync(() => (process.exitCode = 1)))),
   ),
 );

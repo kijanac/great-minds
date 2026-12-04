@@ -1,7 +1,7 @@
 import { VaultFiles, pipelineRuns, urlIngestRequests } from "@great-minds/database";
 import { BadRequest, Conflict, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
-import { Cause, Effect, Schema } from "effect";
+import { Cause, Effect, Option, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
@@ -36,8 +36,7 @@ export const UrlIngestWorkflow = Workflow.make("UrlIngest", {
 });
 
 const failureMessage = (cause: Cause.Cause<unknown>) => {
-  const reason = cause.reasons.find(Cause.isFailReason);
-  const error = reason?.error;
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
   return error instanceof BadRequest || error instanceof Conflict
     ? error.detail
     : formatError(causeDetails(cause));

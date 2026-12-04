@@ -18,7 +18,8 @@ import { backgroundLoop } from "./background-loop.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig, type OidcProvider } from "./config.ts";
 import { derive, seal, unseal } from "./crypto.ts";
-import { StructuredLogger } from "./logging.ts";
+import { causeFields, errorDetails } from "./error-details.ts";
+import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { OAuth } from "./oauth.ts";
 import { browserLabel, sessionCookieName, WebSessionService } from "./web-sessions.ts";
 
@@ -184,11 +185,11 @@ export const OidcLive = Layer.effect(
         cookieOptions,
       ).pipe(Effect.orDie);
 
-    const refused = (reason: string, cause: unknown = undefined) =>
+    const refused = (reason: string, cause?: Cause.Cause<unknown>) =>
       Effect.andThen(
         logger.warn("auth.oidc_sign_in_refused", {
           reason,
-          error: cause === undefined ? undefined : String(cause),
+          ...(cause === undefined ? {} : causeFields(cause)),
         }),
         finish(page("/login?error=oidc")),
       );
@@ -231,13 +232,7 @@ export const OidcLive = Layer.effect(
         pending,
         { ...cookieOptions, maxAge: `${PENDING_MS} millis` },
       ).pipe(Effect.orDie);
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : refused("start_failed", Cause.pretty(cause)),
-      ),
-    );
+    }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("start_failed", cause))));
 
     const identityFor = (subject: string, email: Email | null, name: string | null) =>
       Effect.gen(function* () {
@@ -395,13 +390,7 @@ export const OidcLive = Layer.effect(
       yield* sessions.setCookie(token);
       yield* logger.info("auth.oidc_signed_in", { user_id: userId });
       return yield* finish(page(next));
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : refused("callback_failed", Cause.pretty(cause)),
-      ),
-    );
+    }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("callback_failed", cause))));
 
     const cutOff = (row: typeof oidcIdentities.$inferSelect, reason: string) =>
       Effect.gen(function* () {
@@ -492,10 +481,10 @@ export const OidcLive = Layer.effect(
           for (const row of rows)
             if (row.refreshToken !== null)
               yield* recheckOne(check, { ...row, refreshToken: row.refreshToken }).pipe(
-                Effect.catch((cause) =>
+                Effect.catch((error) =>
                   logger.warn("auth.oidc_recheck_unavailable", {
                     identity_id: row.id,
-                    error: String(cause),
+                    error: errorDetails(error).message,
                   }),
                 ),
               );

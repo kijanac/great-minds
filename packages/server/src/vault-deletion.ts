@@ -16,10 +16,11 @@ import {
 } from "@great-minds/database";
 import { type Forbidden, NotFound, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
-import { StructuredLogger } from "./logging.ts";
+import { causeFields } from "./error-details.ts";
+import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { isActiveRun } from "./pipeline-runs.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./storage.ts";
 import { ownerOnly, vaultRow } from "./vault-access.ts";
@@ -152,11 +153,8 @@ export const VaultDeletionLive = Layer.effect(
         );
       });
 
-    const deferCleanup =
-      (event: string, fields: Record<string, string>) => (cause: Cause.Cause<unknown>) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : logger.warn(event, { ...fields, error_message: Cause.pretty(cause) });
+    const deferCleanup = (event: string, fields: Record<string, string>) =>
+      unlessInterrupted((cause) => logger.warn(event, { ...fields, ...causeFields(cause) }));
 
     return {
       deleteVault: (userId, vaultId) =>

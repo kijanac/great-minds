@@ -21,12 +21,13 @@ import {
   newUuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Result } from "effect";
+import { Context, Effect, Layer, Result } from "effect";
 import { stringify as stringifyYaml } from "yaml";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { queueCompile } from "./compile-intents.ts";
-import { StructuredLogger } from "./logging.ts";
+import { causeFields } from "./error-details.ts";
+import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { identifySourceMarkdown } from "./source-identity.ts";
 import { ProposalStorage } from "./storage.ts";
@@ -335,14 +336,14 @@ export const ProposalsServiceLive = Layer.effect(
     const settleReview = (proposal: DbProposal) =>
       finishReview(proposal).pipe(
         Effect.asVoid,
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : logger.warn("proposal_review.completion_deferred", {
-                proposal_id: proposal.id,
-                vault_id: proposal.vaultId,
-                error_message: Cause.pretty(cause),
-              }),
+        Effect.catchCause(
+          unlessInterrupted((cause) =>
+            logger.warn("proposal_review.completion_deferred", {
+              proposal_id: proposal.id,
+              vault_id: proposal.vaultId,
+              ...causeFields(cause),
+            }),
+          ),
         ),
       );
 

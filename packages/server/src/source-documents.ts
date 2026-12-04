@@ -10,12 +10,13 @@ import {
 } from "@great-minds/database";
 import { Conflict, SessionId, type FileFingerprint, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
 import { parseFrontmatter, serializeFrontmatter } from "./markdown.ts";
-import { StructuredLogger } from "./logging.ts";
+import { causeFields } from "./error-details.ts";
+import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import {
   encodeSourceControl,
   readSourceControl,
@@ -734,18 +735,20 @@ const makeSourceDocuments = Effect.gen(function* () {
 
   const cleanupDeletion = (deletion: SourceIncarnationRow) =>
     Effect.gen(function* () {
-      const result = yield* Effect.exit(retireFile(deletion));
-      if (Exit.isFailure(result)) {
-        if (result.cause.reasons.length > 0 && result.cause.reasons.every(Cause.isInterruptReason))
-          return yield* Effect.interrupt;
-        yield* logger.warn("source_deletion.storage_cleanup_deferred", {
-          source_id: deletion.sourceId,
-          incarnation_id: deletion.id,
-          vault_id: deletion.vaultId,
-          error_message: Cause.pretty(result.cause),
-        });
-      }
-      const completed = Exit.isSuccess(result) && result.value;
+      const completed = yield* retireFile(deletion).pipe(
+        Effect.catchCause(
+          unlessInterrupted((cause) =>
+            logger
+              .warn("source_deletion.storage_cleanup_deferred", {
+                source_id: deletion.sourceId,
+                incarnation_id: deletion.id,
+                vault_id: deletion.vaultId,
+                ...causeFields(cause),
+              })
+              .pipe(Effect.as(false)),
+          ),
+        ),
+      );
       yield* vaultFiles.vault(deletion.vaultId).write((tx) =>
         tx
           .update(sourceIncarnations)
@@ -763,18 +766,18 @@ const makeSourceDocuments = Effect.gen(function* () {
       );
       return completed;
     }).pipe(
-      Effect.catchCause((cause) => {
-        if (cause.reasons.length > 0 && cause.reasons.every(Cause.isInterruptReason))
-          return Effect.interrupt;
-        return logger
-          .warn("source_deletion.reconciliation_deferred", {
-            source_id: deletion.sourceId,
-            incarnation_id: deletion.id,
-            vault_id: deletion.vaultId,
-            error_message: Cause.pretty(cause),
-          })
-          .pipe(Effect.as(false));
-      }),
+      Effect.catchCause(
+        unlessInterrupted((cause) =>
+          logger
+            .warn("source_deletion.reconciliation_deferred", {
+              source_id: deletion.sourceId,
+              incarnation_id: deletion.id,
+              vault_id: deletion.vaultId,
+              ...causeFields(cause),
+            })
+            .pipe(Effect.as(false)),
+        ),
+      ),
     );
 
   const getById = (vaultId: Uuid, sourceId: Uuid) =>

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { BadRequest, Uuid } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
+import { errorDetails } from "./error-details.ts";
 import { parseFrontmatter, serializeFrontmatter } from "./markdown.ts";
 
 declare const CanonicalSourceUrlBrand: unique symbol;
@@ -40,7 +41,7 @@ export const parseCanonicalSourceUrl = (
       try: () => new URL(candidate),
       catch: (error) =>
         new BadRequest({
-          detail: `Invalid source URL: ${error instanceof Error ? error.message : String(error)}`,
+          detail: `Invalid source URL: ${errorDetails(error).message}`,
         }),
     });
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {

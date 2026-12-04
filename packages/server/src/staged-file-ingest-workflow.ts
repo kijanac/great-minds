@@ -6,7 +6,7 @@ import {
 } from "@great-minds/database";
 import { Conflict, FileFingerprint, Uuid } from "@great-minds/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
@@ -175,7 +175,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
             );
           }
           const error = causeDetails(result.cause);
-          const failure = result.cause.reasons.find(Cause.isFailReason)?.error;
+          const failure = Option.getOrUndefined(Cause.findErrorOption(result.cause));
           failures.push({
             name: file.name,
             hash: file.hash,

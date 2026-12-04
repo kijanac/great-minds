@@ -29,6 +29,7 @@ import { Context, Effect, Layer, Schema, Struct } from "effect";
 
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
+import { errorDetails } from "./error-details.ts";
 import { StructuredLogger } from "./logging.ts";
 
 type CredentialRow = typeof webauthnCredentials.$inferSelect;
@@ -89,7 +90,6 @@ const authenticationResponse = (response: PasskeyAuthentication): Authentication
 
 const registrationFailure = () => new Validation({ detail: REGISTRATION_FAILURE });
 const authenticationFailure = () => new Unauthorized({ detail: AUTHENTICATION_FAILURE });
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export const PasskeysServiceLive = Layer.effect(
   PasskeysService,
@@ -144,7 +144,7 @@ export const PasskeysServiceLive = Layer.effect(
         const challenge = yield* Effect.try({
           try: () => decodeClientDataJSON(clientDataJSON as Base64URLString).challenge,
           catch: (error) => error,
-        }).pipe(Effect.catch((error) => onFailure(errorMessage(error))));
+        }).pipe(Effect.catch((error) => onFailure(errorDetails(error).message)));
         const rows = yield* db.write((d) =>
           d
             .delete(webauthnChallenges)
@@ -230,7 +230,7 @@ export const PasskeysServiceLive = Layer.effect(
                 expectedRPID: config.webauthnRpId,
               }),
             catch: (error) => error,
-          }).pipe(Effect.catch((error) => failRegistration(errorMessage(error), userId)));
+          }).pipe(Effect.catch((error) => failRegistration(errorDetails(error).message, userId)));
           if (!verification.verified) {
             return yield* failRegistration("Verification returned false", userId);
           }
@@ -295,7 +295,9 @@ export const PasskeysServiceLive = Layer.effect(
             return yield* failAuthentication("Credential is unknown");
           }
           const transports = yield* readTransports(credential.transports).pipe(
-            Effect.catch((error) => failAuthentication(errorMessage(error), credential.userId)),
+            Effect.catch((error) =>
+              failAuthentication(errorDetails(error).message, credential.userId),
+            ),
           );
           const verification = yield* Effect.tryPromise({
             try: () =>
@@ -313,7 +315,9 @@ export const PasskeysServiceLive = Layer.effect(
               }),
             catch: (error) => error,
           }).pipe(
-            Effect.catch((error) => failAuthentication(errorMessage(error), credential.userId)),
+            Effect.catch((error) =>
+              failAuthentication(errorDetails(error).message, credential.userId),
+            ),
           );
           if (!verification.verified) {
             return yield* failAuthentication("Verification returned false", credential.userId);

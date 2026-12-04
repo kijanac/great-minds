@@ -69,15 +69,6 @@ export const CompileWorkflow = Workflow.make("CompileTask", {
   error: Schema.Union([CompilePhaseFailed, RunNotActive]),
 });
 
-const causeFailure = (phase: CompilePhase, cause: Cause.Cause<unknown>) => {
-  const reason = cause.reasons[0];
-  if (reason !== undefined && Cause.isFailReason(reason)) return phaseFailure(phase, reason.error);
-  if (reason !== undefined && Cause.isDieReason(reason)) {
-    return phaseFailure(phase, reason.defect);
-  }
-  return phaseFailure(phase, Cause.pretty(cause));
-};
-
 export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
   const runPhase = <Success extends Schema.Top, R>(
     phase: CompilePhase,
@@ -101,7 +92,7 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
             if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
             if (endedByRunNotActive(cause))
               return yield* new RunNotActive({ runId: payload.pipelineRunId });
-            const failure = causeFailure(phase, cause);
+            const failure = phaseFailure(phase, Cause.squash(cause));
             const pipeline = yield* PipelineRunsService;
             const logger = yield* StructuredLogger;
             const formatted = formatError(failure);

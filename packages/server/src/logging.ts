@@ -30,6 +30,6 @@ export const StructuredLoggerLive = Layer.succeed(StructuredLogger, {
 });
 
 export const unlessInterrupted =
-  <A, R>(handle: (cause: Cause.Cause<unknown>) => Effect.Effect<A, never, R>) =>
+  <A, E, R>(handle: (cause: Cause.Cause<unknown>) => Effect.Effect<A, E, R>) =>
   (cause: Cause.Cause<unknown>) =>
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : handle(cause);

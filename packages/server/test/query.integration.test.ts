@@ -1332,12 +1332,12 @@ describe("query stream", () => {
     expect(language.streamCalls).toHaveLength(0);
     expect(log.mock.calls).toContainEqual([
       "reply_generation_step_failed",
-      {
+      expect.objectContaining({
         reply_id: accepted.reply_id,
         generation_cursor: 0,
-        error_tag: "StorageBackendError",
-        error_message: diagnostic,
-      },
+        error_type: "StorageBackendError",
+        error_message: expect.stringContaining(diagnostic),
+      }),
     ]);
     unavailable = false;
     await runDb(Effect.flatMap(RepliesService, (service) => service.reconcileOnce()));

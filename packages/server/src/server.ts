@@ -18,6 +18,7 @@ import { AppConfig } from "./config.ts";
 import { ApiLive } from "./http/api.ts";
 import { handleHttpCause } from "./http/errors.ts";
 import { jsonResponse } from "./http/handler.ts";
+import { errorDetails } from "./error-details.ts";
 import { StructuredLogger } from "./logging.ts";
 import { McpRoutesLive } from "./mcp.ts";
 import { OAuth } from "./oauth.ts";
@@ -104,7 +105,10 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
         yield* serveLocal(path, app).pipe(
           Effect.tap(() => logger.info("server.local_socket_listening", { path })),
           Effect.catch((error) =>
-            logger.warn("server.local_socket_unavailable", { path, error: String(error) }),
+            logger.warn("server.local_socket_unavailable", {
+              path,
+              error: errorDetails(error).message,
+            }),
           ),
         );
       }
