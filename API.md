@@ -790,14 +790,9 @@ The standard page envelope is:
 | `pagination.offset` | number | The offset applied to this page. |
 | `pagination.total` | number | The total number of matching resources across all pages (not just this page). |
 
-Two collections extend the envelope:
-
-- `GET /v1/vaults` adds a `roles` object mapping each vault id to the
-  caller's role in that vault.
-- `GET /v1/vaults/:vault_id/raw/sources` adds a `facets` object with facet
-  counts.
-
-Both are documented in their sections below.
+One collection extends the envelope: `GET /v1/vaults` adds a `roles` object
+mapping each vault id to the caller's role in that vault, documented in its
+section below.
 
 ## Endpoint reference
 
@@ -1330,10 +1325,7 @@ Response: `200` with a `SourceDocumentPage`:
       "updated_at": "2025-06-01T12:34:56.789Z"
     }
   ],
-  "pagination": { "limit": 50, "offset": 0, "total": 1 },
-  "facets": {
-    "source_types": [{ "value": "upload", "count": 1 }]
-  }
+  "pagination": { "limit": 50, "offset": 0, "total": 1 }
 }
 ```
 
@@ -1355,17 +1347,13 @@ Each item is a `SourceDocumentSummary`:
 | `derived_extras` | object | Extra derived metadata. |
 | `updated_at` | ISO 8601 or `null` | Last update time. |
 
-`facets.source_types` is an array of `{value, count}` objects giving the
-number of sources per `source_type` across the full result set (not just the
-current page).
-
 Errors: `403 Forbidden`, `422 Validation`.
 
 #### POST /v1/vaults/:vault_id/raw/sources/query
 
 Auth: required; read access to the vault.
 
-Filters source metadata using `SourceQuery`. All body fields are optional: `tags` (all must match), `author`, `genre`, `date_from`, `date_to`, `fields` (vault-defined metadata name/value pairs), `sort` (`date`, `date_desc`, `title`), `limit` (1–200, default 50), and `offset` (default 0). Dates accept `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` precision. Unlike the catalog endpoint above, the response is an `items`/`pagination` page without facets.
+Filters source metadata using `SourceQuery`. All body fields are optional: `tags` (all must match), `author`, `genre`, `date_from`, `date_to`, `fields` (vault-defined metadata name/value pairs), `sort` (`date`, `date_desc`, `title`), `limit` (1–200, default 50), and `offset` (default 0). Dates accept `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` precision. Like the catalog endpoint above, the response is an `items`/`pagination` page.
 
 The same operation is available as `gm sources` and MCP `query_sources`. It reads metadata without invoking a model.
 

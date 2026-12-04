@@ -35,7 +35,7 @@ The route accepts three independent query parameters:
 - `tag`: one exact tag value;
 - `q`: committed metadata search text.
 
-The default is **all**. Articles and source facets begin loading for every vault-library view. Source rows load unless type is Articles.
+The default is **all**. Articles begin loading for every vault-library view. Source rows load unless type is Articles.
 
 The chip row is ordered:
 

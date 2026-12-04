@@ -1,5 +1,4 @@
 import type {
-  FacetCount,
   Proposal,
   SourceDocumentPage,
   SourceDocumentSummary,
@@ -10,7 +9,6 @@ import { api, run } from "./app";
 import { selectedVault } from "./selected-vault";
 
 export type { SourceDocumentPage, SourceDocumentSummary };
-export type SourceTypeFacet = FacetCount;
 
 export function fetchSourceDocuments(params: {
   source_type?: string;
