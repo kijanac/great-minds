@@ -1,4 +1,4 @@
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery, skipToken } from "@tanstack/svelte-query";
 
 import type { DocumentScope } from "#lib/api/doc.ts";
 import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
@@ -22,8 +22,10 @@ export function usePanelContent(
         card?.ranges,
         card?.full,
       ],
-      queryFn: ({ signal }) => loadPanelContent(card!, scope, signal),
-      enabled: !!card && (scope === "personal" || !!activeVault.id),
+      queryFn:
+        card && (scope === "personal" || activeVault.id)
+          ? ({ signal }: { signal: AbortSignal }) => loadPanelContent(card, scope, signal)
+          : skipToken,
     };
   });
 }

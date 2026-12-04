@@ -6,7 +6,6 @@ import {
 } from "@simplewebauthn/server";
 import { decodeClientDataJSON, isoBase64URL, isoUint8Array } from "@simplewebauthn/server/helpers";
 import type {
-  AuthenticationExtensionsClientOutputs,
   AuthenticationResponseJSON,
   Base64URLString,
   RegistrationResponseJSON,
@@ -14,6 +13,8 @@ import type {
 import { AccountDatabase, webauthnChallenges, webauthnCredentials } from "@great-minds/database";
 import {
   AuthenticatorTransport,
+  errorDetails,
+  newUuid,
   NotFound,
   Passkey,
   PasskeyAuthenticationOptions,
@@ -21,7 +22,6 @@ import {
   Unauthorized,
   Uuid,
   Validation,
-  newUuid,
 } from "@great-minds/domain";
 import type { Email, PasskeyAuthentication, PasskeyRegistration } from "@great-minds/domain";
 import { and, desc, eq, isNull, lte } from "drizzle-orm";
@@ -79,17 +79,14 @@ const registrationResponse = ({
     transports:
       response.response.transports === undefined ? undefined : [...response.response.transports],
   },
-  clientExtensionResults: response.clientExtensionResults as AuthenticationExtensionsClientOutputs,
 });
 
 const authenticationResponse = (response: PasskeyAuthentication): AuthenticationResponseJSON => ({
   ...response,
-  clientExtensionResults: response.clientExtensionResults as AuthenticationExtensionsClientOutputs,
 });
 
 const registrationFailure = () => new Validation({ detail: REGISTRATION_FAILURE });
 const authenticationFailure = () => new Unauthorized({ detail: AUTHENTICATION_FAILURE });
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export const PasskeysServiceLive = Layer.effect(
   PasskeysService,
@@ -144,7 +141,7 @@ export const PasskeysServiceLive = Layer.effect(
         const challenge = yield* Effect.try({
           try: () => decodeClientDataJSON(clientDataJSON as Base64URLString).challenge,
           catch: (error) => error,
-        }).pipe(Effect.catch((error) => onFailure(errorMessage(error))));
+        }).pipe(Effect.catch((error) => onFailure(errorDetails(error).message)));
         const rows = yield* db.write((d) =>
           d
             .delete(webauthnChallenges)
@@ -230,7 +227,7 @@ export const PasskeysServiceLive = Layer.effect(
                 expectedRPID: config.webauthnRpId,
               }),
             catch: (error) => error,
-          }).pipe(Effect.catch((error) => failRegistration(errorMessage(error), userId)));
+          }).pipe(Effect.catch((error) => failRegistration(errorDetails(error).message, userId)));
           if (!verification.verified) {
             return yield* failRegistration("Verification returned false", userId);
           }
@@ -250,9 +247,8 @@ export const PasskeysServiceLive = Layer.effect(
               .returning(),
           );
           const row = rows[0];
-          if (row === undefined) {
-            throw new Error("WebAuthn credential insert returned no row");
-          }
+          if (row === undefined)
+            return yield* Effect.die(new Error("WebAuthn credential insert returned no row"));
           return yield* readPasskey(row);
         }),
       authenticationOptions: () =>
@@ -295,7 +291,9 @@ export const PasskeysServiceLive = Layer.effect(
             return yield* failAuthentication("Credential is unknown");
           }
           const transports = yield* readTransports(credential.transports).pipe(
-            Effect.catch((error) => failAuthentication(errorMessage(error), credential.userId)),
+            Effect.catch((error) =>
+              failAuthentication(errorDetails(error).message, credential.userId),
+            ),
           );
           const verification = yield* Effect.tryPromise({
             try: () =>
@@ -313,7 +311,9 @@ export const PasskeysServiceLive = Layer.effect(
               }),
             catch: (error) => error,
           }).pipe(
-            Effect.catch((error) => failAuthentication(errorMessage(error), credential.userId)),
+            Effect.catch((error) =>
+              failAuthentication(errorDetails(error).message, credential.userId),
+            ),
           );
           if (!verification.verified) {
             return yield* failAuthentication("Verification returned false", credential.userId);

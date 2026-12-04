@@ -1,12 +1,15 @@
 import { AccountDatabase, oidcIdentities, users } from "@great-minds/database";
 import {
-  type AccessEntry,
   type AccessDecision,
+  type AccessEntry,
+  causeFields,
   Email,
+  errorDetails,
   Forbidden,
-  NotFound,
-  Uuid,
   newUuid,
+  NotFound,
+  unlessInterrupted,
+  Uuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -36,7 +39,7 @@ const Pending = Schema.Struct({
   confirm: Schema.NullOr(Uuid),
   at: Schema.Number,
 });
-const decodePending = Schema.decodeUnknownSync(Schema.fromJsonString(Pending));
+const decodePending = Schema.decodeUnknownOption(Schema.fromJsonString(Pending));
 const decodeEmail = Schema.decodeUnknownOption(Email);
 
 const safeNext = (value: string | null) =>
@@ -86,9 +89,13 @@ export const OidcLive = Layer.effect(
       Effect.gen(function* () {
         yield* sessions.endAll(userId);
         for (const apiKey of yield* auth.listApiKeys(userId))
-          yield* auth.revokeApiKey(userId, apiKey.id).pipe(Effect.ignore);
+          yield* auth
+            .revokeApiKey(userId, apiKey.id)
+            .pipe(Effect.catchTag("NotFound", () => Effect.void));
         for (const connection of yield* oauth.connections(userId))
-          yield* oauth.revoke(userId, connection.grant_id).pipe(Effect.ignore);
+          yield* oauth
+            .revoke(userId, connection.grant_id)
+            .pipe(Effect.catchTag("NotFound", () => Effect.void));
       });
 
     const list = (adminId: Uuid) =>
@@ -149,25 +156,24 @@ export const OidcLive = Layer.effect(
     const tokenKey = derive(config.jwtSecret, "great-minds/oidc-refresh-tokens");
     const scope = ["openid", "profile", "email", ...provider.scopes].join(" ");
 
-    let discovered: Promise<client.Configuration> | undefined;
-    const configuration = Effect.tryPromise({
-      try: () =>
-        (discovered ??= client
-          .discovery(
-            provider.issuer,
-            provider.clientId,
-            undefined,
-            client.ClientSecretPost(Redacted.value(provider.clientSecret)),
-            LOOPBACK.has(provider.issuer.hostname)
-              ? { execute: [client.allowInsecureRequests] }
-              : undefined,
-          )
-          .catch((cause: unknown) => {
-            discovered = undefined;
-            throw cause;
-          })),
-      catch: (cause) => cause,
-    });
+    let discovered: client.Configuration | undefined;
+    const configuration = Effect.suspend(() =>
+      discovered !== undefined
+        ? Effect.succeed(discovered)
+        : Effect.tryPromise({
+            try: () =>
+              client.discovery(
+                provider.issuer,
+                provider.clientId,
+                undefined,
+                client.ClientSecretPost(Redacted.value(provider.clientSecret)),
+                LOOPBACK.has(provider.issuer.hostname)
+                  ? { execute: [client.allowInsecureRequests] }
+                  : undefined,
+              ),
+            catch: (cause) => cause,
+          }).pipe(Effect.tap((found) => Effect.sync(() => (discovered = found)))),
+    );
 
     const page = (path: string) => new URL(path, config.publicWebUrl).href;
 
@@ -184,11 +190,11 @@ export const OidcLive = Layer.effect(
         cookieOptions,
       ).pipe(Effect.orDie);
 
-    const refused = (reason: string, cause: unknown = undefined) =>
+    const refused = (reason: string, cause?: Cause.Cause<unknown>) =>
       Effect.andThen(
         logger.warn("auth.oidc_sign_in_refused", {
           reason,
-          error: cause === undefined ? undefined : String(cause),
+          ...(cause === undefined ? {} : causeFields(cause)),
         }),
         finish(page("/login?error=oidc")),
       );
@@ -202,7 +208,7 @@ export const OidcLive = Layer.effect(
       const confirm = confirming
         ? yield* sessions.authenticate(token).pipe(
             Effect.map((current) => current.session_id),
-            Effect.orElseSucceed(() => null),
+            Effect.catchTag("Unauthorized", () => Effect.succeed(null)),
           )
         : null;
       if (confirming && confirm === null) return yield* finish(page("/login"));
@@ -231,24 +237,21 @@ export const OidcLive = Layer.effect(
         pending,
         { ...cookieOptions, maxAge: `${PENDING_MS} millis` },
       ).pipe(Effect.orDie);
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : refused("start_failed", Cause.pretty(cause)),
-      ),
-    );
+    }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("start_failed", cause))));
+
+    const identityOf = (subject: string) =>
+      db.query((d) =>
+        d
+          .select()
+          .from(oidcIdentities)
+          .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
+          .limit(1),
+      );
 
     const identityFor = (subject: string, email: Email | null, name: string | null) =>
       Effect.gen(function* () {
         const now = yield* clock.now;
-        const [known] = yield* db.query((d) =>
-          d
-            .select()
-            .from(oidcIdentities)
-            .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
-            .limit(1),
-        );
+        const [known] = yield* identityOf(subject);
         if (known !== undefined) {
           yield* db.write((d) =>
             d
@@ -289,13 +292,7 @@ export const OidcLive = Layer.effect(
             .returning(),
         );
         if (created !== undefined) return created;
-        const [raced] = yield* db.query((d) =>
-          d
-            .select()
-            .from(oidcIdentities)
-            .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
-            .limit(1),
-        );
+        const [raced] = yield* identityOf(subject);
         if (raced === undefined) return yield* Effect.die(new Error("oidc identity insert lost"));
         return raced;
       }).pipe(Effect.orDie);
@@ -345,10 +342,10 @@ export const OidcLive = Layer.effect(
       const request = yield* HttpServerRequest.HttpServerRequest;
       const now = yield* clock.now;
       const sealed = request.cookies[PENDING_COOKIE];
-      const pending =
-        sealed === undefined
-          ? Option.none()
-          : Option.liftThrowable(() => decodePending(unseal(key, sealed)))();
+      const pending = Option.fromUndefinedOr(sealed).pipe(
+        Option.flatMap((cookie) => unseal(key, cookie)),
+        Option.flatMap(decodePending),
+      );
       if (Option.isNone(pending) || now.getTime() - pending.value.at > PENDING_MS)
         return yield* refused("no_pending_sign_in");
       const { state, nonce, verifier, next, confirm } = pending.value;
@@ -376,12 +373,13 @@ export const OidcLive = Layer.effect(
       if (identity.access !== "granted")
         return yield* finish(page(`/login?access=${identity.access}`));
       const userId = yield* userFor(identity);
-      if (Option.isSome(provider.recheck) && tokens.refresh_token !== undefined)
+      const refreshToken = tokens.refresh_token;
+      if (Option.isSome(provider.recheck) && refreshToken !== undefined)
         yield* db
           .write((d) =>
             d
               .update(oidcIdentities)
-              .set({ refreshToken: seal(tokenKey, tokens.refresh_token!), checkedAt: now })
+              .set({ refreshToken: seal(tokenKey, refreshToken), checkedAt: now })
               .where(eq(oidcIdentities.id, identity.id)),
           )
           .pipe(Effect.orDie);
@@ -395,13 +393,7 @@ export const OidcLive = Layer.effect(
       yield* sessions.setCookie(token);
       yield* logger.info("auth.oidc_signed_in", { user_id: userId });
       return yield* finish(page(next));
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : refused("callback_failed", Cause.pretty(cause)),
-      ),
-    );
+    }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("callback_failed", cause))));
 
     const cutOff = (row: typeof oidcIdentities.$inferSelect, reason: string) =>
       Effect.gen(function* () {
@@ -425,9 +417,14 @@ export const OidcLive = Layer.effect(
       Effect.gen(function* () {
         const oidc = yield* configuration;
         const refreshed = yield* Effect.result(
-          Effect.tryPromise({
-            try: () => client.refreshTokenGrant(oidc, unseal(tokenKey, row.refreshToken)),
-            catch: (cause) => cause,
+          Option.match(unseal(tokenKey, row.refreshToken), {
+            onNone: () =>
+              Effect.fail<unknown>(new Error("the saved refresh token cannot be opened")),
+            onSome: (token) =>
+              Effect.tryPromise({
+                try: () => client.refreshTokenGrant(oidc, token),
+                catch: (cause): unknown => cause,
+              }),
           }),
         );
         if (refreshed._tag === "Failure") {
@@ -441,12 +438,13 @@ export const OidcLive = Layer.effect(
         }
         const tokens = refreshed.success;
         const now = yield* clock.now;
-        if (tokens.refresh_token !== undefined)
+        const refreshToken = tokens.refresh_token;
+        if (refreshToken !== undefined)
           yield* db
             .write((d) =>
               d
                 .update(oidcIdentities)
-                .set({ refreshToken: seal(tokenKey, tokens.refresh_token!) })
+                .set({ refreshToken: seal(tokenKey, refreshToken) })
                 .where(eq(oidcIdentities.id, row.id)),
             )
             .pipe(Effect.orDie);
@@ -492,10 +490,10 @@ export const OidcLive = Layer.effect(
           for (const row of rows)
             if (row.refreshToken !== null)
               yield* recheckOne(check, { ...row, refreshToken: row.refreshToken }).pipe(
-                Effect.catch((cause) =>
+                Effect.catch((error) =>
                   logger.warn("auth.oidc_recheck_unavailable", {
                     identity_id: row.id,
-                    error: String(cause),
+                    error: errorDetails(error).message,
                   }),
                 ),
               );

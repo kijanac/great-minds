@@ -5,7 +5,7 @@ import {
   Unauthorized,
   Uuid,
   type AuthContext,
-  type Email,
+  userAgentNames,
   type WebSessions,
   newUuid,
 } from "@great-minds/domain";
@@ -56,28 +56,8 @@ export const crossSiteRefusal = (
 };
 
 export const browserLabel = (userAgent: string | undefined) => {
-  const agent = userAgent ?? "";
-  const browser = agent.includes("Edg/")
-    ? "Edge"
-    : agent.includes("Firefox/")
-      ? "Firefox"
-      : agent.includes("Chrome/") || agent.includes("CriOS/")
-        ? "Chrome"
-        : agent.includes("Safari/")
-          ? "Safari"
-          : "A browser";
-  const os = /iPhone|iPad/.test(agent)
-    ? "iOS"
-    : agent.includes("Mac OS")
-      ? "macOS"
-      : agent.includes("Windows")
-        ? "Windows"
-        : agent.includes("Android")
-          ? "Android"
-          : agent.includes("Linux")
-            ? "Linux"
-            : null;
-  return os === null ? browser : `${browser} on ${os}`;
+  const { browser = "A browser", os } = userAgentNames(userAgent ?? "");
+  return os === undefined ? browser : `${browser} on ${os}`;
 };
 
 type WebSessionServiceShape = {
@@ -202,7 +182,7 @@ export const WebSessionServiceLive = Layer.effect(
               .pipe(Effect.orDie);
           return {
             user_id: session.userId,
-            email: session.email as Email | null,
+            email: session.email,
             credential_kind: "session",
             sponsored: session.sponsored,
             key_id: null,

@@ -3,6 +3,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { AuthMiddlewareLive } from "./authenticate.ts";
+import { RequestValidationLive } from "./errors.ts";
 import { MountedGreatMindsApi } from "./handler.ts";
 import { AttentionHandlersLive } from "./handlers/attention.ts";
 import { AuthHandlersLive } from "./handlers/auth.ts";
@@ -51,7 +52,7 @@ const ApiGroupsLive = Layer.mergeAll(
   SessionsHandlersLive,
   RepliesHandlersLive,
   SharesHandlersLive,
-).pipe(Layer.provideMerge(AuthMiddlewareLive));
+).pipe(Layer.provideMerge(Layer.merge(AuthMiddlewareLive, RequestValidationLive)));
 
 export const ApiLive = HttpApiBuilder.layer(MountedGreatMindsApi).pipe(
   Layer.provide(ApiGroupsLive),

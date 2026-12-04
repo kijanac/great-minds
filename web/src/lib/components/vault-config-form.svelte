@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { errorMessage } from "@great-minds/client";
   import { draftThematicHint } from "#lib/api/vaults.ts";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -53,7 +54,7 @@
     try {
       thematicHint = await draftThematicHint(trimmed);
     } catch (error) {
-      draftError = error instanceof Error ? error.message : "Failed to draft";
+      draftError = errorMessage(error, "Failed to draft");
     } finally {
       drafting = false;
     }

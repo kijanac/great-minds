@@ -1,5 +1,4 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import type { IncomingMessage, ServerResponse } from "node:http";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
@@ -11,7 +10,6 @@ import {
 } from "@great-minds/database";
 import {
   type AuthContext,
-  type Email,
   Forbidden,
   NotFound,
   type OAuthConnection,
@@ -24,7 +22,6 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
   type Adapter,
-  type AdapterPayload,
   type Client,
   errors,
   type KoaContextWithOIDC,
@@ -88,8 +85,8 @@ type OAuthShape = {
 export class OAuth extends Context.Service<OAuth, OAuthShape>()("@great-minds/server/OAuth") {}
 
 const SigningJwk = Schema.Record(Schema.String, Schema.Unknown);
-const decodeJwk = Schema.decodeUnknownSync(Schema.fromJsonString(SigningJwk));
-const decodePayload = Schema.decodeUnknownSync(Schema.fromJsonString(SigningJwk));
+const decodeJwk = Schema.decodeUnknownOption(Schema.fromJsonString(SigningJwk));
+const decodePayload = Schema.decodeUnknownEffect(Schema.fromJsonString(SigningJwk));
 
 const newSigningKey = () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -97,8 +94,8 @@ const newSigningKey = () => {
 };
 
 const toNode = (request: HttpServerRequest.HttpServerRequest) => ({
-  req: NodeHttpServerRequest.toIncomingMessage(request) as IncomingMessage,
-  res: NodeHttpServerRequest.toServerResponse(request) as ServerResponse,
+  req: NodeHttpServerRequest.toIncomingMessage(request),
+  res: NodeHttpServerRequest.toServerResponse(request),
 });
 
 export const OAuthLive = Layer.effect(
@@ -126,7 +123,7 @@ export const OAuthLive = Layer.effect(
       .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
       .map((row) => ({
         kid: row.kid,
-        jwk: Option.liftThrowable(() => decodeJwk(unseal(sealingKey, row.sealedKey)))(),
+        jwk: Option.flatMap(unseal(sealingKey, row.sealedKey), decodeJwk),
       }));
     const unreadable = opened.filter((key) => Option.isNone(key.jwk)).map((key) => key.kid);
     if (unreadable.length > 0) {
@@ -172,7 +169,7 @@ export const OAuthLive = Layer.effect(
             const row = rows[0];
             if (row === undefined || (row.expiresAt !== null && row.expiresAt <= now))
               return undefined;
-            return decodePayload(row.payload) as AdapterPayload;
+            return yield* decodePayload(row.payload).pipe(Effect.orDie);
           }),
         );
       return {
@@ -479,10 +476,10 @@ export const OAuthLive = Layer.effect(
               { mergeWithLastSubmission: false },
             ),
           );
+        const clientId = String(details.params.client_id);
+        const client = yield* Effect.promise(() => provider.Client.find(clientId));
+        if (client === undefined) return yield* Effect.die(new Error("client not found"));
         return yield* Effect.promise(async () => {
-          const clientId = String(details.params.client_id);
-          const client = await provider.Client.find(clientId);
-          if (client === undefined) throw new Error("client not found");
           const grant =
             (details.grantId === undefined
               ? undefined
@@ -567,7 +564,7 @@ export const OAuthLive = Layer.effect(
           );
         return {
           user_id: user.value.id,
-          email: user.value.email as Email | null,
+          email: user.value.email,
           credential_kind: "oauth",
           sponsored: user.value.sponsored,
           key_id: null,

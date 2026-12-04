@@ -8,12 +8,12 @@ import {
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { causeDetails, formatError } from "@great-minds/domain";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import type * as Workflow from "effect/workflow/Workflow";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { CompileWorkflow } from "./compile-intents.ts";
-import { causeDetails, formatError } from "./error-details.ts";
 import { StructuredLogger } from "./logging.ts";
 import { isActiveRun, PipelineRunsService } from "./pipeline-runs.ts";
 import { StagedFileIngestWorkflow } from "./staged-file-ingest-workflow.ts";

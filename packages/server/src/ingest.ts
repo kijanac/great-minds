@@ -4,8 +4,10 @@ import { VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
   Conflict,
+  errorDetails,
   Forbidden,
   type IngestedDocument,
+  newUuid,
   NotFound,
   type RawSource,
   type ReferencePromote,
@@ -15,13 +17,11 @@ import {
   type UserSuggestion,
   type UserSuggestionResult,
   Uuid,
-  newUuid,
 } from "@great-minds/domain";
 import { Context, Effect, Layer } from "effect";
 import { linkRunToIntent, queueCompile } from "./compile-intents.ts";
 import { AppConfig } from "./config.ts";
 import { htmlToMarkdown, markdownWithTitle, pdfToMarkdown } from "./conversion.ts";
-import { errorDetails } from "./error-details.ts";
 import { buildDocument, sessionExchangeDocumentInput } from "./markdown.ts";
 import { PipelineRunsService, type RunNotActive } from "./pipeline-runs.ts";
 import { ProposalsService } from "./proposals.ts";
@@ -112,11 +112,12 @@ export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: 
         detail: `Unsupported URL content-type: ${contentType}`,
       });
     }
-    const body = yield* Effect.tryPromise({
-      try: () => responseBytesCapped(response, MAX_URL_RESPONSE_BYTES),
-      catch: (error) =>
-        new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
-    });
+    const body = yield* responseBytesCapped(response, MAX_URL_RESPONSE_BYTES).pipe(
+      Effect.mapError(
+        (error) =>
+          new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
+      ),
+    );
     if (contentType === "application/pdf") {
       const converted = yield* Effect.tryPromise({
         try: () => pdfToMarkdown(body),

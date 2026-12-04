@@ -16,9 +16,9 @@ import {
   S3ServiceException,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Redacted } from "effect";
 
-import type { AppConfig } from "../config.ts";
+import type { S3Config } from "../config.ts";
 import {
   ObjectMissing,
   ObjectVersionConflict,
@@ -33,22 +33,6 @@ const READ_TIMEOUT = "30 seconds";
 const WRITE_TIMEOUT = "120 seconds";
 const ADMIN_TIMEOUT = "120 seconds";
 const UPLOAD_EXPIRES_SECONDS = 3600;
-
-const redactedOption = (value: Option.Option<Redacted.Redacted<string>>, label: string) =>
-  Option.match(value, {
-    onNone: () => {
-      throw new Error(`S3 storage missing ${label}`);
-    },
-    onSome: Redacted.value,
-  });
-
-const stringOption = (value: Option.Option<string>, label: string) =>
-  Option.match(value, {
-    onNone: () => {
-      throw new Error(`S3 storage missing ${label}`);
-    },
-    onSome: (raw) => raw,
-  });
 
 const isMissing = (error: unknown) => {
   if (error instanceof NoSuchKey) return true;
@@ -80,18 +64,16 @@ const objectRequest = <A>(
   run: (signal: AbortSignal) => Promise<A>,
 ) => request(timeout, run).pipe(Effect.mapError((error) => storeFailure(operation, key, error)));
 
-const bucketName = (config: AppConfig["Service"]) => stringOption(config.s3Bucket, "S3_BUCKET");
-
-const makeClient = (config: AppConfig["Service"]) =>
+const makeClient = (config: S3Config) =>
   new S3Client({
-    endpoint: stringOption(config.s3Endpoint, "S3_ENDPOINT"),
-    region: stringOption(config.s3Region, "S3_REGION"),
+    endpoint: config.endpoint,
+    region: config.region,
     forcePathStyle: true,
     requestChecksumCalculation: "WHEN_REQUIRED",
     responseChecksumValidation: "WHEN_REQUIRED",
     credentials: {
-      accessKeyId: redactedOption(config.s3AccessKeyId, "S3_ACCESS_KEY_ID"),
-      secretAccessKey: redactedOption(config.s3SecretAccessKey, "S3_SECRET_ACCESS_KEY"),
+      accessKeyId: Redacted.value(config.accessKeyId),
+      secretAccessKey: Redacted.value(config.secretAccessKey),
     },
   });
 
@@ -292,9 +274,9 @@ export type S3ObjectStoreBackend = {
   ) => Effect.Effect<string, StorageBackendError>;
 };
 
-export const makeS3ObjectStoreBackend = (config: AppConfig["Service"]): S3ObjectStoreBackend => {
+export const makeS3ObjectStoreBackend = (config: S3Config): S3ObjectStoreBackend => {
   const client = makeClient(config);
-  const bucket = bucketName(config);
+  const bucket = config.bucket;
   return {
     objects: makeObjectStore(client, bucket),
     prepareUpload: (key, contentType, contentLength) =>
@@ -315,10 +297,10 @@ export const makeS3ObjectStoreBackend = (config: AppConfig["Service"]): S3Object
   };
 };
 
-export const ensureS3Bucket = (config: AppConfig["Service"]) =>
+export const ensureS3Bucket = (config: S3Config, corsOrigins: readonly string[]) =>
   Effect.gen(function* () {
     const client = makeClient(config);
-    const bucket = bucketName(config);
+    const bucket = config.bucket;
     const head = yield* Effect.result(
       request(ADMIN_TIMEOUT, (signal) =>
         client.send(new HeadBucketCommand({ Bucket: bucket }), { abortSignal: signal }),
@@ -335,7 +317,7 @@ export const ensureS3Bucket = (config: AppConfig["Service"]) =>
         return yield* Effect.die(created.failure);
       }
     }
-    if (config.corsOrigins.length > 0) {
+    if (corsOrigins.length > 0) {
       yield* request(ADMIN_TIMEOUT, (signal) =>
         client.send(
           new PutBucketCorsCommand({
@@ -344,7 +326,7 @@ export const ensureS3Bucket = (config: AppConfig["Service"]) =>
               CORSRules: [
                 {
                   AllowedMethods: ["PUT"],
-                  AllowedOrigins: [...config.corsOrigins],
+                  AllowedOrigins: [...corsOrigins],
                   AllowedHeaders: ["Content-Type", "Content-Length"],
                   ExposeHeaders: ["ETag"],
                   MaxAgeSeconds: 3600,

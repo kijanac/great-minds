@@ -15,7 +15,6 @@ import {
   type MemberWithEmail,
   newUuid,
   normalizeEmail,
-  storedEmail,
   NotFound,
   type OwnershipTransfer,
   type PageParams,
@@ -75,12 +74,12 @@ export class VaultMembers extends Context.Service<VaultMembers, VaultMembersShap
 
 const memberResponse = (row: {
   readonly userId: Uuid;
-  readonly email: string | null;
+  readonly email: Email | null;
   readonly role: DbMemberRole;
   readonly ownerId: Uuid;
 }): MemberWithEmail => ({
   user_id: row.userId,
-  email: storedEmail(row.email),
+  email: row.email,
   role: memberRole(row.ownerId, row.userId, row.role),
 });
 
@@ -128,7 +127,7 @@ export const VaultMembersLive = Layer.effect(
 
     const emailsOf = (userIds: readonly Uuid[]) =>
       userIds.length === 0
-        ? Effect.succeed(new Map<Uuid, string | null>())
+        ? Effect.succeed(new Map<Uuid, Email | null>())
         : Effect.map(
             account.query((d) =>
               d
@@ -262,7 +261,7 @@ export const VaultMembersLive = Layer.effect(
               }
               return {
                 user_id: memberUserId,
-                email: storedEmail(emails.get(memberUserId) ?? null),
+                email: emails.get(memberUserId) ?? null,
                 role: roleFromDb(row.role),
               };
             }),

@@ -1,5 +1,5 @@
 import type { Uuid } from "@great-minds/domain";
-import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
+import { createMutation, createQuery, skipToken, useQueryClient } from "@tanstack/svelte-query";
 
 import {
   createVault,
@@ -35,8 +35,7 @@ export function useVaultDetail(vaultId: () => Uuid | null, enabled: () => boolea
     const id = vaultId();
     return {
       queryKey: ["vault", id, "detail"],
-      queryFn: () => getVaultDetail(id!),
-      enabled: id !== null && enabled(),
+      queryFn: id !== null && enabled() ? () => getVaultDetail(id) : skipToken,
     };
   });
 }

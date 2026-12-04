@@ -1,20 +1,20 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { SessionId, Uuid } from "@great-minds/domain";
+  import { SessionId } from "@great-minds/domain";
   import { Option, Schema } from "effect";
 
   import HomeContainer from "#lib/components/home-container.svelte";
   import { ErrorState, LoadingState } from "#lib/components/ui/feedback/index.ts";
   import { activeVault, switchVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
+  import { vaultIdFrom } from "#lib/vault-selection.ts";
 
   const decodeSessionId = Schema.decodeOption(SessionId);
-  const decodeVaultId = Schema.decodeUnknownOption(Uuid);
   const sessionId = $derived(
     page.params.id === undefined ? null : Option.getOrNull(decodeSessionId(page.params.id)),
   );
   const vaults = useVaults();
   const requested = $derived(page.url.searchParams.get("vault"));
-  const vaultId = $derived(Option.getOrNull(decodeVaultId(requested)));
+  const vaultId = $derived(vaultIdFrom(requested));
   const member = $derived(vaults.data?.some((vault) => vault.id === vaultId) ?? false);
   const settled = $derived(vaultId === null || vaults.isSuccess);
 

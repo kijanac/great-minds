@@ -38,7 +38,13 @@ import {
   type DatabaseHandle,
 } from "@great-minds/database";
 import { testDb, type TestDb } from "./fixtures/test-db.ts";
-import { CreateReplyRequest, SessionId, type SessionOrigin, Uuid } from "@great-minds/domain";
+import {
+  CreateReplyRequest,
+  Email,
+  SessionId,
+  type SessionOrigin,
+  Uuid,
+} from "@great-minds/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -182,12 +188,7 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir,
-  storageBackend: "local",
-  s3Endpoint: Option.none(),
-  s3Region: Option.none(),
-  s3AccessKeyId: Option.none(),
-  s3SecretAccessKey: Option.none(),
-  s3Bucket: Option.none(),
+  storage: { kind: "local" },
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -429,12 +430,27 @@ const seedBase = async (): Promise<Fixture> => {
       yield* db.account
         .write((d) =>
           d.insert(users).values([
-            { id: id.alice, email: "alice@example.com", createdAt: initialTime, sponsored: true },
-            { id: id.bob, email: "bob@example.com", createdAt: initialTime, sponsored: true },
-            { id: id.carol, email: "carol@example.com", createdAt: initialTime, sponsored: true },
+            {
+              id: id.alice,
+              email: Email.make("alice@example.com"),
+              createdAt: initialTime,
+              sponsored: true,
+            },
+            {
+              id: id.bob,
+              email: Email.make("bob@example.com"),
+              createdAt: initialTime,
+              sponsored: true,
+            },
+            {
+              id: id.carol,
+              email: Email.make("carol@example.com"),
+              createdAt: initialTime,
+              sponsored: true,
+            },
             {
               id: id.mallory,
-              email: "mallory@example.com",
+              email: Email.make("mallory@example.com"),
               createdAt: initialTime,
               sponsored: true,
             },
