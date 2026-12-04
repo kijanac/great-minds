@@ -22,7 +22,7 @@
     "fs-native-extensions": "1.5.3",
     "github-slugger": "2.0.0",
     "ipaddr.js": "2.5.0",
-    "jsdom": "29.1.1",
+    "jsdom": "31.0.1",
     "mdast-util-to-string": "4.0.0",
     "officeparser": "8.7.0",
     "oidc-provider": "9.15.1",
