@@ -12,7 +12,7 @@ import {
 } from "@great-minds/domain";
 
 import { api, run } from "./app";
-import { selectedVault } from "./selected-vault";
+import { inVault } from "./selected-vault";
 import { exportSession as exportSessionFile, withApiErrors } from "@great-minds/client";
 
 export type { OriginScope, SessionOrigin };
@@ -37,16 +37,15 @@ export function listSessionsByOrigin(
   signal?: AbortSignal,
 ): Promise<readonly SessionDetail[]> {
   return run(
-    api.sessions.listSessionsByOrigin({
-      params: { vault_id: selectedVault() },
-      query: { doc_path: docPath },
-    }),
+    inVault((vault_id) =>
+      api.sessions.listSessionsByOrigin({ params: { vault_id }, query: { doc_path: docPath } }),
+    ),
     { signal },
   );
 }
 
 export function loadSession(sessionId: SessionId, vaultId?: Uuid): Promise<SessionResponse> {
-  return run(readSession(selectedVault(vaultId), sessionId));
+  return run(inVault((vault) => readSession(vault, sessionId), vaultId));
 }
 
 export function readSession(vaultId: Uuid, sessionId: SessionId) {
@@ -64,12 +63,10 @@ export function promoteExchange(
   exchangeId: Uuid,
 ): Promise<PromoteExchangeResponse> {
   return run(
-    api.sessions.promoteSessionExchange({
-      params: {
-        vault_id: selectedVault(),
-        session_id: sessionId,
-        exchange_id: exchangeId,
-      },
-    }),
+    inVault((vault_id) =>
+      api.sessions.promoteSessionExchange({
+        params: { vault_id, session_id: sessionId, exchange_id: exchangeId },
+      }),
+    ),
   );
 }

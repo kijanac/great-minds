@@ -152,17 +152,10 @@
 
   async function submitSuggestion(
     payload: SuggestionPayload,
+    anchoredTo: string,
+    anchoredSection: string,
   ): Promise<UserSuggestionResult["mode"]> {
-    const target = suggestionTarget;
-    const anchor = wikiSlug;
-    if (!target || !anchor) {
-      throw new Error("This suggestion is no longer attached to an article passage.");
-    }
-    const result = await postUserSuggestion({
-      ...payload,
-      anchoredTo: anchor,
-      anchoredSection: target.excerpt,
-    });
+    const result = await postUserSuggestion({ ...payload, anchoredTo, anchoredSection });
     return result.mode;
   }
 
@@ -212,12 +205,14 @@
       void goto(`/?q=${encodeURIComponent(question)}&origin=${encodeURIComponent(resolvedPath)}`)}
   >
     {#snippet footer()}
-      {#if suggestionTarget && suggestionMode}
+      {#if suggestionTarget && suggestionMode && wikiSlug}
+        {@const slug = wikiSlug}
+        {@const excerpt = suggestionTarget.excerpt}
         <SuggestionForm
           articleLabel={label}
-          anchoredSection={suggestionTarget.excerpt}
+          anchoredSection={excerpt}
           expectedMode={suggestionMode}
-          onSubmit={submitSuggestion}
+          onSubmit={(payload) => submitSuggestion(payload, slug, excerpt)}
           onClose={() => (suggestionTarget = null)}
         />
       {:else if showHint}

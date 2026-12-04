@@ -182,44 +182,41 @@ export function useLibrary(
     replaceLibraryUrl(params);
   }
 
-  async function deleteSource(sourceId: Uuid) {
+  async function act(sourceId: Uuid, work: () => Promise<void>, failure: string) {
     actionId = sourceId;
     actionError = null;
     actionNotice = null;
-    let deleted = false;
     try {
-      await deleteSourceDocument(sourceId);
-      deleted = true;
-      onSourceDeleted(sourceId);
+      await work();
+      return true;
     } catch (error) {
-      actionError = errorMessage(error, "Failed to delete source");
-      throw error;
+      actionError = errorMessage(error, failure);
+      return false;
     } finally {
-      try {
-        await invalidateSourceLists(queryClient, activeVault.id);
-      } catch {
-        if (deleted) {
-          actionNotice = "Source deleted, but the library could not refresh. Reload to update it.";
-        }
-      }
       actionId = null;
     }
   }
 
-  async function requestDeletion(sourceId: Uuid) {
-    actionId = sourceId;
-    actionError = null;
-    actionNotice = null;
-    try {
-      await requestSourceDeletion(sourceId);
-      actionNotice = "Deletion request submitted.";
-    } catch (error) {
-      actionError = errorMessage(error, "Failed to request source deletion");
-      throw error;
-    } finally {
-      actionId = null;
-    }
-  }
+  const deleteSource = (sourceId: Uuid) =>
+    act(
+      sourceId,
+      async () => {
+        await deleteSourceDocument(sourceId);
+        onSourceDeleted(sourceId);
+        await invalidateSourceLists(queryClient, activeVault.id);
+      },
+      "Failed to delete source",
+    );
+
+  const requestDeletion = (sourceId: Uuid) =>
+    act(
+      sourceId,
+      async () => {
+        await requestSourceDeletion(sourceId);
+        actionNotice = "Deletion request submitted.";
+      },
+      "Failed to request source deletion",
+    );
 
   return {
     get actionError() {

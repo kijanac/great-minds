@@ -8,6 +8,7 @@
 
   import { checkDupes, hashFile, type HashedFile } from "#lib/api/ingest.ts";
   import { run } from "#lib/api/app.ts";
+  import { auth } from "#lib/auth.svelte.ts";
   import { errorMessage, newUuid } from "@great-minds/client";
   import { useFileUpload } from "#lib/hooks/use-file-ingest.svelte.ts";
   import type { DroppedFile } from "#lib/types.ts";
@@ -392,12 +393,13 @@
       file: item.file,
       hash: item.hash,
     }));
-    if (uploadFiles.length === 0 || creatingBatch || locked) return;
+    const userId = auth.userId;
+    if (uploadFiles.length === 0 || creatingBatch || locked || userId === null) return;
 
     creatingBatch = true;
     importError = null;
     try {
-      const batchId = upload.begin(vaultId, uploadFiles);
+      const batchId = upload.begin(userId, vaultId, uploadFiles);
       await goto(`/pipeline/runs/${batchId}`);
     } catch {
       importError = "Couldn’t open this upload. Try again.";

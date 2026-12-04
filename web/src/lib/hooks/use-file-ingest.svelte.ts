@@ -161,9 +161,7 @@ export function useFileUpload() {
     send({ ...draft, action: "create", files });
 
   return {
-    begin(vaultId: Uuid, files: readonly HashedFile[]) {
-      const userId = auth.userId;
-      if (!userId) throw new Error("Sign in to start an upload.");
+    begin(userId: string, vaultId: Uuid, files: readonly HashedFile[]) {
       const draft = rememberUpload(userId, vaultId, fileIngestManifest(files));
       create(draft, files);
       return draft.batchId;

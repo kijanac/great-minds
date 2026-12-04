@@ -22,8 +22,8 @@
     library: LibraryView;
     onOpenArticle: (article: WikiArticleOverview) => void;
     onOpenSource: (source: SourceDocumentSummary) => void;
-    onDeleteSource: (sourceId: Uuid) => Promise<void>;
-    onRequestDeletion: (sourceId: Uuid) => Promise<void>;
+    onDeleteSource: (sourceId: Uuid) => Promise<boolean>;
+    onRequestDeletion: (sourceId: Uuid) => Promise<boolean>;
   } = $props();
 
   // The synthesis pin is a presentation-layer match on the active tag; it is

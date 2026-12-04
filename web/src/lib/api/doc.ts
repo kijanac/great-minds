@@ -11,7 +11,7 @@ import {
 } from "@great-minds/domain";
 
 import { api, run } from "./app";
-import { selectedVault } from "./selected-vault";
+import { inVault } from "./selected-vault";
 
 export type { Chunk, DocResponse, LinkedArticles, SourceDocument, WikiArticle };
 
@@ -71,14 +71,14 @@ export function articleMeta(article: Article): ArticleMeta {
 
 export function readDocument(path: string, signal?: AbortSignal): Promise<DocResponse> {
   return run(
-    api.documents.resolveDocument({ params: { vault_id: selectedVault() }, query: { path } }),
+    inVault((vault_id) => api.documents.resolveDocument({ params: { vault_id }, query: { path } })),
     { signal },
   );
 }
 
 export function readSourceDocument(sourceId: Uuid, signal?: AbortSignal): Promise<DocResponse> {
   return run(
-    api.documents.readSource({ params: { vault_id: selectedVault(), source_id: sourceId } }),
+    inVault((vault_id) => api.documents.readSource({ params: { vault_id, source_id: sourceId } })),
     { signal },
   );
 }
@@ -103,16 +103,16 @@ export function fetchChunks(
   signal?: AbortSignal,
 ): Promise<readonly DocChunk[]> {
   return run(
-    api.documents.readChunks({
-      params: { vault_id: selectedVault() },
-      query: { path, start, end },
-    }),
+    inVault((vault_id) =>
+      api.documents.readChunks({ params: { vault_id }, query: { path, start, end } }),
+    ),
     { signal },
   );
 }
 
 export function fetchLinks(path: string, signal?: AbortSignal): Promise<LinkedArticles> {
-  return run(api.documents.readLinks({ params: { vault_id: selectedVault() }, query: { path } }), {
-    signal,
-  });
+  return run(
+    inVault((vault_id) => api.documents.readLinks({ params: { vault_id }, query: { path } })),
+    { signal },
+  );
 }

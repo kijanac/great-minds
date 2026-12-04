@@ -9,7 +9,7 @@ import { Effect } from "effect";
 import { errorMessage, fingerprint, manifestOf, uploadTarget } from "@great-minds/client";
 
 import { api, connection, run } from "./app";
-import { selectedVault } from "./selected-vault";
+import { inVault } from "./selected-vault";
 
 export type { UserSuggestionResult };
 
@@ -91,13 +91,15 @@ export function postUserSuggestion(params: {
   anchoredSection: string;
 }): Promise<UserSuggestionResult> {
   return run(
-    api.ingest.ingestUserSuggestion({
-      params: { vault_id: selectedVault() },
-      payload: {
-        body: params.body,
-        anchored_to: params.anchoredTo,
-        anchored_section: params.anchoredSection,
-      },
-    }),
+    inVault((vault_id) =>
+      api.ingest.ingestUserSuggestion({
+        params: { vault_id },
+        payload: {
+          body: params.body,
+          anchored_to: params.anchoredTo,
+          anchored_section: params.anchoredSection,
+        },
+      }),
+    ),
   );
 }

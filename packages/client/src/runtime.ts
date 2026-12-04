@@ -52,7 +52,7 @@ export const withApiErrors = <A, R>(effect: Effect.Effect<A, ClientFailure, R>) 
     }),
   );
 
-const withStreamErrors = <A, R>(stream: Stream.Stream<A, StreamFailure, R>) =>
+const withStreamErrors = <A, R>(stream: Stream.Stream<A, StreamFailure | ApiError, R>) =>
   stream.pipe(
     Stream.catchTags({
       HttpClientError: (error) =>
@@ -109,7 +109,7 @@ export const makeApi = (options: ApiOptions) => {
   const use = <A>(effect: Effect.Effect<A, ClientFailure, Services>) =>
     withApiErrors(effect).pipe(Effect.provideContext(context));
 
-  const follow = <A>(source: Stream.Stream<A, StreamFailure, Services>) =>
+  const follow = <A>(source: Stream.Stream<A, StreamFailure | ApiError, Services>) =>
     withStreamErrors(source).pipe(Stream.provideContext(context));
 
   const run = <A>(effect: Effect.Effect<A, ClientFailure, Services>, runOptions?: RunOptions) =>
@@ -120,7 +120,7 @@ export const makeApi = (options: ApiOptions) => {
     );
 
   const stream = <A>(
-    source: Stream.Stream<A, StreamFailure, Services>,
+    source: Stream.Stream<A, StreamFailure | ApiError, Services>,
     signal?: AbortSignal,
   ): AsyncIterable<A> =>
     Stream.toAsyncIterable(

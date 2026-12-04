@@ -7,7 +7,7 @@ import {
 import { followJob as followJobSnapshots, newUuid } from "@great-minds/client";
 
 import { api, run, stream } from "./app";
-import { selectedVault } from "./selected-vault";
+import { inVault } from "./selected-vault";
 
 export type { JobProgressSnapshot, JobResponse };
 
@@ -27,10 +27,9 @@ export function listActiveJobs(
 
 export function startUrlJob(url: string, jobId: Uuid = newUuid()): Promise<JobResponse> {
   return run(
-    api.jobs.startUrlJob({
-      params: { vault_id: selectedVault() },
-      payload: { job_id: jobId, url },
-    }),
+    inVault((vault_id) =>
+      api.jobs.startUrlJob({ params: { vault_id }, payload: { job_id: jobId, url } }),
+    ),
   );
 }
 
@@ -40,27 +39,29 @@ export function retryUrlJob(
   vaultId?: Uuid,
 ): Promise<JobResponse> {
   return run(
-    api.jobs.retryUrlJob({
-      params: { vault_id: selectedVault(vaultId), job_id: previousJobId },
-      payload: { job_id: jobId },
-    }),
+    inVault(
+      (vault_id) =>
+        api.jobs.retryUrlJob({
+          params: { vault_id, job_id: previousJobId },
+          payload: { job_id: jobId },
+        }),
+      vaultId,
+    ),
   );
 }
 
 export function requestCompile(jobId: Uuid = newUuid(), vaultId?: Uuid): Promise<JobResponse> {
   return run(
-    api.jobs.requestCompile({
-      params: { vault_id: selectedVault(vaultId) },
-      payload: { job_id: jobId },
-    }),
+    inVault(
+      (vault_id) => api.jobs.requestCompile({ params: { vault_id }, payload: { job_id: jobId } }),
+      vaultId,
+    ),
   );
 }
 
 export function cancelJob(runId: Uuid, vaultId?: Uuid): Promise<void> {
   return run(
-    api.jobs.cancelCompile({
-      params: { vault_id: selectedVault(vaultId), run_id: runId },
-    }),
+    inVault((vault_id) => api.jobs.cancelCompile({ params: { vault_id, run_id: runId } }), vaultId),
   );
 }
 
