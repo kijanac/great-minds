@@ -246,8 +246,6 @@ export const verifyHistoryReceipt = (
   receipt: HistoryRevision,
 ): Result.Result<void, HistoryInvalid> => {
   if (
-    !Number.isSafeInteger(receipt.last_seq) ||
-    receipt.last_seq < 1 ||
     receipt.last_seq > history.revision.last_seq ||
     (receipt.last_seq === history.revision.last_seq
       ? history.revision.sha256

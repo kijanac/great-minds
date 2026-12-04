@@ -16,7 +16,7 @@ import type { ClockService } from "./clock.ts";
 import { EXTRACT_STEP_LABELS } from "./compile-contract.ts";
 import type { AppConfigShape } from "./config.ts";
 import { contentHash, promptContentHash } from "./crypto.ts";
-import { type EmbeddingsService, isTimeoutError } from "./embeddings.ts";
+import type { EmbeddingsService } from "./embeddings.ts";
 import { type LanguageModel, stripJsonFence } from "./llm.ts";
 import { recordPrompt } from "./llm-costs.ts";
 import type { StructuredLogger } from "./logging.ts";
@@ -460,7 +460,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           ),
         );
         if (embedded._tag === "Failure") {
-          if (!isTimeoutError(embedded.failure)) return yield* Effect.fail(embedded.failure);
+          if (!embedded.failure.timedOut) return yield* Effect.fail(embedded.failure);
           const details = errorDetails(embedded.failure.cause);
           yield* logger.warn("embed_batch.timeout", {
             vault_id: vaultId,

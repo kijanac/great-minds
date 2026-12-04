@@ -35,7 +35,7 @@ import { DEFAULT_RENDER_MODEL } from "../src/config.ts";
 import { ClockLive } from "../src/clock.ts";
 import { bodyContentHash, contentHash, fileContentHash, promptContentHash } from "../src/crypto.ts";
 import { DatabaseConnectionLive } from "../src/db.ts";
-import { EmbeddingBatchFailed, EmbeddingsService } from "../src/embeddings.ts";
+import { EmbeddingBatchFailed, EmbeddingsService, isTimeout } from "../src/embeddings.ts";
 import {
   LanguageModel,
   type CompleteInput,
@@ -193,6 +193,7 @@ const EmbeddingsLive = Layer.succeed(EmbeddingsService, {
       catch: (cause) =>
         new EmbeddingBatchFailed({
           message: cause instanceof Error ? cause.message : String(cause),
+          timedOut: isTimeout(cause),
           cause,
         }),
     }),

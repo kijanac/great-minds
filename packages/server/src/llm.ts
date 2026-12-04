@@ -130,6 +130,7 @@ export class ModelProviderError extends Data.TaggedError("ModelProviderError")<{
   readonly cause?: unknown;
   readonly issue?: Schema.SchemaError["issue"];
   readonly transient?: boolean;
+  readonly timedOut?: boolean;
 }> {}
 
 export const stripJsonFence = (raw: string) =>
