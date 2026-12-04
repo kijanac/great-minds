@@ -57,5 +57,5 @@ export interface ReferencePromotionAction {
   vaultName: string;
   pending: boolean;
   error: string | null;
-  onPromote: () => Promise<void>;
+  onPromote: () => void;
 }

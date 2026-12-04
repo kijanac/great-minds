@@ -171,14 +171,8 @@
     });
   }
 
-  async function openReading(url: string) {
-    try {
-      const reading = await readings.create(url);
-      await goto(`/refs/${reading.file_path}`);
-    } catch {
-      return;
-    }
-  }
+  const openReading = (url: string) =>
+    readings.create(url, (reading) => void goto(`/refs/${reading.file_path}`));
 
   $effect(() => {
     void list.current;
@@ -297,10 +291,11 @@
                 question={session.exchanges[0]?.query ?? ""}
                 busy={deletion.pending === id}
                 error={deletion.error}
-                onDelete={async () => {
-                  await deletion.remove(id);
-                  await goto("/?list=conversations", { replace: true });
-                }}
+                onDelete={(done) =>
+                  deletion.remove(id, () => {
+                    done();
+                    void goto("/?list=conversations", { replace: true });
+                  })}
               />
             </span>
           {/if}
@@ -401,7 +396,7 @@
                   onOpenList={(target) => void list.open(target)}
                   onShowList={(target) => void list.show(target)}
                   onCloseList={() => void list.close()}
-                  onOpenUrl={(url) => void openReading(url)}
+                  onOpenUrl={openReading}
                 >
                   {#snippet conversations(full)}
                     <WorkbookConversations
@@ -416,7 +411,7 @@
                       deleteError={deletion.error}
                       {place}
                       onOpen={openConversation}
-                      onDelete={(conversation) => deletion.remove(conversation.id)}
+                      onDelete={(conversation, done) => deletion.remove(conversation.id, done)}
                       onLoadMore={() => void accountConversations.fetchNextPage()}
                       onRetry={() => void accountConversations.refetch()}
                     />

@@ -20,6 +20,7 @@ export function useReferencePromotion() {
     get pending() {
       return mutation.isPending;
     },
-    promote: (vaultId: Uuid, path: string) => mutation.mutateAsync({ vaultId, path }),
+    promote: (vaultId: Uuid, path: string, onPromoted: (source: { readonly id: Uuid }) => void) =>
+      mutation.mutate({ vaultId, path }, { onSuccess: onPromoted }),
   };
 }

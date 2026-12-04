@@ -12,7 +12,7 @@
   <Button
     variant="outline"
     size="sm"
-    onclick={() => void action.onPromote()}
+    onclick={() => action.onPromote()}
     disabled={action.pending || !me.canUseModels}
     class="h-8 rounded-sm disabled:opacity-45 border-gold-dim bg-transparent px-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-gold-muted hover:bg-ink-raised hover:text-gold"
   >

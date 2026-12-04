@@ -159,14 +159,13 @@
     return result.mode;
   }
 
-  async function promotePersonalReference() {
-    if (!activeVault.id) return;
-    try {
-      const promoted = await promotion.promote(activeVault.id, resolvedPath);
-      await goto(`/source/${promoted.id}`);
-    } catch {
-      return;
-    }
+  function promotePersonalReference() {
+    if (activeVault.id)
+      promotion.promote(
+        activeVault.id,
+        resolvedPath,
+        (promoted) => void goto(`/source/${promoted.id}`),
+      );
   }
 
   $effect(() => {
