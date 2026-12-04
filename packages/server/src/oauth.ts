@@ -1,11 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  generateKeyPairSync,
-  hkdfSync,
-  randomBytes,
-  randomUUID,
-} from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
@@ -27,7 +20,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
   type Adapter,
@@ -40,6 +33,7 @@ import Provider, {
 import { backgroundLoop } from "./background-loop.ts";
 import { clientAddress } from "./client-address.ts";
 import { ClockService } from "./clock.ts";
+import { derive, seal, unseal } from "./crypto.ts";
 import { AppConfig } from "./config.ts";
 import { StructuredLogger } from "./logging.ts";
 
@@ -92,23 +86,6 @@ type OAuthShape = {
 };
 
 export class OAuth extends Context.Service<OAuth, OAuthShape>()("@great-minds/server/OAuth") {}
-
-const derive = (secret: Redacted.Redacted<string>, purpose: string) =>
-  Buffer.from(hkdfSync("sha256", Redacted.value(secret), Buffer.alloc(0), purpose, 32));
-
-const seal = (key: Buffer, plaintext: string) => {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const body = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
-};
-
-const unseal = (key: Buffer, sealed: string) => {
-  const bytes = Buffer.from(sealed, "base64url");
-  const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
-  decipher.setAuthTag(bytes.subarray(12, 28));
-  return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8");
-};
 
 const SigningJwk = Schema.Record(Schema.String, Schema.Unknown);
 const decodeJwk = Schema.decodeUnknownSync(Schema.fromJsonString(SigningJwk));

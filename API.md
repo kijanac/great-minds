@@ -148,7 +148,7 @@ API key or OAuth access token in the `Authorization` header (see
 Four credential kinds are accepted, and the server distinguishes them
 internally (see the `credential_kind` note in [Shares](#shares)):
 
-1. **Browser sessions**, set as a cookie by the email code, passkey and
+1. **Browser sessions**, set as a cookie by the email code, passkey, OIDC and
    sign-in link flows (below). The cookie is `__Host-gm_session` when the web
    app is served over HTTPS and `gm_session` otherwise; it is `HttpOnly`,
    `SameSite=Lax` and never readable by page scripts. A session ends after 30
@@ -184,9 +184,71 @@ returns `401 Unauthorized` (for example
 upload route returns `{"_tag": "Unauthorized", "detail": "Missing bearer
 token"}` when the header is absent.
 
+### Sign-in methods
+
+`SIGN_IN_METHODS` lists the ways a server lets people sign in: any of
+`passkey`, `email` and `oidc`, comma-separated (default `passkey,email`).
+Methods not listed are refused. `GET /v1/auth/methods` (no auth) reports them:
+
+```json
+{ "codes": false, "email": false, "passkey": false, "oidc": { "name": "Vanguard" } }
+```
+
+`codes` is whether email codes are accepted at all; `email` is whether this
+server can also send them (it has a mail provider).
+
+### OIDC sign-in
+
+With `oidc` listed, the server signs people in with one OpenID Connect
+provider: `OIDC_ISSUER` (its issuer URL; endpoints come from its discovery
+document), `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_NAME` (shown as
+"Sign in with …"). Register `<PUBLIC_WEB_URL>/v1/auth/oidc/callback` as the
+client's redirect URI.
+
+`GET /v1/auth/oidc/start?next=/path` sends the browser to the provider
+(authorization code flow with PKCE, state and nonce, kept in a short-lived
+sealed cookie); `GET /v1/auth/oidc/callback` checks the ID token and redirects
+to `next` with a session cookie. A person is identified by the provider's
+`sub`. The first time someone signs in, their verified email is matched to an
+existing account; if none matches, they are recorded as waiting and land on
+`/login?access=pending` until an admin lets them in. Removing someone ends
+their browser sessions, API keys and app connections, and later sign-ins land
+on `/login?access=denied`.
+
+`GET /v1/auth/oidc/start?confirm=1` confirms the current browser instead of
+signing in (the provider is asked to sign the person in again), as the email
+code and passkey confirmations below do.
+
+`OIDC_SCOPES` adds scopes to request beyond `openid profile email`.
+
+With `OIDC_RECHECK_URL` set, the provider stays the source of truth after sign-in. The
+server keeps each person's refresh token (sealed with a key derived from `JWT_SECRET`) and,
+every `OIDC_RECHECK_SECONDS` (default 900), refreshes it and calls that URL with the new
+access token. If the provider refuses the refresh (`invalid_grant`) or the URL answers
+`401` or `403`, the person is marked removed and their browser sessions, API keys and app
+connections end, as if an admin had removed them. Network errors and other responses
+leave access as it was and are tried again on the next round.
+
+Admins are set on the server with `great-minds users admin --email …`.
+
+#### GET /v1/auth/access
+
+Auth: browser session of an admin.
+
+Lists everyone who has signed in with the provider: `id`, `name`, `email`,
+`access` (`pending`, `granted` or `denied`), `requested_at`, `decided_at`.
+Waiting people come first.
+
+#### POST /v1/auth/access/:id
+
+Auth: browser session of an admin.
+
+Body `{"access": "granted" | "denied"}`. `204` on success; an admin cannot
+remove themselves.
+
 ### Email code flow
 
-The primary sign-in flow uses a one-time code sent by email.
+The email code flow uses a one-time code sent by email.
 
 #### POST /v1/auth/request-code
 

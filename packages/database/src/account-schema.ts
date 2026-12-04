@@ -123,6 +123,40 @@ export const webSessions = defineTable(
   ],
 );
 
+export const serverAdmins = defineTable(
+  "server_admins",
+  {
+    userId: uuidColumn("user_id").primaryKey(),
+    createdAt: timestamptz("created_at").default(NOW).notNull(),
+  },
+  (table) => [references(table.userId, users.id, "server_admins_user_id_fkey", "cascade")],
+);
+
+export const oidcIdentities = defineTable(
+  "oidc_identities",
+  {
+    id: uuidColumn("id").primaryKey(),
+    issuer: text("issuer").notNull(),
+    subject: text("subject").notNull(),
+    userId: uuidColumn("user_id"),
+    email: varchar("email", { length: 320 }),
+    name: text("name"),
+    access: text("access").$type<"pending" | "granted" | "denied">().notNull(),
+    requestedAt: timestamptz("requested_at").notNull(),
+    decidedAt: timestamptz("decided_at"),
+    decidedBy: uuidColumn("decided_by"),
+    refreshToken: text("refresh_token"),
+    checkedAt: timestamptz("checked_at"),
+  },
+  (table) => [
+    references(table.userId, users.id, "oidc_identities_user_id_fkey", "cascade"),
+    references(table.decidedBy, users.id, "oidc_identities_decided_by_fkey", "set null"),
+    uniqueIndex("ix_oidc_identities_issuer_subject").on(table.issuer, table.subject),
+    uniqueIndex("ix_oidc_identities_user_id").on(table.userId),
+    check("ck_oidc_identities_access", sql`${table.access} in ('pending', 'granted', 'denied')`),
+  ],
+);
+
 export const signInLinks = defineTable(
   "sign_in_links",
   {

@@ -5,6 +5,7 @@ import {
   authCodes,
   AccountDatabase,
   localOwner as localOwnerRow,
+  serverAdmins,
   signInLinks,
   type TransactionClient,
   users,
@@ -60,6 +61,9 @@ type AuthServiceShape = {
     grant?: KeyGrant,
   ) => Effect.Effect<ApiKeyWithSecret>;
   readonly ensureUser: (email: Email) => Effect.Effect<Uuid, Unauthorized>;
+  readonly createUser: Effect.Effect<Uuid>;
+  readonly isAdmin: (userId: Uuid) => Effect.Effect<boolean>;
+  readonly setAdmin: (userId: Uuid, admin: boolean) => Effect.Effect<void>;
   readonly localOwner: Effect.Effect<AuthContext, Unauthorized>;
   readonly setLocalOwner: (
     email: Option.Option<Email>,
@@ -609,6 +613,28 @@ export const AuthServiceLive = Layer.effect(
           );
           return { userId, replaced: Option.fromNullishOr(replaced[0]) };
         }),
+      createUser: createUserWithoutEmail,
+      isAdmin: (userId) =>
+        db
+          .query((d) =>
+            d
+              .select({ userId: serverAdmins.userId })
+              .from(serverAdmins)
+              .where(eq(serverAdmins.userId, userId))
+              .limit(1),
+          )
+          .pipe(
+            Effect.map((rows) => rows.length > 0),
+            Effect.orDie,
+          ),
+      setAdmin: (userId, admin) =>
+        db
+          .write((d) =>
+            admin
+              ? d.insert(serverAdmins).values({ userId }).onConflictDoNothing()
+              : d.delete(serverAdmins).where(eq(serverAdmins.userId, userId)),
+          )
+          .pipe(Effect.asVoid, Effect.orDie),
       setSponsored: (userId, sponsored) =>
         db
           .write((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))

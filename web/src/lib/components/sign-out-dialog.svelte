@@ -11,7 +11,9 @@
 
   import { api, run } from "#lib/api/app.ts";
   import { fetchMe, requestCode } from "#lib/api/auth.ts";
+  import { page } from "$app/state";
   import { auth } from "#lib/auth.svelte.ts";
+  import { providerSignInUrl, useSignInMethods } from "#lib/hooks/use-sign-in-methods.svelte.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
@@ -40,7 +42,10 @@
   const confirmed = $derived(
     signsOutHere || (confirmedUntil !== null && confirmedUntil.getTime() > Date.now()),
   );
-  const email = $derived(me.data?.email ?? null);
+  const methods = useSignInMethods();
+  const provider = $derived(methods.data?.oidc ?? null);
+  const email = $derived(methods.data?.codes === false ? null : (me.data?.email ?? null));
+  const passkeys = $derived(methods.data?.passkey !== false && browserSupportsWebAuthn());
 
   const title = $derived(
     target?.kind === "others"
@@ -190,7 +195,15 @@
             email me a code
           </button>
         {/if}
-        {#if browserSupportsWebAuthn()}
+        {#if provider !== null}
+          <a
+            href={providerSignInUrl(`${page.url.pathname}${page.url.search}`, true)}
+            class={`inline-flex h-9 items-center rounded-md px-4 ${DESTRUCTIVE_ACTION_CLASS}`}
+          >
+            confirm with {provider.name}
+          </a>
+        {/if}
+        {#if passkeys}
           <button
             type="button"
             disabled={busy}

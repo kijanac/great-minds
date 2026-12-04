@@ -3,6 +3,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Plus from "@lucide/svelte/icons/plus";
 
+  import AccessSection from "#lib/components/access-section.svelte";
   import ApiKeysSection from "#lib/components/api-keys-section.svelte";
   import BrowsersSection from "#lib/components/browsers-section.svelte";
   import ConnectedAppsSection from "#lib/components/connected-apps-section.svelte";
@@ -13,11 +14,15 @@
   import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import { SETTINGS_ACTION_CLASS, SETTINGS_EMPTY_CLASS } from "#lib/control-styles.ts";
+  import { useMe } from "#lib/hooks/use-me.svelte.ts";
+  import { useSignInMethods } from "#lib/hooks/use-sign-in-methods.svelte.ts";
   import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { formatShortDate } from "#lib/utils.ts";
 
   const vaults = useVaults();
   const list = $derived(vaults.data ?? []);
+  const me = useMe();
+  const methods = useSignInMethods();
 </script>
 
 <svelte:head>
@@ -85,7 +90,12 @@
         {/if}
       </SettingsSection>
 
-      <PasskeysSection />
+      {#if me.admin && methods.data?.oidc}
+        <AccessSection />
+      {/if}
+      {#if methods.data?.passkey !== false}
+        <PasskeysSection />
+      {/if}
       <BrowsersSection />
       <ConnectedAppsSection />
       <ApiKeysSection />

@@ -124,6 +124,8 @@ const config: AppConfigShape = {
   databaseUrl: Redacted.make(databaseUrl()),
   jwtSecret: Redacted.make("worker-test-secret"),
   authCodeExpiryMinutes: 10,
+  signInMethods: new Set(["passkey", "email"] as const),
+  oidc: Option.none(),
   webauthnRpId: "localhost",
   webauthnOrigins: ["http://localhost:5173"],
   webauthnRpName: "Great Minds",
