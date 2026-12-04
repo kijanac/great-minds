@@ -5,6 +5,7 @@ import {
   SessionId,
   Uuid,
 } from "@great-minds/domain";
+import { printJson } from "@great-minds/domain/command-line";
 import { Console, Effect, FileSystem, Option, Record, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
@@ -13,7 +14,6 @@ import {
   type AccountListOptions,
   jsonFlag,
   pageFlags,
-  printJson,
   printPage,
   type ReadOptions,
   sessionArgument,

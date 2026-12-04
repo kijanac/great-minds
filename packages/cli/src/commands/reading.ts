@@ -5,17 +5,11 @@ import {
   Uuid,
   Validation,
 } from "@great-minds/domain";
+import { printJson } from "@great-minds/domain/command-line";
 import { Console, Effect, Option, Record } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import {
-  pageFlags,
-  printJson,
-  printPage,
-  type ReadOptions,
-  vaultConnection,
-  vaultFlags,
-} from "./shared.ts";
+import { pageFlags, printPage, type ReadOptions, vaultConnection, vaultFlags } from "./shared.ts";
 
 export const search = (
   input: ReadOptions & { readonly query: string; readonly path: Option.Option<string> },

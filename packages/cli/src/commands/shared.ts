@@ -8,8 +8,8 @@ import {
   SessionId,
   SourceQuery,
   Uuid,
-  type Vault,
 } from "@great-minds/domain";
+import { printJson, vaultMatches } from "@great-minds/domain/command-line";
 import { Console, Effect, Option, Schema, Stream } from "effect";
 import { Argument, Flag } from "effect/cli";
 
@@ -25,7 +25,6 @@ import {
 
 export type ReadOptions = { readonly vault: Option.Option<string>; readonly json: boolean };
 
-export const printJson = (value: unknown) => Console.log(JSON.stringify(value, null, 2));
 export const printDocument = (document: IngestedDocument, json: boolean) =>
   json ? printJson(document) : Console.log(`${document.file_path}  ${document.id}`);
 
@@ -58,13 +57,9 @@ export const signedInConnection = Effect.gen(function* () {
   return { connection, signedIn };
 });
 
-const normalized = (value: string) => value.trim().toLowerCase();
-export const isVault = (vault: Vault, wanted: string) =>
-  vault.id === normalized(wanted) || normalized(vault.name) === normalized(wanted);
-
 export const chooseVault = (connection: Connection, wanted: Option.Option<string>) =>
   Effect.gen(function* () {
-    const id = Option.map(wanted, normalized);
+    const id = Option.map(wanted, (value) => value.trim().toLowerCase());
     if (Option.isSome(wanted) && Option.isSome(id) && isUuid(id.value)) {
       const vaultId = id.value;
       const vault = yield* connection
@@ -83,7 +78,7 @@ export const chooseVault = (connection: Connection, wanted: Option.Option<string
       if (only !== undefined && rest.length === 0) return only.id;
       return yield* new VaultChoiceNeeded({ count: items.length });
     }
-    const [match, ...others] = items.filter((vault) => isVault(vault, wanted.value));
+    const [match, ...others] = items.filter((vault) => vaultMatches(vault, wanted.value));
     if (match !== undefined && others.length === 0) return match.id;
     return yield* match === undefined
       ? new VaultNotFound({ vault: wanted.value })

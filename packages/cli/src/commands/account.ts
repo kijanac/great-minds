@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 
 import { allVaults, errorMessage } from "@great-minds/client";
 import { Uuid, type Vault } from "@great-minds/domain";
+import { printJson, vaultMatches } from "@great-minds/domain/command-line";
 import { Console, Effect, Option, Stdio, Stream } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -17,7 +18,7 @@ import {
 } from "../errors.ts";
 import { mcp } from "../mcp-relay.ts";
 import { awaitDeviceApproval, revokeSignIn, startDeviceSignIn } from "../oauth.ts";
-import { chooseVault, isVault, jsonFlag, printJson, signedInConnection } from "./shared.ts";
+import { chooseVault, jsonFlag, signedInConnection } from "./shared.ts";
 
 type Revocation = "revoked" | "gone" | { readonly failed: string };
 
@@ -211,7 +212,7 @@ export const listVaults = (input: { readonly json: boolean }) =>
     const { connection, signedIn } = yield* signedInConnection;
     const { items, roles } = yield* connection.use(allVaults(connection.api));
     const isDefault = (vault: Vault) =>
-      Option.isSome(signedIn.vault) && isVault(vault, signedIn.vault.value);
+      Option.isSome(signedIn.vault) && vaultMatches(vault, signedIn.vault.value);
     if (input.json)
       return yield* printJson(
         items.map((vault) => ({

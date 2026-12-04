@@ -7,12 +7,12 @@ import {
   type UserSuggestion,
   Uuid,
 } from "@great-minds/domain";
+import { printJson } from "@great-minds/domain/command-line";
 import { Console, Effect, FileSystem, Option, Record } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import {
   pageFlags,
-  printJson,
   printPage,
   proposalFlags,
   type ReadOptions,

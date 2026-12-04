@@ -4,6 +4,7 @@ import {
   type ReferencePromote,
   type ReferenceUpdate,
 } from "@great-minds/domain";
+import { printJson } from "@great-minds/domain/command-line";
 import { Console, Effect, Option, Record } from "effect";
 import { Argument, Command } from "effect/cli";
 
@@ -13,7 +14,6 @@ import {
   idArgument,
   jsonFlag,
   printDocument,
-  printJson,
   printPage,
   type ReadOptions,
   signedInConnection,
