@@ -73,12 +73,10 @@ export type FileIngestFileInput = typeof FileIngestFileInput.Type;
 export const CheckDupesRequest = Schema.Struct({
   client_hashes: Schema.Array(FileFingerprint),
 });
-export type CheckDupesRequest = typeof CheckDupesRequest.Type;
 
 export const CheckDupesResponse = Schema.Struct({
   existing: Schema.Array(FileFingerprint),
 });
-export type CheckDupesResponse = typeof CheckDupesResponse.Type;
 
 export const FileIngestBatchCreate = Schema.Struct({
   batch_id: Uuid,
@@ -106,7 +104,6 @@ export const FileIngestBatchStatus = Schema.Literals([
   "failed",
   "cancelled",
 ]);
-export type FileIngestBatchStatus = typeof FileIngestBatchStatus.Type;
 
 export const FileIngestFileStatus = Schema.Literals([
   "pending",
@@ -116,7 +113,6 @@ export const FileIngestFileStatus = Schema.Literals([
   "failed",
   "cancelled",
 ]);
-export type FileIngestFileStatus = typeof FileIngestFileStatus.Type;
 
 export const FileIngestFile = Schema.Struct({
   name: Schema.String,
@@ -127,7 +123,6 @@ export const FileIngestFile = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   source_id: Schema.NullOr(Uuid),
 });
-export type FileIngestFile = typeof FileIngestFile.Type;
 
 export const FileIngestBatch = Schema.Struct({
   id: Uuid,

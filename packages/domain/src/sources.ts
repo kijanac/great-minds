@@ -36,7 +36,6 @@ export type SourceDocumentSummary = typeof SourceDocumentSummary.Type;
 export const SourceDocumentFacets = Schema.Struct({
   source_types: Schema.Array(FacetCount),
 });
-export type SourceDocumentFacets = typeof SourceDocumentFacets.Type;
 
 export const SourceDocumentPage = Schema.Struct({
   items: Schema.Array(SourceDocumentSummary),
@@ -61,7 +60,6 @@ export const PartialDate = Schema.String.pipe(
 );
 
 export const SourceSort = Schema.Literals(["date", "date_desc", "title"]);
-export type SourceSort = typeof SourceSort.Type;
 
 export const SourceQuery = Schema.Struct({
   tags: Schema.optionalKey(
