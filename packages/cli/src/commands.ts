@@ -729,7 +729,7 @@ export const update = (input: { readonly vault: Option.Option<string>; readonly 
   Effect.gen(function* () {
     const { connection, vaultId } = yield* vaultConnection(input.vault);
     const job = yield* connection.use(
-      connection.api.compile.requestCompile({
+      connection.api.jobs.requestCompile({
         params: { vault_id: vaultId },
         payload: { job_id: newUuid() },
       }),
@@ -760,7 +760,7 @@ export const cancelRun = (input: ReadOptions & { readonly run: Uuid }) =>
   Effect.gen(function* () {
     const { connection, vaultId } = yield* vaultConnection(input.vault);
     yield* connection.use(
-      connection.api.compile.cancelCompile({ params: { vault_id: vaultId, run_id: input.run } }),
+      connection.api.jobs.cancelCompile({ params: { vault_id: vaultId, run_id: input.run } }),
     );
     yield* input.json ? printJson({}) : Console.log(`Cancellation requested for ${input.run}.`);
   });
@@ -1035,7 +1035,7 @@ export const source = (
       return yield* input.json ? printJson({}) : Console.log(`Deleted source ${input.source_id}.`);
     }
     if (input.action === "read") {
-      const document = yield* connection.use(connection.api.sources.readSource({ params }));
+      const document = yield* connection.use(connection.api.documents.readSource({ params }));
       return yield* input.json ? printJson(document) : Console.log(document.body);
     }
     const requested = yield* connection.use(

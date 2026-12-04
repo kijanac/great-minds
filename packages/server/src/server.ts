@@ -6,14 +6,12 @@ import {
   AuthMiddleware,
   BadRequest,
   CurrentAuth,
-  endpointPermissions,
-  type EndpointName,
-  modelEndpoints,
   Forbidden,
   GreatMindsApi,
-  type Permission,
+  Requires,
   ServiceUnavailable,
   Unauthorized,
+  UsesModels,
   Validation,
   type DomainError,
   type Uuid,
@@ -231,8 +229,6 @@ const handleHttpCause = (cause: Cause.Cause<unknown>) =>
     return yield* clean500Response;
   });
 
-const permissions = new Map<string, Permission>(Object.entries(endpointPermissions));
-
 const AuthMiddlewareLive = Layer.effect(
   AuthMiddleware,
   Effect.gen(function* () {
@@ -265,10 +261,8 @@ const AuthMiddlewareLive = Layer.effect(
                   ? yield* auth.localOwner
                   : yield* new Unauthorized({ detail: "Invalid credentials" });
           const refusal =
-            keyRefusal(current, permissions.get(endpoint.identifier) ?? "account") ??
-            (modelEndpoints.has(endpoint.identifier as EndpointName)
-              ? modelRefusal(current)
-              : undefined);
+            keyRefusal(current, Context.get(endpoint.annotations, Requires)) ??
+            (Context.get(endpoint.annotations, UsesModels) ? modelRefusal(current) : undefined);
           if (refusal !== undefined) return yield* new Forbidden({ detail: refusal });
           return yield* Effect.provideService(httpEffect, CurrentAuth, current);
         }),
@@ -599,11 +593,6 @@ const SourcesHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "sources"
         sources.querySources(userId, params.vault_id, payload),
       ),
     )
-    .handle("readSource", ({ params }) =>
-      asUser(DocumentsService, (documents, userId) =>
-        documents.readSource(userId, params.vault_id, params.source_id),
-      ),
-    )
     .handle("deleteSource", ({ params }) =>
       asUser(SourcesService, (sources, userId) =>
         sources.deleteSource(userId, params.vault_id, params.source_id),
@@ -735,11 +724,7 @@ const JobsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "jobs", (han
     )
     .handle("streamJob", ({ params }) =>
       asUser(JobsService, (jobs, userId) => jobs.stream(userId, params.vault_id, params.job_id)),
-    ),
-);
-
-const CompileHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "compile", (handlers) =>
-  handlers
+    )
     .handle("requestCompile", ({ params, payload }) =>
       asUser(JobsService, (jobs, userId) =>
         jobs.requestCompile(userId, params.vault_id, payload.job_id),
@@ -777,6 +762,11 @@ const DocumentsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "docume
     .handle("resolveDocument", ({ params, query }) =>
       asUser(DocumentsService, (documents, userId) =>
         documents.readDocument(userId, params.vault_id, query.path),
+      ),
+    )
+    .handle("readSource", ({ params }) =>
+      asUser(DocumentsService, (documents, userId) =>
+        documents.readSource(userId, params.vault_id, params.source_id),
       ),
     )
     .handle("searchVault", ({ params, query }) =>
@@ -891,20 +881,17 @@ const SharesHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "shares", 
     )
     .handle("deleteShare", ({ params }) =>
       asUser(SharesService, (shares, userId) => shares.revoke(userId, params.share_id)),
+    )
+    .handle("resolveShare", ({ params }) =>
+      Effect.gen(function* () {
+        const shares = yield* SharesService;
+        const detail = yield* shares.resolve(params.token);
+        return HttpServerResponse.setHeaders(HttpServerResponse.jsonUnsafe(detail), {
+          "X-Robots-Tag": "noindex",
+          "Referrer-Policy": "no-referrer",
+        });
+      }),
     ),
-);
-
-const PublicHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "public", (handlers) =>
-  handlers.handle("resolveShare", ({ params }) =>
-    Effect.gen(function* () {
-      const shares = yield* SharesService;
-      const detail = yield* shares.resolve(params.token);
-      return HttpServerResponse.setHeaders(HttpServerResponse.jsonUnsafe(detail), {
-        "X-Robots-Tag": "noindex",
-        "Referrer-Policy": "no-referrer",
-      });
-    }),
-  ),
 );
 
 const StreamHeadersLive = HttpRouter.middleware(
@@ -963,14 +950,12 @@ const ApiGroupsLive = Layer.mergeAll(
   ProposalsHandlersLive,
   IngestHandlersLive,
   JobsHandlersLive,
-  CompileHandlersLive,
   AttentionHandlersLive,
   CostsHandlersLive,
   DocumentsHandlersLive,
   SessionsHandlersLive,
   RepliesHandlersLive,
   SharesHandlersLive,
-  PublicHandlersLive,
 ).pipe(Layer.provideMerge(AuthMiddlewareLive));
 
 const ApiLive = HttpApiBuilder.layer(MountedGreatMindsApi).pipe(Layer.provide(ApiGroupsLive));

@@ -1,12 +1,12 @@
-import { DomainErrorSchema, type DomainError } from "@great-minds/domain";
+import { DomainError } from "@great-minds/domain";
 import { Schema } from "effect";
 
 type HttpErrorResponse = {
   readonly status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 503;
-  readonly body: typeof DomainErrorSchema.Encoded;
+  readonly body: typeof DomainError.Encoded;
 };
 
-const encodeDomainError = Schema.encodeSync(DomainErrorSchema);
+const encodeDomainError = Schema.encodeSync(DomainError);
 
 const statusOf = (error: DomainError): HttpErrorResponse["status"] => {
   switch (error._tag) {

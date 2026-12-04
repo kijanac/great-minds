@@ -2956,7 +2956,7 @@ Every error body has the same shape:
 | GET | `/v1/vaults/:vault_id/wiki/recent` | required | wiki |
 | GET | `/v1/vaults/:vault_id/raw/sources` | required | sources |
 | POST | `/v1/vaults/:vault_id/raw/sources/query` | required | sources |
-| GET | `/v1/vaults/:vault_id/raw/sources/:source_id` | required | sources |
+| GET | `/v1/vaults/:vault_id/raw/sources/:source_id` | required | documents |
 | DELETE | `/v1/vaults/:vault_id/raw/sources/:source_id` | required | sources |
 | POST | `/v1/vaults/:vault_id/raw/sources/:source_id/deletion-request` | required | sources |
 | GET | `/v1/vaults/:vault_id/proposals` | required | proposals |
@@ -2978,8 +2978,8 @@ Every error body has the same shape:
 | GET | `/v1/vaults/:vault_id/jobs` | required | jobs |
 | GET | `/v1/vaults/:vault_id/jobs/:job_id` | required | jobs |
 | GET | `/v1/vaults/:vault_id/jobs/:job_id/stream` | required | jobs |
-| POST | `/v1/vaults/:vault_id/compile` | required (owner) | compile |
-| POST | `/v1/vaults/:vault_id/compile/:run_id/cancel` | required (owner) | compile |
+| POST | `/v1/vaults/:vault_id/compile` | required (owner) | jobs |
+| POST | `/v1/vaults/:vault_id/compile/:run_id/cancel` | required (owner) | jobs |
 | GET | `/v1/vaults/:vault_id/attention` | required | attention |
 | GET | `/v1/costs` | required | costs |
 | GET | `/v1/vaults/:vault_id/costs` | required | costs |
@@ -3001,7 +3001,7 @@ Every error body has the same shape:
 | POST | `/v1/shares` | required | shares |
 | GET | `/v1/shares` | required | shares |
 | DELETE | `/v1/shares/:share_id` | required | shares |
-| GET | `/v1/public/shares/:token` | none | public |
+| GET | `/v1/public/shares/:token` | none | shares |
 
 Unversioned routes outside the table above: `GET /` and `GET /health` both
 return `200` with `{"status": "ok"}`.

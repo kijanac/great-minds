@@ -29,9 +29,18 @@ import {
   VaultPage,
   WikiArticlePage,
   WikiListQuery,
-  type EndpointName,
-  endpointPermissions,
-  modelEndpoints,
+  DocumentsApi,
+  IngestApi,
+  JobsApi,
+  ProposalsApi,
+  RefsApi,
+  RepliesApi,
+  SessionsApi,
+  SourcesApi,
+  VaultsApi,
+  WikiApi,
+  Requires,
+  UsesModels,
   CompileRequest,
   JobListQuery,
   JobPage,
@@ -85,10 +94,6 @@ class KeyRefused extends Schema.Error<KeyRefused>("KeyRefused")({
   code: Schema.tag(-32003),
 }) {}
 
-const HttpEndpoint = Context.Reference<EndpointName | undefined>("@great-minds/mcp/HttpEndpoint", {
-  defaultValue: () => undefined,
-});
-
 type ToolError = { readonly detail: string } | { readonly message: string };
 const failed = (error: ToolError) =>
   new ToolFailed({ message: "detail" in error ? error.detail : error.message });
@@ -101,7 +106,7 @@ const tool = <
   Result extends Schema.Constraint,
 >(
   name: Name,
-  endpoint: EndpointName,
+  endpoint: { readonly annotations: Context.Context<never> },
   {
     readOnly = false,
     openWorld = false,
@@ -115,7 +120,8 @@ const tool = <
   },
 ) =>
   Tool.make(name, { ...options, failure: ToolFailed, dependencies: [CurrentAuth] })
-    .annotate(HttpEndpoint, endpoint)
+    .annotate(Requires, Context.get(endpoint.annotations, Requires))
+    .annotate(UsesModels, Context.get(endpoint.annotations, UsesModels))
     .annotate(Tool.Readonly, readOnly)
     .annotate(Tool.OpenWorld, openWorld);
 
@@ -130,13 +136,13 @@ const page = (query: { readonly limit?: number; readonly offset?: number }) => (
 });
 
 const GreatMindsTools = Toolkit.make(
-  tool("list_vaults", "listVaults", {
+  tool("list_vaults", VaultsApi.endpoints.listVaults, {
     description: "List the vaults this key can reach. Vault tools take one of their ids.",
     parameters: Schema.Struct(pageFields),
     success: VaultPage,
     readOnly: true,
   }),
-  tool("search_vault", "searchVault", {
+  tool("search_vault", DocumentsApi.endpoints.searchVault, {
     description:
       "Search a vault's sources and wiki articles for passages about a subject. Returns the best-matching passages with their document path; read a whole document with read_document.",
     parameters: Schema.Struct({
@@ -147,14 +153,14 @@ const GreatMindsTools = Toolkit.make(
     success: Schema.Struct({ hits: Schema.Array(SearchHit) }),
     readOnly: true,
   }),
-  tool("read_document", "resolveDocument", {
+  tool("read_document", DocumentsApi.endpoints.resolveDocument, {
     description:
       "Read a whole article (wiki/<slug>.md) or source (raw/...md) by its path. Articles cite their sources as markdown links and footnotes.",
     parameters: Schema.Struct({ vault_id: vaultId, path: Schema.String }),
     success: DocResponse,
     readOnly: true,
   }),
-  tool("read_chunks", "readChunks", {
+  tool("read_chunks", DocumentsApi.endpoints.readChunks, {
     description:
       "Read an inclusive range of indexed document chunks, up to 100. Use the chunk_index returned by search_vault. Negative starts clamp to zero.",
     parameters: Schema.Struct({
@@ -166,13 +172,13 @@ const GreatMindsTools = Toolkit.make(
     success: Schema.Struct({ chunks: Schema.Array(Chunk) }),
     readOnly: true,
   }),
-  tool("read_links", "readLinks", {
+  tool("read_links", DocumentsApi.endpoints.readLinks, {
     description: "Read a wiki article's outgoing, incoming and related articles.",
     parameters: Schema.Struct({ vault_id: vaultId, ...LinkQuery.fields }),
     success: LinkedArticles,
     readOnly: true,
   }),
-  tool("list_articles", "listWikiArticles", {
+  tool("list_articles", WikiApi.endpoints.listWikiArticles, {
     description:
       "List wiki articles by title/summary text, tag or Update id. Sort by title (default), linked or recent. Recent order cannot be combined with filters. Results include file_path and pagination; use offset for later pages.",
     parameters: Schema.Struct({
@@ -191,20 +197,20 @@ const GreatMindsTools = Toolkit.make(
     success: WikiArticlePage,
     readOnly: true,
   }),
-  tool("query_sources", "querySources", {
+  tool("query_sources", SourcesApi.endpoints.querySources, {
     description:
       "Filter a vault's sources by metadata: tags, author, genre, published date range, and the vault's own metadata fields. Returns a page of sources with their metadata and the total that match; page with offset. For questions about content, use search_vault instead.",
     parameters: Schema.Struct({ vault_id: vaultId, ...SourceQuery.fields }),
     success: SourceQueryPage,
     readOnly: true,
   }),
-  tool("list_sessions", "listSessions", {
+  tool("list_sessions", SessionsApi.endpoints.listSessions, {
     description: "List a vault's question-and-answer sessions, newest first.",
     parameters: Schema.Struct({ vault_id: vaultId, ...pageFields }),
     success: SessionPage,
     readOnly: true,
   }),
-  tool("read_session", "readSession", {
+  tool("read_session", SessionsApi.endpoints.readSession, {
     description:
       "Read a saved conversation; the result is wrapped in data. Default json returns the conversation, its exchanges and its attached notes: each exchange has exchange_id, query (user) and answer (assistant). Markdown returns prose without PDF rendering. PDF returns base64 pdf bytes plus matching Markdown; decode the bytes to save a file. For Markdown/PDF, optionally select messages using session_id, exchange_id, and role; omit messages for everything. Does not publish, store an artifact, or call a model.",
     parameters: Schema.Struct({
@@ -233,26 +239,26 @@ const GreatMindsTools = Toolkit.make(
     }),
     readOnly: true,
   }),
-  tool("list_conversations", "listAccountConversations", {
+  tool("list_conversations", SessionsApi.endpoints.listAccountConversations, {
     description:
       "List your conversations across every vault, newest first; each has the vault_id to read it with. search matches the opening question and the anchored quote.",
     parameters: Schema.Struct({ ...pageFields, search: SearchablePageQuery.fields.search }),
     success: AccountConversationPage,
     readOnly: true,
   }),
-  tool("delete_conversation", "deleteConversation", {
+  tool("delete_conversation", SessionsApi.endpoints.deleteConversation, {
     description:
       "Delete one of your conversations, with the notes anchored on its answers and any share links to it. There is no undo. Refused while a reply is in progress.",
     parameters: Schema.Struct({ session_id: SessionId }),
     success: Schema.Struct({ session_id: SessionId }),
   }),
-  tool("stop_reply", "stopReply", {
+  tool("stop_reply", RepliesApi.endpoints.stopReply, {
     description:
       "Request a stop for one of your replies. Already settled replies are unchanged. Returns the requested reply_id, not a guarantee that generation stopped; read_session shows its state.",
     parameters: Schema.Struct({ vault_id: vaultId, reply_id: Uuid }),
     success: Schema.Struct({ reply_id: Uuid }),
   }),
-  tool("retry_reply", "retryReply", {
+  tool("retry_reply", RepliesApi.endpoints.retryReply, {
     description:
       "Retry one of your failed replies using paid models. Supply a new next_reply_id UUID; reuse the same failed reply_id and next_reply_id after a lost response. Retains the question and exchange. Returns accepted identities immediately; read_session shows progress.",
     parameters: Schema.Struct({
@@ -262,39 +268,39 @@ const GreatMindsTools = Toolkit.make(
     }),
     success: CreateReplyResponse,
   }),
-  tool("promote_answer", "promoteSessionExchange", {
+  tool("promote_answer", SessionsApi.endpoints.promoteSessionExchange, {
     description:
       "Add your completed or stopped nonempty answer to the vault, preserving its citations and origin. Owners ingest directly; editors propose it. Requires sponsorship. Read the mode before claiming it was added. Use the exchange exId from read_session; repeats reuse an existing source or pending proposal.",
     parameters: Schema.Struct({ vault_id: vaultId, session_id: SessionId, exchange_id: Uuid }),
     success: PromoteExchangeResponse,
   }),
-  tool("list_jobs", "listJobs", {
+  tool("list_jobs", JobsApi.endpoints.listJobs, {
     description:
       "List Updates and uploads, newest first. Filter by status, including active; page with limit and offset.",
     parameters: Schema.Struct({ vault_id: vaultId, ...JobListQuery.fields, ...pageFields }),
     success: JobPage,
     readOnly: true,
   }),
-  tool("read_job", "getJob", {
+  tool("read_job", JobsApi.endpoints.getJob, {
     description:
       "Read an Update or upload's status, stages, warnings and error. Does not wait for completion.",
     parameters: Schema.Struct({ vault_id: vaultId, job_id: Uuid }),
     success: JobResponse,
     readOnly: true,
   }),
-  tool("start_update", "requestCompile", {
+  tool("start_update", JobsApi.endpoints.requestCompile, {
     description:
       "Start a paid Update of the vault. Owner only. Returns the accepted job immediately; use read_job to monitor it. This starts new work, not a retry of an old job.",
     parameters: Schema.Struct({ vault_id: vaultId }),
     success: JobResponse,
   }),
-  tool("cancel_job", "cancelCompile", {
+  tool("cancel_job", JobsApi.endpoints.cancelCompile, {
     description:
       "Request cancellation of an Update or upload. Owner only. Completed or missing jobs are unchanged; read_job confirms the current state.",
     parameters: Schema.Struct({ vault_id: vaultId, job_id: Uuid }),
     success: Schema.Struct({ job_id: Uuid }),
   }),
-  tool("retry_url_job", "retryUrlJob", {
+  tool("retry_url_job", JobsApi.endpoints.retryUrlJob, {
     description:
       "Retry a failed or cancelled URL import. Owner only; uses paid models. next_job_id must be a fresh UUID; reuse it when repeating this same retry request. Returns the accepted job immediately. Not for file uploads or manual Updates.",
     parameters: Schema.Struct({
@@ -305,76 +311,76 @@ const GreatMindsTools = Toolkit.make(
     success: JobResponse,
     openWorld: true,
   }),
-  tool("ingest_url", "startUrlJob", {
+  tool("ingest_url", JobsApi.endpoints.startUrlJob, {
     description:
       "Import a public URL into a vault and queue an Update. Owner only; uses paid models. Supply a new job_id UUID and reuse it for the same request after a lost response. Returns the accepted job immediately.",
     parameters: Schema.Struct({ vault_id: vaultId, ...URLSource.fields }),
     success: JobResponse,
     openWorld: true,
   }),
-  tool("ingest_text", "ingestRaw", {
+  tool("ingest_text", IngestApi.endpoints.ingestRaw, {
     description:
       "Import Markdown directly into a vault and queue an Update. Owner only; requires sponsorship. dest is a raw/ path ending .md; the server appends a UUID. Each call creates a new source: do not blindly retry an uncertain response.",
     parameters: Schema.Struct({ vault_id: vaultId, ...RawSource.fields }),
     success: IngestedDocument,
   }),
-  tool("list_references", "listReferences", {
+  tool("list_references", RefsApi.endpoints.listReferences, {
     description:
       "List your personal readings, not vault sources. Page with limit and offset; search matches title, author, origin and URL.",
     parameters: Schema.Struct({ ...pageFields, search: SearchablePageQuery.fields.search }),
     success: ReferencePage,
     readOnly: true,
   }),
-  tool("read_reference", "resolveReference", {
+  tool("read_reference", RefsApi.endpoints.resolveReference, {
     description: "Read one of your personal references by its refs/ path.",
     parameters: ReferencePromote,
     success: ReferenceDocumentResponse,
     readOnly: true,
   }),
-  tool("save_reference", "createReference", {
+  tool("save_reference", RefsApi.endpoints.createReference, {
     description:
       "Save a public URL in your personal Reading Room. Reuses an already saved URL. Does not add it to a vault or run an Update.",
     parameters: ReferenceCreate,
     success: ReferenceDetail,
     openWorld: true,
   }),
-  tool("rename_reference", "updateReference", {
+  tool("rename_reference", RefsApi.endpoints.updateReference, {
     description:
       "Change a personal reference's title; null clears the title. Does not change its text.",
     parameters: Schema.Struct({ ...ReferenceIdParams.fields, ...ReferenceUpdate.fields }),
     success: ReferenceDetail,
   }),
-  tool("delete_reference", "deleteReference", {
+  tool("delete_reference", RefsApi.endpoints.deleteReference, {
     description:
       "Delete one of your personal references. There is no undo. Previously promoted vault sources are separate copies and remain.",
     parameters: ReferenceIdParams,
     success: ReferenceIdParams,
   }),
-  tool("promote_reference", "promoteReference", {
+  tool("promote_reference", IngestApi.endpoints.promoteReference, {
     description:
       "Add a personal reference to a vault and queue an Update. Owner only; requires sponsorship. Reuses an existing promoted copy rather than adding it twice.",
     parameters: Schema.Struct({ vault_id: vaultId, ...ReferencePromote.fields }),
     success: IngestedDocument,
   }),
-  tool("read_source", "readSource", {
+  tool("read_source", DocumentsApi.endpoints.readSource, {
     description: "Read a vault source by its stable id, including its body and metadata.",
     parameters: SourceIdParams,
     success: DocResponse,
     readOnly: true,
   }),
-  tool("delete_source", "deleteSource", {
+  tool("delete_source", SourcesApi.endpoints.deleteSource, {
     description:
       "Permanently delete a source from a vault (owner only). Does not run an Update or remove generated articles. There is no undo.",
     parameters: SourceIdParams,
     success: Schema.Struct({ source_id: Uuid }),
   }),
-  tool("request_source_deletion", "requestSourceDeletion", {
+  tool("request_source_deletion", SourcesApi.endpoints.requestSourceDeletion, {
     description:
       "Ask the owner to delete a vault source. Editors only; owners use delete_source. Returns the pending proposal.",
     parameters: SourceIdParams,
     success: Proposal,
   }),
-  tool("list_proposals", "listProposals", {
+  tool("list_proposals", ProposalsApi.endpoints.listProposals, {
     description: "List vault source proposals with optional status and pagination.",
     parameters: Schema.Struct({
       vault_id: vaultId,
@@ -384,31 +390,31 @@ const GreatMindsTools = Toolkit.make(
     success: ProposalPage,
     readOnly: true,
   }),
-  tool("read_proposal", "getProposal", {
+  tool("read_proposal", ProposalsApi.endpoints.getProposal, {
     description: "Read a proposal's metadata, decision and application status.",
     parameters: Schema.Struct({ vault_id: vaultId, proposal_id: Uuid }),
     success: Proposal,
     readOnly: true,
   }),
-  tool("create_proposal", "createProposal", {
+  tool("create_proposal", ProposalsApi.endpoints.createProposal, {
     description:
       "Propose Markdown source content for an owner to review. Does not immediately publish the source. Each call creates a new proposal; do not retry blindly.",
     parameters: Schema.Struct({ vault_id: vaultId, ...ProposalCreate.fields }),
     success: Proposal,
   }),
-  tool("review_proposal", "reviewProposal", {
+  tool("review_proposal", ProposalsApi.endpoints.reviewProposal, {
     description:
       "Approve or reject a source proposal (owner only). Repeating the same decision is safe; changing it conflicts. Approval can still be applying; inspect application before claiming completion.",
     parameters: Schema.Struct({ vault_id: vaultId, proposal_id: Uuid, ...ProposalUpdate.fields }),
     success: Proposal,
   }),
-  tool("submit_suggestion", "ingestUserSuggestion", {
+  tool("submit_suggestion", IngestApi.endpoints.ingestUserSuggestion, {
     description:
       "Submit a correction or note, optionally anchored to a document and passage. Owners add it directly; editors submit a proposal. Each call creates new content; do not retry blindly.",
     parameters: Schema.Struct({ vault_id: vaultId, ...UserSuggestion.fields }),
     success: UserSuggestionResult,
   }),
-  tool("ask", "createReply", {
+  tool("ask", RepliesApi.endpoints.createReply, {
     description:
       "Ask Great Minds' research agent a question about a vault. It searches and reads the vault, then answers in prose with numbered citations. Pass session_id to ask a follow-up in the same session. Answers use paid models and take a minute or more.",
     parameters: Schema.Struct({
@@ -596,12 +602,14 @@ const registeredTools: Readonly<Record<string, Tool.Any>> = GreatMindsTools.tool
 const KeyPermissions = McpServer.middleware((effect, { target }) =>
   Effect.gen(function* () {
     const current = yield* CurrentAuth;
-    const selected = Object.hasOwn(registeredTools, target) ? registeredTools[target] : undefined;
-    const endpoint =
-      selected === undefined ? undefined : Context.get(selected.annotations, HttpEndpoint);
+    const annotations = Object.hasOwn(registeredTools, target)
+      ? registeredTools[target]?.annotations
+      : undefined;
     const refusal =
-      keyRefusal(current, endpoint === undefined ? "account" : endpointPermissions[endpoint]) ??
-      (endpoint !== undefined && modelEndpoints.has(endpoint) ? modelRefusal(current) : undefined);
+      annotations === undefined
+        ? keyRefusal(current, "account")
+        : (keyRefusal(current, Context.get(annotations, Requires)) ??
+          (Context.get(annotations, UsesModels) ? modelRefusal(current) : undefined));
     if (refusal !== undefined) return yield* new KeyRefused({ message: refusal });
     return yield* effect;
   }),

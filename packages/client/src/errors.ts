@@ -1,7 +1,7 @@
-import { DomainErrorSchema } from "@great-minds/domain";
+import { DomainError } from "@great-minds/domain";
 import { Schema } from "effect";
 
-const isDomainError = Schema.is(DomainErrorSchema);
+const isDomainError = Schema.is(DomainError);
 
 export function domainErrorDetail(error: unknown): string | undefined {
   return isDomainError(error) ? error.detail : undefined;

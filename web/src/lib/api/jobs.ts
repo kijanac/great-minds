@@ -49,7 +49,7 @@ export function retryUrlJob(
 
 export function requestCompile(jobId: Uuid = newUuid(), vaultId?: Uuid): Promise<JobResponse> {
   return run(
-    api.compile.requestCompile({
+    api.jobs.requestCompile({
       params: { vault_id: selectedVault(vaultId) },
       payload: { job_id: jobId },
     }),
@@ -58,7 +58,7 @@ export function requestCompile(jobId: Uuid = newUuid(), vaultId?: Uuid): Promise
 
 export function cancelJob(runId: Uuid, vaultId?: Uuid): Promise<void> {
   return run(
-    api.compile.cancelCompile({
+    api.jobs.cancelCompile({
       params: { vault_id: selectedVault(vaultId), run_id: runId },
     }),
   );

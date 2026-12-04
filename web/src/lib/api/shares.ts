@@ -16,7 +16,7 @@ export type ResolveShareResult = { status: "ok"; share: SharedShareDetail } | { 
 
 export function resolveShare(token: string): Promise<ResolveShareResult> {
   return run(
-    api.public.resolveShare({ params: { token } }).pipe(
+    api.shares.resolveShare({ params: { token } }).pipe(
       Effect.map((share) => ({ status: "ok", share }) as const),
       Effect.catchTag("NotFound", () => Effect.succeed({ status: "gone" } as const)),
     ),

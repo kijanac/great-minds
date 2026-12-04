@@ -12,7 +12,7 @@ The documents are for people who need to understand or change the product: desig
 
 ### What this is not
 
-- Not API documentation. The source repository's [`API.md`](../../API.md) and the Effect HTTP API declarations in `packages/domain/src/index.ts` own the protocol surface.
+- Not API documentation. The source repository's [`API.md`](../../API.md) and the Effect HTTP API declarations in `packages/domain/src/` own the protocol surface.
 - Not organized by package. The web, server, domain, database, and workflow packages are not described separately. A behavior is described once, wherever the user encounters it.
 - Not a technical design document. Where a technical detail is critical to understanding the experience, it appears in a block quote labeled `Technical note:` and nowhere else.
 - Not a description of every Great Minds surface. Account setup, vault administration, member and proposal workflows, credential management, and the public recipient view are named exclusions below.
@@ -189,7 +189,7 @@ The source of truth is the Great Minds repository at `/Users/kijana/Documents/Co
 - `web/src/lib/components`: the visible forms, readers, shelves, progress displays, session thread, panels, menus, and dialogs.
 - `web/src/lib/session.svelte.ts` and `web/src/lib/hooks`: client interaction state, restored sessions, active-vault state, URL-backed filters, jobs, and document state.
 - `web/src/lib/api`: browser-facing request, authentication refresh, schema, and stream behavior.
-- `packages/domain/src/index.ts`: user-visible request and result shapes, roles, states, limits, and the HTTP route inventory.
+- `packages/domain/src/` (one file per feature): user-visible request and result shapes, roles, states, limits, and the HTTP route inventory.
 - `packages/server/src`: persistence services, query/reply orchestration, ingest and compile workflows, storage, conversion, sharing, and access checks.
 - `packages/server/test`: behavioral and integration tests used as executable specifications.
 - `packages/database/src/schema.ts`: durable state and relationships when persistence semantics affect what a user can observe.
