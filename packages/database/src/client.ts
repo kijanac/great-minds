@@ -92,8 +92,8 @@ export const makeVaultDatabase = (
     vaultId,
     quantizeSearchIndex: Effect.andThen(
       writer.unsafe("select vector_quantize('search_index', 'embedding')"),
-      readers.renew,
-    ).pipe(Effect.orDie),
+      writer.unsafe("pragma optimize"),
+    ).pipe(Effect.andThen(readers.renew), Effect.orDie),
   }));
 
 export class AccountDatabase extends Context.Service<AccountDatabase, DatabaseHandle>()(
