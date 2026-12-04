@@ -25,12 +25,14 @@ export class RunNotActive extends Schema.TaggedError<RunNotActive>()("RunNotActi
   runId: Uuid,
 }) {}
 
-export const endedByRunNotActive = (cause: Cause.Cause<unknown>) =>
+type Tagged = { readonly _tag: string };
+
+export const endedByRunNotActive = <C extends Tagged>(cause: Cause.Cause<C>) =>
   cause.reasons.some(
-    (reason) => Cause.isFailReason(reason) && reason.error instanceof RunNotActive,
+    (reason) => Cause.isFailReason(reason) && reason.error._tag === "RunNotActive",
   );
 
-export const unlessRunEnded = <C, A, E, R>(
+export const unlessRunEnded = <C extends Tagged, A, E, R>(
   runId: Uuid,
   handle: (cause: Cause.Cause<C>) => Effect.Effect<A, E, R>,
 ) =>

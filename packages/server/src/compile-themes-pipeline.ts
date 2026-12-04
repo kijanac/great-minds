@@ -60,7 +60,7 @@ const slugify = (title: string, seen: Set<string>) => {
 
 const tightFootnotes = (markdown: string) => markdown.replace(/ +(\[\^\d+\])/g, "$1");
 
-export const makeThemesPipeline = (options: {
+export const makeThemesPipeline = <E>(options: {
   readonly config: AppConfigShape;
   readonly account: DatabaseHandle;
   readonly db: VaultHandles;
@@ -73,14 +73,14 @@ export const makeThemesPipeline = (options: {
     vaultId: Uuid,
     runId: Uuid,
     transitions: readonly ArchiveTransition[],
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, E>;
   readonly materializeArticle: (
     vaultId: Uuid,
     runId: Uuid,
     topic: ValidatedTopic,
     output: { readonly body: string; readonly tags: readonly string[] },
-  ) => Effect.Effect<void, unknown>;
-  readonly rebuildWiki: (vaultId: Uuid, runId: Uuid) => Effect.Effect<number, unknown>;
+  ) => Effect.Effect<void, E>;
+  readonly rebuildWiki: (vaultId: Uuid, runId: Uuid) => Effect.Effect<number, E>;
 }) => {
   const { account, config, db, embeddings, languageModel, logger, pipeline, storage } = options;
   const embeddingsFor = (vaultId: Uuid, runId: Uuid, phase: string) => ({

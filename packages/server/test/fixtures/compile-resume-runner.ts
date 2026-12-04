@@ -11,7 +11,7 @@ import {
   CompileWorkflow,
   CompileWorkflowLive,
 } from "../../src/compile-intents.ts";
-import { CompilePhaseFailed, EXTRACT_STEP_LABELS } from "../../src/compile-contract.ts";
+import { EXTRACT_STEP_LABELS } from "../../src/compile-contract.ts";
 import { CompilePhases } from "../../src/compile-phases.ts";
 import { DatabaseConnectionLive } from "../../src/db.ts";
 import { StructuredLoggerLive } from "../../src/logging.ts";
@@ -59,11 +59,7 @@ const PhasesLive = Layer.effect(
           Effect.andThen(
             mode === "resume"
               ? Effect.gen(function* () {
-                  const failure = new CompilePhaseFailed({
-                    phase: "extract",
-                    errorType: "ResumeSeam",
-                    message: "resume seam",
-                  });
+                  const failure = Object.assign(new Error("resume seam"), { name: "ResumeSeam" });
                   yield* pipeline.updateProgress(
                     vaultId,
                     pipelineRunId,
@@ -75,7 +71,7 @@ const PhasesLive = Layer.effect(
                     }),
                     failure.message,
                   );
-                  return yield* Effect.fail(failure);
+                  return yield* Effect.die(failure);
                 })
               : Effect.sleep("60 seconds"),
           ),
