@@ -18,11 +18,12 @@ import {
   causeFields,
   type Forbidden,
   NotFound,
+  isUuid,
   unlessInterrupted,
-  Uuid,
+  type Uuid,
 } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -39,8 +40,6 @@ type VaultDeletionShape = {
 export class VaultDeletion extends Context.Service<VaultDeletion, VaultDeletionShape>()(
   "@great-minds/server/VaultDeletion",
 ) {}
-
-const uuidOf = Schema.decodeSync(Uuid);
 
 export const VaultDeletionLive = Layer.effect(
   VaultDeletion,
@@ -95,15 +94,14 @@ export const VaultDeletionLive = Layer.effect(
             .from(sessions)
             .where(eq(sessions.vaultId, vaultId));
           if (sessionRows.length === 0) return;
-          yield* tx.delete(shares).where(
-            and(
-              eq(shares.subjectKind, "session"),
-              inArray(
-                shares.subjectId,
-                sessionRows.map((row) => uuidOf(row.id)),
+          yield* tx
+            .delete(shares)
+            .where(
+              and(
+                eq(shares.subjectKind, "session"),
+                inArray(shares.subjectId, sessionRows.map((row) => row.id).filter(isUuid)),
               ),
-            ),
-          );
+            );
         }),
       );
 

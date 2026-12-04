@@ -28,10 +28,11 @@ import {
   type SessionOverview,
   type SessionPage,
   type SessionResponse,
-  Uuid,
+  isUuid,
+  type Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, Effect, Layer, Option, Result } from "effect";
 
 import { acceptedRequestFor } from "./conversation-history/admission.ts";
 import {
@@ -60,7 +61,6 @@ import { ContentStorage, userOwner } from "./storage.ts";
 import { credentialVaultIds, credentialVaults, VaultAccessService } from "./vault-access.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
-const sessionUuid = Schema.decodeSync(Uuid);
 type SessionReadError = Forbidden | NotFound | ServiceUnavailable;
 
 export type ReplyTranscript = {
@@ -711,15 +711,14 @@ const makeSessions = Effect.gen(function* () {
               return yield* new Conflict({
                 detail: "Stop the reply in progress before deleting this conversation",
               });
-            yield* tx.delete(shares).where(
-              and(
-                eq(shares.subjectKind, "session"),
-                inArray(
-                  shares.subjectId,
-                  ids.map((id) => sessionUuid(id)),
+            yield* tx
+              .delete(shares)
+              .where(
+                and(
+                  eq(shares.subjectKind, "session"),
+                  inArray(shares.subjectId, ids.filter(isUuid)),
                 ),
-              ),
-            );
+              );
             yield* tx.delete(sessions).where(inArray(sessions.id, ids));
             return ids;
           }),
