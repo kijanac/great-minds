@@ -11,11 +11,11 @@ import {
   type SourceQueryPage,
   type Uuid,
 } from "@great-minds/domain";
-import { and, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { sourceSummary } from "./document-metadata.ts";
-import { querySourceRows, tagCondition } from "./source-query.ts";
+import { querySourceRows, sourceTextCondition, tagCondition } from "./source-query.ts";
 import { ContentStorage } from "./storage.ts";
 import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
@@ -56,14 +56,7 @@ const sourceConditions = (vaultId: Uuid, query: SourceListQuery) => {
     conditions.push(eq(sourceDocuments.sourceType, query.source_type));
   }
   if (query.search !== undefined && query.search !== "") {
-    const pattern = `%${query.search}%`;
-    const searchCondition = or(
-      sql`lower(${sourceDocuments.title}) like lower(${pattern}) escape '\\'`,
-      sql`lower(${sourceDocuments.author}) like lower(${pattern}) escape '\\'`,
-    );
-    if (searchCondition !== undefined) {
-      conditions.push(searchCondition);
-    }
+    conditions.push(sourceTextCondition(query.search));
   }
   if (query.tag !== undefined && query.tag !== "") {
     conditions.push(tagCondition(query.tag));
