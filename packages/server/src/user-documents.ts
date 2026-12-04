@@ -17,6 +17,7 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AppConfig } from "./config.ts";
+import { safeMarkdownPath } from "./documents.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
 import { fetchUrlMarkdown } from "./ingest.ts";
 import { type CanonicalSourceUrl, slugify } from "./source-identity.ts";
@@ -79,18 +80,9 @@ const referenceOverview = (row: UserDocumentRow): ReferenceOverview => ({
   updated_at: row.updatedAt,
 });
 
-export const safeReferencePath = (path: string) => {
-  if (path.includes("\\") || path.startsWith("/")) {
-    return undefined;
-  }
-  if (path.split("/").includes("..")) {
-    return undefined;
-  }
-  const normalized = posix.normalize(path);
-  if (normalized === "." || !normalized.endsWith(".md")) {
-    return undefined;
-  }
-  const parts = normalized.split("/");
+const safeReferencePath = (path: string) => {
+  const normalized = safeMarkdownPath(path);
+  const parts = normalized?.split("/") ?? [];
   return parts[0] === "refs" && parts.length >= 2 ? normalized : undefined;
 };
 

@@ -239,16 +239,19 @@ export const OidcLive = Layer.effect(
       ).pipe(Effect.orDie);
     }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("start_failed", cause))));
 
+    const identityOf = (subject: string) =>
+      db.query((d) =>
+        d
+          .select()
+          .from(oidcIdentities)
+          .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
+          .limit(1),
+      );
+
     const identityFor = (subject: string, email: Email | null, name: string | null) =>
       Effect.gen(function* () {
         const now = yield* clock.now;
-        const [known] = yield* db.query((d) =>
-          d
-            .select()
-            .from(oidcIdentities)
-            .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
-            .limit(1),
-        );
+        const [known] = yield* identityOf(subject);
         if (known !== undefined) {
           yield* db.write((d) =>
             d
@@ -289,13 +292,7 @@ export const OidcLive = Layer.effect(
             .returning(),
         );
         if (created !== undefined) return created;
-        const [raced] = yield* db.query((d) =>
-          d
-            .select()
-            .from(oidcIdentities)
-            .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
-            .limit(1),
-        );
+        const [raced] = yield* identityOf(subject);
         if (raced === undefined) return yield* Effect.die(new Error("oidc identity insert lost"));
         return raced;
       }).pipe(Effect.orDie);

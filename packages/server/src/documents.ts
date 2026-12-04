@@ -76,29 +76,20 @@ const wikiArticle = (row: typeof wikiArticles.$inferSelect): WikiArticle => ({
   slug: wikiSlug(row.filePath),
 });
 
-const safeDocumentReadPath = (path: string) => {
-  if (path.includes("\\")) {
-    return undefined;
-  }
-  if (path.startsWith("/")) {
-    return undefined;
-  }
-  const rawParts = path.split("/");
-  if (rawParts.includes("..")) {
+export const safeMarkdownPath = (path: string) => {
+  if (path.includes("\\") || path.startsWith("/") || path.split("/").includes("..")) {
     return undefined;
   }
   const normalized = posix.normalize(path);
-  if (normalized === "." || !normalized.endsWith(".md")) {
-    return undefined;
-  }
-  const parts = normalized.split("/");
-  if (parts[0] === "wiki" && parts.length >= 2) {
-    return normalized;
-  }
-  if (parts[0] === "raw" && parts.length >= 3) {
-    return normalized;
-  }
-  return undefined;
+  return normalized === "." || !normalized.endsWith(".md") ? undefined : normalized;
+};
+
+const safeDocumentReadPath = (path: string) => {
+  const normalized = safeMarkdownPath(path);
+  const parts = normalized?.split("/") ?? [];
+  return (parts[0] === "wiki" && parts.length >= 2) || (parts[0] === "raw" && parts.length >= 3)
+    ? normalized
+    : undefined;
 };
 
 const first = <A>(rows: readonly A[]) => rows[0];
