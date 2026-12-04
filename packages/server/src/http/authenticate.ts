@@ -21,7 +21,7 @@ export const bearerCredential = (token: string, use: "api" | "mcp") =>
     const oauth = yield* OAuth;
     return yield* auth
       .authenticateBearer(token)
-      .pipe(Effect.catch(() => oauth.authenticate(token, use)));
+      .pipe(Effect.catchTag("Unauthorized", () => oauth.authenticate(token, use)));
   });
 
 export const accessRefusal = (current: AuthContext, annotations: Context.Context<never>) =>

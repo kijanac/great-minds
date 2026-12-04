@@ -142,7 +142,11 @@ const makeCredentials = Effect.gen(function* () {
       .writeFileString(lockFile, `${process.pid}\n`, { flag: "wx", mode: 0o600 })
       .pipe(
         Effect.as(true),
-        Effect.catch(() => Effect.succeed(false)),
+        Effect.catchIf(
+          (error) => error.reason._tag === "AlreadyExists",
+          () => Effect.succeed(false),
+        ),
+        Effect.orDie,
       );
     if (created) return;
     const info = yield* Effect.option(fs.stat(lockFile));
@@ -159,7 +163,7 @@ const makeCredentials = Effect.gen(function* () {
     Effect.acquireUseRelease(
       acquireLock,
       () => effect,
-      () => fs.remove(lockFile, { force: true }).pipe(Effect.ignore),
+      () => fs.remove(lockFile, { force: true }).pipe(Effect.orDie),
     );
 
   const oauthCredential = (tokens: Tokens) =>

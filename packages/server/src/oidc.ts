@@ -88,9 +88,13 @@ export const OidcLive = Layer.effect(
       Effect.gen(function* () {
         yield* sessions.endAll(userId);
         for (const apiKey of yield* auth.listApiKeys(userId))
-          yield* auth.revokeApiKey(userId, apiKey.id).pipe(Effect.ignore);
+          yield* auth
+            .revokeApiKey(userId, apiKey.id)
+            .pipe(Effect.catchTag("NotFound", () => Effect.void));
         for (const connection of yield* oauth.connections(userId))
-          yield* oauth.revoke(userId, connection.grant_id).pipe(Effect.ignore);
+          yield* oauth
+            .revoke(userId, connection.grant_id)
+            .pipe(Effect.catchTag("NotFound", () => Effect.void));
       });
 
     const list = (adminId: Uuid) =>
@@ -203,7 +207,7 @@ export const OidcLive = Layer.effect(
       const confirm = confirming
         ? yield* sessions.authenticate(token).pipe(
             Effect.map((current) => current.session_id),
-            Effect.orElseSucceed(() => null),
+            Effect.catchTag("Unauthorized", () => Effect.succeed(null)),
           )
         : null;
       if (confirming && confirm === null) return yield* finish(page("/login"));
