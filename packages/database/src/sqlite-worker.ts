@@ -1,3 +1,4 @@
+import assert from "node:assert";
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 
@@ -18,7 +19,7 @@ type Request = {
 
 const options: Options = workerData;
 const port = parentPort;
-if (port === null) throw new Error("sqlite-worker.ts must run as a worker thread");
+assert(port !== null, "sqlite-worker.ts must run as a worker thread");
 
 const field = (error: unknown, key: string): unknown =>
   typeof error === "object" && error !== null ? Reflect.get(error, key) : undefined;

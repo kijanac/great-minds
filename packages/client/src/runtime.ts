@@ -69,31 +69,14 @@ const withStreamErrors = <A, R>(stream: Stream.Stream<A, StreamFailure, R>) =>
     }),
   );
 
-const abortedSignal = (signal: AbortSignal) =>
-  Effect.callback<void>((resume) => {
-    if (signal.aborted) {
-      resume(Effect.void);
-      return;
-    }
-    const finish = () => resume(Effect.void);
+const aborted = (signal: AbortSignal) =>
+  Effect.callback<never, DOMException>((resume) => {
+    const finish = () =>
+      resume(Effect.fail(new DOMException("The operation was aborted", "AbortError")));
+    if (signal.aborted) return finish();
     signal.addEventListener("abort", finish, { once: true });
     return Effect.sync(() => signal.removeEventListener("abort", finish));
   });
-
-const abortError = () => new DOMException("The operation was aborted", "AbortError");
-
-const rethrowAsAbort = (signal: AbortSignal | undefined, error: unknown): never => {
-  throw signal?.aborted ? abortError() : error;
-};
-
-async function* abortAware<A>(source: AsyncIterable<A>, signal: AbortSignal): AsyncIterable<A> {
-  try {
-    yield* source;
-  } catch (error) {
-    rethrowAsAbort(signal, error);
-  }
-  if (signal.aborted) throw abortError();
-}
 
 export interface RunOptions {
   readonly signal?: AbortSignal;
@@ -130,20 +113,19 @@ export const makeApi = (options: ApiOptions) => {
     withStreamErrors(source).pipe(Stream.provideContext(context));
 
   const run = <A>(effect: Effect.Effect<A, ClientFailure, Services>, runOptions?: RunOptions) =>
-    Effect.runPromise(use(effect), runOptions).catch((error: unknown) =>
-      rethrowAsAbort(runOptions?.signal, error),
+    Effect.runPromise(
+      runOptions?.signal === undefined
+        ? use(effect)
+        : Effect.raceFirst(aborted(runOptions.signal), use(effect)),
     );
 
   const stream = <A>(
     source: Stream.Stream<A, StreamFailure, Services>,
     signal?: AbortSignal,
   ): AsyncIterable<A> =>
-    signal === undefined
-      ? Stream.toAsyncIterable(follow(source))
-      : abortAware(
-          Stream.toAsyncIterable(follow(Stream.interruptWhen(source, abortedSignal(signal)))),
-          signal,
-        );
+    Stream.toAsyncIterable(
+      signal === undefined ? follow(source) : Stream.interruptWhen(follow(source), aborted(signal)),
+    );
 
   const fork = <A, E>(effect: Effect.Effect<A, E, Services>) => runtime.runFork(effect);
 

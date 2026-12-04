@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
-import { Context, Data, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer, Semaphore } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -38,56 +38,47 @@ export class ForeignKeyViolations extends Data.TaggedError("ForeignKeyViolations
   override readonly message = `migration left ${this.rows.length} foreign key violation(s)`;
 }
 
-const heldLocks = new Map<
-  string,
-  { readonly handle: Promise<fs.promises.FileHandle | undefined>; users: number }
->();
+const heldLocks = new Map<string, { readonly handle: fs.promises.FileHandle; users: number }>();
+const lockTurn = Semaphore.makeUnsafe(1);
 
-const acquireLock = (file: string) => {
-  const held = heldLocks.get(file);
-  if (held !== undefined) {
-    held.users += 1;
-    return held.handle;
-  }
-  const handle = (async () => {
-    const { tryLock } = await import("fs-native-extensions");
-    const opened = await fs.promises.open(
-      `${file}.lock`,
-      fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
-      0o600,
-    );
-    if (tryLock(opened.fd)) return opened;
-    await opened.close();
-    return undefined;
-  })();
-  heldLocks.set(file, { handle, users: 1 });
-  handle.catch(() => heldLocks.delete(file));
-  return handle;
-};
+const acquireLock = (file: string) =>
+  lockTurn.withPermits(1)(
+    Effect.gen(function* () {
+      const held = heldLocks.get(file);
+      if (held !== undefined) {
+        held.users += 1;
+        return;
+      }
+      const { tryLock } = yield* Effect.promise(() => import("fs-native-extensions"));
+      const handle = yield* Effect.promise(() =>
+        fs.promises.open(
+          `${file}.lock`,
+          fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
+          0o600,
+        ),
+      );
+      if (!tryLock(handle.fd)) {
+        yield* Effect.promise(() => handle.close());
+        return yield* new DatabaseFileBusy({ file });
+      }
+      heldLocks.set(file, { handle, users: 1 });
+    }),
+  );
 
-const releaseLock = async (file: string) => {
-  const held = heldLocks.get(file);
-  if (held === undefined) return;
-  held.users -= 1;
-  if (held.users > 0) return;
-  heldLocks.delete(file);
-  await (await held.handle)?.close();
-};
+const releaseLock = (file: string) =>
+  lockTurn.withPermits(1)(
+    Effect.gen(function* () {
+      const held = heldLocks.get(file);
+      if (held === undefined) return;
+      held.users -= 1;
+      if (held.users > 0) return;
+      heldLocks.delete(file);
+      yield* Effect.promise(() => held.handle.close());
+    }),
+  );
 
 const lockFile = (file: string) =>
-  Effect.acquireRelease(
-    Effect.flatMap(
-      Effect.promise(() => acquireLock(file)),
-      (handle) =>
-        handle === undefined
-          ? Effect.andThen(
-              Effect.promise(() => releaseLock(file)),
-              Effect.fail(new DatabaseFileBusy({ file })),
-            )
-          : Effect.void,
-    ),
-    () => Effect.promise(() => releaseLock(file)),
-  );
+  Effect.acquireRelease(acquireLock(file), () => releaseLock(file));
 
 const appliedMigrations = (writer: SqlClient.SqlClient) =>
   Effect.gen(function* () {
