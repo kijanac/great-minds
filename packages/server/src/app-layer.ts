@@ -45,6 +45,7 @@ import {
   ProposalsServiceLive,
 } from "./proposals.ts";
 import { QueryService, QueryServiceLive } from "./query.ts";
+import { SearchService, SearchServiceLive } from "./search.ts";
 import {
   RepliesService,
   RepliesServiceLive,
@@ -130,6 +131,7 @@ export type AppLayerServices =
   | CostLookupService
   | ParallelSearchService
   | QueryService
+  | SearchService
   | RepliesService
   | ReplyAdmission
   | ReplySettlement
@@ -218,8 +220,10 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
         UrlIngestServiceLive,
         CompilePhasesLive,
         ReplyAdmissionLive,
+        QueryServiceLive,
       ),
     ),
+    Layer.provideMerge(SearchServiceLive),
     Layer.provideMerge(
       Layer.mergeAll(
         VaultAccessServiceLive,
@@ -228,7 +232,6 @@ export const makeAppLayers = (overrides: AppLayerOverrides = {}) => {
         UserDocumentsServiceLive,
         WebSessionServiceLive,
         OAuthLive,
-        QueryServiceLive,
         ReplySettlementLive,
       ),
     ),

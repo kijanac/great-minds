@@ -1,10 +1,7 @@
-import { CurrentAuth, ServiceUnavailable } from "@great-minds/domain";
-import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { DocumentsService } from "../../documents.ts";
-import { QueryService } from "../../query.ts";
-import { VaultAccessService } from "../../vaults.ts";
+import { SearchService } from "../../search.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const DocumentsHandlersLive = HttpApiBuilder.group(
@@ -23,21 +20,9 @@ export const DocumentsHandlersLive = HttpApiBuilder.group(
         ),
       )
       .handle("searchVault", ({ params, query }) =>
-        Effect.gen(function* () {
-          const current = yield* CurrentAuth;
-          const access = yield* VaultAccessService;
-          yield* access.requireMember(current.user_id, params.vault_id);
-          const queries = yield* QueryService;
-          return yield* queries
-            .search(current.user_id, params.vault_id, query.q, query.path)
-            .pipe(
-              Effect.catchTag("EmbeddingBatchFailed", (error) =>
-                Effect.fail(
-                  new ServiceUnavailable({ detail: `Search is unavailable: ${error.message}` }),
-                ),
-              ),
-            );
-        }),
+        asUser(SearchService, (search, userId) =>
+          search.search(userId, params.vault_id, query.q, query.path),
+        ),
       )
       .handle("readChunks", ({ params, query }) =>
         asUser(DocumentsService, (documents, userId) =>

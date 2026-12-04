@@ -77,12 +77,12 @@ import { UserDocumentsService } from "./user-documents.ts";
 import { parseCanonicalSourceUrl } from "./source-identity.ts";
 import { UrlIngestService } from "./url-ingest.ts";
 import { SessionExportsService } from "./publication/service.ts";
-import { QueryService } from "./query.ts";
+import { SearchService } from "./search.ts";
 import { ProposalsService } from "./proposals.ts";
 import { RepliesService } from "./replies.ts";
 import { SessionsService } from "./sessions.ts";
 import { SourcesService } from "./sources.ts";
-import { VaultAccessService, VaultsService } from "./vaults.ts";
+import { VaultsService } from "./vaults.ts";
 import { WikiService } from "./wiki.ts";
 
 class ToolFailed extends Schema.TaggedError<ToolFailed>()("ToolFailed", {
@@ -436,8 +436,7 @@ const newUuid = () => Uuid.make(randomUUID(), { disableChecks: true });
 const ToolHandlers = GreatMindsTools.toLayer(
   Effect.gen(function* () {
     const vaults = yield* VaultsService;
-    const access = yield* VaultAccessService;
-    const queries = yield* QueryService;
+    const search = yield* SearchService;
     const documents = yield* DocumentsService;
     const wiki = yield* WikiService;
     const sessions = yield* SessionsService;
@@ -454,10 +453,7 @@ const ToolHandlers = GreatMindsTools.toLayer(
       list_vaults: (query) => asUser((user) => vaults.listVaults(user, page(query))),
       search_vault: ({ vault_id, query, path }) =>
         asUser((user) =>
-          Effect.gen(function* () {
-            yield* access.requireMember(user, vault_id);
-            return { hits: yield* queries.search(user, vault_id, query, path) };
-          }),
+          Effect.map(search.search(user, vault_id, query, path), (hits) => ({ hits })),
         ),
       read_document: ({ vault_id, path }) =>
         asUser((user) => documents.readDocument(user, vault_id, path)),

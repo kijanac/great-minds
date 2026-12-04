@@ -44,7 +44,8 @@ import {
 } from "../src/llm.ts";
 import { searchQueryInput } from "../src/embeddings.ts";
 import { ParallelSearchService } from "../src/parallel.ts";
-import { sanitizedStreamError, searchWords, truncatedAnswerError } from "../src/query.ts";
+import { sanitizedStreamError, truncatedAnswerError } from "../src/query.ts";
+import { searchWords } from "../src/search.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { RepliesService, ReplyWorkflow } from "../src/replies.ts";
 import { startServer } from "../src/server.ts";

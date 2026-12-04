@@ -14,7 +14,6 @@ import {
   ServiceUnavailable,
   type DraftHintResponse,
   type LinkedArticles,
-  type SearchHit,
   SourceQuery,
   type OriginScope,
   type QueryMode,
@@ -24,7 +23,7 @@ import {
   QuerySourceData as QuerySourceDataSchema,
   Uuid,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, gte, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { Cause, Context, Data, Effect, Layer, Option, Schema, Stream } from "effect";
 
 import { ClockService } from "./clock.ts";
@@ -32,7 +31,7 @@ import { AppConfig, missingModelKey, notConfiguredDetail } from "./config.ts";
 import { existingUser } from "./cost-ledger.ts";
 import { defaultVaultConfigFile, readVaultConfig, type VaultConfigFile } from "./vault-config.ts";
 import { promptContentHash } from "./crypto.ts";
-import { type EmbeddingBatchFailed, EmbeddingsService, searchQueryInput } from "./embeddings.ts";
+import type { EmbeddingBatchFailed } from "./embeddings.ts";
 import { CostLookupService, recordPrompt } from "./llm-costs.ts";
 import {
   LanguageModel,
@@ -47,13 +46,13 @@ import {
 import { StructuredLogger } from "./logging.ts";
 import { ParallelSearchService, type ParallelSearchResult } from "./parallel.ts";
 import { loadPrompt } from "./prompts.ts";
+import { SearchService } from "./search.ts";
 import { ContentStorage, userOwner, vaultOwner } from "./storage.ts";
 import { sourceSummary } from "./document-metadata.ts";
 import { articleLinks, chunkRange } from "./documents.ts";
 import { querySourceRows } from "./source-query.ts";
 import { articleOrder, listArticlePage, listedArticleConditions } from "./wiki.ts";
 import { liveArticleConditions } from "./wiki-articles.ts";
-import { withFootnoteNotes } from "./wiki-footnotes.ts";
 
 type QueryServiceShape = {
   readonly prepareExecution: (
@@ -75,12 +74,6 @@ type QueryServiceShape = {
     userId: Uuid,
     description: string,
   ) => Effect.Effect<DraftHintResponse, BadRequest | ServiceUnavailable>;
-  readonly search: (
-    userId: Uuid,
-    vaultId: Uuid,
-    query: string,
-    path: string | undefined,
-  ) => Effect.Effect<readonly SearchHit[], EmbeddingBatchFailed>;
 };
 
 export class QueryService extends Context.Service<QueryService, QueryServiceShape>()(
@@ -287,12 +280,6 @@ export const sanitizedStreamError = "Something went wrong while answering. Try a
 export const truncatedAnswerError =
   "The answer was cut off at the model's length limit. Try again, or ask a narrower question.";
 
-export const searchWords = (query: string) =>
-  query
-    .replace(/[^\p{L}\p{N}_\s]/gu, "")
-    .split(/\s+/)
-    .filter((word) => word.length > 2);
-
 const parseTool = (toolCall: { readonly name: string; readonly arguments: string }) =>
   Option.match(jsonArguments(toolCall.arguments), {
     onNone: () =>
@@ -309,10 +296,7 @@ const parseTool = (toolCall: { readonly name: string; readonly arguments: string
 const readWholeLimit = 20_000;
 const maxRangeChunks = 40;
 const articlesPerPage = 25;
-const rrfK = 60;
-const maxSearchResults = 20;
 const maxSourceHits = 8;
-const searchArmMultiplier = 2;
 
 const fetchRange = (rawStart: number, rawEnd: number) => {
   const start = Math.max(0, Math.min(rawStart, rawEnd));
@@ -484,7 +468,7 @@ export const QueryServiceLive = Layer.effect(
     const storage = yield* ContentStorage;
     const logger = yield* StructuredLogger;
     const languageModel = yield* LanguageModel;
-    const embeddings = yield* EmbeddingsService;
+    const search = yield* SearchService;
     const costs = yield* CostLookupService;
     const parallel = yield* ParallelSearchService;
     const appConfig = yield* AppConfig;
@@ -741,135 +725,9 @@ export const QueryServiceLive = Layer.effect(
         };
       });
 
-    const searchRows = (
-      context: Pick<QueryExecutionState, "vaultId" | "userId" | "correlationId">,
-      query: string,
-      path?: string,
-    ) =>
-      Effect.gen(function* () {
-        const vaultId = context.vaultId;
-        if (query.trim().length === 0) {
-          return [];
-        }
-        const armLimit = maxSearchResults * searchArmMultiplier;
-        const words = searchWords(query);
-        const ftsQuery =
-          words.length === 0
-            ? `"${query.replaceAll('"', '""')}"`
-            : words.map((word) => `"${word}"`).join(" OR ");
-        const bm25Conditions: SQL[] = [
-          eq(searchIndex.vaultId, vaultId),
-          sql`${searchIndex}.rowid = matched.rowid`,
-        ];
-        const vectorConditions: SQL[] = [
-          eq(searchIndex.vaultId, vaultId),
-          sql`${searchIndex.embedding} is not null`,
-        ];
-        if (path !== undefined) {
-          bm25Conditions.push(eq(searchIndex.path, path));
-          vectorConditions.push(eq(searchIndex.path, path));
-        }
-        const rank = sql<number>`-matched.rank`;
-        const embedded = yield* embeddings.embed([searchQueryInput(query)], {
-          vaultId,
-          userId: context.userId,
-          eventType: "query.embed",
-          phase: "embed:search",
-          correlationId: context.correlationId,
-        });
-        const queryEmbedding = embedded[0];
-        if (queryEmbedding === undefined) {
-          return [];
-        }
-        const queryVector = new Uint8Array(new Float16Array(queryEmbedding).buffer);
-        const limit = sql.raw(String(armLimit));
-        const documentKey = sql`(select id from search_documents where vault_id = ${vaultId} and path = ${path})`;
-        const match =
-          path === undefined
-            ? sql`${`body : (${ftsQuery})`}`
-            : sql`'doc : d' || ${documentKey} || ${` AND body : (${ftsQuery})`}`;
-        const matched = sql`(select f.rowid as rowid, f.rank as rank from search_fts f cross join search_index v where f.search_fts match ${match} and v.rowid = f.rowid and v.vault_id = ${vaultId} order by f.rank limit ${limit}) as matched`;
-        const nearest =
-          path === undefined
-            ? sql`vector_quantize_scan('search_index', 'embedding', ${queryVector}, ${limit}) as nearest`
-            : sql`(select rowid, distance_cosine_f16(embedding, ${queryVector}) as distance from search_index where vault_id = ${vaultId} and path = ${path} and embedding is not null order by distance limit ${limit}) as nearest`;
-        const distance = sql<number>`nearest.distance`;
-        const [bm25Rows, vectorRows] = yield* Effect.all(
-          [
-            vaultFiles.vault(vaultId).query((d) =>
-              d
-                .select({
-                  vaultId: searchIndex.vaultId,
-                  path: searchIndex.path,
-                  chunkIndex: searchIndex.chunkIndex,
-                  heading: searchIndex.heading,
-                  body: searchIndex.body,
-                  score: rank,
-                })
-                .from(matched)
-                .crossJoin(searchIndex)
-                .where(and(...bm25Conditions))
-                .orderBy(desc(rank), searchIndex.path, searchIndex.chunkIndex)
-                .limit(armLimit),
-            ),
-            vaultFiles.vault(vaultId).query((d) =>
-              d
-                .select({
-                  vaultId: searchIndex.vaultId,
-                  path: searchIndex.path,
-                  chunkIndex: searchIndex.chunkIndex,
-                  heading: searchIndex.heading,
-                  body: searchIndex.body,
-                  score: sql<number>`1 - (${distance})`,
-                })
-                .from(nearest)
-                .crossJoin(searchIndex)
-                .where(and(sql`${searchIndex}.rowid = nearest.rowid`, ...vectorConditions))
-                .orderBy(distance, searchIndex.path, searchIndex.chunkIndex)
-                .limit(armLimit),
-            ),
-          ],
-          { concurrency: "unbounded" },
-        );
-        type SearchRow = (typeof bm25Rows)[number];
-        type SearchKey = `${string}:${string}:${number}`;
-        const scores = new Map<SearchKey, number>();
-        const metadata = new Map<SearchKey, SearchRow>();
-        const keyFor = (row: SearchRow): SearchKey =>
-          `${row.vaultId}:${row.path}:${row.chunkIndex}`;
-        const addRows = (rows: readonly SearchRow[]) => {
-          rows.forEach((row, rankIndex) => {
-            const key = keyFor(row);
-            if (!metadata.has(key)) metadata.set(key, row);
-            scores.set(key, (scores.get(key) ?? 0) + 1 / (rrfK + rankIndex + 1));
-          });
-        };
-        addRows(vectorRows);
-        addRows(bm25Rows);
-        return [...scores.entries()]
-          .sort(([, leftScore], [, rightScore]) => rightScore - leftScore)
-          .slice(0, maxSearchResults)
-          .flatMap(([key, score]) => {
-            const row = metadata.get(key);
-            return row === undefined
-              ? []
-              : [
-                  {
-                    ...row,
-                    body: row.body.length > 500 ? row.body.slice(0, 500) : row.body,
-                    score,
-                  },
-                ];
-          });
-      });
-
     const searchContentTool = (context: QueryExecutionState, query: string) =>
       Effect.gen(function* () {
-        const results = yield* withFootnoteNotes(
-          storage,
-          context.vaultId,
-          yield* searchRows(context, query),
-        );
+        const results = yield* search.passages(context, query);
         const source = yield* sourceEvent(
           context,
           { name: "search_content", args: { query } },
@@ -892,11 +750,7 @@ export const QueryServiceLive = Layer.effect(
 
     const searchInDocumentTool = (context: QueryExecutionState, path: string, query: string) =>
       Effect.gen(function* () {
-        const results = yield* withFootnoteNotes(
-          storage,
-          context.vaultId,
-          yield* searchRows(context, query, path),
-        );
+        const results = yield* search.passages(context, query, path);
         const source = yield* sourceEvent(
           context,
           { name: "search_in_document", args: { path, query } },
@@ -1656,25 +1510,6 @@ export const QueryServiceLive = Layer.effect(
                 }),
           ),
         ),
-      search: (userId, vaultId, query, path) =>
-        Effect.gen(function* () {
-          const rows = yield* withFootnoteNotes(
-            storage,
-            vaultId,
-            yield* searchRows(
-              { vaultId, userId, correlationId: `search-${randomUUID()}` },
-              query,
-              path,
-            ),
-          );
-          return rows.map((row): SearchHit => ({
-            path: row.path,
-            chunk_index: row.chunkIndex,
-            heading: row.heading,
-            text: row.body,
-            score: row.score,
-          }));
-        }),
       draftHint: (_userId, description) =>
         Effect.gen(function* () {
           const missingKey = missingModelKey(appConfig, appConfig.queryModel);
