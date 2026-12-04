@@ -328,9 +328,7 @@ export const makeReplyAdmission = (
             const [created] = yield* tx
               .insert(sessions)
               .values({
-                id: SessionId.make(yield* uuid7(random, createdAt.getTime()), {
-                  disableChecks: true,
-                }),
+                id: SessionId.make(yield* uuid7(random, createdAt.getTime())),
                 vaultId,
                 userId,
                 query: command.question,

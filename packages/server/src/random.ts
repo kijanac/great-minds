@@ -43,7 +43,7 @@ const formatUuid7 = (timestampMillis: number, random: Uint8Array) => {
   bytes[5] = timestamp & 0xff;
   bytes[6] = (bytes[6] & 0x0f) | 0x70;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  return Uuid.make(formatUuid(bytes), { disableChecks: true });
+  return Uuid.make(formatUuid(bytes));
 };
 
 export const uuid7 = (random: RandomBytesServiceShape, timestampMillis: number) =>

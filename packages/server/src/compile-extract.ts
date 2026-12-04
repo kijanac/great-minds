@@ -675,37 +675,42 @@ const NEAR_MATCH = 0.8;
 export const quoteLocator = (
   paragraphs: readonly { readonly index: number; readonly body: string }[],
 ) => {
-  const squashed = paragraphs.map((paragraph) => squash(paragraph.body));
-  const starts: number[] = [];
+  const placed: { readonly index: number; readonly text: string; readonly start: number }[] = [];
   let joined = "";
-  for (const text of squashed) {
-    starts.push(joined.length);
+  for (const paragraph of paragraphs) {
+    const text = squash(paragraph.body);
+    placed.push({ index: paragraph.index, text, start: joined.length });
     joined += `${text} `;
   }
   const words = wordsOf(joined);
   const texts = words.map((word) => word.text);
-  const chunkAt = (offset: number) =>
-    paragraphs[starts.findLastIndex((start) => start <= offset)]!.index;
-  const span = (from: number, to: number) => ({
-    chunkIndex: chunkAt(words[from]!.start),
-    quote: joined.slice(words[from]!.start, words[to]!.end),
-  });
+  const found = (offset: number, quote: string) => {
+    const chunk = placed.findLast((paragraph) => paragraph.start <= offset);
+    return chunk === undefined ? undefined : { chunkIndex: chunk.index, quote };
+  };
+  const span = (from: number, to: number) => {
+    const first = words[from];
+    const last = words[to];
+    return first === undefined || last === undefined
+      ? undefined
+      : found(first.start, joined.slice(first.start, last.end));
+  };
   const ranges: (readonly [number, number])[] = [];
   let next = 0;
-  for (const [position] of paragraphs.entries()) {
+  for (const [position] of placed.entries()) {
     const from = next;
-    const limit = starts[position + 1] ?? Number.POSITIVE_INFINITY;
-    while (next < words.length && words[next]!.start < limit) next += 1;
+    const limit = placed[position + 1]?.start ?? Number.POSITIVE_INFINITY;
+    while ((words[next]?.start ?? limit) < limit) next += 1;
     ranges.push([from, next]);
   }
 
   return (quote: string): { readonly chunkIndex: number; readonly quote: string } | undefined => {
     const verbatim = squash(quote);
     if (verbatim.length === 0) return undefined;
-    const own = squashed.findIndex((text) => text.includes(verbatim));
-    if (own >= 0) return { chunkIndex: paragraphs[own]!.index, quote };
+    const own = placed.find((paragraph) => paragraph.text.includes(verbatim));
+    if (own !== undefined) return { chunkIndex: own.index, quote };
     const across = joined.indexOf(verbatim);
-    if (across >= 0) return { chunkIndex: chunkAt(across), quote };
+    if (across >= 0) return found(across, quote);
     const wanted = wordsOf(quote).map((word) => word.text);
     if (wanted.length === 0) return undefined;
     for (let from = 0; from + wanted.length <= texts.length; from += 1)

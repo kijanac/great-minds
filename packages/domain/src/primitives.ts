@@ -16,7 +16,7 @@ export const storedEmail = (value: string | null): Email | null =>
 export const Uuid = Schema.String.pipe(Schema.check(Schema.isUUID()), Schema.brand("Uuid"));
 export type Uuid = typeof Uuid.Type;
 
-export const newUuid = (): Uuid => Uuid.make(crypto.randomUUID(), { disableChecks: true });
+export const newUuid = (): Uuid => Uuid.make(crypto.randomUUID());
 export const isUuid = Schema.is(Uuid);
 
 export const SessionId = Schema.String.pipe(

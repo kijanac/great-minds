@@ -194,16 +194,16 @@ const PRICE_ENTRY = /^(.+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/;
 const modelPrices = commaList("MODEL_PRICES", "").pipe(
   Config.mapEffect((entries) =>
     Effect.forEach(entries, (entry) => {
-      const match = PRICE_ENTRY.exec(entry);
-      return match === null
+      const [, name, input, output] = PRICE_ENTRY.exec(entry) ?? [];
+      return name === undefined
         ? Effect.fail(
             configError(
               `MODEL_PRICES entry "${entry}" must look like provider:model=input/output (USD per million tokens)`,
             ),
           )
         : Effect.succeed([
-            match[1]!.trim(),
-            { inputPerMillion: Number(match[2]), outputPerMillion: Number(match[3]) },
+            name.trim(),
+            { inputPerMillion: Number(input), outputPerMillion: Number(output) },
           ] as const);
     }),
   ),
@@ -347,10 +347,15 @@ export type ResolvedModel = {
   readonly price: ModelPrice | undefined;
 };
 
+const namedProviderOf = (spec: string) => {
+  const [, provider, model] = MODEL_PROVIDER.exec(spec) ?? [];
+  return provider === undefined || model === undefined ? undefined : { provider, model };
+};
+
 export const resolveModel = (config: AppConfigShape, spec: string): ResolvedModel => {
-  const match = MODEL_PROVIDER.exec(spec);
-  const provider = match === null ? undefined : config.providers.get(match[1]!);
-  if (match === null || provider === undefined)
+  const named = namedProviderOf(spec);
+  const provider = named === undefined ? undefined : config.providers.get(named.provider);
+  if (named === undefined || provider === undefined)
     return {
       provider: {
         name: "openrouter",
@@ -361,7 +366,7 @@ export const resolveModel = (config: AppConfigShape, spec: string): ResolvedMode
       model: spec,
       price: config.modelPrices.get(spec),
     };
-  return { provider, model: match[2]!, price: config.modelPrices.get(spec) };
+  return { provider, model: named.model, price: config.modelPrices.get(spec) };
 };
 
 export const missingModelKey = (config: AppConfigShape, spec: string) => {
@@ -386,11 +391,13 @@ const configuredModels = (config: AppConfigShape) => [
 
 const checkModels = (config: AppConfigShape) =>
   Effect.forEach(configuredModels(config), (spec) => {
-    const match = MODEL_PROVIDER.exec(spec);
-    if (match === null) return Effect.void;
-    if (!config.providers.has(match[1]!))
+    const named = namedProviderOf(spec);
+    if (named === undefined) return Effect.void;
+    if (!config.providers.has(named.provider))
       return Effect.fail(
-        configError(`model "${spec}" names provider "${match[1]}", which PROVIDERS does not list`),
+        configError(
+          `model "${spec}" names provider "${named.provider}", which PROVIDERS does not list`,
+        ),
       );
     if (!config.modelPrices.has(spec))
       return Effect.fail(
