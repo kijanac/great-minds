@@ -167,18 +167,13 @@ export const openServer = (options: StartServerOptions = {}) =>
 export const startServer = async (options: StartServerOptions = {}): Promise<StartedServer> => {
   const nodeServer = createServer();
   const runtime = ManagedRuntime.make(ServerLive(nodeServer, options));
-  try {
-    const httpServer = await runtime.runPromise(HttpServer.HttpServer);
-    return {
-      server: nodeServer,
-      runtime,
-      url: formatUrl(httpServer.address),
-      close: async () => {
-        await runtime.dispose();
-      },
-    };
-  } catch (error) {
-    await runtime.dispose();
-    throw error;
-  }
+  const context = await Effect.runPromise(
+    Effect.onError(runtime.contextEffect, () => runtime.disposeEffect),
+  );
+  return {
+    server: nodeServer,
+    runtime,
+    url: formatUrl(Context.get(context, HttpServer.HttpServer).address),
+    close: () => runtime.dispose(),
+  };
 };

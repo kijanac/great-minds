@@ -151,25 +151,24 @@ export const OidcLive = Layer.effect(
     const tokenKey = derive(config.jwtSecret, "great-minds/oidc-refresh-tokens");
     const scope = ["openid", "profile", "email", ...provider.scopes].join(" ");
 
-    let discovered: Promise<client.Configuration> | undefined;
-    const configuration = Effect.tryPromise({
-      try: () =>
-        (discovered ??= client
-          .discovery(
-            provider.issuer,
-            provider.clientId,
-            undefined,
-            client.ClientSecretPost(Redacted.value(provider.clientSecret)),
-            LOOPBACK.has(provider.issuer.hostname)
-              ? { execute: [client.allowInsecureRequests] }
-              : undefined,
-          )
-          .catch((cause: unknown) => {
-            discovered = undefined;
-            throw cause;
-          })),
-      catch: (cause) => cause,
-    });
+    let discovered: client.Configuration | undefined;
+    const configuration = Effect.suspend(() =>
+      discovered !== undefined
+        ? Effect.succeed(discovered)
+        : Effect.tryPromise({
+            try: () =>
+              client.discovery(
+                provider.issuer,
+                provider.clientId,
+                undefined,
+                client.ClientSecretPost(Redacted.value(provider.clientSecret)),
+                LOOPBACK.has(provider.issuer.hostname)
+                  ? { execute: [client.allowInsecureRequests] }
+                  : undefined,
+              ),
+            catch: (cause) => cause,
+          }).pipe(Effect.tap((found) => Effect.sync(() => (discovered = found)))),
+    );
 
     const page = (path: string) => new URL(path, config.publicWebUrl).href;
 

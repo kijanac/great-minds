@@ -166,10 +166,9 @@ const scopedKey = (prefix: string, path: string) => {
     normalized === ".." ||
     normalized.startsWith("../") ||
     posix.isAbsolute(path)
-  ) {
-    throw new Error(`Path escapes storage scope: ${path}`);
-  }
-  return `${prefix}${normalized}`;
+  )
+    return Effect.die(new Error(`Path escapes storage scope: ${path}`));
+  return Effect.succeed(`${prefix}${normalized}`);
 };
 
 const stagedPrefix = (vaultId: Uuid, batchId: Uuid) => `${STAGING_DIR}/${vaultId}/${batchId}/`;
@@ -182,18 +181,16 @@ const fileMissing = (path: string) => new StorageFileMissing({ path });
 const contentTypeFor = (path: string) => (path.endsWith(".md") ? "text/markdown" : "text/plain");
 
 const readText = (objects: ObjectStore, prefix: string, path: string) =>
-  objects.get(scopedKey(prefix, path)).pipe(
+  Effect.flatMap(scopedKey(prefix, path), (key) => objects.get(key)).pipe(
     Effect.catchTag("StorageBackendError", Effect.die),
     Effect.mapError(() => fileMissing(path)),
     Effect.map((bytes) => textDecoder.decode(bytes)),
   );
 
 const writeText = (objects: ObjectStore, prefix: string, path: string, content: string) =>
-  objects
-    .put(scopedKey(prefix, path), textEncoder.encode(content), {
-      contentType: contentTypeFor(path),
-    })
-    .pipe(Effect.orDie);
+  Effect.flatMap(scopedKey(prefix, path), (key) =>
+    objects.put(key, textEncoder.encode(content), { contentType: contentTypeFor(path) }),
+  ).pipe(Effect.orDie);
 
 const makeStorageBackend = Effect.gen(function* () {
   const config = yield* AppConfig;
@@ -239,7 +236,7 @@ export const ContentStorageLive = Layer.effect(
     return {
       listMarkdown: (owner, scope) => {
         const prefix = ownerPrefix(owner);
-        return objects.list(scopedKey(prefix, `${scope}/`), scope === "raw").pipe(
+        return objects.list(`${prefix}${scope}/`, scope === "raw").pipe(
           Effect.orDie,
           Effect.map((entries) =>
             entries
@@ -257,7 +254,9 @@ export const ContentStorageLive = Layer.effect(
       readText: readContent,
       writeText: (owner, path, content) => writeText(objects, ownerPrefix(owner), path, content),
       readVersionedText: (owner, path) =>
-        objects.getVersioned(scopedKey(ownerPrefix(owner), path)).pipe(
+        Effect.flatMap(scopedKey(ownerPrefix(owner), path), (key) =>
+          objects.getVersioned(key),
+        ).pipe(
           Effect.catchTag("StorageBackendError", Effect.die),
           Effect.mapError(() => fileMissing(path)),
           Effect.map((object) => ({
@@ -266,22 +265,23 @@ export const ContentStorageLive = Layer.effect(
           })),
         ),
       writeTextIfVersion: (owner, path, expectedVersion, content) =>
-        objects
-          .putIfVersion(
-            scopedKey(ownerPrefix(owner), path),
-            expectedVersion,
-            textEncoder.encode(content),
-            { contentType: contentTypeFor(path) },
-          )
-          .pipe(Effect.catchTag("StorageBackendError", Effect.die)),
+        Effect.flatMap(scopedKey(ownerPrefix(owner), path), (key) =>
+          objects.putIfVersion(key, expectedVersion, textEncoder.encode(content), {
+            contentType: contentTypeFor(path),
+          }),
+        ).pipe(Effect.catchTag("StorageBackendError", Effect.die)),
       exists: (owner, path) =>
         isSourcePath(owner, path)
           ? readContent(owner, path).pipe(
               Effect.match({ onSuccess: () => true, onFailure: () => false }),
             )
-          : objects.exists(scopedKey(ownerPrefix(owner), path)).pipe(Effect.orDie),
+          : Effect.flatMap(scopedKey(ownerPrefix(owner), path), (key) => objects.exists(key)).pipe(
+              Effect.orDie,
+            ),
       deletePath: (owner, path) =>
-        objects.remove(scopedKey(ownerPrefix(owner), path)).pipe(Effect.orDie),
+        Effect.flatMap(scopedKey(ownerPrefix(owner), path), (key) => objects.remove(key)).pipe(
+          Effect.orDie,
+        ),
       clear: (owner) =>
         objects.removePrefix(ownerPrefix(owner)).pipe(
           Effect.catchCause((cause) =>
@@ -374,7 +374,8 @@ export const ProposalStorageLive = Layer.effect(
     return {
       readText: (path) => readText(objects, prefix, path),
       writeText: (path, content) => writeText(objects, prefix, path, content),
-      deletePath: (path) => objects.remove(scopedKey(prefix, path)).pipe(Effect.orDie),
+      deletePath: (path) =>
+        Effect.flatMap(scopedKey(prefix, path), (key) => objects.remove(key)).pipe(Effect.orDie),
     } satisfies ProposalStorageShape;
   }),
 );

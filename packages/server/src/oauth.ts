@@ -479,10 +479,10 @@ export const OAuthLive = Layer.effect(
               { mergeWithLastSubmission: false },
             ),
           );
+        const clientId = String(details.params.client_id);
+        const client = yield* Effect.promise(() => provider.Client.find(clientId));
+        if (client === undefined) return yield* Effect.die(new Error("client not found"));
         return yield* Effect.promise(async () => {
-          const clientId = String(details.params.client_id);
-          const client = await provider.Client.find(clientId);
-          if (client === undefined) throw new Error("client not found");
           const grant =
             (details.grantId === undefined
               ? undefined
