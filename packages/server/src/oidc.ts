@@ -158,7 +158,7 @@ export const OidcLive = Layer.effect(
             provider.issuer,
             provider.clientId,
             undefined,
-            client.ClientSecretBasic(Redacted.value(provider.clientSecret)),
+            client.ClientSecretPost(Redacted.value(provider.clientSecret)),
             LOOPBACK.has(provider.issuer.hostname)
               ? { execute: [client.allowInsecureRequests] }
               : undefined,

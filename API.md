@@ -201,8 +201,8 @@ server can also send them (it has a mail provider).
 
 With `oidc` listed, the server signs people in with one OpenID Connect
 provider: `OIDC_ISSUER` (its issuer URL; endpoints come from its discovery
-document), `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_NAME` (shown as
-"Sign in with …"). Register `<PUBLIC_WEB_URL>/v1/auth/oidc/callback` as the
+document), `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (sent in the token request body,
+`client_secret_post`) and `OIDC_NAME` (named when sign-in fails). Register `<PUBLIC_WEB_URL>/v1/auth/oidc/callback` as the
 client's redirect URI.
 
 `GET /v1/auth/oidc/start?next=/path` sends the browser to the provider
