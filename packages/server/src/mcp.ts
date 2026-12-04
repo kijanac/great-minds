@@ -66,7 +66,8 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "./auth.ts";
+import { AuthService, keyRefusal, LocalConnection } from "./auth.ts";
+import { accessRefusal, bearerCredential } from "./http/authenticate.ts";
 import { OAuth } from "./oauth.ts";
 import { AppConfig } from "./config.ts";
 import { DocumentsService } from "./documents.ts";
@@ -608,8 +609,7 @@ const KeyPermissions = McpServer.middleware((effect, { target }) =>
     const refusal =
       annotations === undefined
         ? keyRefusal(current, "account")
-        : (keyRefusal(current, Context.get(annotations, Requires)) ??
-          (Context.get(annotations, UsesModels) ? modelRefusal(current) : undefined));
+        : accessRefusal(current, annotations);
     if (refusal !== undefined) return yield* new KeyRefused({ message: refusal });
     return yield* effect;
   }),
@@ -632,7 +632,10 @@ const BearerAuth = HttpRouter.middleware<{ provides: CurrentAuth }>()(
       },
     );
     const authenticate = (token: string) =>
-      auth.authenticateBearer(token).pipe(Effect.catch(() => oauth.authenticate(token, "mcp")));
+      bearerCredential(token, "mcp").pipe(
+        Effect.provideService(AuthService, auth),
+        Effect.provideService(OAuth, oauth),
+      );
     return (effect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;

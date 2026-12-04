@@ -79,6 +79,10 @@ type AuthServiceShape = {
   >;
   readonly listApiKeys: (userId: Uuid) => Effect.Effect<readonly ApiKey[]>;
   readonly revokeApiKey: (userId: Uuid, keyId: Uuid) => Effect.Effect<void, NotFound>;
+  readonly revokeApiKeyAs: (
+    current: AuthContext,
+    keyId: Uuid,
+  ) => Effect.Effect<void, Forbidden | NotFound>;
   readonly purgeSignInCodesOnce: () => Effect.Effect<number>;
 };
 
@@ -403,6 +407,22 @@ export const AuthServiceLive = Layer.effect(
         });
       });
 
+    const revokeApiKey = (userId: Uuid, keyId: Uuid) =>
+      Effect.gen(function* () {
+        const rows = yield* db
+          .write((d) =>
+            d
+              .update(apiKeys)
+              .set({ revoked: true })
+              .where(and(eq(apiKeys.id, keyId), eq(apiKeys.userId, userId)))
+              .returning({ id: apiKeys.id }),
+          )
+          .pipe(Effect.orDie);
+        if (rows[0] === undefined) {
+          return yield* new NotFound({ detail: "API key not found" });
+        }
+      });
+
     return {
       issueSignInCode: (emailInput) =>
         Effect.gen(function* () {
@@ -667,21 +687,18 @@ export const AuthServiceLive = Layer.effect(
             Effect.map((rows) => rows.map(apiKeyResponse)),
             Effect.orDie,
           ),
-      revokeApiKey: (userId, keyId) =>
-        Effect.gen(function* () {
-          const rows = yield* db
-            .write((d) =>
-              d
-                .update(apiKeys)
-                .set({ revoked: true })
-                .where(and(eq(apiKeys.id, keyId), eq(apiKeys.userId, userId)))
-                .returning({ id: apiKeys.id }),
+      revokeApiKey,
+      revokeApiKeyAs: (current, keyId) =>
+        current.scope !== null && current.key_id !== keyId
+          ? Effect.fail(
+              new Forbidden({
+                detail:
+                  current.credential_kind === "oauth"
+                    ? "Apps signed in with OAuth can't revoke API keys."
+                    : "An API key can only revoke itself.",
+              }),
             )
-            .pipe(Effect.orDie);
-          if (rows[0] === undefined) {
-            return yield* new NotFound({ detail: "API key not found" });
-          }
-        }),
+          : revokeApiKey(current.user_id, keyId),
       purgeSignInCodesOnce: () =>
         Effect.gen(function* () {
           const now = yield* clock.now;
