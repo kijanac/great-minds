@@ -21,7 +21,7 @@ import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 type SourcesServiceShape = {
   readonly listSources: (
@@ -102,28 +102,7 @@ export const SourcesServiceLive = Layer.effect(
                 .limit(query.limit)
                 .offset(query.offset),
             );
-          const facetWhere = and(
-            eq(sourceDocuments.vaultId, vaultId),
-            ...(query.tag !== undefined && query.tag !== "" ? [tagCondition(query.tag)] : []),
-          );
-          const facetRows = yield* vaultFiles.vault(vaultId).query((d) =>
-            d
-              .select({
-                value: sourceDocuments.sourceType,
-                count: sql<number>`count(*)`,
-              })
-              .from(sourceDocuments)
-              .where(facetWhere)
-              .groupBy(sourceDocuments.sourceType)
-              .orderBy(desc(sql`count(*)`)),
-          );
-
-          return {
-            ...pageEnvelope(rows.map(sourceSummary), query, oneTotal(countRows)),
-            facets: {
-              source_types: facetRows,
-            },
-          };
+          return pageEnvelope(rows.map(sourceSummary), query, yield* oneTotal(countRows));
         }),
       querySources: (userId, vaultId, query) =>
         Effect.gen(function* () {

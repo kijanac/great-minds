@@ -1,7 +1,16 @@
 import { Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-export type StorageBackend = "local" | "s3";
+export type S3Config = {
+  readonly kind: "s3";
+  readonly endpoint: string;
+  readonly region: string;
+  readonly accessKeyId: Redacted.Redacted<string>;
+  readonly secretAccessKey: Redacted.Redacted<string>;
+  readonly bucket: string;
+};
+
+export type StorageConfig = { readonly kind: "local" } | S3Config;
 
 export type ProviderKind = "openrouter" | "openai";
 
@@ -37,12 +46,7 @@ export type AppConfigShape = {
   readonly resendApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly resendFromEmail: Option.Option<string>;
   readonly dataDir: string;
-  readonly storageBackend: StorageBackend;
-  readonly s3Endpoint: Option.Option<string>;
-  readonly s3Region: Option.Option<string>;
-  readonly s3AccessKeyId: Option.Option<Redacted.Redacted<string>>;
-  readonly s3SecretAccessKey: Option.Option<Redacted.Redacted<string>>;
-  readonly s3Bucket: Option.Option<string>;
+  readonly storage: StorageConfig;
   readonly openRouterApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly openRouterApiUrl: string;
   readonly providers: ReadonlyMap<string, Provider>;
@@ -190,20 +194,48 @@ const PRICE_ENTRY = /^(.+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/;
 const modelPrices = commaList("MODEL_PRICES", "").pipe(
   Config.mapEffect((entries) =>
     Effect.forEach(entries, (entry) => {
-      const match = PRICE_ENTRY.exec(entry);
-      return match === null
+      const [, name, input, output] = PRICE_ENTRY.exec(entry) ?? [];
+      return name === undefined
         ? Effect.fail(
             configError(
               `MODEL_PRICES entry "${entry}" must look like provider:model=input/output (USD per million tokens)`,
             ),
           )
         : Effect.succeed([
-            match[1]!.trim(),
-            { inputPerMillion: Number(match[2]), outputPerMillion: Number(match[3]) },
+            name.trim(),
+            { inputPerMillion: Number(input), outputPerMillion: Number(output) },
           ] as const);
     }),
   ),
   Config.map((entries) => new Map(entries)),
+);
+
+const storageConfig = Config.all({
+  backend: Config.Literals(["local", "s3"] as const, "STORAGE_BACKEND").pipe(
+    Config.withDefault("local" as const),
+  ),
+  s3: Config.option(
+    Config.all({
+      endpoint: nonEmptyString("S3_ENDPOINT"),
+      region: nonEmptyString("S3_REGION"),
+      accessKeyId: redactedNonEmpty("S3_ACCESS_KEY_ID"),
+      secretAccessKey: redactedNonEmpty("S3_SECRET_ACCESS_KEY"),
+      bucket: nonEmptyString("S3_BUCKET"),
+    }),
+  ),
+}).pipe(
+  Config.mapEffect(({ backend, s3 }): Effect.Effect<StorageConfig, Config.ConfigError> => {
+    if (backend === "local") return Effect.succeed({ kind: "local" });
+    return Option.match(s3, {
+      onNone: () =>
+        Effect.fail(
+          configError(
+            "STORAGE_BACKEND=s3 requires S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and S3_BUCKET",
+          ),
+        ),
+      onSome: (settings) => Effect.succeed({ kind: "s3", ...settings }),
+    });
+  }),
 );
 
 const appConfig = Config.all({
@@ -232,14 +264,7 @@ const appConfig = Config.all({
   resendApiKey: Config.option(redactedNonEmpty("RESEND_API_KEY")),
   resendFromEmail: Config.option(nonEmptyString("RESEND_FROM_EMAIL")),
   dataDir: nonEmptyString("DATA_DIR").pipe(Config.withDefault("/data")),
-  storageBackend: Config.Literals(["local", "s3"] as const, "STORAGE_BACKEND").pipe(
-    Config.withDefault("local" as const),
-  ),
-  s3Endpoint: Config.option(nonEmptyString("S3_ENDPOINT")),
-  s3Region: Config.option(nonEmptyString("S3_REGION")),
-  s3AccessKeyId: Config.option(redactedNonEmpty("S3_ACCESS_KEY_ID")),
-  s3SecretAccessKey: Config.option(redactedNonEmpty("S3_SECRET_ACCESS_KEY")),
-  s3Bucket: Config.option(nonEmptyString("S3_BUCKET")),
+  storage: storageConfig,
   openRouterApiKey: Config.option(redactedNonEmpty("OPENROUTER_API_KEY")),
   openRouterApiUrl: nonEmptyString("OPENROUTER_API_URL").pipe(
     Config.withDefault("https://openrouter.ai/api/v1"),
@@ -310,23 +335,7 @@ const appConfig = Config.all({
         ),
       );
     }
-    if (config.storageBackend === "local") {
-      return Effect.succeed(config);
-    }
-    if (
-      Option.isSome(config.s3Endpoint) &&
-      Option.isSome(config.s3Region) &&
-      Option.isSome(config.s3AccessKeyId) &&
-      Option.isSome(config.s3SecretAccessKey) &&
-      Option.isSome(config.s3Bucket)
-    ) {
-      return Effect.succeed(config);
-    }
-    return Effect.fail(
-      configError(
-        "STORAGE_BACKEND=s3 requires S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and S3_BUCKET",
-      ),
-    );
+    return Effect.succeed(config);
   }),
 );
 
@@ -338,10 +347,15 @@ export type ResolvedModel = {
   readonly price: ModelPrice | undefined;
 };
 
+const namedProviderOf = (spec: string) => {
+  const [, provider, model] = MODEL_PROVIDER.exec(spec) ?? [];
+  return provider === undefined || model === undefined ? undefined : { provider, model };
+};
+
 export const resolveModel = (config: AppConfigShape, spec: string): ResolvedModel => {
-  const match = MODEL_PROVIDER.exec(spec);
-  const provider = match === null ? undefined : config.providers.get(match[1]!);
-  if (match === null || provider === undefined)
+  const named = namedProviderOf(spec);
+  const provider = named === undefined ? undefined : config.providers.get(named.provider);
+  if (named === undefined || provider === undefined)
     return {
       provider: {
         name: "openrouter",
@@ -352,7 +366,7 @@ export const resolveModel = (config: AppConfigShape, spec: string): ResolvedMode
       model: spec,
       price: config.modelPrices.get(spec),
     };
-  return { provider, model: match[2]!, price: config.modelPrices.get(spec) };
+  return { provider, model: named.model, price: config.modelPrices.get(spec) };
 };
 
 export const missingModelKey = (config: AppConfigShape, spec: string) => {
@@ -377,11 +391,13 @@ const configuredModels = (config: AppConfigShape) => [
 
 const checkModels = (config: AppConfigShape) =>
   Effect.forEach(configuredModels(config), (spec) => {
-    const match = MODEL_PROVIDER.exec(spec);
-    if (match === null) return Effect.void;
-    if (!config.providers.has(match[1]!))
+    const named = namedProviderOf(spec);
+    if (named === undefined) return Effect.void;
+    if (!config.providers.has(named.provider))
       return Effect.fail(
-        configError(`model "${spec}" names provider "${match[1]}", which PROVIDERS does not list`),
+        configError(
+          `model "${spec}" names provider "${named.provider}", which PROVIDERS does not list`,
+        ),
       );
     if (!config.modelPrices.has(spec))
       return Effect.fail(

@@ -3,10 +3,15 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { Effect } from "effect";
 
-import { ObjectMissing, type ObjectStore, storageBackendError } from "./object-store.ts";
+import {
+  hasCode,
+  ObjectMissing,
+  type ObjectStore,
+  storageBackendError,
+  tryFs,
+} from "./object-store.ts";
 
-const isNodeMissing = (error: unknown) =>
-  typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+const isNodeMissing = (error: unknown) => hasCode(error, "ENOENT");
 
 const isWithinRoot = (root: string, child: string) => {
   const rel = relative(root, child);
@@ -15,44 +20,32 @@ const isWithinRoot = (root: string, child: string) => {
 
 const resolveKey = (root: string, key: string) => {
   const path = resolve(root, key);
-  if (!isWithinRoot(root, path)) {
-    throw new Error(`Object key escapes storage root: ${key}`);
-  }
-  return path;
+  return isWithinRoot(root, path)
+    ? Effect.succeed(path)
+    : Effect.die(new Error(`Object key escapes storage root: ${key}`));
 };
+
+const fsAt = <A>(root: string, key: string, run: (path: string) => Promise<A>) =>
+  Effect.flatMap(resolveKey(root, key), (path) => tryFs(() => run(path)));
 
 export const makeLocalObjectStore = (directory: string): ObjectStore => {
   const root = resolve(directory);
   return {
     get: (key) =>
-      Effect.tryPromise({
-        try: () => readFile(resolveKey(root, key)),
-        catch: (error) => error,
-      }).pipe(
+      fsAt(root, key, (path) => readFile(path)).pipe(
         Effect.mapError((error) =>
           isNodeMissing(error)
             ? new ObjectMissing({ key })
             : storageBackendError("read", key, error),
         ),
       ),
-    put: (key, bytes) => {
-      const path = resolveKey(root, key);
-      return Effect.gen(function* () {
-        yield* Effect.tryPromise({
-          try: () => mkdir(resolve(path, ".."), { recursive: true }),
-          catch: (error) => storageBackendError("write", key, error),
-        });
-        yield* Effect.tryPromise({
-          try: () => writeFile(path, bytes),
-          catch: (error) => storageBackendError("write", key, error),
-        });
-      });
-    },
+    put: (key, bytes) =>
+      fsAt(root, key, async (path) => {
+        await mkdir(resolve(path, ".."), { recursive: true });
+        await writeFile(path, bytes);
+      }).pipe(Effect.mapError((error) => storageBackendError("write", key, error))),
     remove: (key) =>
-      Effect.tryPromise({
-        try: () => unlink(resolveKey(root, key)),
-        catch: (error) => error,
-      }).pipe(
+      fsAt(root, key, (path) => unlink(path)).pipe(
         Effect.catch((error) =>
           isNodeMissing(error)
             ? Effect.void
@@ -60,15 +53,11 @@ export const makeLocalObjectStore = (directory: string): ObjectStore => {
         ),
       ),
     removePrefix: (prefix) =>
-      Effect.tryPromise({
-        try: () => rm(resolveKey(root, prefix), { recursive: true, force: true }),
-        catch: (error) => storageBackendError("delete", prefix, error),
-      }),
+      fsAt(root, prefix, (path) => rm(path, { recursive: true, force: true })).pipe(
+        Effect.mapError((error) => storageBackendError("delete", prefix, error)),
+      ),
     list: (prefix, recursive) =>
-      Effect.tryPromise({
-        try: () => readdir(resolveKey(root, prefix), { recursive }),
-        catch: (error) => error,
-      }).pipe(
+      fsAt(root, prefix, (path) => readdir(path, { recursive })).pipe(
         Effect.catch((error) =>
           isNodeMissing(error)
             ? Effect.succeed([])
@@ -77,10 +66,7 @@ export const makeLocalObjectStore = (directory: string): ObjectStore => {
         Effect.map((entries) => entries.map((entry) => ({ key: `${prefix}${entry}`, etag: null }))),
       ),
     exists: (key) =>
-      Effect.tryPromise({
-        try: () => access(resolveKey(root, key)),
-        catch: (error) => error,
-      }).pipe(
+      fsAt(root, key, (path) => access(path)).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
             isNodeMissing(error)
@@ -95,9 +81,6 @@ export const makeLocalObjectStore = (directory: string): ObjectStore => {
 export const pruneLocalStaging = (directory: string, expiresBefore: number) => {
   const root = resolve(directory);
 
-  const tryFs = <A>(run: () => Promise<A>) =>
-    Effect.tryPromise({ try: run, catch: (error) => error });
-
   const removeIfExpired = (path: string) =>
     tryFs(() => stat(path)).pipe(
       Effect.flatMap((details) =>
@@ -110,7 +93,7 @@ export const pruneLocalStaging = (directory: string, expiresBefore: number) => {
     parent: string,
     entry: { name: string; isDirectory(): boolean; isFile(): boolean },
   ) => {
-    const child = resolveKey(parent, entry.name);
+    const child = resolve(parent, entry.name);
     if (entry.isDirectory()) return pruneDirectory(child);
     if (entry.isFile()) return removeIfExpired(child);
     return Effect.void;
@@ -126,7 +109,7 @@ export const pruneLocalStaging = (directory: string, expiresBefore: number) => {
       ),
     );
 
-  return pruneDirectory(resolveKey(root, "staging")).pipe(
+  return pruneDirectory(resolve(root, "staging")).pipe(
     Effect.catch((error) =>
       isNodeMissing(error)
         ? Effect.void

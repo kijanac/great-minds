@@ -6,13 +6,14 @@ const decodeVaultId = Schema.decodeOption(Uuid);
 
 const announce = () => window.dispatchEvent(new Event("auth:changed"));
 
+export const vaultIdFrom = (text: string | null): Uuid | null =>
+  text === null ? null : Option.getOrNull(decodeVaultId(text));
+
 export function getVaultId(): Uuid | null {
   const stored = localStorage.getItem(VAULT_KEY);
-  if (stored === null) return null;
-  const decoded = decodeVaultId(stored);
-  if (Option.isSome(decoded)) return decoded.value;
-  clearVaultId();
-  return null;
+  const id = vaultIdFrom(stored);
+  if (stored !== null && id === null) clearVaultId();
+  return id;
 }
 
 export function storeVaultId(vaultId: Uuid): void {

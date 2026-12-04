@@ -7,13 +7,13 @@ export const Email = Schema.String.pipe(
 );
 export type Email = typeof Email.Type;
 
-export const Uuid = Schema.String.pipe(
-  Schema.check(
-    Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
-  ),
-  Schema.brand("Uuid"),
-);
+export const normalizeEmail = (email: Email): Email =>
+  Schema.decodeSync(Email)(email.trim().toLowerCase());
+
+export const Uuid = Schema.String.pipe(Schema.check(Schema.isUUID()), Schema.brand("Uuid"));
 export type Uuid = typeof Uuid.Type;
+
+export const newUuid = (): Uuid => Uuid.make(crypto.randomUUID());
 export const isUuid = Schema.is(Uuid);
 
 export const SessionId = Schema.String.pipe(

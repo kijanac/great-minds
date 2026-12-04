@@ -29,22 +29,18 @@ export type MigrationResult = {
 export class DatabaseFileBusy extends Data.TaggedError("DatabaseFileBusy")<{
   readonly file: string;
 }> {
-  override get message() {
-    return `another process is serving ${this.file}`;
-  }
+  override readonly message = `another process is serving ${this.file}`;
 }
 
 export class ForeignKeyViolations extends Data.TaggedError("ForeignKeyViolations")<{
   readonly rows: readonly unknown[];
 }> {
-  override get message() {
-    return `migration left ${this.rows.length} foreign key violation(s)`;
-  }
+  override readonly message = `migration left ${this.rows.length} foreign key violation(s)`;
 }
 
 const heldLocks = new Map<
   string,
-  { readonly handle: Promise<fs.promises.FileHandle>; users: number }
+  { readonly handle: Promise<fs.promises.FileHandle | undefined>; users: number }
 >();
 
 const acquireLock = (file: string) => {
@@ -60,11 +56,9 @@ const acquireLock = (file: string) => {
       fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
       0o600,
     );
-    if (!tryLock(opened.fd)) {
-      await opened.close();
-      throw new DatabaseFileBusy({ file });
-    }
-    return opened;
+    if (tryLock(opened.fd)) return opened;
+    await opened.close();
+    return undefined;
   })();
   heldLocks.set(file, { handle, users: 1 });
   handle.catch(() => heldLocks.delete(file));
@@ -77,15 +71,21 @@ const releaseLock = async (file: string) => {
   held.users -= 1;
   if (held.users > 0) return;
   heldLocks.delete(file);
-  await (await held.handle).close();
+  await (await held.handle)?.close();
 };
 
 const lockFile = (file: string) =>
   Effect.acquireRelease(
-    Effect.tryPromise({
-      try: () => acquireLock(file),
-      catch: (error) => (error instanceof DatabaseFileBusy ? error : new Error(String(error))),
-    }),
+    Effect.flatMap(
+      Effect.promise(() => acquireLock(file)),
+      (handle) =>
+        handle === undefined
+          ? Effect.andThen(
+              Effect.promise(() => releaseLock(file)),
+              Effect.fail(new DatabaseFileBusy({ file })),
+            )
+          : Effect.void,
+    ),
     () => Effect.promise(() => releaseLock(file)),
   );
 
@@ -94,7 +94,7 @@ const appliedMigrations = (writer: SqlClient.SqlClient) =>
     const journal = yield* writer.unsafe<{ readonly n: number }>(
       "select count(*) as n from sqlite_master where type = 'table' and name = '__drizzle_migrations'",
     );
-    if (Number(journal[0]?.n ?? 0) === 0) return [] as string[];
+    if (Number(journal[0]?.n ?? 0) === 0) return [];
     const rows = yield* writer.unsafe<{ readonly name: string }>(
       "select name from __drizzle_migrations order by id",
     );

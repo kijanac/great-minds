@@ -1,4 +1,4 @@
-import { type SQL, sql } from "drizzle-orm";
+import { type BuildColumns, type ColumnBuilderBase, type SQL, sql } from "drizzle-orm";
 import type { SessionId, Uuid } from "@great-minds/domain";
 import {
   type AnySQLiteColumn,
@@ -8,6 +8,7 @@ import {
   integer,
   real,
   sqliteTable,
+  type SQLiteTableExtraConfigValue,
   text,
 } from "drizzle-orm/sqlite-core";
 
@@ -110,15 +111,15 @@ const derivedChecks = (
     ];
   });
 
-export const defineTable: typeof sqliteTable = ((
-  name: string,
-  columns: Record<string, object>,
-  extra?: (self: Record<string, BuiltColumn>) => unknown[],
+export const defineTable = <Name extends string, Columns extends Record<string, ColumnBuilderBase>>(
+  name: Name,
+  columns: Columns,
+  extra?: (self: BuildColumns<Name, Columns, "sqlite">) => SQLiteTableExtraConfigValue[],
 ) =>
-  sqliteTable(name, columns as never, (self: never) => [
-    ...((extra?.(self) ?? []) as never[]),
-    ...(derivedChecks(name, columns, self) as never[]),
-  ])) as never;
+  sqliteTable(name, columns, (self) => [
+    ...(extra?.(self) ?? []),
+    ...derivedChecks(name, columns, self),
+  ]);
 
 export const uuidColumn = (name: string) => text(name).$type<Uuid>();
 export const sessionIdColumn = (name: string) => text(name).$type<SessionId>();

@@ -30,6 +30,10 @@ export function fetchMe(signal?: AbortSignal): Promise<Me> {
   return run(api.auth.getMe(), { signal });
 }
 
+export function signedInUser(): Promise<Me | null> {
+  return run(api.auth.getMe().pipe(Effect.catchTag("Unauthorized", () => Effect.succeed(null))));
+}
+
 export function logout(): Promise<void> {
   return run(api.auth.logout());
 }

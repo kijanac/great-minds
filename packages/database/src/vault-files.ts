@@ -11,9 +11,7 @@ import { type MigrationResult, openDatabaseFile } from "./migrate.ts";
 export class VaultFileMissing extends Data.TaggedError("VaultFileMissing")<{
   readonly vaultId: Uuid;
 }> {
-  override get message() {
-    return `this server holds no file for vault ${this.vaultId}`;
-  }
+  override readonly message = `this server holds no file for vault ${this.vaultId}`;
 }
 
 type Opened = { readonly database: VaultDatabase; readonly scope: Scope.Closeable };
@@ -94,12 +92,12 @@ export const layerVaultFiles = (options: {
       const refresh = SynchronizedRef.modifyEffect(files, (map) =>
         Effect.gen(function* () {
           const onDisk = yield* listed;
-          const gone = [...map.keys()].filter((vaultId) => !onDisk.includes(vaultId));
+          const gone = [...map].filter(([vaultId]) => !onDisk.includes(vaultId));
           const unknown = onDisk.filter((vaultId) => !map.has(vaultId));
           if (gone.length === 0 && unknown.length === 0) return [map, map] as const;
           const next = new Map(map);
-          for (const vaultId of gone) {
-            yield* Scope.close(map.get(vaultId)!.scope, Exit.void);
+          for (const [vaultId, file] of gone) {
+            yield* Scope.close(file.scope, Exit.void);
             next.delete(vaultId);
           }
           for (const vaultId of unknown)

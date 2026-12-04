@@ -1,14 +1,11 @@
 import type { Me } from "@great-minds/domain";
 
-import { fetchMe, logout } from "#lib/api/auth.ts";
+import { logout, signedInUser } from "#lib/api/auth.ts";
 import { queryClient } from "#lib/query-client.ts";
 import { clearVaultId } from "#lib/vault-selection.ts";
 
 const CHANNEL = "great-minds-auth";
 const RETRY_MS = 2000;
-
-const isUnauthorized = (error: unknown) =>
-  typeof error === "object" && error !== null && "_tag" in error && error._tag === "Unauthorized";
 
 class AuthState {
   isAuthenticated = $state(false);
@@ -28,12 +25,11 @@ class AuthState {
   }
 
   check(): Promise<void> {
-    this.#checking ??= fetchMe()
+    this.#checking ??= signedInUser()
       .then(
         (me) => this.#apply(me),
-        (error: unknown) => {
-          if (isUnauthorized(error)) this.#apply(null);
-          else if (!this.ready) setTimeout(() => void this.check(), RETRY_MS);
+        () => {
+          if (!this.ready) setTimeout(() => void this.check(), RETRY_MS);
         },
       )
       .finally(() => {

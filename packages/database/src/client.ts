@@ -21,20 +21,21 @@ export type DatabaseInfraError =
   | EffectDrizzleQueryError
   | EffectTransactionRollbackError;
 
-const isInfraError = (error: unknown): error is DatabaseInfraError =>
+type InfraErrorIn<E> = Extract<E, DatabaseInfraError>;
+
+const isInfraError = <E>(error: E): error is InfraErrorIn<E> =>
   error instanceof SqlError ||
   error instanceof EffectDrizzleError ||
   error instanceof EffectDrizzleQueryError ||
   error instanceof EffectTransactionRollbackError;
 
-const stripInfraErrors = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, Exclude<E, DatabaseInfraError>, R> =>
-  effect.pipe(Effect.catchIf(isInfraError, Effect.die)) as Effect.Effect<
-    A,
-    Exclude<E, DatabaseInfraError>,
-    R
-  >;
+const stripInfraErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.catchIf(
+      (error: E): error is InfraErrorIn<E> => isInfraError(error),
+      (error) => Effect.die(error),
+    ),
+  );
 
 export type ReadClient = Pick<
   DrizzleClient,
@@ -50,7 +51,7 @@ export type DatabaseHandle = {
   ) => Effect.Effect<A, never, R>;
   readonly transaction: <A, E, R>(
     f: (tx: TransactionClient) => Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, Exclude<E, DatabaseInfraError>, R>;
+  ) => Effect.Effect<A, Exclude<E, InfraErrorIn<E>>, R>;
 };
 
 export type VaultDatabase = DatabaseHandle & {

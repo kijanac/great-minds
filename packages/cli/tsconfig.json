@@ -16,9 +16,11 @@
     "noUncheckedSideEffectImports": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
+    "resolveJsonModule": true,
     "paths": {
       "@great-minds/client": ["../client/src/index.ts"],
-      "@great-minds/domain": ["../domain/src/index.ts"]
+      "@great-minds/domain": ["../domain/src/index.ts"],
+      "@great-minds/domain/command-line": ["../domain/src/command-line.ts"]
     }
   },
   "include": ["src", "test"]

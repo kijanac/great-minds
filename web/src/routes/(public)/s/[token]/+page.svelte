@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery, skipToken } from "@tanstack/svelte-query";
 
   import { resolveShare } from "#lib/api/shares.ts";
   import AnswerBlock from "#lib/components/answer-block.svelte";
@@ -13,8 +13,7 @@
 
   const query = createQuery(() => ({
     queryKey: ["public", "share", token],
-    queryFn: () => resolveShare(token!),
-    enabled: !!token,
+    queryFn: token ? () => resolveShare(token) : skipToken,
   }));
 
   const share = $derived(query.data?.status === "ok" ? query.data.share : null);
