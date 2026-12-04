@@ -3,12 +3,15 @@
   import type { SessionId, SessionResponse, Uuid } from "@great-minds/domain";
   import { useQueryClient } from "@tanstack/svelte-query";
   import Download from "@lucide/svelte/icons/download";
+  import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Home from "@lucide/svelte/icons/home";
   import Share2 from "@lucide/svelte/icons/share-2";
   import TableOfContents from "@lucide/svelte/icons/table-of-contents";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onDestroy, tick, untrack } from "svelte";
 
   import { auth } from "#lib/auth.svelte.ts";
+  import AccountMenu from "#lib/components/account-menu.svelte";
   import ArticlePanel from "#lib/components/article-panel.svelte";
   import AttentionIndicator from "#lib/components/attention-indicator.svelte";
   import ConversationDelete from "#lib/components/conversation-delete.svelte";
@@ -25,6 +28,8 @@
   import ShareDialog from "#lib/components/share-dialog.svelte";
   import { conversationOutline } from "#lib/citations.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import { MENU_ITEM_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
   import { unsponsoredNotice, useMe } from "#lib/hooks/use-me.svelte.ts";
   import { useAttention } from "#lib/hooks/use-attention.svelte.ts";
   import { usePanelCard } from "#lib/hooks/use-panel-card.svelte.ts";
@@ -113,6 +118,12 @@
     () => lostVaultId ?? activeVault.id,
   );
   let exportButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let shareOpen = $state(false);
+  let deleteOpen = $state(false);
+  const beginExport = () => {
+    card.close();
+    publication.begin();
+  };
   let contentsOpen = $state(false);
   async function closeExport() {
     publication.close();
@@ -120,6 +131,7 @@
     exportButton?.focus();
   }
   const exportBusy = $derived(session.phase !== "done");
+  const exportDisabled = $derived(session.sessionId === null || exportBusy || publication.pending);
   const hasOutline = $derived(conversationOutline(session.exchanges).length > 0);
   let query = $state(initial.initialQuery ?? session.exchanges[0]?.query ?? "");
 
@@ -239,51 +251,108 @@
             </Button>
           {/if}
           {#if session.sessionId && !readOnly}
-            <ShareDialog subjectKind="session" subjectId={session.sessionId}>
-              {#snippet trigger({ props })}
+            <span class="hidden md:contents">
+              <ShareDialog
+                subjectKind="session"
+                subjectId={session.sessionId}
+                bind:open={shareOpen}
+              >
+                {#snippet trigger({ props })}
+                  <Button
+                    {...props}
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Share conversation"
+                    title="Share"
+                    class="shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold"
+                  >
+                    <Share2 size={15} />
+                  </Button>
+                {/snippet}
+              </ShareDialog>
+            </span>
+          {/if}
+          <span class="hidden md:contents">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={exportDisabled}
+              title={exportBusy
+                ? "Export is available when the conversation finishes saving"
+                : "Export"}
+              aria-label="Export conversation"
+              bind:ref={exportButton}
+              onclick={beginExport}
+              class="shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold"
+            >
+              <Download size={15} />
+            </Button>
+          </span>
+          {#if session.sessionId}
+            {@const id = session.sessionId}
+            <span class="hidden md:contents">
+              <ConversationDelete
+                bind:open={deleteOpen}
+                toolbar
+                question={session.exchanges[0]?.query ?? ""}
+                busy={deletion.pending === id}
+                error={deletion.error}
+                onDelete={async () => {
+                  await deletion.remove(id);
+                  await goto("/?list=conversations", { replace: true });
+                }}
+              />
+            </span>
+          {/if}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
                 <Button
                   {...props}
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Share conversation"
-                  title="Share"
-                  class="shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold"
+                  aria-label="Conversation actions"
+                  class="shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold md:hidden"
                 >
-                  <Share2 size={15} />
+                  <Ellipsis size={15} />
                 </Button>
               {/snippet}
-            </ShareDialog>
-          {/if}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={session.sessionId === null || exportBusy || publication.pending}
-            title={exportBusy
-              ? "Export is available when the conversation finishes saving"
-              : "Export"}
-            aria-label="Export conversation"
-            bind:ref={exportButton}
-            onclick={() => {
-              card.close();
-              publication.begin();
-            }}
-            class="shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold"
-          >
-            <Download size={15} />
-          </Button>
-          {#if session.sessionId}
-            {@const id = session.sessionId}
-            <ConversationDelete
-              toolbar
-              question={session.exchanges[0]?.query ?? ""}
-              busy={deletion.pending === id}
-              error={deletion.error}
-              onDelete={async () => {
-                await deletion.remove(id);
-                await goto("/?list=conversations", { replace: true });
-              }}
-            />
-          {/if}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content
+              side="bottom"
+              align="end"
+              sideOffset={8}
+              class={`w-auto min-w-0 p-1 ${POPOVER_SURFACE_CLASS}`}
+            >
+              {#if session.sessionId && !readOnly}
+                <DropdownMenu.Item
+                  onclick={() => requestAnimationFrame(() => (shareOpen = true))}
+                  class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
+                >
+                  <Share2 class="size-3.5" />
+                  share
+                </DropdownMenu.Item>
+              {/if}
+              <DropdownMenu.Item
+                disabled={exportDisabled}
+                onclick={beginExport}
+                class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
+              >
+                <Download class="size-3.5" />
+                export
+              </DropdownMenu.Item>
+              {#if session.sessionId}
+                <DropdownMenu.Item
+                  onclick={() => requestAnimationFrame(() => (deleteOpen = true))}
+                  class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
+                >
+                  <Trash2 class="size-3.5" />
+                  delete
+                </DropdownMenu.Item>
+              {/if}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+          <AccountMenu />
         </header>
       {/if}
 

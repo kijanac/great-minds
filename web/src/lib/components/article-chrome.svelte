@@ -2,6 +2,8 @@
   import Home from "@lucide/svelte/icons/home";
   import type { Snippet } from "svelte";
 
+  import AccountMenu from "#lib/components/account-menu.svelte";
+
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
@@ -80,6 +82,7 @@
         ASK
       </Button>
     </div>
+    <AccountMenu />
   </header>
 
   <div class="min-h-0 flex-1 overflow-y-auto">

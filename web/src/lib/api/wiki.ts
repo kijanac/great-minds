@@ -22,11 +22,16 @@ export function fetchWikiArticles(params: {
   return run(api.wiki.listWikiArticles({ params: { vault_id: selectedVault() }, query }));
 }
 
+const ALL_PAGE = 200;
+
 export async function fetchAllWikiArticles(): Promise<WikiArticleOverview[]> {
-  const all: WikiArticleOverview[] = [];
-  for (;;) {
-    const page = await fetchWikiArticles({ limit: 200, offset: all.length });
-    all.push(...page.items);
-    if (page.items.length === 0 || all.length >= page.pagination.total) return all;
-  }
+  const first = await fetchWikiArticles({ limit: ALL_PAGE });
+  const offsets = Array.from(
+    { length: Math.max(0, Math.ceil(first.pagination.total / ALL_PAGE) - 1) },
+    (_, index) => (index + 1) * ALL_PAGE,
+  );
+  const rest = await Promise.all(
+    offsets.map((offset) => fetchWikiArticles({ limit: ALL_PAGE, offset })),
+  );
+  return [first, ...rest].flatMap((page) => page.items);
 }

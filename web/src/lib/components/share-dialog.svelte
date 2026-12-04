@@ -1,7 +1,7 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
 
   import { isUuid, type SessionId, type ShareOverview, type Uuid } from "@great-minds/domain";
 
@@ -15,13 +15,18 @@
     subjectKind,
     subjectId,
     trigger,
+    open = $bindable(false),
   }: {
     subjectKind: "session" | "reference";
     subjectId: SessionId | Uuid;
     trigger?: Snippet<[{ props: Record<string, unknown> }]>;
+    open?: boolean;
   } = $props();
 
-  let open = $state(false);
+  $effect(() => {
+    if (open) untrack(() => void load());
+    else untrack(reset);
+  });
   let loading = $state(false);
   let creating = $state(false);
   let revoking = $state(false);
@@ -103,7 +108,6 @@
   }
 
   function reset() {
-    open = false;
     loading = false;
     creating = false;
     revoking = false;
@@ -122,16 +126,7 @@
   }
 </script>
 
-<AlertDialog.Root
-  bind:open
-  onOpenChange={(next) => {
-    if (next) {
-      void load();
-    } else {
-      reset();
-    }
-  }}
->
+<AlertDialog.Root bind:open>
   <AlertDialog.Trigger>
     {#snippet child({ props })}
       {#if trigger}

@@ -25,7 +25,7 @@
 </script>
 
 <div
-  class="shrink-0 animate-[slide-up_0.28s_ease] border-t border-ink-subtle pt-3 pr-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[var(--shell-utility-inset)] md:pr-10"
+  class="shrink-0 animate-[slide-up_0.28s_ease] border-t border-ink-subtle pt-3 pr-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-4 md:pr-10 md:pl-10"
 >
   <div data-lean class="mx-auto flex max-w-[740px] items-center justify-between gap-2">
     <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint">

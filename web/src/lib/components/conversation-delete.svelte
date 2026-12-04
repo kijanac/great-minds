@@ -11,15 +11,15 @@
     busy = false,
     error = null,
     onDelete,
+    open = $bindable(false),
   }: {
     question: string;
     toolbar?: boolean;
     busy?: boolean;
     error?: string | null;
     onDelete: () => Promise<unknown>;
+    open?: boolean;
   } = $props();
-
-  let open = $state(false);
 
   async function confirm() {
     if (busy) return;

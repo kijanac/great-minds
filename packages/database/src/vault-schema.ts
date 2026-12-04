@@ -639,5 +639,6 @@ export const backlinks = defineTable(
       "cascade",
     ),
     primaryKey({ columns: [table.sourceArticleId, table.targetArticleId] }),
+    index("ix_backlinks_target_article_id").on(table.targetArticleId),
   ],
 );

@@ -21,16 +21,16 @@
           {...props}
           variant="ghost"
           size="icon-sm"
-          aria-label="settings"
-          class="rounded-sm text-warm-ghost hover:bg-ink-raised hover:text-warm-faint"
+          aria-label="menu"
+          class="shrink-0 rounded-sm text-warm-ghost hover:bg-ink-raised hover:text-gold"
         >
           <Settings class="size-4" />
         </Button>
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content
-      side="top"
-      align="start"
+      side="bottom"
+      align="end"
       sideOffset={8}
       class={`w-auto min-w-0 p-1 ${POPOVER_SURFACE_CLASS}`}
     >

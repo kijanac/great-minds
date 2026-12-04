@@ -1,20 +1,14 @@
 <script lang="ts">
-  import { page } from "$app/state";
   import { QueryClientProvider } from "@tanstack/svelte-query";
   import { onMount } from "svelte";
 
   import "../index.css";
   import { auth } from "#lib/auth.svelte.ts";
-  import AppShell from "#lib/components/app-shell.svelte";
-  import CornerMenu from "#lib/components/corner-menu.svelte";
   import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
   import { queryClient } from "#lib/query-client.ts";
   import { theme } from "#lib/theme.svelte.ts";
 
   let { children } = $props();
-
-  // Public share pages are chrome-less: no corner menu, even when signed in.
-  const isShareRoute = $derived(page.route.id?.startsWith("/(public)/s/") ?? false);
 
   onMount(() => {
     const stopAuth = auth.initialize();
@@ -28,12 +22,8 @@
   });
 </script>
 
-{#snippet cornerMenu()}
-  <CornerMenu />
-{/snippet}
-
 <QueryClientProvider client={queryClient}>
-  <AppShell utility={isShareRoute ? undefined : cornerMenu}>
+  <div class="h-dvh">
     {@render children()}
-  </AppShell>
+  </div>
 </QueryClientProvider>

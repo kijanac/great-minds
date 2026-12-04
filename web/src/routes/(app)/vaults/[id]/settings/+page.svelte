@@ -23,6 +23,7 @@
   import VaultOwnershipTransfer from "#lib/components/vault-ownership-transfer.svelte";
   import MemberRow from "#lib/components/member-row.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
+  import SettingsSection from "#lib/components/settings-section.svelte";
   import ProposalsSection from "#lib/components/proposals-section.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
@@ -163,7 +164,7 @@
   <PageHeader title="settings" />
 
   <div class="min-h-0 flex-1 overflow-y-auto">
-    <main class="mx-auto max-w-[740px] px-4 pt-8 pb-20 md:px-10">
+    <main class="mx-auto max-w-[640px] px-5 pt-10 pb-24 md:px-10">
       {#if vaultId && vault.isError}
         <ErrorState
           message={errorMessage(vault.error, "Couldn’t load this vault.")}
@@ -189,7 +190,7 @@
             onRename={(name) => rename.mutateAsync({ vaultId: vaultId!, name })}
           />
         {/key}
-        <div class="mb-8 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div class="mb-14 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
             {vault.data.article_count} articles · {vault.data.member_count} member{vault.data
               .member_count !== 1
@@ -208,196 +209,179 @@
           </Button>
         </div>
 
-        {#if isOwner}
-          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h2
-              class="font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-            >
-              members
-            </h2>
-            <VaultOwnershipTransfer members={members.data ?? []} onTransfer={transfer} />
-          </div>
-
-          <div class="mb-6 space-y-1">
-            {#each members.data ?? [] as member (member.user_id)}
-              <MemberRow
-                {member}
-                onChangeRole={(role) => changeRole(member.user_id, role)}
-                onRemove={() => remove(member.user_id)}
-              />
-            {/each}
-          </div>
-
-          <form onsubmit={submitInvite} class="flex items-center gap-3">
-            <Input
-              type="email"
-              bind:value={email}
-              placeholder="invite by email"
-              disabled={invitePending}
-              class="h-8 rounded-sm border-ink-border bg-transparent px-3 font-mono text-[length:var(--text-small)] text-warm caret-gold placeholder:text-warm-ghost focus-visible:border-gold-dim focus-visible:ring-0 dark:bg-transparent"
-            />
-            <Select.Root
-              type="single"
-              value={inviteRole}
-              onValueChange={(role) => {
-                if (isAssignableRole(role)) inviteRole = role;
-              }}
-            >
-              <Select.Trigger
-                size="sm"
-                class="h-8 w-24 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
-              >
-                {inviteRole}
-              </Select.Trigger>
-              <Select.Content class={SELECT_CONTENT_CLASS}>
-                {#each assignableRoles as role (role)}
-                  <Select.Item value={role} label={role} class={SELECT_ITEM_CLASS}>
-                    {role}
-                  </Select.Item>
+        <div class="flex flex-col gap-14">
+          {#if isOwner}
+            <SettingsSection title="Members">
+              {#snippet action()}
+                <VaultOwnershipTransfer members={members.data ?? []} onTransfer={transfer} />
+              {/snippet}
+              <div class="mb-4 divide-y divide-ink-subtle border-y border-ink-subtle">
+                {#each members.data ?? [] as member (member.user_id)}
+                  <MemberRow
+                    {member}
+                    onChangeRole={(role) => changeRole(member.user_id, role)}
+                    onRemove={() => remove(member.user_id)}
+                  />
                 {/each}
-              </Select.Content>
-            </Select.Root>
-            <span class="shrink-0 font-mono text-[length:var(--text-chrome)] text-warm-ghost">
-              ↵
-            </span>
-          </form>
-          {#if membersError}
-            <Alert
-              variant="destructive"
-              class="mt-3 rounded-sm border-destructive/30 bg-destructive/5"
-            >
-              <AlertDescription
-                class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-destructive"
-              >
-                {membersError}
-              </AlertDescription>
-            </Alert>
-          {/if}
-        {/if}
+              </div>
 
-        {#if config.data}
-          <section class="mt-12">
-            <h2
-              class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-            >
-              configuration
-            </h2>
-            {#if isOwner}
-              <VaultConfigForm
-                mode="edit"
-                initialThematicHint={config.data.thematic_hint}
-                submitting={savePending}
-                onSubmit={saveConfig}
-                submitLabel="save changes"
-              />
-            {:else}
-              <h3
-                class="mb-2 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-              >
-                editorial focus
-              </h3>
-              {#if config.data.thematic_hint}
-                <p
-                  class="font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
+              <form onsubmit={submitInvite} class="flex items-center gap-3">
+                <Input
+                  type="email"
+                  bind:value={email}
+                  placeholder="invite by email"
+                  disabled={invitePending}
+                  class="h-8 rounded-sm border-ink-border bg-transparent px-3 font-mono text-[length:var(--text-small)] text-warm caret-gold placeholder:text-warm-ghost focus-visible:border-gold-dim focus-visible:ring-0 dark:bg-transparent"
+                />
+                <Select.Root
+                  type="single"
+                  value={inviteRole}
+                  onValueChange={(role) => {
+                    if (isAssignableRole(role)) inviteRole = role;
+                  }}
                 >
-                  {config.data.thematic_hint}
-                </p>
-              {:else}
-                <p
-                  class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
-                >
-                  default framing
-                </p>
-              {/if}
-            {/if}
-          </section>
-        {/if}
-
-        <ProposalsSection vaultId={vaultId!} role={vault.data.role} />
-        {#if isOwner}
-          <section class="mt-16 border-t border-ink-border pt-8">
-            <h2
-              class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-destructive uppercase"
-            >
-              danger zone
-            </h2>
-            <p class="mb-4 text-[length:var(--text-small)] leading-relaxed text-warm-ghost">
-              Permanently delete this vault and all its documents and articles for everyone in the
-              vault. Members keep their own conversations, read only. This cannot be undone.
-            </p>
-
-            <AlertDialog.Root bind:open={deleteOpen}>
-              <AlertDialog.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    variant="destructive"
-                    class="h-auto rounded-sm border-destructive/60 px-3 py-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em]"
+                  <Select.Trigger
+                    size="sm"
+                    class="h-8 w-24 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
                   >
-                    delete vault
-                  </Button>
-                {/snippet}
-              </AlertDialog.Trigger>
-              <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>
-                <AlertDialog.Header>
-                  <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
-                    Delete this vault?
-                  </AlertDialog.Title>
-                  <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
-                    This permanently deletes all documents and articles for everyone in the vault.
-                    Members keep their own conversations, read only. This cannot be undone. Type
-                    <span class="text-destructive">delete</span> to confirm.
-                  </AlertDialog.Description>
-                </AlertDialog.Header>
-                <div class="space-y-2">
-                  <Input
-                    bind:value={confirmation}
-                    autofocus
-                    disabled={deleting}
-                    onkeydown={(event) => {
-                      if (event.key === "Enter" && confirmation === "delete" && !deleting) {
+                    {inviteRole}
+                  </Select.Trigger>
+                  <Select.Content class={SELECT_CONTENT_CLASS}>
+                    {#each assignableRoles as role (role)}
+                      <Select.Item value={role} label={role} class={SELECT_ITEM_CLASS}>
+                        {role}
+                      </Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+                <span class="shrink-0 font-mono text-[length:var(--text-chrome)] text-warm-ghost">
+                  ↵
+                </span>
+              </form>
+              {#if membersError}
+                <Alert
+                  variant="destructive"
+                  class="mt-3 rounded-sm border-destructive/30 bg-destructive/5"
+                >
+                  <AlertDescription
+                    class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-destructive"
+                  >
+                    {membersError}
+                  </AlertDescription>
+                </Alert>
+              {/if}
+            </SettingsSection>
+          {/if}
+
+          {#if config.data}
+            <SettingsSection title="Editorial focus">
+              {#if isOwner}
+                <VaultConfigForm
+                  mode="edit"
+                  initialThematicHint={config.data.thematic_hint}
+                  submitting={savePending}
+                  onSubmit={saveConfig}
+                  submitLabel="save changes"
+                />
+              {:else}
+                {#if config.data.thematic_hint}
+                  <p
+                    class="font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
+                  >
+                    {config.data.thematic_hint}
+                  </p>
+                {:else}
+                  <p
+                    class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
+                  >
+                    default framing
+                  </p>
+                {/if}
+              {/if}
+            </SettingsSection>
+          {/if}
+
+          <ProposalsSection vaultId={vaultId!} role={vault.data.role} />
+          {#if isOwner}
+            <SettingsSection title="Delete vault">
+              <p class="mb-4 text-[length:var(--text-small)] leading-relaxed text-warm-ghost">
+                Permanently delete this vault and all its documents and articles for everyone in the
+                vault. Members keep their own conversations, read only. This cannot be undone.
+              </p>
+
+              <AlertDialog.Root bind:open={deleteOpen}>
+                <AlertDialog.Trigger>
+                  {#snippet child({ props })}
+                    <Button
+                      {...props}
+                      variant="destructive"
+                      class="h-auto rounded-sm border-destructive/60 px-3 py-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em]"
+                    >
+                      delete vault
+                    </Button>
+                  {/snippet}
+                </AlertDialog.Trigger>
+                <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>
+                  <AlertDialog.Header>
+                    <AlertDialog.Title class="font-serif text-[length:var(--text-body)] text-warm">
+                      Delete this vault?
+                    </AlertDialog.Title>
+                    <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
+                      This permanently deletes all documents and articles for everyone in the vault.
+                      Members keep their own conversations, read only. This cannot be undone. Type
+                      <span class="text-destructive">delete</span> to confirm.
+                    </AlertDialog.Description>
+                  </AlertDialog.Header>
+                  <div class="space-y-2">
+                    <Input
+                      bind:value={confirmation}
+                      autofocus
+                      disabled={deleting}
+                      onkeydown={(event) => {
+                        if (event.key === "Enter" && confirmation === "delete" && !deleting) {
+                          event.preventDefault();
+                          void confirmDelete();
+                        }
+                      }}
+                      class="h-8 rounded-sm border-destructive/60 bg-transparent px-3 font-mono text-[length:var(--text-small)] text-destructive caret-destructive placeholder:text-interactive-dim focus-visible:border-destructive focus-visible:ring-0 dark:bg-transparent"
+                      placeholder="delete"
+                    />
+                    {#if deleteError}
+                      <Alert
+                        variant="destructive"
+                        class="rounded-sm border-destructive/30 bg-destructive/5"
+                      >
+                        <AlertDescription
+                          class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-destructive"
+                        >
+                          {deleteError}
+                        </AlertDescription>
+                      </Alert>
+                    {/if}
+                  </div>
+                  <AlertDialog.Footer>
+                    <AlertDialog.Cancel
+                      disabled={deleting}
+                      class="font-mono text-[length:var(--text-chrome)] tracking-[0.08em]"
+                    >
+                      cancel
+                    </AlertDialog.Cancel>
+                    <AlertDialog.Action
+                      disabled={deleting || confirmation !== "delete"}
+                      onclick={(event) => {
                         event.preventDefault();
                         void confirmDelete();
-                      }
-                    }}
-                    class="h-8 rounded-sm border-destructive/60 bg-transparent px-3 font-mono text-[length:var(--text-small)] text-destructive caret-destructive placeholder:text-interactive-dim focus-visible:border-destructive focus-visible:ring-0 dark:bg-transparent"
-                    placeholder="delete"
-                  />
-                  {#if deleteError}
-                    <Alert
-                      variant="destructive"
-                      class="rounded-sm border-destructive/30 bg-destructive/5"
+                      }}
+                      class="border border-destructive/60 bg-destructive/10 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-destructive hover:bg-destructive/20 disabled:opacity-40"
                     >
-                      <AlertDescription
-                        class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-destructive"
-                      >
-                        {deleteError}
-                      </AlertDescription>
-                    </Alert>
-                  {/if}
-                </div>
-                <AlertDialog.Footer>
-                  <AlertDialog.Cancel
-                    disabled={deleting}
-                    class="font-mono text-[length:var(--text-chrome)] tracking-[0.08em]"
-                  >
-                    cancel
-                  </AlertDialog.Cancel>
-                  <AlertDialog.Action
-                    disabled={deleting || confirmation !== "delete"}
-                    onclick={(event) => {
-                      event.preventDefault();
-                      void confirmDelete();
-                    }}
-                    class="border border-destructive/60 bg-destructive/10 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-destructive hover:bg-destructive/20 disabled:opacity-40"
-                  >
-                    {deleting ? "deleting…" : "delete vault"}
-                  </AlertDialog.Action>
-                </AlertDialog.Footer>
-              </AlertDialog.Content>
-            </AlertDialog.Root>
-          </section>
-        {/if}
+                      {deleting ? "deleting…" : "delete vault"}
+                    </AlertDialog.Action>
+                  </AlertDialog.Footer>
+                </AlertDialog.Content>
+              </AlertDialog.Root>
+            </SettingsSection>
+          {/if}
+        </div>
       {/if}
     </main>
   </div>

@@ -378,7 +378,7 @@
 
 {#if readOnly}
   <div
-    class="shrink-0 border-t border-ink-subtle pt-3 pr-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pl-[var(--shell-utility-inset)] md:pr-[var(--shell-utility-inset)]"
+    class="shrink-0 border-t border-ink-subtle pt-3 px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:px-10"
   >
     <p
       data-lean
@@ -416,9 +416,7 @@
 
 <Dialog.Root bind:open={contentsOpen}>
   <Dialog.Portal>
-    <Dialog.Overlay
-      class="fixed inset-0 z-[180] bg-black/20 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
-    />
+    <Dialog.Overlay class="fixed inset-0 z-[180] bg-black/20" />
     <Dialog.Content
       class="fixed inset-x-0 bottom-0 z-[200] mx-auto max-h-[70dvh] w-full max-w-[560px] overflow-y-auto rounded-t-md border border-b-0 border-ink-border bg-ink-panel px-5 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] font-mono text-[length:var(--text-chrome)] leading-[1.5] shadow-[0_-10px_30px_rgba(40,30,10,0.18)] duration-300 outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom"
     >

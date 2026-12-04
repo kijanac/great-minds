@@ -1,6 +1,8 @@
 <script lang="ts">
   import { page } from "$app/state";
 
+  import AccountMenu from "#lib/components/account-menu.svelte";
+
   let { title }: { title?: string } = $props();
 
   const sections = [
@@ -45,4 +47,7 @@
       {title}
     </span>
   {/if}
+  <div class="ml-auto">
+    <AccountMenu />
+  </div>
 </header>
