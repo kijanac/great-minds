@@ -167,9 +167,9 @@ const makeSessions = Effect.gen(function* () {
       detail: "Conversation history is unavailable; no content has been discarded",
     });
 
-  const requireSessionOwner = (userId: Uuid, vaultId: Uuid, sessionId: SessionId) =>
-    Effect.gen(function* () {
-      const rows = yield* db.query((d) =>
+  const ownedSession = (userId: Uuid, vaultId: Uuid, sessionId: SessionId) =>
+    db
+      .query((d) =>
         d
           .select()
           .from(sessions)
@@ -181,8 +181,12 @@ const makeSessions = Effect.gen(function* () {
             ),
           )
           .limit(1),
-      );
-      const row = rows[0];
+      )
+      .pipe(Effect.map((rows) => rows[0]));
+
+  const requireSessionOwner = (userId: Uuid, vaultId: Uuid, sessionId: SessionId) =>
+    Effect.gen(function* () {
+      const row = yield* ownedSession(userId, vaultId, sessionId);
       if (row === undefined) return yield* new NotFound({ detail: "Session not found" });
       return row;
     });
@@ -209,20 +213,7 @@ const makeSessions = Effect.gen(function* () {
   const readableSession = (userId: Uuid, vaultId: Uuid, sessionId: SessionId) =>
     Effect.gen(function* () {
       const scope = yield* access.membership(userId, vaultId);
-      const rows = yield* db.query((d) =>
-        d
-          .select()
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.vaultId, vaultId),
-              eq(sessions.id, sessionId),
-              eq(sessions.userId, userId),
-            ),
-          )
-          .limit(1),
-      );
-      const row = rows[0];
+      const row = yield* ownedSession(userId, vaultId, sessionId);
       if (row !== undefined) return { row, member: scope !== null };
       if (scope === null)
         return yield* new Forbidden({ detail: "Only vault members can perform this action" });

@@ -491,6 +491,18 @@ export const RepliesServiceLive = Layer.effect(
         }),
       );
 
+    const advanceCursor = (row: ReplyRow, checkpoint: ReplyCheckpoint) =>
+      db.write((d) =>
+        d
+          .update(replies)
+          .set({
+            generationCursor: checkpoint.cursor,
+            activeGenerationStep: null,
+            updatedAt: sql`now()`,
+          })
+          .where(and(eq(replies.id, row.id), eq(replies.status, "running"))),
+      );
+
     const recoverCompletedStep = (
       row: ReplyRow,
       checkpoint: ReplyCheckpoint,
@@ -498,16 +510,7 @@ export const RepliesServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         if (checkpoint.cursor <= expectedCursor) return undefined;
-        yield* db.write((d) =>
-          d
-            .update(replies)
-            .set({
-              generationCursor: checkpoint.cursor,
-              activeGenerationStep: null,
-              updatedAt: sql`now()`,
-            })
-            .where(and(eq(replies.id, row.id), eq(replies.status, "running"))),
-        );
+        yield* advanceCursor(row, checkpoint);
         return checkpoint.lastControl;
       });
 
@@ -555,16 +558,7 @@ export const RepliesServiceLive = Layer.effect(
     const commitExternalStep = (row: ReplyRow, checkpoint: ReplyCheckpoint) =>
       Effect.gen(function* () {
         yield* writeCheckpoint(row, checkpoint);
-        yield* db.write((d) =>
-          d
-            .update(replies)
-            .set({
-              generationCursor: checkpoint.cursor,
-              activeGenerationStep: null,
-              updatedAt: sql`now()`,
-            })
-            .where(and(eq(replies.id, row.id), eq(replies.status, "running"))),
-        );
+        yield* advanceCursor(row, checkpoint);
       });
 
     const freezeControl = (row: ReplyRow, checkpoint: ReplyCheckpoint, control: ReplyStepControl) =>

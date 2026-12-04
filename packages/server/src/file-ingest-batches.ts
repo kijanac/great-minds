@@ -673,6 +673,21 @@ export const FileIngestBatchesLive = Layer.effect(
         return rows.length;
       });
 
+    const pendingFile = (userId: Uuid, vaultId: Uuid, batchId: Uuid, hash: FileFingerprint) =>
+      Effect.gen(function* () {
+        const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
+        const files = yield* loadFiles(vaultId, batch.id);
+        const file = files.find((candidate) => candidate.hash === hash);
+        if (file === undefined) {
+          return yield* new NotFound({ detail: "File is not in this ingest manifest" });
+        }
+        if (file.status !== "pending") return undefined;
+        if (batch.status !== "uploading") {
+          return yield* new BadRequest({ detail: `File ingest is ${batch.status}` });
+        }
+        return { batch, file };
+      });
+
     return {
       checkDupes: (userId, vaultId, hashes) =>
         Effect.gen(function* () {
@@ -786,16 +801,9 @@ export const FileIngestBatchesLive = Layer.effect(
         }),
       upload: (userId, vaultId, batchId, hash, content) =>
         Effect.gen(function* () {
-          const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
-          const files = yield* loadFiles(vaultId, batch.id);
-          const file = files.find((candidate) => candidate.hash === hash);
-          if (file === undefined) {
-            return yield* new NotFound({ detail: "File is not in this ingest manifest" });
-          }
-          if (file.status !== "pending") return;
-          if (batch.status !== "uploading") {
-            return yield* new BadRequest({ detail: `File ingest is ${batch.status}` });
-          }
+          const pending = yield* pendingFile(userId, vaultId, batchId, hash);
+          if (pending === undefined) return;
+          const { batch, file } = pending;
           if (uploads.kind !== "api") {
             return yield* new BadRequest({
               detail: "Server-mediated upload is unavailable for this storage backend",
@@ -816,16 +824,9 @@ export const FileIngestBatchesLive = Layer.effect(
         }),
       acknowledge: (userId, vaultId, batchId, hash) =>
         Effect.gen(function* () {
-          const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
-          const files = yield* loadFiles(vaultId, batch.id);
-          const file = files.find((candidate) => candidate.hash === hash);
-          if (file === undefined) {
-            return yield* new NotFound({ detail: "File is not in this ingest manifest" });
-          }
-          if (file.status !== "pending") return;
-          if (batch.status !== "uploading") {
-            return yield* new BadRequest({ detail: `File ingest is ${batch.status}` });
-          }
+          const pending = yield* pendingFile(userId, vaultId, batchId, hash);
+          if (pending === undefined) return;
+          const { batch } = pending;
           const exists = yield* stagedStorage
             .stagedExists(batch.vaultId, batch.id, hash)
             .pipe(
