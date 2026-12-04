@@ -3,10 +3,15 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { Effect } from "effect";
 
-import { ObjectMissing, type ObjectStore, storageBackendError } from "./object-store.ts";
+import {
+  hasCode,
+  ObjectMissing,
+  type ObjectStore,
+  storageBackendError,
+  tryFs,
+} from "./object-store.ts";
 
-const isNodeMissing = (error: unknown) =>
-  typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+const isNodeMissing = (error: unknown) => hasCode(error, "ENOENT");
 
 const isWithinRoot = (root: string, child: string) => {
   const rel = relative(root, child);
@@ -21,9 +26,7 @@ const resolveKey = (root: string, key: string) => {
 };
 
 const fsAt = <A>(root: string, key: string, run: (path: string) => Promise<A>) =>
-  Effect.flatMap(resolveKey(root, key), (path) =>
-    Effect.tryPromise({ try: () => run(path), catch: (error) => error }),
-  );
+  Effect.flatMap(resolveKey(root, key), (path) => tryFs(() => run(path)));
 
 export const makeLocalObjectStore = (directory: string): ObjectStore => {
   const root = resolve(directory);
@@ -77,9 +80,6 @@ export const makeLocalObjectStore = (directory: string): ObjectStore => {
 
 export const pruneLocalStaging = (directory: string, expiresBefore: number) => {
   const root = resolve(directory);
-
-  const tryFs = <A>(run: () => Promise<A>) =>
-    Effect.tryPromise({ try: run, catch: (error) => error });
 
   const removeIfExpired = (path: string) =>
     tryFs(() => stat(path)).pipe(
