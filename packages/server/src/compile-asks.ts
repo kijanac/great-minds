@@ -7,11 +7,11 @@ import {
 import { insertCost, ownerOf } from "./cost-ledger.ts";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
+import { errorDetails } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
 import type { ReasoningEffort } from "./config.ts";
 import { contentHash } from "./crypto.ts";
-import { errorDetails } from "./error-details.ts";
 import { type Failures, failedAttempts, recordFailure, SET_ASIDE_AFTER } from "./failure-ledger.ts";
 import { type LanguageModel, type LlmMessage, stripJsonFence } from "./llm.ts";
 import type { StructuredLogger } from "./logging.ts";

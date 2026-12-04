@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 
+import { errorDetails } from "@great-minds/domain";
 import { Cause, Effect, Exit, Queue, Ref, Scope, Stream } from "effect";
 import type * as Reactivity from "effect/reactivity/Reactivity";
 import * as Semaphore from "effect/Semaphore";
@@ -101,7 +102,7 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
           pending.clear();
         };
         worker.on("error", (cause) =>
-          stop(`the database connection's worker failed: ${String(cause)}`),
+          stop(`the database connection's worker failed: ${errorDetails(cause).message}`),
         );
         worker.on("exit", (code) =>
           stop(`the database connection's worker stopped (exit code ${code})`),

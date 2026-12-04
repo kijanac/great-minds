@@ -1,4 +1,4 @@
-import { Cause } from "effect";
+import { Cause, Predicate } from "effect";
 
 export type ErrorDetails = {
   readonly errorType: string;
@@ -9,7 +9,7 @@ const nonEmptyString = (value: unknown) =>
   typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 
 const recordField = (value: object, key: string): unknown =>
-  key in value ? (value as Record<string, unknown>)[key] : undefined;
+  Predicate.hasProperty(value, key) ? value[key] : undefined;
 
 const errorType = (error: unknown) => {
   if (typeof error !== "object" || error === null) return typeof error;

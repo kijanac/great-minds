@@ -828,7 +828,7 @@ describe("M4.2 durable workers", () => {
     expect(state.intents).toEqual([]);
     expect(logEvents).toContainEqual({
       event: "staged_file_ingest.fetch_failed",
-      fields: expect.objectContaining({ file_name: "accepted.md", error: "Conflict" }),
+      fields: expect.objectContaining({ file_name: "accepted.md", error_type: "Conflict" }),
     });
   });
 
@@ -1335,7 +1335,7 @@ describe("M4.2 durable workers", () => {
       event: "staged_file_ingest.fetch_failed",
       fields: expect.objectContaining({
         file_name: "missing.md",
-        error: "ReadStorageDefect",
+        error_type: "ReadStorageDefect",
       }),
     });
     expect(logEvents).toContainEqual({

@@ -4,8 +4,10 @@ import { VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
   Conflict,
+  errorDetails,
   Forbidden,
   type IngestedDocument,
+  newUuid,
   NotFound,
   type RawSource,
   type ReferencePromote,
@@ -15,13 +17,11 @@ import {
   type UserSuggestion,
   type UserSuggestionResult,
   Uuid,
-  newUuid,
 } from "@great-minds/domain";
 import { Context, Effect, Layer } from "effect";
 import { linkRunToIntent, queueCompile } from "./compile-intents.ts";
 import { AppConfig } from "./config.ts";
 import { htmlToMarkdown, markdownWithTitle, pdfToMarkdown } from "./conversion.ts";
-import { errorDetails } from "./error-details.ts";
 import { buildDocument, sessionExchangeDocumentInput } from "./markdown.ts";
 import { PipelineRunsService, type RunNotActive } from "./pipeline-runs.ts";
 import { ProposalsService } from "./proposals.ts";

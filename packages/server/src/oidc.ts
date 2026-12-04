@@ -1,12 +1,14 @@
 import { AccountDatabase, oidcIdentities, users } from "@great-minds/database";
 import {
-  type AccessEntry,
   type AccessDecision,
+  type AccessEntry,
+  causeFields,
   Email,
+  errorDetails,
   Forbidden,
+  newUuid,
   NotFound,
   Uuid,
-  newUuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -18,7 +20,6 @@ import { backgroundLoop } from "./background-loop.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig, type OidcProvider } from "./config.ts";
 import { derive, seal, unseal } from "./crypto.ts";
-import { causeFields, errorDetails } from "./error-details.ts";
 import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { OAuth } from "./oauth.ts";
 import { browserLabel, sessionCookieName, WebSessionService } from "./web-sessions.ts";

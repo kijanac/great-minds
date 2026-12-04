@@ -11,7 +11,7 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { type ApiKey, Email, Uuid } from "@great-minds/domain";
+import { type ApiKey, causeFields, Email, errorDetails, Uuid } from "@great-minds/domain";
 import { and, eq, isNull } from "drizzle-orm";
 import { Cause, Config, Console, Data, Effect, Exit, Layer, Option, type Redacted } from "effect";
 import { Argument, CliError, Command, Flag } from "effect/cli";
@@ -21,7 +21,6 @@ import { AuthService, AuthServiceLive } from "./auth.ts";
 import { ClockLive, ClockService } from "./clock.ts";
 import { AppConfig, AppConfigLive } from "./config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./db.ts";
-import { causeFields, errorDetails } from "./error-details.ts";
 import { StructuredLoggerLive } from "./logging.ts";
 import { MailerLive } from "./mailer.ts";
 import { openServer } from "./server.ts";

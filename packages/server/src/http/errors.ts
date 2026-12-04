@@ -1,10 +1,9 @@
-import { RequestValidation, Validation } from "@great-minds/domain";
+import { causeFields, RequestValidation, Validation } from "@great-minds/domain";
 import { Cause, Effect } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiMiddleware } from "effect/http-api";
 import * as HttpServerError from "effect/http/HttpServerError";
 
-import { causeFields } from "../error-details.ts";
 import { StructuredLogger } from "../logging.ts";
 import { jsonResponse } from "./handler.ts";
 

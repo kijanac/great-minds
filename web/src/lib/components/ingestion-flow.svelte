@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { uploadKind, type Uuid } from "@great-minds/domain";
+  import { errorDetails, uploadKind, type Uuid } from "@great-minds/domain";
   import { Effect } from "effect";
   import Plus from "@lucide/svelte/icons/plus";
   import Upload from "@lucide/svelte/icons/upload";
@@ -162,8 +162,7 @@
   }
 
   function readFailure(kind: "file" | "folder", path: string, cause: unknown): Error {
-    const reason = cause instanceof Error ? cause.message || cause.name : String(cause);
-    return new Error(`Unable to read ${kind} ${path}: ${reason}`);
+    return new Error(`Unable to read ${kind} ${path}: ${errorDetails(cause).message}`);
   }
 
   function readFileEntry(entry: FileSystemFileEntry, path: string): Promise<File> {

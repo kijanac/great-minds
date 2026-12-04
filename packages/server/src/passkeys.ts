@@ -14,6 +14,8 @@ import type {
 import { AccountDatabase, webauthnChallenges, webauthnCredentials } from "@great-minds/database";
 import {
   AuthenticatorTransport,
+  errorDetails,
+  newUuid,
   NotFound,
   Passkey,
   PasskeyAuthenticationOptions,
@@ -21,7 +23,6 @@ import {
   Unauthorized,
   Uuid,
   Validation,
-  newUuid,
 } from "@great-minds/domain";
 import type { Email, PasskeyAuthentication, PasskeyRegistration } from "@great-minds/domain";
 import { and, desc, eq, isNull, lte } from "drizzle-orm";
@@ -29,7 +30,6 @@ import { Context, Effect, Layer, Schema, Struct } from "effect";
 
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
-import { errorDetails } from "./error-details.ts";
 import { StructuredLogger } from "./logging.ts";
 
 type CredentialRow = typeof webauthnCredentials.$inferSelect;

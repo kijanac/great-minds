@@ -6,7 +6,7 @@ import {
   vaults,
   type TransactionClient,
 } from "@great-minds/database";
-import { Uuid } from "@great-minds/domain";
+import { formatError, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
@@ -15,7 +15,6 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { AppConfig } from "./config.ts";
-import { formatError } from "./error-details.ts";
 import {
   CompilePhaseFailed,
   phaseFailure,
@@ -24,12 +23,7 @@ import {
 } from "./compile-contract.ts";
 import { CompilePhases } from "./compile-phases.ts";
 import { StructuredLogger } from "./logging.ts";
-import {
-  endedByRunNotActive,
-  isActiveRun,
-  PipelineRunsService,
-  RunNotActive,
-} from "./pipeline-runs.ts";
+import { isActiveRun, PipelineRunsService, RunNotActive, unlessRunEnded } from "./pipeline-runs.ts";
 
 export const queueCompile = (tx: TransactionClient, vaultId: Uuid, runId?: Uuid) =>
   Effect.gen(function* () {
@@ -87,30 +81,29 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
         yield* pipeline.requireActive(payload.vaultId, payload.pipelineRunId);
         return yield* execute;
       }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.gen(function* () {
-            if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
-            if (endedByRunNotActive(cause))
-              return yield* new RunNotActive({ runId: payload.pipelineRunId });
-            const failure = phaseFailure(phase, Cause.squash(cause));
-            const pipeline = yield* PipelineRunsService;
-            const logger = yield* StructuredLogger;
-            const formatted = formatError(failure);
-            yield* logger.error("compile_workflow.phase_failed", {
-              vault_id: payload.vaultId,
-              pipeline_run_id: payload.pipelineRunId,
-              intent_id: payload.intentId,
-              step: phase,
-              error_type: failure.errorType,
-              error_message: failure.message,
-            });
-            yield* pipeline.failPreservingProgress(
-              payload.vaultId,
-              payload.pipelineRunId,
-              formatted,
-            );
-            return yield* failure;
-          }),
+        Effect.catchCause(
+          unlessRunEnded(payload.pipelineRunId, (cause) =>
+            Effect.gen(function* () {
+              const failure = phaseFailure(phase, Cause.squash(cause));
+              const pipeline = yield* PipelineRunsService;
+              const logger = yield* StructuredLogger;
+              const formatted = formatError(failure);
+              yield* logger.error("compile_workflow.phase_failed", {
+                vault_id: payload.vaultId,
+                pipeline_run_id: payload.pipelineRunId,
+                intent_id: payload.intentId,
+                step: phase,
+                error_type: failure.errorType,
+                error_message: failure.message,
+              });
+              yield* pipeline.failPreservingProgress(
+                payload.vaultId,
+                payload.pipelineRunId,
+                formatted,
+              );
+              return yield* failure;
+            }),
+          ),
         ),
       ),
     });

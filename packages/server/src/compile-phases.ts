@@ -13,7 +13,7 @@ import {
   wikiArticles,
   AccountDatabase,
 } from "@great-minds/database";
-import { Uuid } from "@great-minds/domain";
+import { errorDetails, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
@@ -32,7 +32,6 @@ import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, contentHash, fileContentHash } from "./crypto.ts";
 import { EmbeddingsService, isTimeoutError } from "./embeddings.ts";
-import { errorDetails } from "./error-details.ts";
 import { LanguageModel } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
 import {

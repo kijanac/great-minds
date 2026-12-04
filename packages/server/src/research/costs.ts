@@ -1,8 +1,8 @@
 import { type AccountDatabase, llmCostEvents } from "@great-minds/database";
+import { causeFields } from "@great-minds/domain";
 import { Effect } from "effect";
 
 import { existingUser } from "../cost-ledger.ts";
-import { causeFields } from "../error-details.ts";
 import type { CostLookupService } from "../llm-costs.ts";
 import { type StructuredLogger, unlessInterrupted } from "../logging.ts";
 import type { QueryExecutionState } from "./state.ts";

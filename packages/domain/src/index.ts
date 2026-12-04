@@ -25,6 +25,7 @@ export * from "./auth.ts";
 export * from "./citations.ts";
 export * from "./costs.ts";
 export * from "./documents.ts";
+export * from "./error-details.ts";
 export * from "./errors.ts";
 export * from "./ingest.ts";
 export * from "./jobs.ts";

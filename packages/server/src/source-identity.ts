@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 
-import { BadRequest, Uuid } from "@great-minds/domain";
+import { BadRequest, errorDetails, Uuid } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
-import { errorDetails } from "./error-details.ts";
 import { parseFrontmatter, serializeFrontmatter } from "./markdown.ts";
 
 declare const CanonicalSourceUrlBrand: unique symbol;

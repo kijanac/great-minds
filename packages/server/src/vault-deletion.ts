@@ -14,12 +14,11 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { type Forbidden, NotFound, Uuid } from "@great-minds/domain";
+import { causeFields, type Forbidden, NotFound, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
-import { causeFields } from "./error-details.ts";
 import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { isActiveRun } from "./pipeline-runs.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./storage.ts";

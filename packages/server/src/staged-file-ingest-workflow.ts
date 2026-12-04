@@ -4,7 +4,14 @@ import {
   fileIngestFiles,
   sourceDocuments,
 } from "@great-minds/database";
-import { Conflict, FileFingerprint, Uuid } from "@great-minds/domain";
+import {
+  causeDetails,
+  causeFields,
+  Conflict,
+  FileFingerprint,
+  formatError,
+  Uuid,
+} from "@great-minds/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
@@ -13,14 +20,14 @@ import * as Workflow from "effect/workflow/Workflow";
 import { queueCompile, linkRunToIntent } from "./compile-intents.ts";
 import { stagedFileToMarkdown } from "./conversion.ts";
 import { fileContentHash, rawFileHash } from "./crypto.ts";
-import { causeDetails, formatError } from "./error-details.ts";
 import { buildDocument } from "./markdown.ts";
-import { StructuredLogger } from "./logging.ts";
+import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import {
   endedByRunNotActive,
   PipelineRunsService,
   progressSteps,
   RunNotActive,
+  unlessRunEnded,
 } from "./pipeline-runs.ts";
 import { identifySourceMarkdown } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
@@ -128,33 +135,55 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       const converted = yield* Effect.forEach(
         payload.files,
         (file) =>
-          Effect.exit(
-            Effect.gen(function* () {
-              const incarnationId = admissions.get(file.hash);
-              if (incarnationId === undefined || incarnationId === null) {
-                return yield* new Conflict({
-                  detail: "This file import has no source admission. Start a new upload batch.",
-                });
-              }
-              const source = yield* sourceDocumentsService.admission(vaultId, incarnationId);
-              const bytes = yield* stagedStorage.readStagedBytes(vaultId, batchId, file.hash);
-              if (bytes.byteLength !== file.size || rawFileHash(bytes) !== file.hash) {
-                return yield* Effect.die(
-                  new Error(`Staged file integrity check failed: ${file.name}`),
-                );
-              }
-              const markdown = yield* Effect.tryPromise({
-                try: () => stagedFileToMarkdown(bytes, file.name, file.mimetype),
-                catch: (error) => error,
+          Effect.gen(function* () {
+            const incarnationId = admissions.get(file.hash);
+            if (incarnationId === undefined || incarnationId === null) {
+              return yield* new Conflict({
+                detail: "This file import has no source admission. Start a new upload batch.",
               });
-              const content = identifySourceMarkdown(
-                buildDocument(markdown, { sourceType: "document" }),
-                source.id,
-                null,
-                source.incarnationId,
+            }
+            const source = yield* sourceDocumentsService.admission(vaultId, incarnationId);
+            const bytes = yield* stagedStorage.readStagedBytes(vaultId, batchId, file.hash);
+            if (bytes.byteLength !== file.size || rawFileHash(bytes) !== file.hash) {
+              return yield* Effect.die(
+                new Error(`Staged file integrity check failed: ${file.name}`),
               );
-              return { file, source, content };
-            }),
+            }
+            const markdown = yield* Effect.tryPromise({
+              try: () => stagedFileToMarkdown(bytes, file.name, file.mimetype),
+              catch: (error) => error,
+            });
+            const content = identifySourceMarkdown(
+              buildDocument(markdown, { sourceType: "document" }),
+              source.id,
+              null,
+              source.incarnationId,
+            );
+            return { file, source, content };
+          }).pipe(
+            Effect.catchCause(
+              unlessInterrupted((cause) =>
+                logger
+                  .warn("staged_file_ingest.fetch_failed", {
+                    vault_id: vaultId,
+                    pipeline_run_id: runId,
+                    file_name: file.name,
+                    ...causeFields(cause),
+                  })
+                  .pipe(
+                    Effect.as({
+                      file,
+                      unreadable: Option.match(Cause.findErrorOption(cause), {
+                        onSome: (error) =>
+                          error instanceof Conflict
+                            ? error.detail
+                            : "The file could not be read or converted",
+                        onNone: () => "The file could not be read or converted",
+                      }),
+                    }),
+                  ),
+              ),
+            ),
           ),
         { concurrency: 4 },
       );
@@ -165,35 +194,16 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       const seen = new Set<string>();
       const cleanup = payload.files.map((file) => file.hash);
 
-      for (const [index, result] of converted.entries()) {
-        if (Exit.isFailure(result)) {
-          if (Cause.hasInterruptsOnly(result.cause)) return yield* Effect.interrupt;
-          const file = payload.files[index];
-          if (file === undefined) {
-            return yield* Effect.die(
-              new Error(`Converted staged file ${index} has no input entry`),
-            );
-          }
-          const error = causeDetails(result.cause);
-          const failure = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+      for (const result of converted) {
+        if ("unreadable" in result) {
           failures.push({
-            name: file.name,
-            hash: file.hash,
-            error:
-              failure instanceof Conflict
-                ? failure.detail
-                : "The file could not be read or converted",
-          });
-          yield* logger.warn("staged_file_ingest.fetch_failed", {
-            vault_id: vaultId,
-            pipeline_run_id: runId,
-            file_name: file.name,
-            error: error.errorType,
-            error_message: error.message,
+            name: result.file.name,
+            hash: result.file.hash,
+            error: result.unreadable,
           });
           continue;
         }
-        const { content, file, source } = result.value;
+        const { content, file, source } = result;
         yield* pipeline.requireActive(vaultId, runId);
         const written = yield* Effect.result(
           sourceDocumentsService.write(source, content, file.hash),
@@ -441,11 +451,10 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       return yield* Effect.failCause(cause);
     });
 
-  const recoverTerminal = <E>(step: "persist" | "finalize", cause: Cause.Cause<E>) => {
-    if (Cause.hasInterruptsOnly(cause) || endedByRunNotActive(cause))
-      return Effect.failCause(cause);
-    return failRun(step, cause);
-  };
+  const recoverTerminal = (step: "persist" | "finalize") =>
+    unlessRunEnded(payload.pipelineRunId, (cause: Cause.Cause<RunNotActive>) =>
+      failRun(step, cause),
+    );
 
   return Effect.gen(function* () {
     const persisted = yield* Activity.retry(Effect.sandbox(persist), {
@@ -453,11 +462,11 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       while: (cause) => !endedByRunNotActive(cause),
     }).pipe(
       Effect.catch((cause) => Effect.failCause(cause)),
-      Effect.catchCause((cause) => recoverTerminal("persist", cause)),
+      Effect.catchCause(recoverTerminal("persist")),
     );
     return yield* Activity.retry(Effect.sandbox(finalize(persisted)), { times: 1 }).pipe(
       Effect.catch((cause) => Effect.failCause(cause)),
-      Effect.catchCause((cause) => recoverTerminal("finalize", cause)),
+      Effect.catchCause(recoverTerminal("finalize")),
     );
   });
 });

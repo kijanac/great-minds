@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { AccountDatabase, VaultFiles, sourceDocuments, wikiArticles } from "@great-minds/database";
 import {
   BadRequest,
-  ServiceUnavailable,
+  causeFields,
   type DraftHintResponse,
   type OriginScope,
   type QueryMode,
   type QuerySourceData,
+  ServiceUnavailable,
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -17,7 +18,6 @@ import { ClockService } from "./clock.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "./config.ts";
 import { promptContentHash } from "./crypto.ts";
 import type { EmbeddingBatchFailed } from "./embeddings.ts";
-import { causeFields } from "./error-details.ts";
 import { CostLookupService, recordPrompt } from "./llm-costs.ts";
 import {
   LanguageModel,

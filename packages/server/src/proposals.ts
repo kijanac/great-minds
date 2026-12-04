@@ -6,8 +6,10 @@ import {
 } from "@great-minds/database";
 import {
   BadRequest,
+  causeFields,
   Conflict,
   Forbidden,
+  newUuid,
   NotFound,
   type PageParams,
   type Proposal,
@@ -18,7 +20,6 @@ import {
   type ProposalStatus,
   type ProposalUpdate,
   Uuid,
-  newUuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
@@ -26,7 +27,6 @@ import { stringify as stringifyYaml } from "yaml";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { queueCompile } from "./compile-intents.ts";
-import { causeFields } from "./error-details.ts";
 import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { identifySourceMarkdown } from "./source-identity.ts";

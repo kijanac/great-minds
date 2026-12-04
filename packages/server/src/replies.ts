@@ -1,17 +1,18 @@
 import { AccountDatabase, replies, vaults, VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
+  causeFields,
   citationsOf,
+  Conflict,
   type CreateReplyRequest,
   type CreateReplyResponse,
-  Conflict,
   Forbidden,
-  NotFound,
   isReplyPending,
+  NotFound,
   type QuerySourceData,
+  type ReplySnapshot,
   ReplySnapshot as ReplySnapshotSchema,
   type ReplySource,
-  type ReplySnapshot,
   type ReplySseEvent,
   ServiceUnavailable,
   SessionActivity,
@@ -34,7 +35,6 @@ import {
 import { type GenerationMetadata, ReplyFailure } from "./conversation-history/schema.ts";
 import { ReplySettlement, type ReplySettlementResult } from "./conversation-history/settlement.ts";
 import type { LlmMessage } from "./llm.ts";
-import { causeFields } from "./error-details.ts";
 import { StructuredLogger, unlessInterrupted } from "./logging.ts";
 import { ProgressChanges } from "./progress-changes.ts";
 import {

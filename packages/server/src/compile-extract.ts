@@ -7,7 +7,7 @@ import {
   type DatabaseHandle,
 } from "@great-minds/database";
 import { insertCost, ownerOf } from "./cost-ledger.ts";
-import { Uuid } from "@great-minds/domain";
+import { errorDetails, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
@@ -17,7 +17,6 @@ import { EXTRACT_STEP_LABELS } from "./compile-contract.ts";
 import type { AppConfigShape } from "./config.ts";
 import { contentHash, promptContentHash } from "./crypto.ts";
 import { type EmbeddingsService, isTimeoutError } from "./embeddings.ts";
-import { errorDetails as describeError } from "./error-details.ts";
 import { type LanguageModel, stripJsonFence } from "./llm.ts";
 import { recordPrompt } from "./llm-costs.ts";
 import type { StructuredLogger } from "./logging.ts";
@@ -51,19 +50,6 @@ class MalformedCompileCache extends Data.TaggedError("MalformedCompileCache")<{
 }> {}
 
 const EXTRACT_ATTEMPTS = 2;
-
-const errorDetails = (error: unknown): { readonly errorType: string; readonly message: string } => {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "cause" in error &&
-    error.cause !== undefined &&
-    error.cause !== error
-  ) {
-    return describeError(error.cause);
-  }
-  return describeError(error);
-};
 
 type SourceRow = typeof sourceDocuments.$inferSelect;
 
@@ -488,7 +474,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         );
         if (embedded._tag === "Failure") {
           if (!isTimeoutError(embedded.failure)) return yield* Effect.fail(embedded.failure);
-          const details = errorDetails(embedded.failure);
+          const details = errorDetails(embedded.failure.cause);
           yield* logger.warn("embed_batch.timeout", {
             vault_id: vaultId,
             run_id: runId,

@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { errorDetails } from "@great-minds/domain";
 import { Context, Data, Effect, FileSystem, Layer, ManagedRuntime, Option, Path } from "effect";
 import {
   HttpMiddleware,
@@ -18,7 +19,6 @@ import { AppConfig } from "./config.ts";
 import { ApiLive } from "./http/api.ts";
 import { handleHttpCause } from "./http/errors.ts";
 import { jsonResponse } from "./http/handler.ts";
-import { errorDetails } from "./error-details.ts";
 import { StructuredLogger } from "./logging.ts";
 import { McpRoutesLive } from "./mcp.ts";
 import { OAuth } from "./oauth.ts";

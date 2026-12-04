@@ -1,6 +1,5 @@
+import { errorDetails } from "@great-minds/domain";
 import { Data, type Effect } from "effect";
-
-import { errorDetails } from "../error-details.ts";
 
 export type ObjectStoreOperation = "read" | "write" | "delete" | "list" | "exists" | "prepare";
 

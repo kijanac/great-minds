@@ -1,18 +1,17 @@
 import { VaultFiles, pipelineRuns, urlIngestRequests } from "@great-minds/database";
-import { BadRequest, Conflict, Uuid } from "@great-minds/domain";
+import { BadRequest, causeDetails, Conflict, formatError, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Option, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
-import { causeDetails, formatError } from "./error-details.ts";
 import { IngestService } from "./ingest.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
-  endedByRunNotActive,
   PipelineRunsService,
   progressSteps,
   RunNotActive,
+  unlessRunEnded,
 } from "./pipeline-runs.ts";
 import { parseCanonicalSourceUrl } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
@@ -101,31 +100,30 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
         }),
       );
     }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.gen(function* () {
-          if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
-          if (endedByRunNotActive(cause))
-            return yield* new RunNotActive({ runId: payload.pipelineRunId });
-          const message = failureMessage(cause);
-          const pipeline = yield* PipelineRunsService;
-          const logger = yield* StructuredLogger;
-          yield* pipeline.updateProgress(
-            payload.vaultId,
-            payload.pipelineRunId,
-            "source_ingest",
-            "failed",
-            progressSteps(URL_INGEST_STEP_LABELS, "fetch_url", {
-              failed: new Set(["fetch_url"]),
-              details: { fetch_url: message },
-            }),
-            message,
-          );
-          yield* logger.error("url_ingest_workflow_failed", {
-            pipeline_run_id: payload.pipelineRunId,
-            error_message: message,
-          });
-          return yield* new UrlIngestWorkflowError({ message });
-        }),
+      Effect.catchCause(
+        unlessRunEnded(payload.pipelineRunId, (cause) =>
+          Effect.gen(function* () {
+            const message = failureMessage(cause);
+            const pipeline = yield* PipelineRunsService;
+            const logger = yield* StructuredLogger;
+            yield* pipeline.updateProgress(
+              payload.vaultId,
+              payload.pipelineRunId,
+              "source_ingest",
+              "failed",
+              progressSteps(URL_INGEST_STEP_LABELS, "fetch_url", {
+                failed: new Set(["fetch_url"]),
+                details: { fetch_url: message },
+              }),
+              message,
+            );
+            yield* logger.error("url_ingest_workflow_failed", {
+              pipeline_run_id: payload.pipelineRunId,
+              error_message: message,
+            });
+            return yield* new UrlIngestWorkflowError({ message });
+          }),
+        ),
       ),
     ),
   }),

@@ -1,6 +1,6 @@
+import { causeFields } from "@great-minds/domain";
 import { Effect, Option, Schema } from "effect";
 
-import { causeFields } from "../../error-details.ts";
 import { ModelProviderError, stripJsonFence } from "../../llm.ts";
 import { unlessInterrupted } from "../../logging.ts";
 import type { ParallelSearchResult } from "../../parallel.ts";

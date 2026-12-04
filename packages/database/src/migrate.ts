@@ -82,10 +82,11 @@ const releaseLock = async (file: string) => {
 
 const lockFile = (file: string) =>
   Effect.acquireRelease(
-    Effect.tryPromise({
-      try: () => acquireLock(file),
-      catch: (error) => (error instanceof DatabaseFileBusy ? error : new Error(String(error))),
-    }),
+    Effect.tryPromise({ try: () => acquireLock(file), catch: (error) => error }).pipe(
+      Effect.catch((error) =>
+        error instanceof DatabaseFileBusy ? Effect.fail(error) : Effect.die(error),
+      ),
+    ),
     () => Effect.promise(() => releaseLock(file)),
   );
 
