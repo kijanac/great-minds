@@ -1,0 +1,43 @@
+import { FileFingerprint, QuerySourceData, Uuid } from "@great-minds/domain";
+import { Schema } from "effect";
+
+import { LlmMessageSchema, LlmToolDefinitionSchema } from "../llm.ts";
+
+const QueryTraceSchema = Schema.Struct({
+  articlesRead: Schema.mutableKey(Schema.Number),
+  sourcesRead: Schema.mutableKey(Schema.Number),
+  searches: Schema.mutableKey(Schema.Number),
+  llmRounds: Schema.mutableKey(Schema.Number),
+  toolCalls: Schema.mutableKey(Schema.Number),
+});
+
+export const QueryExecutionState = Schema.Struct({
+  userId: Uuid,
+  vaultId: Uuid,
+  question: Schema.String,
+  typedQuestion: Schema.String,
+  vaultLabel: Schema.String,
+  mode: Schema.Literals(["query", "btw"]),
+  correlationId: Schema.String,
+  tools: Schema.Array(LlmToolDefinitionSchema),
+  messages: Schema.mutable(Schema.Array(LlmMessageSchema)),
+  turnStart: Schema.Number,
+  webSearchEnabled: Schema.Boolean,
+  trace: QueryTraceSchema,
+  fallbackGenerationIds: Schema.mutable(Schema.Array(Schema.String)),
+  systemPromptHash: FileFingerprint,
+  costUsd: Schema.mutableKey(Schema.Number),
+  selectedModel: Schema.mutableKey(Schema.NullOr(Schema.String)),
+  models: Schema.NonEmptyArray(Schema.NonEmptyString),
+  modelIndex: Schema.mutableKey(Schema.Number),
+  startedAt: Schema.Number,
+});
+export type QueryExecutionState = typeof QueryExecutionState.Type;
+
+export const QueryPreparedToolCall = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  arguments: Schema.String,
+  pendingSource: Schema.optionalKey(QuerySourceData),
+});
+export type QueryPreparedToolCall = typeof QueryPreparedToolCall.Type;
