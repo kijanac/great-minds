@@ -1500,7 +1500,7 @@ describe("M4.2 durable workers", () => {
     );
     const first = startResumeRunner("pause", id.resumeRun, hash);
     await waitForRunnerOutput(first, "STAGED persist journaled");
-    const liveRecovered = await run(
+    const liveRecovered = await Effect.runPromise(
       Effect.gen(function* () {
         const db = yield* testDb;
         yield* db
@@ -1518,7 +1518,7 @@ describe("M4.2 durable workers", () => {
           )
           .pipe(Effect.orDie);
         return yield* settleRuns;
-      }),
+      }).pipe(Effect.provide(Layer.mergeAll(PipelineLive, EngineLive))),
     );
     expect(liveRecovered).not.toContain(id.resumeRun);
     first.kill("SIGKILL");
