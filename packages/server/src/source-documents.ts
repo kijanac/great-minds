@@ -739,21 +739,24 @@ const makeSourceDocuments = Effect.gen(function* () {
         .pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
     });
 
+  const deferred = (event: string, deletion: SourceIncarnationRow) =>
+    Effect.catchCause(
+      unlessInterrupted((cause) =>
+        logger
+          .warn(event, {
+            source_id: deletion.sourceId,
+            incarnation_id: deletion.id,
+            vault_id: deletion.vaultId,
+            ...causeFields(cause),
+          })
+          .pipe(Effect.as(false)),
+      ),
+    );
+
   const cleanupDeletion = (deletion: SourceIncarnationRow) =>
     Effect.gen(function* () {
       const completed = yield* retireFile(deletion).pipe(
-        Effect.catchCause(
-          unlessInterrupted((cause) =>
-            logger
-              .warn("source_deletion.storage_cleanup_deferred", {
-                source_id: deletion.sourceId,
-                incarnation_id: deletion.id,
-                vault_id: deletion.vaultId,
-                ...causeFields(cause),
-              })
-              .pipe(Effect.as(false)),
-          ),
-        ),
+        deferred("source_deletion.storage_cleanup_deferred", deletion),
       );
       yield* vaultFiles.vault(deletion.vaultId).write((tx) =>
         tx
@@ -771,20 +774,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           ),
       );
       return completed;
-    }).pipe(
-      Effect.catchCause(
-        unlessInterrupted((cause) =>
-          logger
-            .warn("source_deletion.reconciliation_deferred", {
-              source_id: deletion.sourceId,
-              incarnation_id: deletion.id,
-              vault_id: deletion.vaultId,
-              ...causeFields(cause),
-            })
-            .pipe(Effect.as(false)),
-        ),
-      ),
-    );
+    }).pipe(deferred("source_deletion.reconciliation_deferred", deletion));
 
   const getById = (vaultId: Uuid, sourceId: Uuid) =>
     vaultFiles

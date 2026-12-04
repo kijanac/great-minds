@@ -306,7 +306,7 @@ export const FileIngestBatchesLive = Layer.effect(
         );
       });
 
-    const markUploaded = (batch: BatchRecord, hash: FileFingerprint) =>
+    const markUploaded = (batch: BatchRecord, hashes: readonly FileFingerprint[]) =>
       Effect.gen(function* () {
         yield* vaultFiles.vault(batch.vaultId).write((d) =>
           d
@@ -315,13 +315,14 @@ export const FileIngestBatchesLive = Layer.effect(
             .where(
               and(
                 eq(fileIngestFiles.batchId, batch.id),
-                eq(fileIngestFiles.hash, hash),
+                inArray(fileIngestFiles.hash, hashes),
                 eq(fileIngestFiles.status, "pending"),
               ),
             ),
         );
         const files = yield* loadFiles(batch.vaultId, batch.id);
         yield* uploadProgress(batch.vaultId, batch.id, files.length);
+        return files;
       });
 
     const refreshReceipts = (batch: BatchRecord, files: readonly FileRecord[]) =>
@@ -343,21 +344,7 @@ export const FileIngestBatchesLive = Layer.effect(
           .filter((result) => result.exists)
           .map((result) => result.file.hash);
         if (arrived.length === 0) return files;
-        yield* vaultFiles.vault(batch.vaultId).write((d) =>
-          d
-            .update(fileIngestFiles)
-            .set({ status: "uploaded", uploadedAt: sql`now()`, updatedAt: sql`now()` })
-            .where(
-              and(
-                eq(fileIngestFiles.batchId, batch.id),
-                inArray(fileIngestFiles.hash, arrived),
-                eq(fileIngestFiles.status, "pending"),
-              ),
-            ),
-        );
-        const refreshed = yield* loadFiles(batch.vaultId, batch.id);
-        yield* uploadProgress(batch.vaultId, batch.id, refreshed.length);
-        return refreshed;
+        return yield* markUploaded(batch, arrived);
       });
 
     const prepareTargets = (batch: BatchRecord, files: readonly FileRecord[]) => {
@@ -820,7 +807,7 @@ export const FileIngestBatchesLive = Layer.effect(
                 Effect.fail(new BadRequest({ detail: error.message })),
               ),
             );
-          yield* markUploaded(batch, hash);
+          yield* markUploaded(batch, [hash]);
         }),
       acknowledge: (userId, vaultId, batchId, hash) =>
         Effect.gen(function* () {
@@ -837,7 +824,7 @@ export const FileIngestBatchesLive = Layer.effect(
           if (!exists) {
             return yield* new BadRequest({ detail: "Uploaded file is not available" });
           }
-          yield* markUploaded(batch, hash);
+          yield* markUploaded(batch, [hash]);
         }),
       commit,
       cancel,
