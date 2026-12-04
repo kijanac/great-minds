@@ -19,8 +19,8 @@ const PASSAGE_MARKER = /[ \t]*\^p(\d+)$/gm;
 
 export const passageId = (index: number) => `^p${index}`;
 
-export const passageOf = (id: unknown): number | null => {
-  const match = typeof id === "string" ? PASSAGE_ID.exec(id) : null;
+export const passageOf = (id: string): number | null => {
+  const match = PASSAGE_ID.exec(id);
   return match === null ? null : Number(match[1]);
 };
 

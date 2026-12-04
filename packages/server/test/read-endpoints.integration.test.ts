@@ -53,7 +53,7 @@ import {
   resetWorkflowQueue,
 } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
-import { seedSources } from "./fixtures/source-documents.ts";
+import { seedSources, type SeededSource } from "./fixtures/source-documents.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 
 const initialTime = new Date("2026-07-09T12:00:00.000Z");
@@ -612,7 +612,7 @@ const seedFixtures = async (): Promise<Fixture> => {
             .transaction((tx) =>
               seedSources(
                 tx,
-                onlyVault(vaultId, [
+                onlyVault<SeededSource>(vaultId, [
                   {
                     id: id.sourceBook,
                     vaultId: id.vaultAlpha,

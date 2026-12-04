@@ -1471,7 +1471,7 @@ describe("M4.3a deterministic compile phases", () => {
               title: "Original title",
               precis: "Keep this derived precis",
               tags: ["keep-this-tag"],
-              derivedExtras: { retained: true },
+              derivedExtras: { retained: "yes" },
             }),
           )
           .pipe(Effect.orDie);
@@ -1533,7 +1533,7 @@ describe("M4.3a deterministic compile phases", () => {
       title: "Moved source",
       precis: "Keep this derived precis",
       tags: ["keep-this-tag"],
-      derivedExtras: { retained: true },
+      derivedExtras: { retained: "yes" },
     });
     expect(state.ideas).toHaveLength(1);
     expect(state.ideas[0]?.documentId).toBe(id.source);

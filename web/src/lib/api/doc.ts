@@ -1,5 +1,6 @@
 import {
   type Chunk,
+  type DerivedExtras,
   type DocResponse,
   type LinkedArticles,
   type ReferenceOverview,
@@ -36,7 +37,7 @@ export type ArticleMeta = {
   readonly precis: string | null;
   readonly source_type: string | null;
   readonly tags: readonly string[];
-  readonly derived_extras: Readonly<Record<string, unknown>>;
+  readonly derived_extras: DerivedExtras;
 };
 
 export function articleMeta(article: Article): ArticleMeta {

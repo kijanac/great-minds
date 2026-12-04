@@ -69,8 +69,8 @@ export const queryDocumentsTool = researchTool({
         if (row.tags.length > 0) lines.push(`  tags: ${row.tags.join(", ")}`);
         for (const name of declared) {
           const value = row.derived_extras[name];
-          const shown = Array.isArray(value) ? value.join(", ") : value;
-          if (typeof shown === "string" && shown !== "") lines.push(`  ${name}: ${shown}`);
+          const shown = typeof value === "string" ? value : value?.join(", ");
+          if (shown) lines.push(`  ${name}: ${shown}`);
         }
         return lines.join("\n");
       });
