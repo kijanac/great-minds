@@ -70,4 +70,13 @@ export const causeDetails = (cause: Cause.Cause<unknown>): ErrorDetails => {
   return errorDetails(Cause.pretty(cause));
 };
 
+export const causeFields = (cause: Cause.Cause<unknown>) => {
+  const details = causeDetails(cause);
+  return {
+    error_type: details.errorType,
+    error_message: details.message,
+    stack: Cause.pretty(cause),
+  };
+};
+
 export const formatError = (details: ErrorDetails) => `${details.errorType}: ${details.message}`;
