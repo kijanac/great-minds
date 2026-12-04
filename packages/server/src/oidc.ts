@@ -371,12 +371,13 @@ export const OidcLive = Layer.effect(
       if (identity.access !== "granted")
         return yield* finish(page(`/login?access=${identity.access}`));
       const userId = yield* userFor(identity);
-      if (Option.isSome(provider.recheck) && tokens.refresh_token !== undefined)
+      const refreshToken = tokens.refresh_token;
+      if (Option.isSome(provider.recheck) && refreshToken !== undefined)
         yield* db
           .write((d) =>
             d
               .update(oidcIdentities)
-              .set({ refreshToken: seal(tokenKey, tokens.refresh_token!), checkedAt: now })
+              .set({ refreshToken: seal(tokenKey, refreshToken), checkedAt: now })
               .where(eq(oidcIdentities.id, identity.id)),
           )
           .pipe(Effect.orDie);
@@ -430,12 +431,13 @@ export const OidcLive = Layer.effect(
         }
         const tokens = refreshed.success;
         const now = yield* clock.now;
-        if (tokens.refresh_token !== undefined)
+        const refreshToken = tokens.refresh_token;
+        if (refreshToken !== undefined)
           yield* db
             .write((d) =>
               d
                 .update(oidcIdentities)
-                .set({ refreshToken: seal(tokenKey, tokens.refresh_token!) })
+                .set({ refreshToken: seal(tokenKey, refreshToken) })
                 .where(eq(oidcIdentities.id, row.id)),
             )
             .pipe(Effect.orDie);

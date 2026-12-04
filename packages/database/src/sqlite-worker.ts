@@ -67,7 +67,8 @@ const cached = (sql: string) => {
   const found = cache.get(sql);
   if (found !== undefined) return found;
   const statement = db.prepare(sql);
-  if (cache.size >= 200) cache.delete(cache.keys().next().value!);
+  const oldest = cache.keys().next();
+  if (cache.size >= 200 && !oldest.done) cache.delete(oldest.value);
   cache.set(sql, statement);
   return statement;
 };
