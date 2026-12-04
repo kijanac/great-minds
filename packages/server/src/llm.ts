@@ -48,7 +48,6 @@ export const LlmMessageSchema = Schema.Union([
   }),
 ]);
 export type LlmMessage = typeof LlmMessageSchema.Type;
-export type LlmToolMessage = Extract<LlmMessage, { role: "tool" }>;
 
 export type LlmToolCallDelta = {
   readonly index: number;
