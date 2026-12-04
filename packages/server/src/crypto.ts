@@ -8,7 +8,7 @@ import {
 } from "node:crypto";
 
 import { FileFingerprint } from "@great-minds/domain";
-import { Effect, Redacted } from "effect";
+import { Effect, Option, Redacted } from "effect";
 
 export const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -51,9 +51,9 @@ export const seal = (key: Buffer, plaintext: string) => {
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 };
 
-export const unseal = (key: Buffer, sealed: string) => {
+export const unseal = Option.liftThrowable((key: Buffer, sealed: string) => {
   const bytes = Buffer.from(sealed, "base64url");
   const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
   decipher.setAuthTag(bytes.subarray(12, 28));
   return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8");
-};
+});
