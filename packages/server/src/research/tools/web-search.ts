@@ -1,9 +1,9 @@
 import { Effect, Option, Schema } from "effect";
 
+import { causeFields } from "../../error-details.ts";
 import { ModelProviderError, stripJsonFence } from "../../llm.ts";
-import { errorFields, unlessInterrupted } from "../../logging.ts";
+import { unlessInterrupted } from "../../logging.ts";
 import type { ParallelSearchResult } from "../../parallel.ts";
-import { addUsageCost } from "../costs.ts";
 import { researchTool, type ResearchContext, type ToolEnv, type ToolResult } from "../tool.ts";
 
 export const webFactExtractionPrompt =
@@ -47,7 +47,7 @@ const extractWebFacts = (
         },
       ],
     });
-    addUsageCost(context, completion.usage);
+    context.costUsd += completion.usage?.cost ?? 0;
     const parsed = yield* Schema.decodeEffect(Schema.fromJsonString(WebFactExtraction))(
       stripJsonFence(completion.text),
     ).pipe(
@@ -64,12 +64,12 @@ const extractWebFacts = (
     );
   }).pipe(
     Effect.catchCause(
-      unlessInterrupted((error) =>
+      unlessInterrupted((cause) =>
         env.logger
           .warn("query.web_extract_failed", {
             correlation_id: context.correlationId,
             query,
-            ...errorFields(error),
+            ...causeFields(cause),
           })
           .pipe(Effect.as(undefined)),
       ),
@@ -120,12 +120,12 @@ export const webSearchTool = researchTool({
         } satisfies ToolResult;
       }).pipe(
         Effect.catchCause(
-          unlessInterrupted((error) =>
+          unlessInterrupted((cause) =>
             env.logger
               .warn("query.web_search_failed", {
                 correlation_id: context.correlationId,
                 query,
-                ...errorFields(error),
+                ...causeFields(cause),
               })
               .pipe(
                 Effect.as({
