@@ -144,11 +144,11 @@ export class ExportController {
     const format = this.format;
     this.runTask(
       Effect.gen({ self: this }, function* () {
-        const { body, filename } = yield* exportSession(vaultId, id, { messages, format, paper });
+        const { bytes, filename } = yield* exportSession(vaultId, id, { messages, format, paper });
         const url = yield* objectUrl(
-          typeof body === "string"
-            ? new Blob([body], { type: "text/markdown;charset=utf-8" })
-            : new Blob([new Uint8Array(body)], { type: "application/pdf" }),
+          new Blob([new Uint8Array(bytes)], {
+            type: format === "pdf" ? "application/pdf" : "text/markdown;charset=utf-8",
+          }),
         );
         this.prepared = { filename, url, autoDownload: action === "download" };
         this.pending = false;

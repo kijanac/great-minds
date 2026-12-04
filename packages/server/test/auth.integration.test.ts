@@ -92,12 +92,7 @@ const testConfig = (url: string, dataDir: string): AppConfigShape => ({
   resendApiKey: Option.none(),
   resendFromEmail: Option.none(),
   dataDir,
-  storageBackend: "local",
-  s3Endpoint: Option.none(),
-  s3Region: Option.none(),
-  s3AccessKeyId: Option.none(),
-  s3SecretAccessKey: Option.none(),
-  s3Bucket: Option.none(),
+  storage: { kind: "local" },
   openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
@@ -321,7 +316,13 @@ const userByEmail = (email: string) =>
     Effect.gen(function* () {
       const db = yield* testDb;
       const rows = yield* db.account
-        .query((d) => d.select().from(users).where(eq(users.email, email)).limit(1))
+        .query((d) =>
+          d
+            .select()
+            .from(users)
+            .where(eq(users.email, Email.make(email)))
+            .limit(1),
+        )
         .pipe(Effect.orDie);
       return firstRow(rows, `user ${email}`);
     }),
@@ -388,7 +389,7 @@ describe("auth HTTP integration", () => {
             d
               .select()
               .from(authCodes)
-              .where(eq(authCodes.email, "person@example.com"))
+              .where(eq(authCodes.email, Email.make("person@example.com")))
               .orderBy(desc(authCodes.createdAt)),
           )
           .pipe(Effect.orDie);

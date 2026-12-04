@@ -79,7 +79,7 @@ The server validates a nested `raw/…/*.md` path, requires vault ownership, and
 
 After the transaction commits, Great Minds deletes the stored source file. It does not delete articles, topics, sessions, personal references, or source copies at other paths/vaults. It creates no compile intent.
 
-On browser success, Library closes the preview when it showed that path, invalidates source pages and facets, closes the dialog, and lets the refreshed row disappear. It does not invalidate article lists or Health in this action.
+On browser success, Library closes the preview when it showed that path, invalidates source pages and the source count, closes the dialog, and lets the refreshed row disappear. It does not invalidate article lists or Health in this action.
 
 #### Requesting source deletion
 

@@ -51,6 +51,15 @@ type PersistedRequest = {
   readonly dispatchedAt: Date | null;
 };
 
+const requestColumns = {
+  id: urlIngestRequests.id,
+  vaultId: pipelineRuns.vaultId,
+  createdBy: urlIngestRequests.createdBy,
+  canonicalUrl: urlIngestRequests.canonicalUrl,
+  origin: urlIngestRequests.origin,
+  dispatchedAt: urlIngestRequests.dispatchedAt,
+};
+
 export const UrlIngestServiceLive = Layer.effect(
   UrlIngestService,
   Effect.gen(function* () {
@@ -140,19 +149,12 @@ export const UrlIngestServiceLive = Layer.effect(
           }
 
           const requestRows = yield* tx
-            .select({
-              id: urlIngestRequests.id,
-              vaultId: pipelineRuns.vaultId,
-              createdBy: urlIngestRequests.createdBy,
-              canonicalUrl: urlIngestRequests.canonicalUrl,
-              origin: urlIngestRequests.origin,
-              dispatchedAt: urlIngestRequests.dispatchedAt,
-            })
+            .select(requestColumns)
             .from(urlIngestRequests)
             .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
             .where(eq(urlIngestRequests.id, jobId))
             .limit(1);
-          const request = requestRows[0] as PersistedRequest | undefined;
+          const [request] = requestRows;
           if (
             request === undefined ||
             request.vaultId !== vaultId ||
@@ -166,7 +168,8 @@ export const UrlIngestServiceLive = Layer.effect(
             .where(and(eq(pipelineRuns.id, jobId), eq(pipelineRuns.vaultId, vaultId)))
             .limit(1);
           const job = jobRows[0];
-          if (job === undefined) throw new Error(`URL pipeline run ${jobId} not found`);
+          if (job === undefined)
+            return yield* Effect.die(new Error(`URL pipeline run ${jobId} not found`));
           return { request, response: jobResponse(job) };
         }),
       );
@@ -242,21 +245,14 @@ export const UrlIngestServiceLive = Layer.effect(
           for (const db of yield* vaultFiles.all) {
             const rows = yield* db.query((d) =>
               d
-                .select({
-                  id: urlIngestRequests.id,
-                  vaultId: pipelineRuns.vaultId,
-                  createdBy: urlIngestRequests.createdBy,
-                  canonicalUrl: urlIngestRequests.canonicalUrl,
-                  origin: urlIngestRequests.origin,
-                  dispatchedAt: urlIngestRequests.dispatchedAt,
-                })
+                .select(requestColumns)
                 .from(urlIngestRequests)
                 .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
                 .where(and(isNull(urlIngestRequests.dispatchedAt), isActiveRun))
                 .orderBy(asc(urlIngestRequests.createdAt))
                 .limit(100),
             );
-            yield* Effect.forEach(rows as PersistedRequest[], dispatchBestEffort, {
+            yield* Effect.forEach(rows, dispatchBestEffort, {
               concurrency: config.pipelineConcurrency,
             });
             dispatched += rows.length;

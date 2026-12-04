@@ -3,7 +3,6 @@ import {
   keepPreviousData,
   createInfiniteQuery,
   createMutation,
-  createQuery,
   useQueryClient,
 } from "@tanstack/svelte-query";
 
@@ -12,20 +11,11 @@ import { errorMessage } from "@great-minds/client";
 import {
   deleteConversation,
   listAccountConversations,
-  listSessions,
   promoteExchange,
 } from "#lib/api/sessions.ts";
 import { auth } from "#lib/auth.svelte.ts";
 import { invalidateSourceLists } from "#lib/hooks/use-library.svelte.ts";
 import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
-
-export function useSessions() {
-  return createQuery(() => ({
-    queryKey: ["vault", activeVault.id, "sessions"],
-    queryFn: () => listSessions(),
-    enabled: !!activeVault.id,
-  }));
-}
 
 export function useExchangePromotion() {
   const queryClient = useQueryClient();

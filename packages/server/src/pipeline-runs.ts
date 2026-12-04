@@ -8,7 +8,12 @@ import {
   type TransactionClient,
   wikiArticles,
 } from "@great-minds/database";
-import { type PipelineProgressStep, type PipelineWarning, Uuid } from "@great-minds/domain";
+import {
+  type PipelineProgressStep,
+  type PipelineWarning,
+  unlessInterrupted,
+  Uuid,
+} from "@great-minds/domain";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 
@@ -23,6 +28,14 @@ export class RunNotActive extends Schema.TaggedError<RunNotActive>()("RunNotActi
 export const endedByRunNotActive = (cause: Cause.Cause<unknown>) =>
   cause.reasons.some(
     (reason) => Cause.isFailReason(reason) && reason.error instanceof RunNotActive,
+  );
+
+export const unlessRunEnded = <C, A, E, R>(
+  runId: Uuid,
+  handle: (cause: Cause.Cause<C>) => Effect.Effect<A, E, R>,
+) =>
+  unlessInterrupted((cause: Cause.Cause<C>): Effect.Effect<A, E | RunNotActive, R> =>
+    endedByRunNotActive(cause) ? Effect.fail(new RunNotActive({ runId })) : handle(cause),
   );
 
 export const LEFT_OUT_MESSAGE = "source files could not be registered and were left out";

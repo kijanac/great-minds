@@ -1,8 +1,7 @@
-import { Uuid } from "@great-minds/domain";
+import { errorDetails, Uuid } from "@great-minds/domain";
 import { Schema } from "effect";
 
 import { contentHash } from "./crypto.ts";
-import { errorDetails } from "./error-details.ts";
 
 export const INGEST_STEP_LABELS = { index_sources: "Indexing for search" } as const;
 export const EXTRACT_STEP_LABELS = {

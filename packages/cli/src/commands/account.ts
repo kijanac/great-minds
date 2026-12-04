@@ -2,6 +2,7 @@ import { hostname } from "node:os";
 
 import { allVaults, errorMessage } from "@great-minds/client";
 import { Uuid, type Vault } from "@great-minds/domain";
+import { printJson, vaultMatches } from "@great-minds/domain/command-line";
 import { Console, Effect, Option, Stdio, Stream } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -17,43 +18,34 @@ import {
 } from "../errors.ts";
 import { mcp } from "../mcp-relay.ts";
 import { awaitDeviceApproval, revokeSignIn, startDeviceSignIn } from "../oauth.ts";
-import { chooseVault, isVault, jsonFlag, printJson, signedInConnection } from "./shared.ts";
-
-type Revocation = "revoked" | "gone" | { readonly failed: string };
+import { chooseVault, jsonFlag, signedInConnection } from "./shared.ts";
 
 const revokeKey = (connection: Connection, keyId: Uuid) =>
   connection.use(connection.api.auth.deleteApiKey({ params: { key_id: keyId } })).pipe(
-    Effect.as<Revocation>("revoked"),
+    Effect.as("revoked" as const),
     Effect.catchTags({
-      NotFound: () => Effect.succeed<Revocation>("gone"),
-      Unauthorized: () => Effect.succeed<Revocation>("gone"),
+      NotFound: () => Effect.succeed("gone" as const),
+      Unauthorized: () => Effect.succeed("gone" as const),
     }),
-    Effect.catch((error) => Effect.succeed<Revocation>({ failed: errorMessage(error) })),
+    Effect.mapError((error) => new KeyNotRevoked({ keyId, reason: errorMessage(error) })),
   );
 
-type Retirement = "none" | "revoked" | "kept" | { readonly failed: string };
-
-const retire = (previous: SavedCredentials) =>
-  Effect.gen(function* () {
-    const credential = previous.credential;
-    if (credential.kind === "api_key") return "kept" as Retirement;
-    const fetch = yield* CliFetch;
-    return yield* revokeSignIn(fetch, previous.api_url, credential.refresh_token).pipe(
-      Effect.as<Retirement>("revoked"),
-      Effect.catch((reason) => Effect.succeed<Retirement>({ failed: reason })),
+const retire = (previous: SavedCredentials) => {
+  const credential = previous.credential;
+  if (credential.kind === "api_key")
+    return Console.error(
+      `The API key saved before${credential.key_id === null ? "" : ` (${credential.key_id})`} still works; revoke it in Settings if nothing else uses it.`,
     );
-  });
-
-const reportRetired = (retired: Retirement, previous: SavedCredentials) =>
-  typeof retired === "object"
-    ? Console.error(
-        `Could not sign out the previous sign-in (${retired.failed}); it lapses after 90 days unused.`,
-      )
-    : retired === "kept" && previous.credential.kind === "api_key"
-      ? Console.error(
-          `The API key saved before${previous.credential.key_id === null ? "" : ` (${previous.credential.key_id})`} still works; revoke it in Settings if nothing else uses it.`,
-        )
-      : Effect.void;
+  return Effect.flatMap(CliFetch, (fetch) =>
+    revokeSignIn(fetch, previous.api_url, credential.refresh_token),
+  ).pipe(
+    Effect.catch((reason) =>
+      Console.error(
+        `Could not sign out the previous sign-in (${reason}); it lapses after 90 days unused.`,
+      ),
+    ),
+  );
+};
 
 const sameServerAs = (saved: Option.Option<SavedCredentials>, apiUrl: string) =>
   Option.filter(saved, (found) => found.api_url === apiUrl);
@@ -96,8 +88,7 @@ export const login = (input: { readonly url: Option.Option<string> }) =>
       yield* Console.error(
         "GM_API_KEY is set and takes precedence over this sign-in until you unset it.",
       );
-    if (Option.isSome(sameServer))
-      yield* reportRetired(yield* retire(sameServer.value), sameServer.value);
+    if (Option.isSome(sameServer)) yield* retire(sameServer.value);
   });
 
 export const loginWithToken = (input: { readonly url: Option.Option<string> }) =>
@@ -132,8 +123,7 @@ export const loginWithToken = (input: { readonly url: Option.Option<string> }) =
       sameServer,
       (found) => found.credential.kind !== "api_key" || found.credential.key !== token,
     );
-    if (Option.isSome(previous))
-      yield* reportRetired(yield* retire(previous.value), previous.value);
+    if (Option.isSome(previous)) yield* retire(previous.value);
     if (credentials.keyFromEnvironment)
       yield* Console.error(
         "GM_API_KEY is set and takes precedence over this key until you unset it.",
@@ -148,7 +138,7 @@ const launchBrowser = (url: string) =>
       ChildProcess.make(program, [url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
     );
     return code === 0;
-  }).pipe(Effect.catch(() => Effect.succeed(false)));
+  }).pipe(Effect.catchTag("PlatformError", () => Effect.succeed(false)));
 
 export const open = () =>
   Effect.gen(function* () {
@@ -196,8 +186,6 @@ export const logout = () =>
       yield* connect(saved.api_url, Effect.succeed(credential.key)),
       credential.key_id,
     );
-    if (typeof revoked === "object")
-      return yield* new KeyNotRevoked({ keyId: credential.key_id, reason: revoked.failed });
     yield* credentials.clear;
     yield* Console.log(
       revoked === "revoked"
@@ -211,7 +199,7 @@ export const listVaults = (input: { readonly json: boolean }) =>
     const { connection, signedIn } = yield* signedInConnection;
     const { items, roles } = yield* connection.use(allVaults(connection.api));
     const isDefault = (vault: Vault) =>
-      Option.isSome(signedIn.vault) && isVault(vault, signedIn.vault.value);
+      Option.isSome(signedIn.vault) && vaultMatches(vault, signedIn.vault.value);
     if (input.json)
       return yield* printJson(
         items.map((vault) => ({

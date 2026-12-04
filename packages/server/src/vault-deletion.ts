@@ -14,9 +14,16 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { type Forbidden, NotFound, Uuid } from "@great-minds/domain";
+import {
+  causeFields,
+  type Forbidden,
+  NotFound,
+  isUuid,
+  unlessInterrupted,
+  type Uuid,
+} from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -33,8 +40,6 @@ type VaultDeletionShape = {
 export class VaultDeletion extends Context.Service<VaultDeletion, VaultDeletionShape>()(
   "@great-minds/server/VaultDeletion",
 ) {}
-
-const uuidOf = Schema.decodeSync(Uuid);
 
 export const VaultDeletionLive = Layer.effect(
   VaultDeletion,
@@ -89,15 +94,14 @@ export const VaultDeletionLive = Layer.effect(
             .from(sessions)
             .where(eq(sessions.vaultId, vaultId));
           if (sessionRows.length === 0) return;
-          yield* tx.delete(shares).where(
-            and(
-              eq(shares.subjectKind, "session"),
-              inArray(
-                shares.subjectId,
-                sessionRows.map((row) => uuidOf(row.id)),
+          yield* tx
+            .delete(shares)
+            .where(
+              and(
+                eq(shares.subjectKind, "session"),
+                inArray(shares.subjectId, sessionRows.map((row) => row.id).filter(isUuid)),
               ),
-            ),
-          );
+            );
         }),
       );
 
@@ -152,11 +156,8 @@ export const VaultDeletionLive = Layer.effect(
         );
       });
 
-    const deferCleanup =
-      (event: string, fields: Record<string, string>) => (cause: Cause.Cause<unknown>) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : logger.warn(event, { ...fields, error_message: Cause.pretty(cause) });
+    const deferCleanup = (event: string, fields: Record<string, string>) =>
+      unlessInterrupted((cause) => logger.warn(event, { ...fields, ...causeFields(cause) }));
 
     return {
       deleteVault: (userId, vaultId) =>

@@ -23,7 +23,7 @@
 
   $effect(() => {
     if (!box || shown.length < 2) return;
-    const [old, nu] = [...box.children] as HTMLElement[];
+    const [old, nu] = box.querySelectorAll<HTMLElement>(":scope > *");
     if (!old || !nu) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
       shown = shown.slice(-1);

@@ -233,7 +233,7 @@ export const JobsServiceLive = Layer.effect(
                 .limit(query.limit)
                 .offset(query.offset),
             );
-          return pageEnvelope(rows.map(jobResponse), query, oneTotal(totals));
+          return pageEnvelope(rows.map(jobResponse), query, yield* oneTotal(totals));
         }),
       get: (userId, vaultId, jobId) =>
         Effect.gen(function* () {

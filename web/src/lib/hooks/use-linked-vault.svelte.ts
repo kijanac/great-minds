@@ -1,16 +1,11 @@
-import { Uuid } from "@great-minds/domain";
-import { Option, Schema } from "effect";
-
 import { errorMessage } from "@great-minds/client";
 import { activeVault, switchVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
-
-const decodeVaultId = Schema.decodeUnknownOption(Uuid);
+import { vaultIdFrom } from "#lib/vault-selection.ts";
 
 export function useLinkedVault(parameter: () => string | null) {
   const vaults = useVaults();
   const requested = $derived(parameter());
-  const parsed = $derived(requested === null ? Option.none<Uuid>() : decodeVaultId(requested));
-  const id = $derived(Option.getOrNull(parsed));
+  const id = $derived(vaultIdFrom(requested));
   const error = $derived(
     requested === null
       ? null

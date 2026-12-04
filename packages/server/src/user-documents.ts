@@ -5,7 +5,6 @@ import {
   BadRequest,
   NotFound,
   type SearchablePageParams,
-  type ReferenceDetail,
   type ReferenceDocumentResponse,
   type ReferenceOverview,
   type ReferencePage,
@@ -13,10 +12,11 @@ import {
   Uuid,
   newUuid,
 } from "@great-minds/domain";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { AppConfig } from "./config.ts";
+import { safeMarkdownPath } from "./documents.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
 import { fetchUrlMarkdown } from "./ingest.ts";
 import { type CanonicalSourceUrl, slugify } from "./source-identity.ts";
@@ -28,7 +28,7 @@ import { ContentStorage, userOwner } from "./storage.ts";
 type UserDocumentRow = typeof userDocuments.$inferSelect;
 
 type CreateReferenceResult = {
-  readonly reference: ReferenceDetail;
+  readonly reference: ReferenceOverview;
   readonly created: boolean;
 };
 
@@ -59,7 +59,7 @@ type UserDocumentsServiceShape = {
     userId: Uuid,
     referenceId: Uuid,
     input: ReferenceUpdate,
-  ) => Effect.Effect<ReferenceDetail, NotFound>;
+  ) => Effect.Effect<ReferenceOverview, NotFound>;
 };
 
 export class UserDocumentsService extends Context.Service<
@@ -79,18 +79,9 @@ const referenceOverview = (row: UserDocumentRow): ReferenceOverview => ({
   updated_at: row.updatedAt,
 });
 
-export const safeReferencePath = (path: string) => {
-  if (path.includes("\\") || path.startsWith("/")) {
-    return undefined;
-  }
-  if (path.split("/").includes("..")) {
-    return undefined;
-  }
-  const normalized = posix.normalize(path);
-  if (normalized === "." || !normalized.endsWith(".md")) {
-    return undefined;
-  }
-  const parts = normalized.split("/");
+const safeReferencePath = (path: string) => {
+  const normalized = safeMarkdownPath(path);
+  const parts = normalized?.split("/") ?? [];
   return parts[0] === "refs" && parts.length >= 2 ? normalized : undefined;
 };
 
@@ -101,27 +92,19 @@ export const UserDocumentsServiceLive = Layer.effect(
     const config = yield* AppConfig;
     const storage = yield* ContentStorage;
 
-    const getByUrl = (userId: Uuid, url: string) =>
+    const getWhere = (userId: Uuid, match: SQL) =>
       db
         .query((d) =>
           d
             .select()
             .from(userDocuments)
-            .where(and(eq(userDocuments.userId, userId), eq(userDocuments.url, url)))
+            .where(and(eq(userDocuments.userId, userId), match))
             .limit(1),
         )
         .pipe(Effect.map((rows) => rows[0]));
-
+    const getByUrl = (userId: Uuid, url: string) => getWhere(userId, eq(userDocuments.url, url));
     const getByPath = (userId: Uuid, filePath: string) =>
-      db
-        .query((d) =>
-          d
-            .select()
-            .from(userDocuments)
-            .where(and(eq(userDocuments.userId, userId), eq(userDocuments.filePath, filePath)))
-            .limit(1),
-        )
-        .pipe(Effect.map((rows) => rows[0]));
+      getWhere(userId, eq(userDocuments.filePath, filePath));
 
     const validatePath = (path: string) => {
       const safePath = safeReferencePath(path);
@@ -202,7 +185,8 @@ export const UserDocumentsServiceLive = Layer.effect(
                 })
                 .returning();
               const row = rows[0];
-              if (row === undefined) throw new Error("user document insert returned no row");
+              if (row === undefined)
+                return yield* Effect.die(new Error("user document insert returned no row"));
               return { row, created: true };
             }),
           );
@@ -239,7 +223,7 @@ export const UserDocumentsServiceLive = Layer.effect(
               .limit(params.limit)
               .offset(params.offset),
           );
-          return pageEnvelope(rows.map(referenceOverview), params, oneTotal(countRows));
+          return pageEnvelope(rows.map(referenceOverview), params, yield* oneTotal(countRows));
         }),
       locate,
       loadText,

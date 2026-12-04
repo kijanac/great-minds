@@ -20,7 +20,6 @@ import {
   Uuid,
   newUuid,
   normalizeEmail,
-  storedEmail,
 } from "@great-minds/domain";
 import type {
   ApiKey,
@@ -125,13 +124,8 @@ export type KeyGrant = {
 
 const LAST_USED_RESOLUTION_MS = 60 * 1000;
 
-const firstUser = (rows: readonly UserRow[]) => {
-  const row = rows[0];
-  if (row === undefined) {
-    throw new Error("expected user row");
-  }
-  return row;
-};
+const firstUser = ([row]: readonly UserRow[]) =>
+  row === undefined ? Effect.die(new Error("expected user row")) : Effect.succeed(row);
 
 const hours = (count: number) => count * 60 * 60 * 1000;
 
@@ -275,7 +269,7 @@ export const AuthServiceLive = Layer.effect(
           .returning();
         const user =
           created[0] ??
-          firstUser(yield* tx.select().from(users).where(eq(users.email, email)).limit(1));
+          (yield* firstUser(yield* tx.select().from(users).where(eq(users.email, email)).limit(1)));
         return user.id;
       });
 
@@ -304,9 +298,8 @@ export const AuthServiceLive = Layer.effect(
           )
           .pipe(Effect.orDie);
         const row = rows[0];
-        if (row === undefined) {
-          throw new Error("api key insert returned no rows");
-        }
+        if (row === undefined)
+          return yield* Effect.die(new Error("api key insert returned no rows"));
         return {
           ...apiKeyResponse(row),
           raw_key: rawKey,
@@ -488,7 +481,7 @@ export const AuthServiceLive = Layer.effect(
           const rows = yield* db
             .query((d) => d.select({ email: users.email }).from(users).where(eq(users.id, userId)))
             .pipe(Effect.orDie);
-          const email = storedEmail(rows[0]?.email ?? null);
+          const email = rows[0]?.email ?? null;
           if (email === null)
             return yield* new Forbidden({
               detail: "This account has no email address. Confirm with a passkey instead.",
@@ -558,7 +551,7 @@ export const AuthServiceLive = Layer.effect(
                 .pipe(Effect.orDie);
             return {
               user_id: apiKeyUser.id,
-              email: storedEmail(apiKeyUser.email),
+              email: apiKeyUser.email,
               credential_kind: "api_key",
               sponsored: apiKeyUser.sponsored,
               key_id: apiKeyUser.keyId,
@@ -591,7 +584,7 @@ export const AuthServiceLive = Layer.effect(
           });
         return {
           user_id: owner.id,
-          email: storedEmail(owner.email),
+          email: owner.email,
           credential_kind: "local",
           sponsored: owner.sponsored,
           key_id: null,

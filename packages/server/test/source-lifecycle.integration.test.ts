@@ -7,7 +7,7 @@ import {
   type VaultFiles,
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { Uuid } from "@great-minds/domain";
+import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect";
 import { assert, beforeEach, expect, it } from "vitest";
@@ -106,7 +106,7 @@ beforeEach(async () => {
       const db = yield* testDb;
       yield* db.reset;
       yield* db.account.write((tx) =>
-        tx.insert(users).values({ id: id.user, email: "lifetimes@example.invalid" }),
+        tx.insert(users).values({ id: id.user, email: Email.make("lifetimes@example.invalid") }),
       );
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
@@ -128,9 +128,11 @@ it("does not rediscover failed deletions or reuse their ownership on repeated im
       const sources = yield* SourceDocumentsService;
       const original = yield* publish("# Source\n\nOriginal private body.");
       beforeWrite = (content) =>
-        readSourceControl(content)?.state === "deleted"
-          ? Effect.die(new Error("Injected cleanup outage"))
-          : Effect.void;
+        Effect.flatMap(readSourceControl(content), (control) =>
+          control?.state === "deleted"
+            ? Effect.die(new Error("Injected cleanup outage"))
+            : Effect.void,
+        );
       expect(yield* sources.deleteSource(id.vault, id.source)).toBe(true);
       expect(files.get(path)).toContain("Original private body.");
       expect(yield* sources.discover(id.vault)).toEqual({ sources: [], setAside: [] });
@@ -186,7 +188,7 @@ it("fences an already-started cleanup PUT against a replacement source", () =>
       const release = yield* Deferred.make<void>();
       beforeWrite = (content) =>
         Effect.gen(function* () {
-          const control = readSourceControl(content);
+          const control = yield* readSourceControl(content);
           if (control?.state === "deleted" && control.incarnationId === original.incarnationId) {
             yield* Deferred.succeed(started, undefined);
             yield* Deferred.await(release);
@@ -224,7 +226,7 @@ it.each(["reservation", "body"] as const)(
           Effect.gen(function* () {
             const delayed =
               phase === "reservation"
-                ? readSourceControl(content)?.state === "reserved"
+                ? (yield* readSourceControl(content))?.state === "reserved"
                 : content.includes("Delayed content");
             if (delayed) {
               if (phase === "reservation") expect(version).toBeNull();
@@ -259,9 +261,11 @@ it("repairs registration after an uncertain body PUT without repeating it", () =
       const sources = yield* SourceDocumentsService;
       const admission = yield* sources.admit(id.vault, id.source, path);
       afterWrite = (content) =>
-        readSourceControl(content) === undefined
-          ? Effect.die(new Error("Lost body-write acknowledgment"))
-          : Effect.void;
+        Effect.flatMap(readSourceControl(content), (control) =>
+          control === undefined
+            ? Effect.die(new Error("Lost body-write acknowledgment"))
+            : Effect.void,
+        );
       const first = yield* Effect.exit(sources.write(admission, "# Saved exactly once", null));
       assert(Exit.isFailure(first));
       expect(yield* sources.getById(id.vault, id.source)).toBeUndefined();

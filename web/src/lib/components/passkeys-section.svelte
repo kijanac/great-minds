@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Passkey, type Uuid } from "@great-minds/domain";
+  import { type Passkey, userAgentNames, type Uuid } from "@great-minds/domain";
   import Plus from "@lucide/svelte/icons/plus";
   import { startRegistration, WebAuthnAbortService } from "@simplewebauthn/browser";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -54,27 +54,7 @@
   }
 
   function defaultPasskeyName(): string {
-    const agent = navigator.userAgent;
-    const browser = agent.includes("Edg/")
-      ? "Edge"
-      : agent.includes("Firefox/")
-        ? "Firefox"
-        : agent.includes("Chrome/") || agent.includes("CriOS/")
-          ? "Chrome"
-          : agent.includes("Safari/")
-            ? "Safari"
-            : "Browser";
-    const os = /iPhone|iPad/.test(agent)
-      ? "iOS"
-      : agent.includes("Mac OS")
-        ? "macOS"
-        : agent.includes("Windows")
-          ? "Windows"
-          : agent.includes("Android")
-            ? "Android"
-            : agent.includes("Linux")
-              ? "Linux"
-              : "this device";
+    const { browser = "Browser", os = "this device" } = userAgentNames(navigator.userAgent);
     return `${browser} on ${os}`;
   }
 

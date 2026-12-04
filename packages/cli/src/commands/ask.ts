@@ -1,5 +1,6 @@
 import { followReply, newUuid, replyRequest } from "@great-minds/client";
 import { type CreateReplyResponse, type ReplySource, SessionId, Uuid } from "@great-minds/domain";
+import { printJson } from "@great-minds/domain/command-line";
 import { Console, Effect, Option, Stream } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
@@ -8,12 +9,10 @@ import { ReplyNotCompleted } from "../errors.ts";
 import {
   idArgument,
   lastSnapshot,
-  printJson,
   type ReadOptions,
   vaultConnection,
   vaultFlags,
 } from "./shared.ts";
-import { source } from "./sources.ts";
 
 const describeStep = (source: ReplySource) => {
   switch (source.type) {

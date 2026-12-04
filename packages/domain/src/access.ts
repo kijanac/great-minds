@@ -13,7 +13,6 @@ export const KeyScope = Schema.Struct({
 export type KeyScope = typeof KeyScope.Type;
 
 export const CredentialKind = Schema.Literals(["session", "api_key", "local", "oauth"]);
-export type CredentialKind = typeof CredentialKind.Type;
 
 export const AuthContext = Schema.Struct({
   user_id: Uuid,

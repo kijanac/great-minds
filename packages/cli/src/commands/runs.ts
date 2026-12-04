@@ -6,6 +6,7 @@ import {
   type RunOutcome,
   Uuid,
 } from "@great-minds/domain";
+import { printJson } from "@great-minds/domain/command-line";
 import { Console, Effect, Option, Record, Stream } from "effect";
 import { Command, Flag } from "effect/cli";
 
@@ -16,7 +17,6 @@ import {
   jobIdFlag,
   lastSnapshot,
   pageFlags,
-  printJson,
   printPage,
   type ReadOptions,
   shortDate,

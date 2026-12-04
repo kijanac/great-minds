@@ -1,25 +1,27 @@
 import { AccountDatabase, replies, vaults, VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
+  causeFields,
   citationsOf,
+  Conflict,
   type CreateReplyRequest,
   type CreateReplyResponse,
-  Conflict,
   Forbidden,
-  NotFound,
   isReplyPending,
+  NotFound,
   type QuerySourceData,
+  type ReplySnapshot,
   ReplySnapshot as ReplySnapshotSchema,
   type ReplySource,
-  type ReplySnapshot,
   type ReplySseEvent,
   ServiceUnavailable,
   SessionActivity,
   ThinkingSource,
+  unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { Cause, Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -34,7 +36,6 @@ import {
 import { type GenerationMetadata, ReplyFailure } from "./conversation-history/schema.ts";
 import { ReplySettlement, type ReplySettlementResult } from "./conversation-history/settlement.ts";
 import type { LlmMessage } from "./llm.ts";
-import { errorDetails } from "./error-details.ts";
 import { StructuredLogger } from "./logging.ts";
 import { ProgressChanges } from "./progress-changes.ts";
 import {
@@ -125,22 +126,6 @@ const checkpointPath = (replyId: Uuid) => `operations/replies/${replyId}.json`;
 const terminalControl = (control: ReplyStepControl): control is ReplyStepControl & ReplyEnd =>
   control.outcome !== "ready" && control.outcome !== "tool_calls";
 
-const failureFields = (cause: Cause.Cause<unknown>) => {
-  const reason = cause.reasons.find((reason) => !Cause.isInterruptReason(reason));
-  const error =
-    reason === undefined ? cause : Cause.isFailReason(reason) ? reason.error : reason.defect;
-  const details = errorDetails(error);
-  return {
-    error_tag:
-      typeof error === "object" &&
-      error !== null &&
-      "_tag" in error &&
-      typeof error._tag === "string"
-        ? error._tag
-        : details.errorType,
-    error_message: details.message,
-  };
-};
 class ReplyInvariantBroken extends Data.TaggedError("ReplyInvariantBroken")<{
   readonly reply_id: Uuid;
   readonly message: string;
@@ -413,12 +398,12 @@ export const RepliesServiceLive = Layer.effect(
       );
     const recoverCheckpoint = (row: ReplyRow) =>
       readCheckpoint(row).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : logger
-                .warn("reply_checkpoint_unavailable", { reply_id: row.id })
-                .pipe(Effect.as(undefined)),
+        Effect.catchCause(
+          unlessInterrupted(() =>
+            logger
+              .warn("reply_checkpoint_unavailable", { reply_id: row.id })
+              .pipe(Effect.as(undefined)),
+          ),
         ),
       );
 
@@ -484,26 +469,39 @@ export const RepliesServiceLive = Layer.effect(
         return stoppedControl(row.generationCursor);
       });
 
-    const stepFailure = (replyId: Uuid, cursor: number, cause: Cause.Cause<unknown>) =>
-      Effect.gen(function* () {
-        if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
-        yield* logger.error("reply_generation_step_failed", {
-          reply_id: replyId,
-          generation_cursor: cursor,
-          ...failureFields(cause),
-        });
-        const row = yield* readReplyById(replyId);
-        if (row === undefined || row.status !== "running") return doneControl(cursor);
-        const checkpoint = yield* recoverCheckpoint(row);
-        const control = checkpoint?.lastControl;
-        if (control !== undefined && terminalControl(control)) {
-          yield* freezeOutcome(row, checkpoint, control);
-          return control;
-        }
-        const failed = failedControl(cursor, interruptedFailure(row));
-        yield* freezeOutcome(row, checkpoint, failed);
-        return failed;
-      });
+    const stepFailure = (replyId: Uuid, cursor: number) =>
+      unlessInterrupted((cause) =>
+        Effect.gen(function* () {
+          yield* logger.error("reply_generation_step_failed", {
+            reply_id: replyId,
+            generation_cursor: cursor,
+            ...causeFields(cause),
+          });
+          const row = yield* readReplyById(replyId);
+          if (row === undefined || row.status !== "running") return doneControl(cursor);
+          const checkpoint = yield* recoverCheckpoint(row);
+          const control = checkpoint?.lastControl;
+          if (control !== undefined && terminalControl(control)) {
+            yield* freezeOutcome(row, checkpoint, control);
+            return control;
+          }
+          const failed = failedControl(cursor, interruptedFailure(row));
+          yield* freezeOutcome(row, checkpoint, failed);
+          return failed;
+        }),
+      );
+
+    const advanceCursor = (row: ReplyRow, checkpoint: ReplyCheckpoint) =>
+      db.write((d) =>
+        d
+          .update(replies)
+          .set({
+            generationCursor: checkpoint.cursor,
+            activeGenerationStep: null,
+            updatedAt: sql`now()`,
+          })
+          .where(and(eq(replies.id, row.id), eq(replies.status, "running"))),
+      );
 
     const recoverCompletedStep = (
       row: ReplyRow,
@@ -512,16 +510,7 @@ export const RepliesServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         if (checkpoint.cursor <= expectedCursor) return undefined;
-        yield* db.write((d) =>
-          d
-            .update(replies)
-            .set({
-              generationCursor: checkpoint.cursor,
-              activeGenerationStep: null,
-              updatedAt: sql`now()`,
-            })
-            .where(and(eq(replies.id, row.id), eq(replies.status, "running"))),
-        );
+        yield* advanceCursor(row, checkpoint);
         return checkpoint.lastControl;
       });
 
@@ -569,16 +558,7 @@ export const RepliesServiceLive = Layer.effect(
     const commitExternalStep = (row: ReplyRow, checkpoint: ReplyCheckpoint) =>
       Effect.gen(function* () {
         yield* writeCheckpoint(row, checkpoint);
-        yield* db.write((d) =>
-          d
-            .update(replies)
-            .set({
-              generationCursor: checkpoint.cursor,
-              activeGenerationStep: null,
-              updatedAt: sql`now()`,
-            })
-            .where(and(eq(replies.id, row.id), eq(replies.status, "running"))),
-        );
+        yield* advanceCursor(row, checkpoint);
       });
 
     const freezeControl = (row: ReplyRow, checkpoint: ReplyCheckpoint, control: ReplyStepControl) =>
@@ -603,7 +583,7 @@ export const RepliesServiceLive = Layer.effect(
         if (terminalControl(checkpoint.lastControl))
           return yield* freezeControl(row, checkpoint, checkpoint.lastControl);
         return yield* run(row, checkpoint);
-      }).pipe(Effect.catchCause((cause) => stepFailure(replyId, expectedCursor, cause)));
+      }).pipe(Effect.catchCause(stepFailure(replyId, expectedCursor)));
 
     const prepareStep = (replyId: Uuid) =>
       Effect.gen(function* () {
@@ -659,7 +639,7 @@ export const RepliesServiceLive = Layer.effect(
         yield* updateSnapshot(replyId, "", []);
         yield* writeCheckpoint(row, checkpoint);
         return control;
-      }).pipe(Effect.catchCause((cause) => stepFailure(replyId, 0, cause)));
+      }).pipe(Effect.catchCause(stepFailure(replyId, 0)));
 
     const modelStep = (replyId: Uuid, expectedCursor: number) =>
       resumeStep(replyId, expectedCursor, (row, checkpoint) =>
@@ -724,12 +704,12 @@ export const RepliesServiceLive = Layer.effect(
             yield* freezeOutcome(row, nextCheckpoint, control);
             const saved = yield* writeCheckpoint(row, nextCheckpoint).pipe(
               Effect.as(true),
-              Effect.catchCause((cause) =>
-                Cause.hasInterruptsOnly(cause)
-                  ? Effect.interrupt
-                  : logger
-                      .warn("reply_terminal_checkpoint_unavailable", { reply_id: row.id })
-                      .pipe(Effect.as(false)),
+              Effect.catchCause(
+                unlessInterrupted(() =>
+                  logger
+                    .warn("reply_terminal_checkpoint_unavailable", { reply_id: row.id })
+                    .pipe(Effect.as(false)),
+                ),
               ),
             );
             if (!saved) yield* query.finalizeExecution(nextCheckpoint.query);
@@ -775,10 +755,10 @@ export const RepliesServiceLive = Layer.effect(
         }),
       );
 
-    const deferFailure = (event: string, replyId: Uuid) => (cause: Cause.Cause<unknown>) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.interrupt
-        : logger.warn(event, { reply_id: replyId, ...failureFields(cause) });
+    const deferFailure = (event: string, replyId: Uuid) =>
+      unlessInterrupted((cause) =>
+        logger.warn(event, { reply_id: replyId, ...causeFields(cause) }),
+      );
 
     const publishBestEffort = (replyId: Uuid) =>
       settlement

@@ -8,9 +8,16 @@ import {
   sourceDocuments,
   sourceIncarnations,
 } from "@great-minds/database";
-import { Conflict, SessionId, type FileFingerprint, type Uuid } from "@great-minds/domain";
+import {
+  causeFields,
+  Conflict,
+  type FileFingerprint,
+  SessionId,
+  unlessInterrupted,
+  type Uuid,
+} from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { Cause, Context, Data, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { bodyContentHash, fileContentHash } from "./crypto.ts";
@@ -99,40 +106,40 @@ const stringField = (frontmatter: Record<string, unknown>, key: string) => {
 const documentTitle = (body: string) =>
   /^#\s+(.+?)(?:\s+\^p\d+)?\s*$/m.exec(body)?.[1]?.trim() ?? null;
 
-const sourceFromMarkdown = (
+const sourceFromMarkdown = <Incarnation extends Uuid | null>(
   vaultId: Uuid,
   filePath: string,
   content: string,
   parsed: SourceMarkdown,
+  identity: { readonly sourceId: Uuid; readonly incarnationId: Incarnation },
   clientHash: string | null,
 ) => {
-  const identity = sourceIdentityFromFrontmatter(parsed.frontmatter);
-  const provenanceSessionId = stringField(parsed.frontmatter, "session_id");
-  return {
-    id: identity.sourceId,
-    incarnationId: identity.incarnationId,
-    vaultId,
-    filePath: posix.normalize(filePath),
-    fileHash: fileContentHash(content),
-    bodyHash: bodyContentHash(parsed.body),
-    clientHash,
-    sourceType: stringField(parsed.frontmatter, "source_type") ?? "document",
-    url: stringField(parsed.frontmatter, "url"),
-    canonicalUrl: identity.canonicalUrl,
-    origin: stringField(parsed.frontmatter, "origin"),
-    provenanceSessionId:
-      provenanceSessionId === null
-        ? null
-        : Schema.decodeUnknownSync(SessionId)(provenanceSessionId),
-    provenanceExchangeId: stringField(parsed.frontmatter, "exchange_id"),
-    provenanceSessionQuery: stringField(parsed.frontmatter, "session_query"),
-    provenanceSourceDocPath: stringField(parsed.frontmatter, "source_doc_path"),
-    provenanceSourceAnchor: stringField(parsed.frontmatter, "source_anchor"),
-    provenanceAnchoredTo: stringField(parsed.frontmatter, "anchored_to"),
-    provenanceAnchoredSection: stringField(parsed.frontmatter, "anchored_section"),
-    provenanceIntent: stringField(parsed.frontmatter, "intent"),
-    title: stringField(parsed.frontmatter, "title") ?? documentTitle(parsed.body),
-  };
+  const sessionId = stringField(parsed.frontmatter, "session_id");
+  return Effect.map(
+    sessionId === null ? Effect.succeed(null) : Schema.decodeUnknownEffect(SessionId)(sessionId),
+    (provenanceSessionId) => ({
+      id: identity.sourceId,
+      incarnationId: identity.incarnationId,
+      vaultId,
+      filePath: posix.normalize(filePath),
+      fileHash: fileContentHash(content),
+      bodyHash: bodyContentHash(parsed.body),
+      clientHash,
+      sourceType: stringField(parsed.frontmatter, "source_type") ?? "document",
+      url: stringField(parsed.frontmatter, "url"),
+      canonicalUrl: stringField(parsed.frontmatter, "canonical_url"),
+      origin: stringField(parsed.frontmatter, "origin"),
+      provenanceSessionId,
+      provenanceExchangeId: stringField(parsed.frontmatter, "exchange_id"),
+      provenanceSessionQuery: stringField(parsed.frontmatter, "session_query"),
+      provenanceSourceDocPath: stringField(parsed.frontmatter, "source_doc_path"),
+      provenanceSourceAnchor: stringField(parsed.frontmatter, "source_anchor"),
+      provenanceAnchoredTo: stringField(parsed.frontmatter, "anchored_to"),
+      provenanceAnchoredSection: stringField(parsed.frontmatter, "anchored_section"),
+      provenanceIntent: stringField(parsed.frontmatter, "intent"),
+      title: stringField(parsed.frontmatter, "title") ?? documentTitle(parsed.body),
+    }),
+  );
 };
 
 export const parseSourceDocument = (
@@ -140,32 +147,43 @@ export const parseSourceDocument = (
   filePath: string,
   content: string,
   clientHash: FileFingerprint | null = null,
-) => sourceFromMarkdown(vaultId, filePath, content, parseFrontmatter(content), clientHash);
+) => {
+  const parsed = parseFrontmatter(content);
+  return Effect.flatMap(sourceIdentityFromFrontmatter(parsed.frontmatter), (identity) =>
+    sourceFromMarkdown(vaultId, filePath, content, parsed, identity, clientHash),
+  );
+};
 
-export type ParsedSourceDocument = Readonly<ReturnType<typeof parseSourceDocument>>;
+export type ParsedSourceDocument = Readonly<Effect.Success<ReturnType<typeof parseSourceDocument>>>;
 
 const ownedSource = (
   admission: SourceAdmission,
   markdown: SourceMarkdown,
   clientHash: string | null,
 ) => {
-  const parsed = {
-    frontmatter: {
+  const content = serializeFrontmatter(
+    {
       ...markdown.frontmatter,
       source_id: admission.id,
       source_incarnation: admission.incarnationId,
     },
-    body: markdown.body,
-  };
-  const content = serializeFrontmatter(parsed.frontmatter, parsed.body);
-  return {
+    markdown.body,
+  );
+  return sourceFromMarkdown(
+    admission.vaultId,
+    admission.filePath,
     content,
-    source: {
-      ...sourceFromMarkdown(admission.vaultId, admission.filePath, content, parsed, clientHash),
-      incarnationId: admission.incarnationId,
-    },
-  };
+    markdown,
+    { sourceId: admission.id, incarnationId: admission.incarnationId },
+    clientHash,
+  ).pipe(
+    Effect.map((source) => ({ content, source })),
+    Effect.orDie,
+  );
 };
+
+const identityOf = (content: string) =>
+  sourceIdentityFromFrontmatter(parseFrontmatter(content).frontmatter).pipe(Effect.orDie);
 
 type DiscoveredSource = {
   readonly source: SourceDocumentRow;
@@ -366,9 +384,8 @@ const makeSourceDocuments = Effect.gen(function* () {
       if (file === null) return yield* sourceChanged();
       const current = yield* currentIncarnation(source);
       if (current === undefined) return yield* sourceChanged();
-      const control = readSourceControl(file.content);
-      const identity =
-        control ?? sourceIdentityFromFrontmatter(parseFrontmatter(file.content).frontmatter);
+      const control = yield* readSourceControl(file.content);
+      const identity = control ?? (yield* identityOf(file.content));
       if (
         identity.sourceId !== source.id ||
         (control?.state === "deleted" && control.incarnationId === source.incarnationId)
@@ -399,7 +416,7 @@ const makeSourceDocuments = Effect.gen(function* () {
 
   const write = (source: SourceAdmission, content: string, clientHash: FileFingerprint | null) =>
     Effect.gen(function* () {
-      const owned = ownedSource(source, parseFrontmatter(content), clientHash);
+      const owned = yield* ownedSource(source, parseFrontmatter(content), clientHash);
       const before = yield* getById(source.vaultId, source.id);
       const file = yield* writableFile(source);
       if (file.content !== owned.content) {
@@ -452,7 +469,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       const current = yield* currentIncarnation(source);
       if (current === undefined) return;
       if (file === null) return yield* new StorageFileMissing({ path: source.filePath });
-      const control = readSourceControl(file.content);
+      const control = yield* readSourceControl(file.content);
       if (control !== undefined) {
         if (control.sourceId === source.id && control.incarnationId === source.incarnationId) {
           return yield* new StorageFileMissing({ path: source.filePath });
@@ -460,7 +477,7 @@ const makeSourceDocuments = Effect.gen(function* () {
         return;
       }
       const parsed = parseFrontmatter(file.content);
-      const identity = sourceIdentityFromFrontmatter(parsed.frontmatter);
+      const identity = yield* sourceIdentityFromFrontmatter(parsed.frontmatter).pipe(Effect.orDie);
       if (identity.sourceId !== source.id || bodyContentHash(parsed.body) !== source.bodyHash)
         return;
       if (identity.incarnationId !== source.incarnationId) return;
@@ -475,7 +492,7 @@ const makeSourceDocuments = Effect.gen(function* () {
     Effect.gen(function* () {
       const snapshot = yield* readSnapshot(source);
       if (snapshot === undefined) return false;
-      const owned = ownedSource(source, transform(snapshot.parsed), source.clientHash);
+      const owned = yield* ownedSource(source, transform(snapshot.parsed), source.clientHash);
       const changed =
         owned.content !== snapshot.file.content ||
         owned.source.fileHash !== source.fileHash ||
@@ -613,10 +630,9 @@ const makeSourceDocuments = Effect.gen(function* () {
           cached(file) === undefined
             ? storage.readText(vaultOwner(vaultId), file.path).pipe(
                 Effect.flatMap((content) =>
-                  Effect.try({
-                    try: () => parseSourceDocument(vaultId, file.path, content),
-                    catch: () => "its header has no valid source id",
-                  }),
+                  parseSourceDocument(vaultId, file.path, content).pipe(
+                    Effect.mapError(() => "its header has no valid source id"),
+                  ),
                 ),
                 Effect.catchTag("StorageFileMissing", () => Effect.succeed(undefined)),
                 Effect.catch((reason) =>
@@ -710,9 +726,8 @@ const makeSourceDocuments = Effect.gen(function* () {
     Effect.gen(function* () {
       const file = yield* readVersioned(deletion.vaultId, deletion.filePath);
       if (file !== null) {
-        const control = readSourceControl(file.content);
-        const identity =
-          control ?? sourceIdentityFromFrontmatter(parseFrontmatter(file.content).frontmatter);
+        const control = yield* readSourceControl(file.content);
+        const identity = control ?? (yield* identityOf(file.content));
         if (identity.sourceId !== deletion.sourceId) return true;
         if (identity.incarnationId !== deletion.id) return true;
         if (control?.state === "deleted") return true;
@@ -732,20 +747,25 @@ const makeSourceDocuments = Effect.gen(function* () {
         .pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
     });
 
+  const deferred = (event: string, deletion: SourceIncarnationRow) =>
+    Effect.catchCause(
+      unlessInterrupted((cause) =>
+        logger
+          .warn(event, {
+            source_id: deletion.sourceId,
+            incarnation_id: deletion.id,
+            vault_id: deletion.vaultId,
+            ...causeFields(cause),
+          })
+          .pipe(Effect.as(false)),
+      ),
+    );
+
   const cleanupDeletion = (deletion: SourceIncarnationRow) =>
     Effect.gen(function* () {
-      const result = yield* Effect.exit(retireFile(deletion));
-      if (Exit.isFailure(result)) {
-        if (result.cause.reasons.length > 0 && result.cause.reasons.every(Cause.isInterruptReason))
-          return yield* Effect.interrupt;
-        yield* logger.warn("source_deletion.storage_cleanup_deferred", {
-          source_id: deletion.sourceId,
-          incarnation_id: deletion.id,
-          vault_id: deletion.vaultId,
-          error_message: Cause.pretty(result.cause),
-        });
-      }
-      const completed = Exit.isSuccess(result) && result.value;
+      const completed = yield* retireFile(deletion).pipe(
+        deferred("source_deletion.storage_cleanup_deferred", deletion),
+      );
       yield* vaultFiles.vault(deletion.vaultId).write((tx) =>
         tx
           .update(sourceIncarnations)
@@ -762,20 +782,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           ),
       );
       return completed;
-    }).pipe(
-      Effect.catchCause((cause) => {
-        if (cause.reasons.length > 0 && cause.reasons.every(Cause.isInterruptReason))
-          return Effect.interrupt;
-        return logger
-          .warn("source_deletion.reconciliation_deferred", {
-            source_id: deletion.sourceId,
-            incarnation_id: deletion.id,
-            vault_id: deletion.vaultId,
-            error_message: Cause.pretty(cause),
-          })
-          .pipe(Effect.as(false));
-      }),
-    );
+    }).pipe(deferred("source_deletion.reconciliation_deferred", deletion));
 
   const getById = (vaultId: Uuid, sourceId: Uuid) =>
     vaultFiles

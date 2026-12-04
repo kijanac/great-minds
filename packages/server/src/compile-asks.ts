@@ -7,12 +7,18 @@ import {
 import { insertCost, ownerOf } from "./cost-ledger.ts";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
+import { errorDetails } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
 import type { ReasoningEffort } from "./config.ts";
 import { contentHash } from "./crypto.ts";
-import { errorDetails } from "./error-details.ts";
-import { type Failures, failedAttempts, recordFailure, SET_ASIDE_AFTER } from "./failure-ledger.ts";
+import {
+  type Failures,
+  failedAttempts,
+  recordFailure,
+  SET_ASIDE_AFTER,
+  sortedFailures,
+} from "./failure-ledger.ts";
 import { type LanguageModel, type LlmMessage, stripJsonFence } from "./llm.ts";
 import type { StructuredLogger } from "./logging.ts";
 
@@ -43,6 +49,16 @@ export const orNoted =
         }),
       ),
     );
+
+export const failuresOf = (
+  failed: ReadonlyArray<{ readonly item: string; readonly reason: AskFailed["reason"] }>,
+): Failures => {
+  const items = (setAside: boolean) =>
+    failed.flatMap((failure) =>
+      (failure.reason === "set_aside") === setAside ? [failure.item] : [],
+    );
+  return sortedFailures({ failed: items(false), setAside: items(true) });
+};
 
 export type Progress = (step: string, done: number, total: number) => Effect.Effect<void>;
 
@@ -103,43 +119,11 @@ export const makeAskRunner = (
         for (const row of rows) loaded.set(`${phase}\u0000${row.cacheKey}`, row.value);
       });
 
-    const decodeSaved = <A, I>(
-      phase: string,
-      key: string,
-      answer: Schema.Codec<A, I>,
-      value: unknown,
-    ) =>
-      Schema.decodeUnknownEffect(answer)(value).pipe(
-        Effect.catchTag("SchemaError", (error) =>
-          Effect.gen(function* () {
-            loaded.delete(`${phase}\u0000${key}`);
-            yield* logger.warn("compile_cache.malformed", {
-              vault_id: scope.vaultId,
-              run_id: scope.runId,
-              phase,
-              cache_key: key,
-              error: error.message,
-            });
-            yield* db.write((d) =>
-              d
-                .delete(compileCacheEntries)
-                .where(
-                  and(
-                    eq(compileCacheEntries.vaultId, scope.vaultId),
-                    eq(compileCacheEntries.phase, phase),
-                    eq(compileCacheEntries.cacheKey, key),
-                  ),
-                ),
-            );
-            return undefined;
-          }),
-        ),
-      );
-
     const saved = <A, I>(phase: string, key: string, answer: Schema.Codec<A, I>) =>
       Effect.gen(function* () {
         const preloaded = loaded.get(`${phase}\u0000${key}`);
-        if (preloaded !== undefined) return yield* decodeSaved(phase, key, answer, preloaded);
+        if (preloaded !== undefined)
+          return yield* Schema.decodeUnknownEffect(answer)(preloaded).pipe(Effect.orDie);
         const [row] = yield* db.query((d) =>
           d
             .select({ value: compileCacheEntries.value })
@@ -154,7 +138,7 @@ export const makeAskRunner = (
             .limit(1),
         );
         if (row === undefined) return undefined;
-        return yield* decodeSaved(phase, key, answer, row.value);
+        return yield* Schema.decodeUnknownEffect(answer)(row.value).pipe(Effect.orDie);
       });
 
     const answerRow = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>

@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { errorDetails } from "@great-minds/domain";
 import { Context, Data, Effect, FileSystem, Layer, ManagedRuntime, Option, Path } from "effect";
 import {
   HttpMiddleware,
@@ -33,9 +34,7 @@ type StartServerOptions = {
 };
 
 class LocalSocketInUse extends Data.TaggedError("LocalSocketInUse")<{ readonly path: string }> {
-  override get message() {
-    return `${this.path} is in use by another server, or is not a socket`;
-  }
+  override readonly message = `${this.path} is in use by another server, or is not a socket`;
 }
 
 type StartedServer = {
@@ -104,7 +103,10 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
         yield* serveLocal(path, app).pipe(
           Effect.tap(() => logger.info("server.local_socket_listening", { path })),
           Effect.catch((error) =>
-            logger.warn("server.local_socket_unavailable", { path, error: String(error) }),
+            logger.warn("server.local_socket_unavailable", {
+              path,
+              error: errorDetails(error).message,
+            }),
           ),
         );
       }
@@ -163,18 +165,13 @@ export const openServer = (options: StartServerOptions = {}) =>
 export const startServer = async (options: StartServerOptions = {}): Promise<StartedServer> => {
   const nodeServer = createServer();
   const runtime = ManagedRuntime.make(ServerLive(nodeServer, options));
-  try {
-    const httpServer = await runtime.runPromise(HttpServer.HttpServer);
-    return {
-      server: nodeServer,
-      runtime,
-      url: formatUrl(httpServer.address),
-      close: async () => {
-        await runtime.dispose();
-      },
-    };
-  } catch (error) {
-    await runtime.dispose();
-    throw error;
-  }
+  const context = await Effect.runPromise(
+    Effect.onError(runtime.contextEffect, () => runtime.disposeEffect),
+  );
+  return {
+    server: nodeServer,
+    runtime,
+    url: formatUrl(Context.get(context, HttpServer.HttpServer).address),
+    close: () => runtime.dispose(),
+  };
 };

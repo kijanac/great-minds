@@ -17,18 +17,15 @@ import { Email, IsoDateTime, Uuid } from "./primitives.ts";
 export const RequestCodeInput = Schema.Struct({
   email: Email,
 });
-export type RequestCodeInput = typeof RequestCodeInput.Type;
 
 export const VerifyCodeInput = Schema.Struct({
   email: Email,
   code: Schema.String,
 });
-export type VerifyCodeInput = typeof VerifyCodeInput.Type;
 
 export const ConfirmCodeInput = Schema.Struct({
   code: Schema.String,
 });
-export type ConfirmCodeInput = typeof ConfirmCodeInput.Type;
 
 export const Base64Url = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/)));
 export type Base64Url = typeof Base64Url.Type;
@@ -187,7 +184,6 @@ export const ApiKeyCreate = Schema.Struct({
   can_change: Schema.optionalKey(Schema.Boolean),
   expires_at: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
 });
-export type ApiKeyCreate = typeof ApiKeyCreate.Type;
 
 export const ApiKey = Schema.Struct({
   id: Uuid,
@@ -212,10 +208,8 @@ export const SignInMethods = Schema.Struct({
   passkey: Schema.Boolean,
   oidc: Schema.NullOr(Schema.Struct({ name: Schema.String })),
 });
-export type SignInMethods = typeof SignInMethods.Type;
 
 export const AccessState = Schema.Literals(["pending", "granted", "denied"]);
-export type AccessState = typeof AccessState.Type;
 
 export const AccessEntry = Schema.Struct({
   id: Uuid,
@@ -239,7 +233,6 @@ export type SignInLink = typeof SignInLink.Type;
 export const SignInLinkCode = Schema.Struct({
   code: Schema.String.pipe(Schema.check(Schema.isMaxLength(100))),
 });
-export type SignInLinkCode = typeof SignInLinkCode.Type;
 
 export const OAuthRequest = Schema.Struct({
   client_name: Schema.NullOr(Schema.String),
@@ -278,15 +271,12 @@ export const WebSessions = Schema.Struct({
 export type WebSessions = typeof WebSessions.Type;
 
 export const OAuthDecision = Schema.Struct({ approve: Schema.Boolean });
-export type OAuthDecision = typeof OAuthDecision.Type;
 
 export const OAuthDecided = Schema.Struct({ redirect_to: Schema.String });
-export type OAuthDecided = typeof OAuthDecided.Type;
 
 export const AccountDeleteRequest = Schema.Struct({
   confirm: Schema.Literal("DELETE"),
 });
-export type AccountDeleteRequest = typeof AccountDeleteRequest.Type;
 
 export const Me = Schema.Struct({
   user_id: Uuid,
