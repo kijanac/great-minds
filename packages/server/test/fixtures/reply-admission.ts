@@ -21,7 +21,7 @@ import {
 } from "../../src/conversation-history/settlement.ts";
 import { makeHistoryStore, type HistoryStoreShape } from "../../src/conversation-history/store.ts";
 import { openLocalConditionalObjectStore } from "../../src/storage/local-conditional-object-store.ts";
-import { VaultAccessService, VaultAccessServiceLive } from "../../src/vaults.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "../../src/vault-access.ts";
 import { completion, timestamp } from "./conversation-history.ts";
 import { temporaryDirectory } from "./history-storage.ts";
 import { runHistoryDatabase } from "./reply-history-database.ts";

@@ -61,7 +61,7 @@ import {
 } from "../src/staged-file-ingest-workflow.ts";
 import { ContentStorage, StagedStorage, StagedUploadGateway } from "../src/storage.ts";
 import { LOST_RUN_ERROR, settleRuns } from "../src/run-settlement.ts";
-import { VaultAccessServiceLive } from "../src/vaults.ts";
+import { VaultAccessServiceLive } from "../src/vault-access.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);

@@ -37,7 +37,7 @@ import {
 } from "../src/conversation-history/store.ts";
 import { RandomBytesService } from "../src/random.ts";
 import { PdfRenderer } from "../src/publication/pdf.ts";
-import { VaultAccessService } from "../src/vaults.ts";
+import { VaultAccessService } from "../src/vault-access.ts";
 import { command } from "./fixtures/reply-admission.ts";
 import { completion } from "./fixtures/conversation-history.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";

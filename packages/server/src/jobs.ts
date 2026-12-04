@@ -26,7 +26,7 @@ import { runTrack } from "./run-track.ts";
 import { snapshotSse } from "./snapshot-sse.ts";
 import { StagedFileIngestWorkflow } from "./staged-file-ingest-workflow.ts";
 import { UrlIngestWorkflow } from "./url-ingest-workflow.ts";
-import { liveVaultMember, VaultAccessService } from "./vaults.ts";
+import { liveVaultMember, VaultAccessService } from "./vault-access.ts";
 
 const terminalStatuses = new Set(["completed", "failed", "cancelled"]);
 

@@ -19,7 +19,7 @@ import {
 } from "./source-identity.ts";
 import { admitSource } from "./source-documents.ts";
 import { UrlIngestWorkflow, URL_INGEST_STEP_LABELS } from "./url-ingest-workflow.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 export const URL_INGEST_TASK_TYPE = "url_ingest";
 

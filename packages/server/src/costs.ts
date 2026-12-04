@@ -3,7 +3,7 @@ import { Forbidden, type CostAggregate, type CostQuery, type Uuid } from "@great
 import { and, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 type CostsServiceShape = {
   readonly forUser: (userId: Uuid, query: CostQuery) => Effect.Effect<CostAggregate>;

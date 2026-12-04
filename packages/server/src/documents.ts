@@ -30,7 +30,7 @@ import { stripFrontmatter } from "./markdown.ts";
 import { ContentStorage, vaultOwner } from "./storage.ts";
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
 import { sourceDocument, wikiOverview, wikiSlug } from "./document-metadata.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 const MAX_CHUNK_SPAN = 100;
 

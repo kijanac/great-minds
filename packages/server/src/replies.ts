@@ -47,7 +47,7 @@ import {
 import { SessionsService } from "./sessions.ts";
 import { snapshotSse } from "./snapshot-sse.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
-import { isLiveMember, VaultAccessService } from "./vaults.ts";
+import { isLiveMember, VaultAccessService } from "./vault-access.ts";
 
 const generationFailed = (message: string = sanitizedStreamError): ReplyFailure => ({
   code: "generation_failed",

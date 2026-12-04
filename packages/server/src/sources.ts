@@ -21,7 +21,7 @@ import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 type SourcesServiceShape = {
   readonly listSources: (

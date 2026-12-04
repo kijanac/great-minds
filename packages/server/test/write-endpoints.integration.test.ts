@@ -65,7 +65,7 @@ import { encodeSourceControl, sourceIdForKey } from "../src/source-identity.ts";
 import { WebSessionService } from "../src/web-sessions.ts";
 import { authHeaders, issueSession, mcpKey } from "./fixtures/web-session.ts";
 import { UrlIngestService } from "../src/url-ingest.ts";
-import { VaultsService } from "../src/vaults.ts";
+import { VaultDeletion } from "../src/vault-deletion.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
 import {
   replyHistoryTestDatabaseUrl,
@@ -128,7 +128,7 @@ type TestServices =
   | StructuredLogger
   | WebSessionService
   | UrlIngestService
-  | VaultsService;
+  | VaultDeletion;
 
 type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
@@ -1074,7 +1074,7 @@ describe("M3.1 write endpoint integration", () => {
     expect(await vaultFileExists(id.vault, "raw/docs/kept.md")).toBe(true);
 
     const reconciled = await runDb(
-      Effect.flatMap(VaultsService, (service) => service.reconcileDeletionsOnce()),
+      Effect.flatMap(VaultDeletion, (service) => service.reconcileOnce()),
     );
     expect(reconciled).toBe(1);
     expect(await vaultOwnerId(id.vault)).toBeUndefined();

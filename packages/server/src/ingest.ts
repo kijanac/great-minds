@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 
 import { VaultFiles } from "@great-minds/database";
@@ -16,6 +15,7 @@ import {
   type UserSuggestion,
   type UserSuggestionResult,
   Uuid,
+  newUuid,
 } from "@great-minds/domain";
 import { Context, Effect, Layer } from "effect";
 import { linkRunToIntent, queueCompile } from "./compile-intents.ts";
@@ -35,7 +35,7 @@ import {
 } from "./source-identity.ts";
 import { type SourceAdmission, SourceDocumentsService } from "./source-documents.ts";
 import { UserDocumentsService } from "./user-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { ClockService } from "./clock.ts";
 
 type IngestServiceShape = {
@@ -223,7 +223,7 @@ export const IngestServiceLive = Layer.effect(
       ingestRaw: (userId, vaultId, input) =>
         Effect.gen(function* () {
           yield* access.requireOwner(userId, vaultId);
-          const sourceId = Uuid.make(randomUUID(), { disableChecks: true });
+          const sourceId = newUuid();
           const source = yield* sourceDocumentsWrite.admit(
             vaultId,
             sourceId,
@@ -263,7 +263,7 @@ export const IngestServiceLive = Layer.effect(
             return yield* new BadRequest({ detail: "body is empty" });
           }
           const now = yield* clock.now;
-          const sourceId = Uuid.make(randomUUID(), { disableChecks: true });
+          const sourceId = newUuid();
           const dest = userSuggestionDest(now, input.anchored_to, sourceId);
           const content = userSuggestionContent(input);
           const frontmatter = {

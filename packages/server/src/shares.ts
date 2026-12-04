@@ -21,7 +21,7 @@ import { parseFrontmatter } from "./markdown.ts";
 import { sharedSessionPublication } from "./publication/markdown.ts";
 import { RandomBytesService, formatUuid7 } from "./random.ts";
 import { SessionsService } from "./sessions.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { UserDocumentsService } from "./user-documents.ts";
 
 type ShareRow = typeof shares.$inferSelect;

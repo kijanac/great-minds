@@ -9,10 +9,10 @@ import {
   type SessionOrigin,
   type Uuid,
   type Vault,
+  newUuid,
 } from "@great-minds/domain";
 import { Effect, Stream } from "effect";
 
-import { newUuid } from "./ids.ts";
 import type { Api } from "./runtime.ts";
 import { followSnapshots } from "./sse.ts";
 

@@ -33,7 +33,7 @@ import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
 import { makeTestMailer } from "../src/mailer.ts";
 import { startServer } from "../src/server.ts";
 import { makeAppLayer } from "../src/app-layer.ts";
-import { VaultsService } from "../src/vaults.ts";
+import { VaultDeletion } from "../src/vault-deletion.ts";
 import { WebSessionService } from "../src/web-sessions.ts";
 import { openMcp, readMcpResponse as messageOf } from "./fixtures/mcp.ts";
 import { authHeaders, issueSession, sessionCredential } from "./fixtures/web-session.ts";
@@ -51,7 +51,7 @@ type TestDbServices =
   | AuthService
   | AccountDatabase
   | VaultFiles
-  | VaultsService
+  | VaultDeletion
   | ClockService
   | StructuredLogger
   | WebSessionService
@@ -1956,7 +1956,7 @@ describe("auth HTTP integration", () => {
       }).pipe(Effect.orDie),
     );
 
-    await runDb(Effect.flatMap(VaultsService, (service) => service.reconcileDeletionsOnce()));
+    await runDb(Effect.flatMap(VaultDeletion, (service) => service.reconcileOnce()));
 
     const after = await runDb(
       Effect.gen(function* () {

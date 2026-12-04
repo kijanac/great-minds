@@ -36,7 +36,7 @@ import {
   StagedFileIngestWorkflow,
 } from "./staged-file-ingest-workflow.ts";
 import { StagedStorage, StagedUploadGateway } from "./storage.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 const STAGED_TASK_TYPE = "staged_file_ingest";
 const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;

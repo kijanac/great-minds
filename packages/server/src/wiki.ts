@@ -11,7 +11,7 @@ import { Context, Effect, Layer } from "effect";
 
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { wikiOverview } from "./document-metadata.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { liveArticleConditions, liveInboundLinks } from "./wiki-articles.ts";
 
 type WikiServiceShape = {

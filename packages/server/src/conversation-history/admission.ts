@@ -20,7 +20,7 @@ import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 import { ClockService } from "../clock.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../config.ts";
 import { formatUuid7, RandomBytesService } from "../random.ts";
-import { VaultAccessService } from "../vaults.ts";
+import { VaultAccessService } from "../vault-access.ts";
 import {
   type ConversationHistory,
   hasUsableAnswer,

@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   Citation,
   Chunk,
@@ -61,6 +59,7 @@ import {
   UserSuggestion,
   UserSuggestionResult,
   Uuid,
+  newUuid,
 } from "@great-minds/domain";
 import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
@@ -430,8 +429,6 @@ const GreatMindsTools = Toolkit.make(
     }),
   }),
 );
-
-const newUuid = () => Uuid.make(randomUUID(), { disableChecks: true });
 
 const ToolHandlers = GreatMindsTools.toLayer(
   Effect.gen(function* () {

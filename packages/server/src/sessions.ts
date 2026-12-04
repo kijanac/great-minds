@@ -57,7 +57,7 @@ import { identifySourceMarkdown, sourceIdForKey } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
 import { containsText } from "./source-query.ts";
 import { ContentStorage, userOwner } from "./storage.ts";
-import { credentialVaultIds, credentialVaults, VaultAccessService } from "./vaults.ts";
+import { credentialVaultIds, credentialVaults, VaultAccessService } from "./vault-access.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 const sessionUuid = Schema.decodeSync(Uuid);

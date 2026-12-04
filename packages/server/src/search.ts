@@ -7,7 +7,7 @@ import { Context, Effect, Layer } from "effect";
 
 import { type EmbeddingBatchFailed, EmbeddingsService, searchQueryInput } from "./embeddings.ts";
 import { ContentStorage } from "./storage.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
 
 const rrfK = 60;

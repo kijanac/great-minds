@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 
 import { AccountDatabase, userDocuments } from "@great-minds/database";
@@ -12,6 +11,7 @@ import {
   type ReferencePage,
   type ReferenceUpdate,
   Uuid,
+  newUuid,
 } from "@great-minds/domain";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -163,7 +163,7 @@ export const UserDocumentsServiceLive = Layer.effect(
             return { reference: referenceOverview(existing), created: false };
           }
 
-          const referenceId = Uuid.make(randomUUID(), { disableChecks: true });
+          const referenceId = newUuid();
           const fetched = yield* fetchUrlMarkdown(canonicalUrl, config.allowPrivateUrlFetch);
           const parsedUrl = new URL(fetched.url);
           const stem = posix.parse(parsedUrl.pathname).name || "doc";

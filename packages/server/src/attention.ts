@@ -12,7 +12,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
 
 import { LEFT_OUT_MESSAGE, UNSEARCHABLE_MESSAGE } from "./pipeline-runs.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 type AttentionServiceShape = {
   readonly report: (userId: Uuid, vaultId: Uuid) => Effect.Effect<AttentionReport, Forbidden>;

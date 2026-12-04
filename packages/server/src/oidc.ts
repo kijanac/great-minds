@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { AccountDatabase, oidcIdentities, users } from "@great-minds/database";
 import {
   type AccessEntry,
@@ -8,6 +6,7 @@ import {
   Forbidden,
   NotFound,
   Uuid,
+  newUuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -276,7 +275,7 @@ export const OidcLive = Layer.effect(
           d
             .insert(oidcIdentities)
             .values({
-              id: Uuid.make(randomUUID(), { disableChecks: true }),
+              id: newUuid(),
               issuer,
               subject,
               userId: matched?.id ?? null,

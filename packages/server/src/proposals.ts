@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   VaultFiles,
   sourceIncarnations,
@@ -20,6 +18,7 @@ import {
   type ProposalStatus,
   type ProposalUpdate,
   Uuid,
+  newUuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Result } from "effect";
@@ -38,7 +37,7 @@ import {
   type SourceAdmission,
   SourceDocumentsService,
 } from "./source-documents.ts";
-import { VaultAccessService } from "./vaults.ts";
+import { VaultAccessService } from "./vault-access.ts";
 
 const SOURCE_DELETION_CONTENT_TYPE = "source_deletion";
 
@@ -197,7 +196,7 @@ export const ProposalsServiceLive = Layer.effect(
         const rows = yield* tx
           .insert(sourceProposals)
           .values({
-            id: Uuid.make(randomUUID(), { disableChecks: true }),
+            id: newUuid(),
             vaultId: source.vaultId,
             userId,
             status: "PENDING",
@@ -398,7 +397,7 @@ export const ProposalsServiceLive = Layer.effect(
               detail: "Use the source deletion action to request a deletion",
             });
           }
-          const sourceId = Uuid.make(randomUUID(), { disableChecks: true });
+          const sourceId = newUuid();
           const data = {
             contentType,
             title: input.title?.trim() || null,

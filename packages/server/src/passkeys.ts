@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -23,6 +21,7 @@ import {
   Unauthorized,
   Uuid,
   Validation,
+  newUuid,
 } from "@great-minds/domain";
 import type { Email, PasskeyAuthentication, PasskeyRegistration } from "@great-minds/domain";
 import { and, desc, eq, isNull, lte } from "drizzle-orm";
@@ -240,7 +239,7 @@ export const PasskeysServiceLive = Layer.effect(
             d
               .insert(webauthnCredentials)
               .values({
-                id: Uuid.make(randomUUID(), { disableChecks: true }),
+                id: newUuid(),
                 userId,
                 credentialId: credential.id,
                 publicKey: isoBase64URL.fromBuffer(credential.publicKey),
