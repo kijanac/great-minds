@@ -149,10 +149,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
                 new Error(`Staged file integrity check failed: ${file.name}`),
               );
             }
-            const markdown = yield* Effect.tryPromise({
-              try: () => stagedFileToMarkdown(bytes, file.name, file.mimetype),
-              catch: (error) => error,
-            });
+            const markdown = yield* stagedFileToMarkdown(bytes, file.name, file.mimetype);
             const content = identifySourceMarkdown(
               buildDocument(markdown, { sourceType: "document" }),
               source.id,

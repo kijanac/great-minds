@@ -1330,8 +1330,9 @@ describe("query stream", () => {
       expect.objectContaining({
         reply_id: accepted.reply_id,
         generation_cursor: 0,
-        error_type: "StorageBackendError",
-        error_message: expect.stringContaining(diagnostic),
+        error_type: "Error",
+        error_message: diagnostic,
+        stack: expect.stringContaining("StorageBackendError"),
       }),
     ]);
     unavailable = false;

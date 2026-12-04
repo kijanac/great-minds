@@ -1,4 +1,5 @@
 import { uploadKind } from "@great-minds/domain";
+import { Effect } from "effect";
 
 const compactMarkdown = (markdown: string) =>
   markdown
@@ -51,28 +52,28 @@ export const pdfToMarkdown = async (bytes: Uint8Array): Promise<ExtractedArticle
   };
 };
 
-export const stagedFileToMarkdown = async (
-  rawBytes: Uint8Array,
-  filename: string,
-  mimetype: string,
-) => {
-  const kind = uploadKind(filename, mimetype);
-  if (kind === "text") {
-    return new TextDecoder("utf-8", { fatal: true }).decode(rawBytes);
-  }
-  if (kind === "html") {
-    const html = new TextDecoder("utf-8", { fatal: true }).decode(rawBytes);
-    const converted = await htmlToMarkdown(html, "https://uploaded.local/");
+const utf8 = (bytes: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+
+const converters = {
+  text: async (bytes: Uint8Array) => utf8(bytes),
+  html: async (bytes: Uint8Array) => {
+    const converted = await htmlToMarkdown(utf8(bytes), "https://uploaded.local/");
     return markdownWithTitle(converted.title, converted.markdown);
-  }
-  if (kind === "office") {
+  },
+  office: async (bytes: Uint8Array) => {
     const { OfficeParser } = await import("officeparser");
-    const parsed = await OfficeParser.parseOffice(Buffer.from(rawBytes), {
+    const parsed = await OfficeParser.parseOffice(Buffer.from(bytes), {
       newlineDelimiter: "\n",
       ignoreNotes: false,
       allowRemoteAssets: false,
     });
     return (await parsed.to("text")).value;
-  }
-  throw new Error(`Unsupported staged upload: ${filename}`);
+  },
+};
+
+export const stagedFileToMarkdown = (rawBytes: Uint8Array, filename: string, mimetype: string) => {
+  const kind = uploadKind(filename, mimetype);
+  return kind === null
+    ? Effect.die(new Error(`Unsupported staged upload: ${filename}`))
+    : Effect.tryPromise({ try: () => converters[kind](rawBytes), catch: (error) => error });
 };

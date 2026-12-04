@@ -112,11 +112,12 @@ export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: 
         detail: `Unsupported URL content-type: ${contentType}`,
       });
     }
-    const body = yield* Effect.tryPromise({
-      try: () => responseBytesCapped(response, MAX_URL_RESPONSE_BYTES),
-      catch: (error) =>
-        new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
-    });
+    const body = yield* responseBytesCapped(response, MAX_URL_RESPONSE_BYTES).pipe(
+      Effect.mapError(
+        (error) =>
+          new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
+      ),
+    );
     if (contentType === "application/pdf") {
       const converted = yield* Effect.tryPromise({
         try: () => pdfToMarkdown(body),

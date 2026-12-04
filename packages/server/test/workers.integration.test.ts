@@ -599,15 +599,21 @@ describe("M4.2 durable workers", () => {
   });
 
   it("decodes CSV, JSON, and XML staged files as UTF-8 text", async () => {
-    await expect(
-      stagedFileToMarkdown(Buffer.from("name,value\nalpha,1"), "data.csv", "text/csv"),
-    ).resolves.toBe("name,value\nalpha,1");
-    await expect(
-      stagedFileToMarkdown(Buffer.from('{"alpha":1}'), "data.json", "application/json"),
-    ).resolves.toBe('{"alpha":1}');
-    await expect(
-      stagedFileToMarkdown(Buffer.from("<alpha>1</alpha>"), "data.xml", "application/xml"),
-    ).resolves.toBe("<alpha>1</alpha>");
+    expect(
+      await Effect.runPromise(
+        stagedFileToMarkdown(Buffer.from("name,value\nalpha,1"), "data.csv", "text/csv"),
+      ),
+    ).toBe("name,value\nalpha,1");
+    expect(
+      await Effect.runPromise(
+        stagedFileToMarkdown(Buffer.from('{"alpha":1}'), "data.json", "application/json"),
+      ),
+    ).toBe('{"alpha":1}');
+    expect(
+      await Effect.runPromise(
+        stagedFileToMarkdown(Buffer.from("<alpha>1</alpha>"), "data.xml", "application/xml"),
+      ),
+    ).toBe("<alpha>1</alpha>");
   });
 
   it("maps timeout and non-Error defects to descriptive compile failures", async () => {
