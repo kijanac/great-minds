@@ -7,6 +7,7 @@ import { AttentionApi } from "./attention.ts";
 import { AuthApi } from "./auth.ts";
 import { CostsApi } from "./costs.ts";
 import { DocumentsApi } from "./documents.ts";
+import { RequestValidation } from "./errors.ts";
 import { IngestApi } from "./ingest.ts";
 import { JobsApi } from "./jobs.ts";
 import { ProposalsApi } from "./proposals.ts";
@@ -47,20 +48,22 @@ const MetaApi = HttpApiGroup.make("meta").add(
   }),
 );
 
-export const GreatMindsApi = HttpApi.make("great-minds").add(
-  MetaApi,
-  AuthApi,
-  VaultsApi,
-  SourcesApi,
-  IngestApi,
-  ProposalsApi,
-  JobsApi,
-  AttentionApi,
-  WikiApi,
-  DocumentsApi,
-  SessionsApi,
-  RepliesApi,
-  RefsApi,
-  SharesApi,
-  CostsApi,
-);
+export const GreatMindsApi = HttpApi.make("great-minds")
+  .add(
+    MetaApi,
+    AuthApi,
+    VaultsApi,
+    SourcesApi,
+    IngestApi,
+    ProposalsApi,
+    JobsApi,
+    AttentionApi,
+    WikiApi,
+    DocumentsApi,
+    SessionsApi,
+    RepliesApi,
+    RefsApi,
+    SharesApi,
+    CostsApi,
+  )
+  .middleware(RequestValidation);
