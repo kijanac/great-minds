@@ -94,11 +94,10 @@ class KeyRefused extends Schema.Error<KeyRefused>("KeyRefused")({
   code: Schema.tag(-32003),
 }) {}
 
-type ToolError = { readonly detail: string } | { readonly message: string };
-const failed = (error: ToolError) =>
-  new ToolFailed({ message: "detail" in error ? error.detail : error.message });
-const asUser = <A, E extends ToolError, R>(run: (user: Uuid) => Effect.Effect<A, E, R>) =>
-  Effect.flatMap(CurrentAuth, (current) => run(current.user_id)).pipe(Effect.mapError(failed));
+const failed = (error: { readonly detail: string }) => new ToolFailed({ message: error.detail });
+const asUser = <A, E extends { readonly detail: string }, R>(
+  run: (user: Uuid) => Effect.Effect<A, E, R>,
+) => Effect.flatMap(CurrentAuth, (current) => run(current.user_id)).pipe(Effect.mapError(failed));
 
 const tool = <
   const Name extends string,
@@ -576,17 +575,21 @@ const ToolHandlers = GreatMindsTools.toLayer(
                   ? { kind: "new", idempotency_key: newUuid() }
                   : { kind: "existing", id: session_id },
             });
-            const reply = yield* replies.settled(user, vault_id, created.reply_id);
-            if (reply.status !== "completed")
-              return yield* new ToolFailed({
-                message: `The answer ${reply.status}${reply.error === null ? "" : `: ${reply.error}`}`,
-              });
-            return {
-              answer: reply.answer.trim(),
-              citations: reply.citations,
-              session_id: reply.session_id,
-            };
+            return yield* replies.settled(user, vault_id, created.reply_id);
           }),
+        ).pipe(
+          Effect.filterOrFail(
+            (reply) => reply.status === "completed",
+            (reply) =>
+              new ToolFailed({
+                message: `The answer ${reply.status}${reply.error === null ? "" : `: ${reply.error}`}`,
+              }),
+          ),
+          Effect.map((reply) => ({
+            answer: reply.answer.trim(),
+            citations: reply.citations,
+            session_id: reply.session_id,
+          })),
         ),
     });
   }),
