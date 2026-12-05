@@ -49,6 +49,29 @@ const formatUuid7 = (timestampMillis: number, random: Uint8Array) => {
 export const uuid7 = (random: RandomBytesServiceShape, timestampMillis: number) =>
   Effect.map(random.bytes(16), (bytes) => formatUuid7(timestampMillis, bytes));
 
+export const uuid4 = (random: RandomBytesServiceShape) =>
+  Effect.map(random.bytes(16), (drawn) => {
+    const bytes = new Uint8Array(drawn);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    return Uuid.make(formatUuid(bytes));
+  });
+
+export const token = (random: RandomBytesServiceShape, size: number) =>
+  Effect.map(random.bytes(size), (bytes) => Buffer.from(bytes).toString("base64url"));
+
+const DRAW_RANGE = 2 ** 32;
+
+export const numericCode = (random: RandomBytesServiceShape, digits: number) => {
+  const range = 10 ** digits;
+  const limit = DRAW_RANGE - (DRAW_RANGE % range);
+  const draw: Effect.Effect<number> = Effect.flatMap(random.bytes(4), (bytes) => {
+    const value = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
+    return value < limit ? Effect.succeed(value % range) : draw;
+  });
+  return Effect.map(draw, (value) => value.toString().padStart(digits, "0"));
+};
+
 export const makeTestRandomBytes = (seed = 0) => {
   let counter = seed;
   return {

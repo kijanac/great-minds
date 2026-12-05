@@ -10,7 +10,6 @@ import {
   type ReferencePage,
   type ReferenceUpdate,
   Uuid,
-  newUuid,
 } from "@great-minds/domain";
 import { and, desc, eq, or, type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -23,6 +22,7 @@ import { containsText } from "./source-query.ts";
 import { buildDocument, parseFrontmatter } from "../platform/markdown.ts";
 import { oneTotal, pageEnvelope } from "../platform/pagination.ts";
 import { ContentStorage, safeMarkdownPath, userOwner } from "../platform/storage.ts";
+import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 type UserDocumentRow = typeof userDocuments.$inferSelect;
 
@@ -90,6 +90,7 @@ export const UserDocumentsServiceLive = Layer.effect(
     const db = yield* AccountDatabase;
     const config = yield* AppConfig;
     const storage = yield* ContentStorage;
+    const random = yield* RandomBytesService;
 
     const getWhere = (userId: Uuid, match: SQL) =>
       db
@@ -145,7 +146,7 @@ export const UserDocumentsServiceLive = Layer.effect(
             return { reference: referenceOverview(existing), created: false };
           }
 
-          const referenceId = newUuid();
+          const referenceId = yield* uuid4(random);
           const fetched = yield* fetchUrlMarkdown(canonicalUrl, config.allowPrivateUrlFetch);
           const parsedUrl = new URL(fetched.url);
           const stem = posix.parse(parsedUrl.pathname).name || "doc";

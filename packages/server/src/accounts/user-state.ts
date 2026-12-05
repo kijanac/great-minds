@@ -1,15 +1,15 @@
 import { type DrizzleClient, type TransactionClient, users } from "@great-minds/database";
-import { type Email, newUuid, type Uuid } from "@great-minds/domain";
+import { type Email, type Uuid } from "@great-minds/domain";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 type Writer = DrizzleClient | TransactionClient;
 
-export const findOrCreateUser = (client: Writer, email: Email) =>
+export const findOrCreateUser = (client: Writer, email: Email, id: Uuid) =>
   Effect.gen(function* () {
     const [created] = yield* client
       .insert(users)
-      .values({ id: newUuid(), email })
+      .values({ id, email })
       .onConflictDoNothing({ target: users.email })
       .returning();
     if (created !== undefined) return created;

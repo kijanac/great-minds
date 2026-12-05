@@ -1,5 +1,5 @@
 import { VaultFiles, wikiArticles } from "@great-minds/database";
-import { newUuid, type Uuid } from "@great-minds/domain";
+import { type Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -12,10 +12,12 @@ import { bodyContentHash, fileContentHash } from "../platform/crypto.ts";
 import { openingSentence, parseFrontmatter, serializeFrontmatter } from "../platform/markdown.ts";
 import { ContentStorage, vaultOwner } from "../platform/storage.ts";
 import { archiveTopic, markTopicRendered } from "./topic-state.ts";
+import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 export const makeArticlePublisher = Effect.gen(function* () {
   const vaultFiles = yield* VaultFiles;
   const storage = yield* ContentStorage;
+  const random = yield* RandomBytesService;
 
   const materializeArticle = (
     vaultId: Uuid,
@@ -55,11 +57,12 @@ export const makeArticlePublisher = Effect.gen(function* () {
       const fileHash = fileContentHash(content);
       const rewritten = added || previousPath !== path || previous.fileHash !== fileHash;
       if (rewritten) yield* storage.writeText(vaultOwner(vaultId), path, content);
+      const articleId = yield* uuid4(random);
       yield* vaultFiles.vault(vaultId).write((d) =>
         d
           .insert(wikiArticles)
           .values({
-            id: newUuid(),
+            id: articleId,
             topicId: topic.topicId,
             filePath: path,
             fileHash,

@@ -51,7 +51,7 @@ import {
 import { loggerTo } from "../src/platform/logging.ts";
 import { parseFrontmatter, serializeFrontmatter } from "../src/platform/markdown.ts";
 import { PipelineRunsServiceLive } from "../src/runs/pipeline-runs.ts";
-import { RandomBytesLive } from "../src/platform/random.ts";
+import { RandomBytesLive, RandomBytesService } from "../src/platform/random.ts";
 import {
   SourceDocumentsService,
   SourceDocumentsServiceLive,
@@ -195,7 +195,12 @@ const run = <A>(
   effect: Effect.Effect<
     A,
     unknown,
-    AccountDatabase | VaultFiles | CompilePhases | SourceDocumentsService | ContentStorage
+    | AccountDatabase
+    | VaultFiles
+    | CompilePhases
+    | SourceDocumentsService
+    | ContentStorage
+    | RandomBytesService
   >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(TestLive)));
 
