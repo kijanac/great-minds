@@ -50,13 +50,56 @@ export const RelationAnswer = Schema.Struct({
   reason: Schema.String,
 });
 
-export const responseFormat = (name: string, answer: Schema.Top) => ({
+export const replyFormat = (name: string, schema: Record<string, unknown>) => ({
   type: "json_schema",
-  json_schema: {
-    name,
-    strict: true,
-    schema: Schema.toJsonSchemaDocument(Schema.toEncoded(answer)).schema,
+  json_schema: { name, strict: true, schema },
+});
+
+const text = { type: "string" };
+
+export const documentTopicsFormat = replyFormat("document_topics", {
+  type: "object",
+  properties: {
+    topics: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          slug: text,
+          title: text,
+          description: text,
+          inclusion_test: text,
+          subsumed_idea_ids: { type: "array", items: text },
+        },
+        required: ["slug", "title", "description", "inclusion_test", "subsumed_idea_ids"],
+        additionalProperties: true,
+      },
+    },
+    set_aside: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          idea_id: text,
+          reason: { type: "string", enum: ["bookkeeping", "passing mention", "not thematic"] },
+        },
+        required: ["idea_id", "reason"],
+        additionalProperties: true,
+      },
+    },
   },
+  required: ["topics", "set_aside"],
+  additionalProperties: true,
+});
+
+export const topicRelationFormat = replyFormat("topic_relation", {
+  type: "object",
+  properties: {
+    relation: { type: "string", enum: ["same", "related", "unrelated"] },
+    reason: text,
+  },
+  required: ["relation", "reason"],
+  additionalProperties: true,
 });
 
 const FaceRows = Schema.Struct({
@@ -257,7 +300,7 @@ const proposalRequest = (
       ],
       temperature: settings.temperature,
       reasoningEffort: settings.reasoningEffort,
-      responseFormat: responseFormat("document_topics", ProposalAnswer),
+      responseFormat: documentTopicsFormat,
       answer: ProposalAnswer,
     },
   };
@@ -525,7 +568,7 @@ export const groupThemes = (
               ],
               temperature: settings.temperature,
               reasoningEffort: settings.reasoningEffort,
-              responseFormat: responseFormat("topic_relation", RelationAnswer),
+              responseFormat: topicRelationFormat,
               answer: RelationAnswer,
             })
             .pipe(

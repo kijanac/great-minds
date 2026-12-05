@@ -12,7 +12,7 @@ import { Array, Effect, Schema } from "effect";
 import { append } from "./collections.ts";
 import { type AskRunner, failuresOf, type Progress } from "./compile-asks.ts";
 import type { ReasoningEffort } from "./config.ts";
-import { responseFormat } from "./compile-themes.ts";
+import { replyFormat } from "./compile-themes.ts";
 
 const ArticleBody = Schema.String.pipe(
   Schema.check(
@@ -26,6 +26,13 @@ const ArticleBody = Schema.String.pipe(
 export const WrittenArticle = Schema.Struct({
   body: ArticleBody,
   tags: Schema.Array(Schema.String),
+});
+
+export const articleFormat = replyFormat("article", {
+  type: "object",
+  properties: { body: { type: "string" }, tags: { type: "array", items: { type: "string" } } },
+  required: ["body", "tags"],
+  additionalProperties: true,
 });
 
 export type ArticleContent = {
@@ -204,7 +211,7 @@ export const writeArticles = (
             messages: [{ role: "user", content: prompt }],
             temperature: settings.temperature,
             reasoningEffort: settings.reasoningEffort,
-            responseFormat: responseFormat("article", WrittenArticle),
+            responseFormat: articleFormat,
             answer: WrittenArticle,
           })
           .pipe(
