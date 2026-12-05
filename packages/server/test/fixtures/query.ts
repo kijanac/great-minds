@@ -596,6 +596,7 @@ export const repliesPath = `/vaults/${id.vault}/replies`;
 export const stopHarness = async () => {
   if (state !== undefined) {
     const root = state.storageRoot;
+    await resetDatabase();
     await state.started.close();
     await rm(root, { recursive: true, force: true });
     state = undefined;
