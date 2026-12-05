@@ -451,6 +451,7 @@ const acceptStaged = (payload: Parameters<typeof StagedFileIngestWorkflow.execut
             ...file,
             sourceIncarnationId: source.incarnationId,
             status: "processing",
+            uploadedAt: new Date(),
           });
         }
       }),
@@ -680,6 +681,7 @@ describe("M4.2 durable workers", () => {
               mimetype: "text/markdown",
               needsCompile: true,
               status: "processing",
+              uploadedAt: new Date(),
             });
           }),
         );

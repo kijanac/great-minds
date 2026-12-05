@@ -3563,6 +3563,8 @@ describe("M3.1 write endpoint integration", () => {
               createdBy: id.alice,
               status: "completed",
               expiresAt: initialTime,
+              committedAt: initialTime,
+              completedAt: initialTime,
             });
             yield* tx.insert(fileIngestFiles).values({
               batchId: id.deleteUploadRun,
@@ -3573,6 +3575,8 @@ describe("M3.1 write endpoint integration", () => {
               mimetype: "text/markdown",
               needsCompile: true,
               status: "completed",
+              uploadedAt: initialTime,
+              completedAt: initialTime,
               sourceIncarnationId: uploaded.incarnationId,
             });
             const linked = yield* admitSource(

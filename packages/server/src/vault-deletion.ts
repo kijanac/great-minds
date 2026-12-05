@@ -1,6 +1,5 @@
 import {
   AccountDatabase,
-  fileIngestBatches,
   replies,
   sessions,
   shares,
@@ -25,6 +24,7 @@ import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
+import { discardBatchesBy } from "./file-ingest-state.ts";
 import { StructuredLogger } from "./logging.ts";
 import { endActiveRuns } from "./pipeline-runs.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./storage.ts";
@@ -128,7 +128,7 @@ export const VaultDeletionLive = Layer.effect(
         Effect.gen(function* () {
           yield* tx.delete(sourceProposals).where(eq(sourceProposals.userId, userId));
           yield* tx.delete(urlIngestRequests).where(eq(urlIngestRequests.createdBy, userId));
-          yield* tx.delete(fileIngestBatches).where(eq(fileIngestBatches.createdBy, userId));
+          yield* discardBatchesBy(tx, userId);
           yield* tx.delete(vaultMemberships).where(eq(vaultMemberships.userId, userId));
         }),
       );

@@ -157,6 +157,10 @@ export const fileIngestBatches = defineTable(
   (table) => [
     references(table.id, pipelineRuns.id, "file_ingest_batches_id_fkey", "cascade"),
     index("ix_file_ingest_batches_status_expires_at").on(table.status, table.expiresAt),
+    check(
+      "ck_file_ingest_batches_state",
+      sql`(${table.status} = 'uploading' AND ${table.committedAt} IS NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'processing' AND ${table.committedAt} IS NOT NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'completed' AND ${table.committedAt} IS NOT NULL AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NULL) OR (${table.status} IN ('failed', 'cancelled') AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NOT NULL)`,
+    ),
   ],
 );
 
@@ -188,6 +192,10 @@ export const fileIngestFiles = defineTable(
     ),
     primaryKey({ columns: [table.batchId, table.hash] }),
     unique("uq_file_ingest_files_batch_position").on(table.batchId, table.position),
+    check(
+      "ck_file_ingest_files_state",
+      sql`(${table.status} = 'pending' AND ${table.uploadedAt} IS NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} IN ('uploaded', 'processing') AND ${table.uploadedAt} IS NOT NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'completed' AND ${table.uploadedAt} IS NOT NULL AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NULL) OR (${table.status} IN ('failed', 'cancelled') AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NOT NULL)`,
+    ),
     check("ck_file_ingest_files_position_nonnegative", sql`${table.position} >= 0`),
     check("ck_file_ingest_files_name_nonempty", sql`length(${table.name}) > 0`),
     check("ck_file_ingest_files_size_nonnegative", sql`${table.size} >= 0`),

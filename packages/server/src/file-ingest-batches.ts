@@ -26,6 +26,13 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { backgroundLoop } from "./background-loop.ts";
 import { ClockService } from "./clock.ts";
 import { rawFileHash } from "./crypto.ts";
+import {
+  commitBatch,
+  endBatch,
+  endFiles,
+  markFilesUploaded,
+  openBatch,
+} from "./file-ingest-state.ts";
 import { jobResponse, selectJobs } from "./job-response.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
@@ -305,18 +312,7 @@ export const FileIngestBatchesLive = Layer.effect(
 
     const markUploaded = (batch: BatchRecord, hashes: readonly FileFingerprint[]) =>
       Effect.gen(function* () {
-        yield* vaultFiles.vault(batch.vaultId).write((d) =>
-          d
-            .update(fileIngestFiles)
-            .set({ status: "uploaded", uploadedAt: sql`now()`, updatedAt: sql`now()` })
-            .where(
-              and(
-                eq(fileIngestFiles.batchId, batch.id),
-                inArray(fileIngestFiles.hash, hashes),
-                eq(fileIngestFiles.status, "pending"),
-              ),
-            ),
-        );
+        yield* vaultFiles.vault(batch.vaultId).write((d) => markFilesUploaded(d, batch.id, hashes));
         const files = yield* loadFiles(batch.vaultId, batch.id);
         yield* uploadProgress(batch.vaultId, batch.id, files.length);
         return files;
@@ -410,26 +406,7 @@ export const FileIngestBatchesLive = Layer.effect(
 
           const transitioned = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
-              const rows = yield* tx
-                .update(fileIngestBatches)
-                .set({ status: "processing", committedAt: sql`now()`, updatedAt: sql`now()` })
-                .where(
-                  and(
-                    eq(fileIngestBatches.id, batch.id),
-                    eq(fileIngestBatches.status, "uploading"),
-                  ),
-                )
-                .returning({ id: fileIngestBatches.id });
-              if (rows.length === 0) return false;
-              yield* tx
-                .update(fileIngestFiles)
-                .set({ status: "processing", updatedAt: sql`now()` })
-                .where(
-                  and(
-                    eq(fileIngestFiles.batchId, batch.id),
-                    eq(fileIngestFiles.status, "uploaded"),
-                  ),
-                );
+              if (!(yield* commitBatch(tx, batch.id))) return false;
               yield* assignRunTask(tx, eq(pipelineRuns.id, batch.id), {
                 id: batch.id,
                 type: STAGED_TASK_TYPE,
@@ -510,37 +487,23 @@ export const FileIngestBatchesLive = Layer.effect(
         const batch = yield* loadBatch(vaultId, batchId);
         if (batch === undefined) return;
         const cancelBatch = (status: "uploading" | "processing") =>
-          vaultFiles.vault(vaultId).write((d) =>
-            d
-              .update(fileIngestBatches)
-              .set({
-                status: "cancelled",
-                error: "Update cancelled",
-                completedAt: sql`now()`,
-                updatedAt: sql`now()`,
-              })
-              .where(and(eq(fileIngestBatches.id, batchId), eq(fileIngestBatches.status, status)))
-              .returning({ id: fileIngestBatches.id }),
-          );
+          vaultFiles
+            .vault(vaultId)
+            .write((d) => endBatch(d, batchId, status, "cancelled", "Update cancelled"));
         const neverCommitted = (yield* cancelBatch("uploading")).length > 0;
         if (neverCommitted) yield* releaseAdmissions(vaultId, batchId);
         else yield* cancelBatch("processing");
-        yield* vaultFiles.vault(vaultId).write((d) =>
-          d
-            .update(fileIngestFiles)
-            .set({
-              status: "cancelled",
-              error: "Update cancelled",
-              completedAt: sql`now()`,
-              updatedAt: sql`now()`,
-            })
-            .where(
-              and(
-                eq(fileIngestFiles.batchId, batchId),
-                inArray(fileIngestFiles.status, ["pending", "uploaded", "processing"]),
-              ),
+        yield* vaultFiles
+          .vault(vaultId)
+          .write((d) =>
+            endFiles(
+              d,
+              batchId,
+              ["pending", "uploaded", "processing"],
+              "cancelled",
+              "Update cancelled",
             ),
-        );
+          );
         yield* stagedStorage.clearStagedBatch(batch.vaultId, batchId).pipe(
           Effect.catchCause((cause) =>
             logger.warn("file_ingest.cancel_cleanup_failed", {
@@ -569,38 +532,16 @@ export const FileIngestBatchesLive = Layer.effect(
         );
         let countExpired = 0;
         for (const row of expired) {
-          const changed = yield* vaultFiles.vault(vaultId).write((d) =>
-            d
-              .update(fileIngestBatches)
-              .set({
-                status: "failed",
-                error: UPLOAD_EXPIRED_ERROR,
-                completedAt: sql`now()`,
-                updatedAt: sql`now()`,
-              })
-              .where(
-                and(eq(fileIngestBatches.id, row.id), eq(fileIngestBatches.status, "uploading")),
-              )
-              .returning({ id: fileIngestBatches.id }),
-          );
+          const changed = yield* vaultFiles
+            .vault(vaultId)
+            .write((d) => endBatch(d, row.id, "uploading", "failed", UPLOAD_EXPIRED_ERROR));
           if (changed.length === 0) continue;
           countExpired += 1;
-          yield* vaultFiles.vault(vaultId).write((d) =>
-            d
-              .update(fileIngestFiles)
-              .set({
-                status: "failed",
-                error: UPLOAD_EXPIRED_ERROR,
-                completedAt: sql`now()`,
-                updatedAt: sql`now()`,
-              })
-              .where(
-                and(
-                  eq(fileIngestFiles.batchId, row.id),
-                  inArray(fileIngestFiles.status, ["pending", "uploaded"]),
-                ),
-              ),
-          );
+          yield* vaultFiles
+            .vault(vaultId)
+            .write((d) =>
+              endFiles(d, row.id, ["pending", "uploaded"], "failed", UPLOAD_EXPIRED_ERROR),
+            );
           yield* releaseAdmissions(vaultId, row.id);
           yield* pipeline.failStage(
             vaultId,
@@ -708,12 +649,6 @@ export const FileIngestBatchesLive = Layer.effect(
                   ),
                 );
               const existingHashes = new Set(existingSources.map((source) => source.hash));
-              yield* tx.insert(fileIngestBatches).values({
-                id: batchId,
-                createdBy: userId,
-                status: "uploading",
-                expiresAt,
-              });
               const sources = manifest
                 .map((file, position) => ({
                   file,
@@ -726,7 +661,6 @@ export const FileIngestBatchesLive = Layer.effect(
                 ({ file, position, sourceId }) => {
                   return admitSource(tx, sourceId, `raw/docs/${sourceId}.md`).pipe(
                     Effect.map((source) => ({
-                      batchId,
                       position,
                       sourceIncarnationId: source.incarnationId,
                       hash: file.hash,
@@ -734,13 +668,12 @@ export const FileIngestBatchesLive = Layer.effect(
                       size: file.size,
                       mimetype: file.mimetype ?? "",
                       needsCompile: !existingHashes.has(file.hash),
-                      status: "pending" as const,
                     })),
                   );
                 },
                 { concurrency: 1 },
               );
-              yield* tx.insert(fileIngestFiles).values(files);
+              yield* openBatch(tx, { id: batchId, createdBy: userId, expiresAt }, files);
               return true;
             }),
           );

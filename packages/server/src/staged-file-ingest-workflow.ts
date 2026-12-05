@@ -1,9 +1,4 @@
-import {
-  VaultFiles,
-  fileIngestBatches,
-  fileIngestFiles,
-  sourceDocuments,
-} from "@great-minds/database";
+import { VaultFiles, fileIngestFiles, sourceDocuments } from "@great-minds/database";
 import {
   causeDetails,
   causeFields,
@@ -13,7 +8,7 @@ import {
   unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
@@ -21,6 +16,7 @@ import * as Workflow from "effect/workflow/Workflow";
 import { queueCompile } from "./compile-intents.ts";
 import { stagedFileToMarkdown } from "./conversion.ts";
 import { fileContentHash, rawFileHash } from "./crypto.ts";
+import { completeBatch, completeFiles, endBatch, endFiles } from "./file-ingest-state.ts";
 import { buildDocument } from "./markdown.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
@@ -237,39 +233,16 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         .filter((file) => !failedHashes.has(file.hash))
         .map((file) => file.hash);
       if (completedHashes.length > 0) {
-        yield* vaultFiles.vault(vaultId).write((d) =>
-          d
-            .update(fileIngestFiles)
-            .set({ status: "completed", completedAt: sql`now()`, updatedAt: sql`now()` })
-            .where(
-              and(
-                eq(fileIngestFiles.batchId, batchId),
-                inArray(fileIngestFiles.hash, completedHashes),
-                eq(fileIngestFiles.status, "processing"),
-              ),
-            ),
-        );
+        yield* vaultFiles.vault(vaultId).write((d) => completeFiles(d, batchId, completedHashes));
       }
       yield* Effect.forEach(
         failures,
         (failure) =>
-          vaultFiles.vault(vaultId).write((d) =>
-            d
-              .update(fileIngestFiles)
-              .set({
-                status: "failed",
-                error: failure.error,
-                completedAt: sql`now()`,
-                updatedAt: sql`now()`,
-              })
-              .where(
-                and(
-                  eq(fileIngestFiles.batchId, batchId),
-                  eq(fileIngestFiles.hash, failure.hash),
-                  eq(fileIngestFiles.status, "processing"),
-                ),
-              ),
-          ),
+          vaultFiles
+            .vault(vaultId)
+            .write((d) =>
+              endFiles(d, batchId, ["processing"], "failed", failure.error, failure.hash),
+            ),
         { concurrency: 4 },
       );
 
@@ -359,19 +332,19 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           );
           if (ingested === 0) yield* pipeline.complete(vaultId, runId);
         }
-        yield* vaultFiles.vault(vaultId).write((d) =>
-          d
-            .update(fileIngestBatches)
-            .set({
-              status: nothingAdded ? "failed" : "completed",
-              error: nothingAdded ? `${failed} of ${total} files could not be ingested` : null,
-              completedAt: sql`now()`,
-              updatedAt: sql`now()`,
-            })
-            .where(
-              and(eq(fileIngestBatches.id, batchId), eq(fileIngestBatches.status, "processing")),
-            ),
-        );
+        yield* vaultFiles
+          .vault(vaultId)
+          .write((d) =>
+            nothingAdded
+              ? endBatch(
+                  d,
+                  batchId,
+                  "processing",
+                  "failed",
+                  `${failed} of ${total} files could not be ingested`,
+                )
+              : completeBatch(d, batchId),
+          );
         return { ingested, skipped, failed };
       }),
     });
@@ -402,38 +375,12 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         },
         formatted,
       );
-      yield* vaultFiles.vault(payload.vaultId).write((d) =>
-        d
-          .update(fileIngestBatches)
-          .set({
-            status: "failed",
-            error: formatted,
-            completedAt: sql`now()`,
-            updatedAt: sql`now()`,
-          })
-          .where(
-            and(
-              eq(fileIngestBatches.id, payload.batchId),
-              eq(fileIngestBatches.status, "processing"),
-            ),
-          ),
-      );
-      yield* vaultFiles.vault(payload.vaultId).write((d) =>
-        d
-          .update(fileIngestFiles)
-          .set({
-            status: "failed",
-            error: formatted,
-            completedAt: sql`now()`,
-            updatedAt: sql`now()`,
-          })
-          .where(
-            and(
-              eq(fileIngestFiles.batchId, payload.batchId),
-              eq(fileIngestFiles.status, "processing"),
-            ),
-          ),
-      );
+      yield* vaultFiles
+        .vault(payload.vaultId)
+        .write((d) => endBatch(d, payload.batchId, "processing", "failed", formatted));
+      yield* vaultFiles
+        .vault(payload.vaultId)
+        .write((d) => endFiles(d, payload.batchId, ["processing"], "failed", formatted));
       return yield* Effect.failCause(cause);
     });
 
