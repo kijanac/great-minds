@@ -17,7 +17,6 @@ import { makeReplySettlement } from "../../src/conversations/history/settlement.
 import { HistoryStore } from "../../src/conversations/history/store.ts";
 import { promptContentHash } from "../../src/platform/crypto.ts";
 import type { LlmMessage } from "../../src/platform/llm.ts";
-import { RandomBytesService } from "../../src/platform/random.ts";
 import { VaultAccessService } from "../../src/vaults/vault-access.ts";
 
 export const seedConversationReply = (
@@ -34,9 +33,8 @@ export const seedConversationReply = (
     const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
     const clock = yield* ClockService;
-    const random = yield* RandomBytesService;
     const access = yield* VaultAccessService;
-    const admission = makeReplyAdmission(db, histories, clock, random, undefined);
+    const admission = makeReplyAdmission(db, histories, clock, undefined);
     const settlement = makeReplySettlement(db, histories, clock);
     const response = yield* admission.accept(yield* access.requireMember(userId, vaultId), command);
     const rows = yield* db.query((d) =>

@@ -17,6 +17,7 @@ import {
   TooManyRequests,
   Unauthorized,
   Uuid,
+  newUuid,
   normalizeEmail,
 } from "@great-minds/domain";
 import type {
@@ -32,11 +33,10 @@ import { Context, Effect, Layer, Option, Result } from "effect";
 import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
-import { sha256Hex } from "../platform/crypto.ts";
+import { generateApiKey, generateAuthCode, generateSecret, sha256Hex } from "../platform/crypto.ts";
 import { Mailer } from "../platform/mailer.ts";
 import { createAnonymousUser, findOrCreateUser, setUserSponsored } from "./user-state.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
-import { numericCode, RandomBytesService, token, uuid4 } from "../platform/random.ts";
 
 type ApiKeyRow = typeof apiKeys.$inferSelect;
 
@@ -229,7 +229,6 @@ export const AuthServiceLive = Layer.effect(
     const newAccount = yield* NewAccountSetup;
     const config = yield* AppConfig;
     const clock = yield* ClockService;
-    const random = yield* RandomBytesService;
     const mailer = yield* Mailer;
 
     const resolveApiKey = (rawKey: string) =>
@@ -261,20 +260,17 @@ export const AuthServiceLive = Layer.effect(
         .pipe(Effect.orDie);
 
     const userIdFor = (tx: TransactionClient, email: Email) =>
-      Effect.flatMap(uuid4(random), (id) =>
-        Effect.map(findOrCreateUser(tx, email, id), (user) => user.id),
-      );
+      Effect.map(findOrCreateUser(tx, email), (user) => user.id);
 
     const createApiKey = (userId: Uuid, label: string, grant: KeyGrant = {}) =>
       Effect.gen(function* () {
-        const rawKey = `gm_${yield* token(random, 32)}`;
-        const keyId = yield* uuid4(random);
+        const rawKey = yield* generateApiKey;
         const rows = yield* db
           .write((d) =>
             d
               .insert(apiKeys)
               .values({
-                id: keyId,
+                id: newUuid(),
                 userId,
                 keyHash: sha256Hex(rawKey),
                 label,
@@ -314,7 +310,7 @@ export const AuthServiceLive = Layer.effect(
       });
 
     const createUserWithoutEmail = Effect.gen(function* () {
-      const userId = yield* uuid4(random);
+      const userId = newUuid();
       yield* db.write((d) => createAnonymousUser(d, userId)).pipe(Effect.orDie);
       yield* newAccount.prepare(userId, null);
       return userId;
@@ -377,7 +373,7 @@ export const AuthServiceLive = Layer.effect(
           .set({ used: true })
           .where(and(eq(authCodes.email, email), eq(authCodes.used, false)));
         yield* tx.insert(authCodes).values({
-          id: yield* uuid4(random),
+          id: newUuid(),
           email,
           codeHash: sha256Hex(code),
           expiresAt: addMinutes(now, config.authCodeExpiryMinutes),
@@ -407,7 +403,7 @@ export const AuthServiceLive = Layer.effect(
       issueSignInCode: (emailInput) =>
         Effect.gen(function* () {
           const email = normalizeEmail(emailInput);
-          const code = yield* numericCode(random, 6);
+          const code = yield* generateAuthCode;
           const now = yield* clock.now;
           yield* db.transaction((tx) => storeCode(tx, email, code, now, null));
           return code;
@@ -420,7 +416,7 @@ export const AuthServiceLive = Layer.effect(
               detail: "Email sign-in is not set up on this server",
             });
           }
-          const code = yield* numericCode(random, 6);
+          const code = yield* generateAuthCode;
           const now = yield* clock.now;
           yield* db.transaction((tx) =>
             Effect.gen(function* () {
@@ -483,13 +479,12 @@ export const AuthServiceLive = Layer.effect(
         }),
       createSignInLink: (userId) =>
         Effect.gen(function* () {
-          const code = yield* token(random, 32);
-          const linkId = yield* uuid4(random);
+          const code = yield* generateSecret;
           const expiresAt = addMinutes(yield* clock.now, SIGN_IN_LINK_MINUTES);
           yield* db
             .write((d) =>
               d.insert(signInLinks).values({
-                id: linkId,
+                id: newUuid(),
                 userId,
                 codeHash: sha256Hex(code),
                 expiresAt,

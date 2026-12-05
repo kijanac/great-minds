@@ -32,7 +32,6 @@ import { AppConfig, AppConfigLive } from "./platform/config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./platform/db.ts";
 import { JsonLoggerLive, logError, logInfo } from "./platform/logging.ts";
 import { MailerLive } from "./platform/mailer.ts";
-import { RandomBytesLive } from "./platform/random.ts";
 import { DefaultVaultLive } from "./vaults/vaults.ts";
 import { openServer } from "./server.ts";
 import { ensureStorageReady } from "./platform/storage.ts";
@@ -82,12 +81,9 @@ const serve = Effect.gen(function* () {
   Effect.provide(JsonLoggerLive),
 );
 
-const AdminBase = Layer.mergeAll(
-  DatabaseConnectionLive,
-  ClockLive,
-  RandomBytesLive,
-  JsonLoggerLive,
-).pipe(Layer.provideMerge(AppConfigLive));
+const AdminBase = Layer.mergeAll(DatabaseConnectionLive, ClockLive, JsonLoggerLive).pipe(
+  Layer.provideMerge(AppConfigLive),
+);
 
 const AdminLive = AuthServiceLive.pipe(
   Layer.provideMerge(Layer.mergeAll(MailerLive, DefaultVaultLive)),

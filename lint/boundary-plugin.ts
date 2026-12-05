@@ -186,54 +186,32 @@ const serverModuleLayers: Rule = {
   },
 };
 
-const AMBIENT_SOURCES = new Set([
-  "platform/clock.ts",
-  "platform/random.ts",
-  "platform/crypto.ts",
-  "platform/storage/local-conditional-object-store.ts",
-]);
-
-const AMBIENT_CALLS = new Set(["randomUUID", "randomBytes", "randomInt", "newUuid"]);
-
-const ambientCall = (node: AstNode): string | undefined => {
+const isDateNow = (node: AstNode) => {
   const callee = asNode(node.callee);
-  if (callee?.type === "Identifier" && typeof callee.name === "string")
-    return AMBIENT_CALLS.has(callee.name) ? `${callee.name}()` : undefined;
-  if (callee?.type !== "MemberExpression") return undefined;
+  if (callee?.type !== "MemberExpression") return false;
   const object = asNode(callee.object);
   const property = asNode(callee.property);
-  if (object?.type !== "Identifier" || property?.type !== "Identifier") return undefined;
-  const name = `${String(object.name)}.${String(property.name)}`;
-  if (name === "Date.now" || name === "Math.random") return `${name}()`;
-  if (
-    object.name === "crypto" &&
-    typeof property.name === "string" &&
-    AMBIENT_CALLS.has(property.name)
-  )
-    return `${name}()`;
-  return undefined;
+  return object?.type === "Identifier" && object.name === "Date" && property?.name === "now";
 };
 
-const noAmbientTimeOrRandomness: Rule = {
+const noAmbientTime: Rule = {
   meta: {
     type: "suggestion",
     docs: {
       description:
-        "Server code reads business time from ClockService, runtime time from Effect's Clock and random values from RandomBytesService, so tests control them and nothing bypasses them.",
+        "Server code reads business time from ClockService and runtime time from Effect's Clock, so one source answers what time it is.",
     },
   },
   create(context): Record<string, (node: AstNode) => void> {
     const filename = context.filename.replaceAll("\\", "/");
     const start = filename.lastIndexOf(SERVER_SOURCE);
-    if (start === -1 || AMBIENT_SOURCES.has(filename.slice(start + SERVER_SOURCE.length)))
-      return {};
+    if (start === -1 || filename.endsWith(`${SERVER_SOURCE}platform/clock.ts`)) return {};
     return {
       CallExpression(node) {
-        const name = ambientCall(node);
-        if (name !== undefined)
+        if (isDateNow(node))
           context.report({
             node,
-            message: `${name} reads ambient time or randomness; use ClockService, Effect's Clock or RandomBytesService`,
+            message: "Date.now() reads ambient time; use ClockService or Effect's Clock",
           });
       },
       NewExpression(node) {
@@ -258,7 +236,7 @@ const plugin: Plugin = {
     "no-alternate-key-probing": noAlternateKeyProbing,
     "no-unknown-record-cast": noUnknownRecordCast,
     "server-module-layers": serverModuleLayers,
-    "no-ambient-time-or-randomness": noAmbientTimeOrRandomness,
+    "no-ambient-time": noAmbientTime,
   },
 };
 

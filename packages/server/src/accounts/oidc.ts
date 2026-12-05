@@ -6,6 +6,7 @@ import {
   Email,
   errorDetails,
   Forbidden,
+  newUuid,
   NotFound,
   unlessInterrupted,
   Uuid,
@@ -23,7 +24,6 @@ import { derive, seal, unseal } from "../platform/crypto.ts";
 import { OAuth } from "./oauth.ts";
 import { browserLabel, sessionCookieName, WebSessionService } from "./web-sessions.ts";
 import { logInfo, logWarn } from "../platform/logging.ts";
-import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 const PATH = "/v1/auth/oidc";
 const PENDING_COOKIE = "gm_oidc";
@@ -67,7 +67,6 @@ export const OidcLive = Layer.effect(
     const sessions = yield* WebSessionService;
     const oauth = yield* OAuth;
     const clock = yield* ClockService;
-    const random = yield* RandomBytesService;
     const key = derive(config.jwtSecret, "great-minds/oidc-pending");
     const redirectUri = new URL(`${PATH}/callback`, config.publicWebUrl).href;
     const sessionCookie = sessionCookieName(config.publicWebUrl);
@@ -274,12 +273,11 @@ export const OidcLive = Layer.effect(
                   )
                   .limit(1),
               );
-        const identityId = yield* uuid4(random);
         const [created] = yield* db.write((d) =>
           d
             .insert(oidcIdentities)
             .values({
-              id: identityId,
+              id: newUuid(),
               issuer,
               subject,
               userId: matched?.id ?? null,

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -99,7 +99,6 @@ const withReply = async (
           db.account,
           histories,
           { now: Effect.sync(() => new Date()) },
-          { bytes: (size) => Effect.sync(() => new Uint8Array(randomBytes(size))) },
           undefined,
         );
         const grant = yield* access.requireMember(userId, vaultId);
