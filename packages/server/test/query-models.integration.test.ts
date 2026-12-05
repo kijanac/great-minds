@@ -1,0 +1,242 @@
+import { llmCostEvents } from "@great-minds/database";
+import { testDb } from "./fixtures/test-db.ts";
+import { Effect, Option, Stream } from "effect";
+import { describe, expect, it } from "vitest";
+import { ModelProviderError } from "../src/platform/llm.ts";
+import { sanitizedStreamError, truncatedAnswerError } from "../src/conversations/query.ts";
+import {
+  finishPart,
+  makeCostLookup,
+  makeScriptedLanguageModel,
+  retryableModelError,
+  tokenPart,
+  toolCallPart,
+} from "./query-stubs.ts";
+import {
+  runDb,
+  startHarness,
+  startLiveHarness,
+  api,
+  runReply,
+  stopHarness,
+  useQuery,
+} from "./fixtures/query.ts";
+
+describe("model failures, fallback and cost", () => {
+  useQuery();
+
+  it("fails model-step defects without retry and persists sanitized mid-loop failures", async () => {
+    const defectLanguage = makeScriptedLanguageModel({
+      streams: [{ kind: "stream", stream: Stream.die(new Error("stub defect detail")) }],
+    });
+    await startHarness({ language: defectLanguage });
+    const defect = await runReply({ question: "break the model step" });
+    expect(defect.snapshots.at(-1)).toMatchObject({
+      status: "failed",
+      error:
+        "Reply interrupted before an external response could be saved. It was not retried automatically.",
+    });
+    expect(defect.text).not.toContain("stub defect detail");
+    await stopHarness();
+
+    const loopLanguage = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "tc-list", "list_articles", { contains: "Alpha" }),
+            finishPart("tool_calls", "ok-round"),
+          ],
+        },
+        {
+          kind: "parts",
+          parts: [tokenPart("Partial answer that may be incomplete.")],
+          errorAfterParts: new ModelProviderError({ message: "secret provider detail" }),
+        },
+      ],
+    });
+    await startHarness({ language: loopLanguage });
+    const loop = await runReply({ question: "break loop" });
+    expect(loop.snapshots.at(-1)).toMatchObject({
+      status: "failed",
+      answer: "Partial answer that may be incomplete.",
+      error: "Something went wrong while answering. Try again in a minute.",
+      sources: [{ type: "query", label: "contains: Alpha" }],
+    });
+    expect(loop.text).not.toContain("secret provider detail");
+    expect(loop.text).toContain("event: done\n");
+  });
+
+  it("continues invisibly on retryable primary-model fallback", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        { kind: "fail", error: retryableModelError("429") },
+        { kind: "parts", parts: [tokenPart("Fallback"), finishPart("stop", "fallback-gen")] },
+      ],
+    });
+    await startHarness({ language });
+
+    const { snapshots } = await runReply({ question: "fallback please" });
+
+    expect(language.streamCalls.map((call) => call.model)).toEqual([
+      "primary/test-model",
+      "fallback/test-model",
+    ]);
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Fallback" });
+  });
+
+  it("falls through to the next model on a transient provider failure and fails a truncated answer", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "fail",
+          error: new ModelProviderError({ message: "provider returned 503", transient: true }),
+        },
+        { kind: "parts", parts: [tokenPart("Fallback"), finishPart("stop", "fallback-gen")] },
+        { kind: "parts", parts: [tokenPart("Cut off mid"), finishPart("length", "length-gen")] },
+        { kind: "parts", parts: [finishPart("stop", "empty-gen")] },
+      ],
+    });
+    await startHarness({ language });
+
+    expect((await runReply({ question: "transient please" })).snapshots.at(-1)).toMatchObject({
+      status: "completed",
+      answer: "Fallback",
+    });
+    expect(language.streamCalls.map((call) => call.model)).toEqual([
+      "primary/test-model",
+      "fallback/test-model",
+    ]);
+    expect((await runReply({ question: "too long" })).snapshots.at(-1)).toMatchObject({
+      status: "failed",
+      answer: "Cut off mid",
+      error: truncatedAnswerError,
+    });
+    expect((await runReply({ question: "say nothing" })).snapshots.at(-1)).toMatchObject({
+      status: "failed",
+      error: sanitizedStreamError,
+    });
+  });
+
+  it("falls back to generation cost lookup after done when streamed cost is absent", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [tokenPart("Lookup"), finishPart("stop", "lookup-gen")],
+        },
+      ],
+    });
+    const costs = makeCostLookup(new Map([["lookup-gen", 0.042]]));
+    await startHarness({ language, costs });
+
+    const { snapshots } = await runReply({ question: "cost fallback" });
+
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Lookup" });
+    expect(costs.lookups).toEqual(["lookup-gen"]);
+    await expect
+      .poll(() =>
+        runDb(
+          Effect.gen(function* () {
+            const db = yield* testDb;
+            return yield* db.account
+              .query((d) => d.select().from(llmCostEvents))
+              .pipe(Effect.orDie);
+          }),
+        ),
+      )
+      .toMatchObject([{ costUsd: "0.042000" }]);
+  });
+
+  it("does not write a cost row or lookup fallback for zero streamed cost", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [tokenPart("Free"), finishPart("stop", "zero-gen", { cost: 0 })],
+        },
+      ],
+    });
+    const costs = makeCostLookup(new Map([["zero-gen", 1]]));
+    await startHarness({ language, costs });
+
+    const { snapshots } = await runReply({ question: "zero cost" });
+
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Free" });
+    expect(costs.lookups).toEqual([]);
+    const rows = await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        return yield* db.account.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie);
+      }),
+    );
+    expect(rows).toHaveLength(0);
+  });
+
+  it("drafts thematic hints through the LLM layer", async () => {
+    const language = makeScriptedLanguageModel({
+      completions: [{ text: "Prefer debate-centered framing.", generationId: "hint-gen" }],
+    });
+    await startHarness({ language });
+
+    const ok = await api("/vaults/draft-hint", { description: "center debates" });
+    expect(ok.response.status).toBe(200);
+    expect(JSON.parse(ok.text)).toEqual({ thematic_hint: "Prefer debate-centered framing." });
+    expect(language.completeCalls[0].messages[0]).toEqual({
+      role: "system",
+      content:
+        "You translate a user's free-form description of their knowledge base " +
+        "into a one-paragraph editorial steer for an LLM that decides how to " +
+        "frame canonical wiki topics. The steer should describe what kinds of " +
+        "framings to prefer (e.g. event-centric vs biographical, debate-centric " +
+        "vs descriptive) given the user's domain. Keep it 2–4 sentences, " +
+        "concrete, and actionable. Do not include preamble, headings, or " +
+        "quotation marks — return only the steer text.",
+    });
+
+    const bad = await api("/vaults/draft-hint", { description: "   " });
+    expect(bad.response.status).toBe(400);
+    expect(JSON.parse(bad.text)).toMatchObject({ detail: "description required" });
+  });
+
+  it("returns draft-hint 503 before blank-description validation when the LLM key is missing", async () => {
+    const language = makeScriptedLanguageModel({ completions: [] });
+    await startHarness({
+      language,
+      configOverrides: { openRouterApiKey: Option.none() },
+    });
+
+    const response = await api("/vaults/draft-hint", { description: "   " });
+
+    expect(response.response.status).toBe(503);
+    expect(JSON.parse(response.text)).toMatchObject({
+      detail: "LLM service not configured (OPENROUTER_API_KEY missing)",
+    });
+    expect(language.completeCalls).toHaveLength(0);
+  });
+
+  it.skipIf(process.env.RUN_LIVE_LLM_SMOKE !== "1")(
+    "completes a live one-round OpenRouter smoke and records cost",
+    async () => {
+      await startLiveHarness();
+
+      const { response, snapshots } = await runReply({
+        question:
+          "Use list_articles first to orient on Alpha, then answer in one short sentence with a citation.",
+      });
+
+      expect(response.status).toBe(200);
+      expect(snapshots.at(-1)?.status).toBe("completed");
+      expect(snapshots.at(-1)?.sources.length).toBeGreaterThan(0);
+      expect(snapshots.at(-1)?.answer.length).toBeGreaterThan(0);
+      const rows = await runDb(
+        Effect.gen(function* () {
+          const db = yield* testDb;
+          return yield* db.account.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie);
+        }),
+      );
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+      expect(Number(rows[0].costUsd)).toBeGreaterThan(0);
+    },
+  );
+});
