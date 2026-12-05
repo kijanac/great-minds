@@ -1,22 +1,22 @@
 import {
+  AccountDatabase,
+  VaultFiles,
   backlinks,
-  type VaultHandles,
   topicLinks,
   topics,
   wikiArticles,
-  type DatabaseHandle,
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
+import { makeArticlePublisher } from "./article-publisher.ts";
 import { buildArticles } from "./compile-articles.ts";
 import { makeAskRunner } from "./compile-asks.ts";
 import {
   THEMES_ABSTRACT_STEP_LABELS,
   THEMES_RENDER_STEP_LABELS,
   topicContentHash,
-  type ArchiveTransition,
   type ValidatedTopic,
 } from "./compile-contract.ts";
 import { findLinks, withLinks } from "./compile-links.ts";
@@ -29,15 +29,16 @@ import {
   proposeTopics,
 } from "./compile-themes.ts";
 import { writeArticles } from "./compile-write.ts";
-import type { AppConfigShape } from "../platform/config.ts";
-import type { EmbeddingsService } from "../platform/embeddings.ts";
-import type { LanguageModel } from "../platform/llm.ts";
-import type { StructuredLogger } from "../platform/logging.ts";
-import { progressStepper, type PipelineRunsService } from "../runs/pipeline-runs.ts";
+import { AppConfig } from "../platform/config.ts";
+import { EmbeddingsService } from "../platform/embeddings.ts";
+import { LanguageModel } from "../platform/llm.ts";
+import { StructuredLogger } from "../platform/logging.ts";
+import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { loadPrompt } from "../vaults/prompts.ts";
-import type { ContentStorage } from "../platform/storage.ts";
+import { ContentStorage } from "../platform/storage.ts";
 import { readVaultConfig } from "../vaults/vault-config.ts";
 import { type Failures, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
+import { makeRebuildSearchScope } from "./search-indexing.ts";
 import { saveTopics, vacateSlugs } from "./topic-state.ts";
 
 const PIVOTS_IN_FLIGHT = 120;
@@ -61,29 +62,17 @@ const slugify = (title: string, seen: Set<string>) => {
 
 const tightFootnotes = (markdown: string) => markdown.replace(/ +(\[\^\d+\])/g, "$1");
 
-export const makeThemesPipeline = <E>(options: {
-  readonly config: AppConfigShape;
-  readonly account: DatabaseHandle;
-  readonly db: VaultHandles;
-  readonly embeddings: EmbeddingsService["Service"];
-  readonly languageModel: LanguageModel["Service"];
-  readonly logger: StructuredLogger["Service"];
-  readonly pipeline: PipelineRunsService["Service"];
-  readonly storage: ContentStorage["Service"];
-  readonly archiveTransitions: (
-    vaultId: Uuid,
-    runId: Uuid,
-    transitions: readonly ArchiveTransition[],
-  ) => Effect.Effect<void, E>;
-  readonly materializeArticle: (
-    vaultId: Uuid,
-    runId: Uuid,
-    topic: ValidatedTopic,
-    output: { readonly body: string; readonly tags: readonly string[] },
-  ) => Effect.Effect<void, E>;
-  readonly rebuildWiki: (vaultId: Uuid, runId: Uuid) => Effect.Effect<number, E>;
-}) => {
-  const { account, config, db, embeddings, languageModel, logger, pipeline, storage } = options;
+export const makeThemesPipeline = Effect.gen(function* () {
+  const config = yield* AppConfig;
+  const account = yield* AccountDatabase;
+  const db = (yield* VaultFiles).vault;
+  const embeddings = yield* EmbeddingsService;
+  const languageModel = yield* LanguageModel;
+  const logger = yield* StructuredLogger;
+  const pipeline = yield* PipelineRunsService;
+  const storage = yield* ContentStorage;
+  const publisher = yield* makeArticlePublisher;
+  const rebuildSearchScope = yield* makeRebuildSearchScope;
   const embeddingsFor = (vaultId: Uuid, runId: Uuid, phase: string) => ({
     embed: (texts: readonly string[]) =>
       embeddings.embed(texts, { vaultId, runId, eventType: "compile", phase }),
@@ -236,7 +225,7 @@ export const makeThemesPipeline = <E>(options: {
         successors.failedQuestions,
         "successor questions failed",
       );
-      yield* options.archiveTransitions(
+      yield* publisher.archiveTransitions(
         vaultId,
         runId,
         retiring.map((topic) => ({
@@ -335,7 +324,7 @@ export const makeThemesPipeline = <E>(options: {
         for (const target of text.placed)
           if (target !== article.id)
             placed.push({ sourceTopicId: article.id, targetTopicId: target });
-        yield* options.materializeArticle(vaultId, runId, topic, {
+        yield* publisher.materializeArticle(vaultId, runId, topic, {
           body: tightFootnotes(text.markdown),
           tags: article.tags,
         });
@@ -387,9 +376,9 @@ export const makeThemesPipeline = <E>(options: {
         `of ${validated.length} articles could not be written`,
       );
       yield* warn(vaultId, runId, "link_articles", linked.failedQuestions, "link questions failed");
-      yield* options.rebuildWiki(vaultId, runId);
+      yield* rebuildSearchScope(vaultId, runId, "wiki");
       yield* steps.finish;
     });
 
   return { abstract, render };
-};
+});
