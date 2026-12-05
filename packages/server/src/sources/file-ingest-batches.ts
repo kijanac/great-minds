@@ -19,7 +19,7 @@ import {
   NotFound,
   type Uuid,
 } from "@great-minds/domain";
-import { and, asc, count, eq, inArray, isNull, lt, ne, notExists, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Stream } from "effect";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
@@ -42,7 +42,11 @@ import {
   PipelineRunsService,
   progressSteps,
 } from "../runs/pipeline-runs.ts";
-import { admitSource, SourceDocumentsService } from "./source-documents.ts";
+import {
+  admitSource,
+  releaseUnusedAdmissions,
+  SourceDocumentsService,
+} from "./source-documents.ts";
 import { sourceIdForKey } from "./source-identity.ts";
 import {
   STAGED_FILE_INGEST_STEP_LABELS,
@@ -441,44 +445,31 @@ export const FileIngestBatchesLive = Layer.effect(
     const releaseAdmissions = (vaultId: Uuid, batchId: Uuid) =>
       vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
-          const held = and(
-            inArray(
-              sourceIncarnations.id,
-              tx
-                .select({ id: fileIngestFiles.sourceIncarnationId })
-                .from(fileIngestFiles)
-                .where(eq(fileIngestFiles.batchId, batchId)),
-            ),
-            isNull(sourceIncarnations.deletedAt),
-          );
-          yield* tx.select({ id: sourceIncarnations.id }).from(sourceIncarnations).where(held);
-          yield* tx
-            .update(sourceIncarnations)
-            .set({ deletedAt: sql`now()`, completedAt: sql`now()`, updatedAt: sql`now()` })
-            .where(
-              and(
-                held,
-                notExists(
-                  tx
-                    .select({ id: sourceDocuments.id })
-                    .from(sourceDocuments)
-                    .where(eq(sourceDocuments.incarnationId, sourceIncarnations.id)),
-                ),
-                notExists(
-                  tx
-                    .select({ id: fileIngestBatches.id })
-                    .from(fileIngestFiles)
-                    .innerJoin(fileIngestBatches, eq(fileIngestBatches.id, fileIngestFiles.batchId))
-                    .where(
-                      and(
-                        eq(fileIngestFiles.sourceIncarnationId, sourceIncarnations.id),
-                        ne(fileIngestFiles.batchId, batchId),
-                        inArray(fileIngestBatches.status, ["uploading", "processing"]),
-                      ),
-                    ),
-                ),
+          yield* releaseUnusedAdmissions(
+            tx,
+            and(
+              inArray(
+                sourceIncarnations.id,
+                tx
+                  .select({ id: fileIngestFiles.sourceIncarnationId })
+                  .from(fileIngestFiles)
+                  .where(eq(fileIngestFiles.batchId, batchId)),
               ),
-            );
+              notExists(
+                tx
+                  .select({ id: fileIngestBatches.id })
+                  .from(fileIngestFiles)
+                  .innerJoin(fileIngestBatches, eq(fileIngestBatches.id, fileIngestFiles.batchId))
+                  .where(
+                    and(
+                      eq(fileIngestFiles.sourceIncarnationId, sourceIncarnations.id),
+                      ne(fileIngestFiles.batchId, batchId),
+                      inArray(fileIngestBatches.status, ["uploading", "processing"]),
+                    ),
+                  ),
+              ),
+            ),
+          );
         }),
       );
 

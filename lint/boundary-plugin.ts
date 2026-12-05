@@ -128,13 +128,13 @@ const SERVER_SOURCE = "packages/server/src/";
 
 const SERVER_MODULE_IMPORTS: Record<string, readonly string[]> = {
   platform: [],
-  vaults: ["platform"],
+  accounts: ["platform"],
+  vaults: ["platform", "accounts"],
   runs: ["platform"],
   sources: ["platform", "vaults", "runs"],
   library: ["platform", "vaults", "sources"],
   update: ["platform", "vaults", "runs", "sources", "library"],
   conversations: ["platform", "vaults", "sources", "library"],
-  accounts: ["platform", "vaults"],
 };
 
 const serverModule = (path: string) => {

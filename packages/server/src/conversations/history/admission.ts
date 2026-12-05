@@ -14,9 +14,10 @@ import {
   SessionId,
   Uuid,
 } from "@great-minds/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { admitReply, openReply } from "../reply-state.ts";
+import { openSession, recordSessionHistory } from "../session-state.ts";
 import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 
 import { ClockService } from "../../platform/clock.ts";
@@ -329,20 +330,16 @@ export const makeReplyAdmission = (
           let sessionId: SessionId;
           if (target.kind === "new") {
             const createdAt = new Date(target.conversation.created_at);
-            const [created] = yield* tx
-              .insert(sessions)
-              .values({
-                id: SessionId.make(yield* uuid7(random, createdAt.getTime())),
-                vaultId,
-                userId,
-                query: command.question,
-                origin: target.session.origin ?? null,
-                createdAt,
-                updatedAt: createdAt,
-                idempotencyKey: target.session.idempotency_key,
-              })
-              .onConflictDoNothing()
-              .returning({ id: sessions.id });
+            const [created] = yield* openSession(tx, {
+              id: SessionId.make(yield* uuid7(random, createdAt.getTime())),
+              vaultId,
+              userId,
+              query: command.question,
+              origin: target.session.origin ?? null,
+              createdAt,
+              updatedAt: createdAt,
+              idempotencyKey: target.session.idempotency_key,
+            });
             if (created === undefined) {
               const [concurrent] = yield* submitted();
               if (concurrent !== undefined)
@@ -478,14 +475,12 @@ export const makeReplyAdmission = (
             if (Result.isFailure(verified)) return yield* verified.failure;
           }
           const now = yield* clock.now;
-          yield* tx
-            .update(sessions)
-            .set({
-              historySeq: committed.history.revision.last_seq,
-              historySha256: committed.history.revision.sha256,
-              updatedAt: sql`max(${sessions.updatedAt}, ${new Date(request.accepted_at)})`,
-            })
-            .where(and(eq(sessions.id, session.id), eq(sessions.vaultId, session.vaultId)));
+          yield* recordSessionHistory(
+            tx,
+            session,
+            committed.history.revision,
+            new Date(request.accepted_at),
+          );
           yield* admitReply(tx, replyId, now);
           return true;
         }),

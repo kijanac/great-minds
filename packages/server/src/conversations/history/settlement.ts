@@ -1,10 +1,11 @@
-import { AccountDatabase, type TransactionClient, replies, sessions } from "@great-minds/database";
+import { AccountDatabase, type TransactionClient, replies } from "@great-minds/database";
 import type { ThinkingSource, Uuid } from "@great-minds/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 
 import { ClockService } from "../../platform/clock.ts";
 import { freezeSettlement, settleReply } from "../reply-state.ts";
+import { recordSessionHistory } from "../session-state.ts";
 import type { LlmMessage } from "../../platform/llm.ts";
 import { type ConversationHistory, type HistoryInvalid, verifyHistoryReceipt } from "./history.ts";
 import {
@@ -144,17 +145,12 @@ export const makeReplySettlement = (
       if (Result.isFailure(verified)) return yield* verified.failure;
       const row = locked.reply;
       const now = yield* clock.now;
-      yield* tx
-        .update(sessions)
-        .set({
-          historySeq: history.revision.last_seq,
-          historySha256: history.revision.sha256,
-          updatedAt:
-            payload.settled_at === null
-              ? sql`${sessions.updatedAt}`
-              : sql`max(${sessions.updatedAt}, ${new Date(payload.settled_at)})`,
-        })
-        .where(and(eq(sessions.id, row.sessionId), eq(sessions.vaultId, row.vaultId)));
+      yield* recordSessionHistory(
+        tx,
+        { id: row.sessionId, vaultId: row.vaultId },
+        history.revision,
+        payload.settled_at === null ? null : new Date(payload.settled_at),
+      );
       yield* settleReply(
         tx,
         row.id,

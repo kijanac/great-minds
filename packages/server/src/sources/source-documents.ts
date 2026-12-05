@@ -4,7 +4,6 @@ import {
   VaultFiles,
   type DatabaseInfraError,
   type TransactionClient,
-  searchIndex,
   sourceDocuments,
   sourceIncarnations,
 } from "@great-minds/database";
@@ -16,13 +15,14 @@ import {
   unlessInterrupted,
   type Uuid,
 } from "@great-minds/domain";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, notExists, type SQL, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 
 import { backgroundLoop } from "../platform/background-loop.ts";
 import { bodyContentHash, fileContentHash } from "../platform/crypto.ts";
 import { parseFrontmatter, serializeFrontmatter } from "../platform/markdown.ts";
 import { StructuredLogger } from "../platform/logging.ts";
+import { dropIndexedPath } from "./search-index.ts";
 import { sourceIdentityFromFrontmatter } from "./source-identity.ts";
 import { encodeSourceControl, readSourceControl } from "../platform/storage/source-control.ts";
 import {
@@ -233,6 +233,51 @@ const currentWhere = (source: SourceAdmission) =>
     isNull(sourceIncarnations.deletedAt),
   );
 
+export type SourceCardFields = Pick<
+  SourceDocumentRow,
+  "title" | "precis" | "author" | "publishedDate" | "genre" | "derivedExtras"
+> & { readonly tags: readonly string[] };
+
+export const saveSourceCard = (tx: TransactionClient, sourceId: Uuid, card: SourceCardFields) =>
+  tx
+    .update(sourceDocuments)
+    .set({
+      title: card.title,
+      precis: card.precis,
+      author: card.author,
+      publishedDate: card.publishedDate,
+      genre: card.genre,
+      tags: [...card.tags],
+      derivedExtras: card.derivedExtras,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(sourceDocuments.id, sourceId),
+        sql`(${sourceDocuments.title}, ${sourceDocuments.precis}, ${sourceDocuments.author}, ${sourceDocuments.publishedDate}, ${sourceDocuments.genre}, ${sourceDocuments.tags}, ${sourceDocuments.derivedExtras}) is not (${card.title}, ${card.precis}, ${card.author}, ${card.publishedDate}, ${card.genre}, ${JSON.stringify(card.tags)}, ${JSON.stringify(card.derivedExtras)})`,
+      ),
+    );
+
+export const setSourceEtag = (tx: TransactionClient, sourceId: Uuid, etag: string) =>
+  tx.update(sourceDocuments).set({ etag }).where(eq(sourceDocuments.id, sourceId));
+
+export const releaseUnusedAdmissions = (tx: TransactionClient, held: SQL | undefined) =>
+  tx
+    .update(sourceIncarnations)
+    .set({ deletedAt: sql`now()`, completedAt: sql`now()`, updatedAt: sql`now()` })
+    .where(
+      and(
+        held,
+        isNull(sourceIncarnations.deletedAt),
+        notExists(
+          tx
+            .select({ id: sourceDocuments.id })
+            .from(sourceDocuments)
+            .where(eq(sourceDocuments.incarnationId, sourceIncarnations.id)),
+        ),
+      ),
+    );
+
 export const retireSource = (tx: TransactionClient, sourceId: Uuid, incarnationId?: Uuid) =>
   Effect.gen(function* () {
     const sourceRows = yield* tx
@@ -259,7 +304,7 @@ export const retireSource = (tx: TransactionClient, sourceId: Uuid, incarnationI
       return yield* Effect.die(
         new SourceRegistryConflict({ message: "Source deletion returned no incarnation" }),
       );
-    yield* tx.delete(searchIndex).where(eq(searchIndex.path, current.filePath));
+    yield* dropIndexedPath(tx, current.filePath);
     yield* tx
       .delete(sourceDocuments)
       .where(and(eq(sourceDocuments.id, sourceId), eq(sourceDocuments.incarnationId, current.id)));
@@ -541,7 +586,7 @@ const makeSourceDocuments = Effect.gen(function* () {
             message: "another source is registered at this path",
           });
         if (live.filePath !== candidate.filePath) {
-          yield* tx.delete(searchIndex).where(eq(searchIndex.path, live.filePath));
+          yield* dropIndexedPath(tx, live.filePath);
         }
         if (live.filePath !== candidate.filePath)
           yield* tx
@@ -684,7 +729,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       for (const source of registered.values()) {
         if (seen.get(source.id) === source.filePath || setAside.has(source.filePath)) continue;
         yield* withCurrent(vaultId, source, (tx) =>
-          tx.delete(searchIndex).where(eq(searchIndex.path, source.filePath)).pipe(Effect.asVoid),
+          dropIndexedPath(tx, source.filePath).pipe(Effect.asVoid),
         );
       }
       return {

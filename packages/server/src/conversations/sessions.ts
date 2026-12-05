@@ -2,7 +2,6 @@ import {
   AccountDatabase,
   replies,
   sessions,
-  shares,
   userDocuments,
   vaults,
   VaultFiles,
@@ -28,7 +27,6 @@ import {
   type SessionOverview,
   type SessionPage,
   type SessionResponse,
-  isUuid,
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
@@ -63,6 +61,8 @@ import {
   credentialVaults,
   VaultAccessService,
 } from "../vaults/vault-access.ts";
+import { deleteSessions } from "./session-state.ts";
+import { discardSessionShares } from "./share-state.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 type SessionReadError = Forbidden | NotFound | ServiceUnavailable;
@@ -716,15 +716,8 @@ const makeSessions = Effect.gen(function* () {
               return yield* new Conflict({
                 detail: "Stop the reply in progress before deleting this conversation",
               });
-            yield* tx
-              .delete(shares)
-              .where(
-                and(
-                  eq(shares.subjectKind, "session"),
-                  inArray(shares.subjectId, ids.filter(isUuid)),
-                ),
-              );
-            yield* tx.delete(sessions).where(inArray(sessions.id, ids));
+            yield* discardSessionShares(tx, ids);
+            yield* deleteSessions(tx, ids);
             return ids;
           }),
         );

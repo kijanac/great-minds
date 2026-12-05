@@ -24,7 +24,7 @@ import { markdownParagraphs } from "../platform/markdown.ts";
 import { progressStepper, type PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { loadPrompt } from "../vaults/prompts.ts";
 import { type RandomBytesService, uuid7 } from "../platform/random.ts";
-import type { SourceDocumentsService } from "../sources/source-documents.ts";
+import { saveSourceCard, type SourceDocumentsService } from "../sources/source-documents.ts";
 import { READ_CONCURRENCY, type ContentStorage } from "../platform/storage.ts";
 import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import { SET_ASIDE_AFTER, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
@@ -610,24 +610,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
                     if (rows.length > 0) yield* tx.insert(anchors).values(rows);
                   }
                 }
-                yield* tx
-                  .update(sourceDocuments)
-                  .set({
-                    title: card.title,
-                    precis: card.precis,
-                    author: card.author,
-                    publishedDate: card.publishedDate,
-                    genre: card.genre,
-                    tags: [...card.tags],
-                    derivedExtras: card.derivedExtras,
-                    updatedAt: sql`now()`,
-                  })
-                  .where(
-                    and(
-                      eq(sourceDocuments.id, document.id),
-                      sql`(${sourceDocuments.title}, ${sourceDocuments.precis}, ${sourceDocuments.author}, ${sourceDocuments.publishedDate}, ${sourceDocuments.genre}, ${sourceDocuments.tags}, ${sourceDocuments.derivedExtras}) is not (${card.title}, ${card.precis}, ${card.author}, ${card.publishedDate}, ${card.genre}, ${JSON.stringify(card.tags)}, ${JSON.stringify(card.derivedExtras)})`,
-                    ),
-                  );
+                yield* saveSourceCard(tx, document.id, card);
               }),
           ),
         { concurrency: READ_CONCURRENCY, discard: true },

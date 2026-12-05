@@ -32,6 +32,7 @@ import { AppConfig, AppConfigLive } from "./platform/config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./platform/db.ts";
 import { StructuredLoggerLive } from "./platform/logging.ts";
 import { MailerLive } from "./platform/mailer.ts";
+import { DefaultVaultLive } from "./vaults/vaults.ts";
 import { openServer } from "./server.ts";
 import { ensureStorageReady } from "./platform/storage.ts";
 
@@ -89,7 +90,8 @@ const AdminBase = Layer.mergeAll(DatabaseConnectionLive, ClockLive, StructuredLo
 );
 
 const AdminLive = AuthServiceLive.pipe(
-  Layer.provideMerge(MailerLive.pipe(Layer.provideMerge(AdminBase))),
+  Layer.provideMerge(Layer.mergeAll(MailerLive, DefaultVaultLive)),
+  Layer.provideMerge(AdminBase),
 );
 
 const existingUser = (email: Email) =>

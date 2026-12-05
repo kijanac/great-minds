@@ -13,7 +13,6 @@ import {
   type Forbidden,
   type MemberPage,
   type MemberWithEmail,
-  newUuid,
   normalizeEmail,
   NotFound,
   type OwnershipTransfer,
@@ -36,6 +35,8 @@ import {
   roleToDb,
   VaultAccessService,
 } from "./vault-access.ts";
+import { findOrCreateUser } from "../accounts/user-state.ts";
+import { addMember, removeMember, setMemberRole, transferVault } from "./vault-state.ts";
 
 type VaultMembersShape = {
   readonly list: (
@@ -105,23 +106,8 @@ export const VaultMembersLive = Layer.effect(
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
 
-    const ensureUser = (emailInput: Email) =>
-      Effect.gen(function* () {
-        const email = normalizeEmail(emailInput);
-        const inserted = yield* account.write((d) =>
-          d
-            .insert(users)
-            .values({ id: newUuid(), email })
-            .onConflictDoNothing({ target: users.email })
-            .returning(),
-        );
-        const row =
-          inserted[0] ??
-          (yield* account.query((d) =>
-            d.select().from(users).where(eq(users.email, email)).limit(1),
-          ))[0];
-        return row ?? (yield* Effect.die(new Error(`user ${email} was not created or found`)));
-      });
+    const ensureUser = (email: Email) =>
+      account.write((d) => findOrCreateUser(d, normalizeEmail(email)));
 
     const emailsOf = (userIds: readonly Uuid[]) =>
       userIds.length === 0
@@ -189,14 +175,7 @@ export const VaultMembersLive = Layer.effect(
               return yield* vaultDb.transaction((tx) =>
                 Effect.gen(function* () {
                   const vault = yield* lockOwnedVault(tx, userId, vaultId);
-                  yield* tx
-                    .insert(vaultMemberships)
-                    .values({
-                      id: newUuid(),
-                      userId: target.id,
-                      role: roleToDb(input.role ?? "editor"),
-                    })
-                    .onConflictDoNothing({ target: vaultMemberships.userId });
+                  yield* addMember(tx, target.id, roleToDb(input.role ?? "editor"));
                   const [row] = yield* tx
                     .select({ role: vaultMemberships.role })
                     .from(vaultMemberships)
@@ -252,11 +231,7 @@ export const VaultMembersLive = Layer.effect(
               if (!emails.has(memberUserId)) {
                 return yield* new NotFound({ detail: "User not found" });
               }
-              const updated = yield* tx
-                .update(vaultMemberships)
-                .set({ role: roleToDb(role) })
-                .where(eq(vaultMemberships.userId, memberUserId))
-                .returning({ role: vaultMemberships.role });
+              const updated = yield* setMemberRole(tx, memberUserId, roleToDb(role));
               const row = updated[0];
               if (row === undefined) {
                 return yield* new NotFound({ detail: "User is not a member of this vault" });
@@ -279,10 +254,7 @@ export const VaultMembersLive = Layer.effect(
                   detail: "The vault owner cannot be removed; transfer ownership first",
                 });
               }
-              const deleted = yield* tx
-                .delete(vaultMemberships)
-                .where(eq(vaultMemberships.userId, memberUserId))
-                .returning({ id: vaultMemberships.id });
+              const deleted = yield* removeMember(tx, memberUserId);
               if (deleted[0] === undefined) {
                 return yield* new NotFound({ detail: "Membership not found" });
               }
@@ -310,14 +282,7 @@ export const VaultMembersLive = Layer.effect(
                 if (target === undefined)
                   return yield* notAMember(vaultId, input.new_owner_user_id);
                 if (target.deletedAt !== null) return yield* accountBeingDeleted();
-                yield* tx
-                  .update(vaults)
-                  .set({ ownerId: input.new_owner_user_id })
-                  .where(eq(vaults.id, vaultId));
-                yield* tx
-                  .update(vaultMemberships)
-                  .set({ role: "EDITOR" })
-                  .where(eq(vaultMemberships.userId, vault.ownerId));
+                yield* transferVault(tx, vaultId, vault.ownerId, input.new_owner_user_id);
               }),
             ),
           ),

@@ -1,23 +1,20 @@
 import {
   AccountDatabase,
   sessions,
-  shares,
   type TransactionClient,
   users,
   type VaultDatabase,
   VaultFiles,
-  vaultMemberships,
   vaults,
 } from "@great-minds/database";
 import {
   causeFields,
   type Forbidden,
   NotFound,
-  isUuid,
   unlessInterrupted,
   type Uuid,
 } from "@great-minds/domain";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { asc, eq, isNotNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 
 import { backgroundLoop } from "./platform/background-loop.ts";
@@ -29,6 +26,9 @@ import { requestVaultRepliesStop } from "./conversations/reply-state.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./platform/storage.ts";
 import { discardUrlRequestsBy } from "./sources/url-ingest.ts";
 import { ownerOnly, vaultRow } from "./vaults/vault-access.ts";
+import { deleteMarkedUser, markUserDeleted } from "./accounts/user-state.ts";
+import { discardSessionShares } from "./conversations/share-state.ts";
+import { markVaultDeleted, removeMember } from "./vaults/vault-state.ts";
 
 type VaultDeletionShape = {
   readonly deleteVault: (userId: Uuid, vaultId: Uuid) => Effect.Effect<void, Forbidden | NotFound>;
@@ -56,10 +56,7 @@ export const VaultDeletionLive = Layer.effect(
 
     const markDeleted = (tx: TransactionClient, vaultId: Uuid) =>
       Effect.gen(function* () {
-        yield* tx
-          .update(vaults)
-          .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
-          .where(eq(vaults.id, vaultId));
+        yield* markVaultDeleted(tx, vaultId);
         yield* endActiveRuns(tx, undefined, "cancelled", "Vault deleted");
       });
 
@@ -74,14 +71,10 @@ export const VaultDeletionLive = Layer.effect(
             .from(sessions)
             .where(eq(sessions.vaultId, vaultId));
           if (sessionRows.length === 0) return;
-          yield* tx
-            .delete(shares)
-            .where(
-              and(
-                eq(shares.subjectKind, "session"),
-                inArray(shares.subjectId, sessionRows.map((row) => row.id).filter(isUuid)),
-              ),
-            );
+          yield* discardSessionShares(
+            tx,
+            sessionRows.map((row) => row.id),
+          );
         }),
       );
 
@@ -119,7 +112,7 @@ export const VaultDeletionLive = Layer.effect(
           yield* discardProposalsBy(tx, userId);
           yield* discardUrlRequestsBy(tx, userId);
           yield* discardBatchesBy(tx, userId);
-          yield* tx.delete(vaultMemberships).where(eq(vaultMemberships.userId, userId));
+          yield* removeMember(tx, userId);
         }),
       );
 
@@ -131,9 +124,7 @@ export const VaultDeletionLive = Layer.effect(
         });
         yield* storage.clear(userOwner(userId));
         if ((yield* ownedVaults(userId)).length > 0) return;
-        yield* account.write((d) =>
-          d.delete(users).where(and(eq(users.id, userId), isNotNull(users.deletedAt))),
-        );
+        yield* account.write((d) => deleteMarkedUser(d, userId));
       });
 
     const deferCleanup = (event: string, fields: Record<string, string>) =>
@@ -164,13 +155,7 @@ export const VaultDeletionLive = Layer.effect(
         }),
       deleteAccount: (userId) =>
         Effect.gen(function* () {
-          const marked = yield* account.write((d) =>
-            d
-              .update(users)
-              .set({ deletedAt: sql`coalesce(${users.deletedAt}, now())` })
-              .where(eq(users.id, userId))
-              .returning({ id: users.id }),
-          );
+          const marked = yield* account.write((d) => markUserDeleted(d, userId));
           if (marked[0] === undefined) {
             return yield* new NotFound({ detail: "User not found" });
           }

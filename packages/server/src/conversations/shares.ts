@@ -23,6 +23,7 @@ import { RandomBytesService, uuid7 } from "../platform/random.ts";
 import { SessionsService } from "./sessions.ts";
 import { VaultAccessService } from "../vaults/vault-access.ts";
 import { UserDocumentsService } from "../sources/user-documents.ts";
+import { revokeShare, saveShare } from "./share-state.ts";
 
 type ShareRow = typeof shares.$inferSelect;
 
@@ -171,22 +172,14 @@ export const SharesServiceLive = Layer.effect(
           const token = yield* mintToken();
           const includeAnnotations = input.include_annotations ?? true;
           const [row] = yield* db.write((d) =>
-            d
-              .insert(shares)
-              .values({
-                id,
-                token,
-                subjectKind: input.subject_kind,
-                subjectId: input.subject_id,
-                createdBy: userId,
-                includeAnnotations,
-              })
-              .onConflictDoUpdate({
-                target: [shares.createdBy, shares.subjectKind, shares.subjectId],
-                targetWhere: sql`${shares.revokedAt} IS NULL`,
-                set: { includeAnnotations },
-              })
-              .returning(),
+            saveShare(d, {
+              id,
+              token,
+              subjectKind: input.subject_kind,
+              subjectId: input.subject_id,
+              createdBy: userId,
+              includeAnnotations,
+            }),
           );
           if (row === undefined)
             return yield* Effect.die(new Error("share upsert returned no rows"));
@@ -215,13 +208,7 @@ export const SharesServiceLive = Layer.effect(
       revoke: (userId, shareId) =>
         Effect.gen(function* () {
           const now = yield* clock.now;
-          const rows = yield* db.write((d) =>
-            d
-              .update(shares)
-              .set({ revokedAt: now })
-              .where(and(eq(shares.id, shareId), eq(shares.createdBy, userId)))
-              .returning({ id: shares.id }),
-          );
+          const rows = yield* db.write((d) => revokeShare(d, shareId, userId, now));
           if (rows[0] === undefined) {
             return yield* new NotFound({ detail: "Share not found" });
           }

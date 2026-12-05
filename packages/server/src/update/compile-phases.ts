@@ -13,7 +13,7 @@ import {
   AccountDatabase,
 } from "@great-minds/database";
 import { errorDetails, newUuid, type Uuid } from "@great-minds/domain";
-import { and, asc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
 
@@ -44,7 +44,12 @@ import {
   serializeFrontmatter,
 } from "../platform/markdown.ts";
 import { PipelineRunsService, progressSteps } from "../runs/pipeline-runs.ts";
-import { SourceDocumentsService } from "../sources/source-documents.ts";
+import {
+  dropIndexedChunksExcept,
+  dropIndexedPathsExcept,
+  saveIndexedChunks,
+} from "../sources/search-index.ts";
+import { setSourceEtag, SourceDocumentsService } from "../sources/source-documents.ts";
 import {
   ContentStorage,
   READ_CONCURRENCY,
@@ -399,36 +404,9 @@ export const CompilePhasesLive = Layer.effect(
             yield* project(file, (tx) =>
               Effect.gen(function* () {
                 for (let offset = 0; offset < upserts.length; offset += SEARCH_WRITE_BATCH)
-                  yield* tx
-                    .insert(searchIndex)
-                    .values(upserts.slice(offset, offset + SEARCH_WRITE_BATCH))
-                    .onConflictDoUpdate({
-                      target: [searchIndex.path, searchIndex.chunkIndex],
-                      set: {
-                        heading: sql`excluded.heading`,
-                        body: sql`excluded.body`,
-                        contentHash: sql`excluded.content_hash`,
-
-                        embedding: sql`excluded.embedding`,
-                        updatedAt: sql`excluded.updated_at`,
-                      },
-                    });
-                if (removed)
-                  yield* tx
-                    .delete(searchIndex)
-                    .where(
-                      and(
-                        eq(searchIndex.path, file.path),
-                        indexes.size === 0
-                          ? undefined
-                          : notInArray(searchIndex.chunkIndex, [...indexes]),
-                      ),
-                    );
-                if (etag !== undefined)
-                  yield* tx
-                    .update(sourceDocuments)
-                    .set({ etag: etag.value })
-                    .where(eq(sourceDocuments.id, etag.id));
+                  yield* saveIndexedChunks(tx, upserts.slice(offset, offset + SEARCH_WRITE_BATCH));
+                if (removed) yield* dropIndexedChunksExcept(tx, file.path, indexes);
+                if (etag !== undefined) yield* setSourceEtag(tx, etag.id, etag.value);
               }),
             );
           }
@@ -438,18 +416,7 @@ export const CompilePhasesLive = Layer.effect(
         if (scope === "wiki") {
           yield* vaultFiles
             .vault(vaultId)
-            .write((tx) =>
-              tx
-                .delete(searchIndex)
-                .where(
-                  and(
-                    like(searchIndex.path, `${prefix}%`),
-                    indexedPaths.length === 0
-                      ? undefined
-                      : notInArray(searchIndex.path, indexedPaths),
-                  ),
-                ),
-            );
+            .write((tx) => dropIndexedPathsExcept(tx, prefix, indexedPaths));
         }
         if (timedOut.length > 0)
           yield* pipeline.recordWarning(vaultId, runId, {

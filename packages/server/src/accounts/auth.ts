@@ -7,7 +7,6 @@ import {
   signInLinks,
   type TransactionClient,
   users,
-  VaultFiles,
 } from "@great-minds/database";
 import {
   credentialName,
@@ -36,9 +35,8 @@ import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateApiKey, generateAuthCode, generateSecret, sha256Hex } from "../platform/crypto.ts";
 import { Mailer } from "../platform/mailer.ts";
-import { ensureDefaultVault } from "../vaults/vaults.ts";
+import { createAnonymousUser, findOrCreateUser, setUserSponsored } from "./user-state.ts";
 
-type UserRow = typeof users.$inferSelect;
 type ApiKeyRow = typeof apiKeys.$inferSelect;
 
 type AuthServiceShape = {
@@ -122,10 +120,12 @@ export type KeyGrant = {
   readonly expiresAt?: Date | null;
 };
 
-const LAST_USED_RESOLUTION_MS = 60 * 1000;
+export class NewAccountSetup extends Context.Service<
+  NewAccountSetup,
+  { readonly prepare: (userId: Uuid, email: Email | null) => Effect.Effect<void> }
+>()("@great-minds/server/NewAccountSetup") {}
 
-const firstUser = ([row]: readonly UserRow[]) =>
-  row === undefined ? Effect.die(new Error("expected user row")) : Effect.succeed(row);
+const LAST_USED_RESOLUTION_MS = 60 * 1000;
 
 const hours = (count: number) => count * 60 * 60 * 1000;
 
@@ -227,7 +227,7 @@ export const AuthServiceLive = Layer.effect(
   AuthService,
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
-    const vaultFiles = yield* VaultFiles;
+    const newAccount = yield* NewAccountSetup;
     const config = yield* AppConfig;
     const clock = yield* ClockService;
     const mailer = yield* Mailer;
@@ -261,17 +261,7 @@ export const AuthServiceLive = Layer.effect(
         .pipe(Effect.orDie);
 
     const userIdFor = (tx: TransactionClient, email: Email) =>
-      Effect.gen(function* () {
-        const created = yield* tx
-          .insert(users)
-          .values({ id: newUuid(), email })
-          .onConflictDoNothing({ target: users.email })
-          .returning();
-        const user =
-          created[0] ??
-          (yield* firstUser(yield* tx.select().from(users).where(eq(users.email, email)).limit(1)));
-        return user.id;
-      });
+      Effect.map(findOrCreateUser(tx, email), (user) => user.id);
 
     const createApiKey = (userId: Uuid, label: string, grant: KeyGrant = {}) =>
       Effect.gen(function* () {
@@ -316,16 +306,14 @@ export const AuthServiceLive = Layer.effect(
             return id;
           }),
         );
-        yield* ensureDefaultVault(vaultFiles, userId, email);
+        yield* newAccount.prepare(userId, email);
         return userId;
       });
 
     const createUserWithoutEmail = Effect.gen(function* () {
       const userId = newUuid();
-      yield* db
-        .write((d) => d.insert(users).values({ id: userId, email: null }))
-        .pipe(Effect.orDie);
-      yield* ensureDefaultVault(vaultFiles, userId, null);
+      yield* db.write((d) => createAnonymousUser(d, userId)).pipe(Effect.orDie);
+      yield* newAccount.prepare(userId, null);
       return userId;
     });
 
@@ -472,7 +460,7 @@ export const AuthServiceLive = Layer.effect(
             return yield* new Unauthorized({ detail: result.failure });
           }
           yield* db.transaction((tx) => requireActiveUser(tx, result.success));
-          yield* ensureDefaultVault(vaultFiles, result.success, email);
+          yield* newAccount.prepare(result.success, email);
           return result.success;
         }),
       confirmCode: (userId, code) =>
@@ -645,9 +633,7 @@ export const AuthServiceLive = Layer.effect(
           )
           .pipe(Effect.asVoid, Effect.orDie),
       setSponsored: (userId, sponsored) =>
-        db
-          .write((d) => d.update(users).set({ sponsored }).where(eq(users.id, userId)))
-          .pipe(Effect.asVoid, Effect.orDie),
+        db.write((d) => setUserSponsored(d, userId, sponsored)).pipe(Effect.asVoid, Effect.orDie),
       listUsers: () =>
         db
           .query((d) =>

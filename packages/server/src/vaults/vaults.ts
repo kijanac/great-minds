@@ -1,9 +1,4 @@
-import {
-  type TransactionClient,
-  VaultFiles,
-  vaultMemberships,
-  vaults,
-} from "@great-minds/database";
+import { VaultFiles, vaultMemberships, vaults } from "@great-minds/database";
 import {
   type Email,
   Forbidden,
@@ -34,6 +29,8 @@ import {
   vaultRow,
 } from "./vault-access.ts";
 import { invalidConfig, readVaultConfig, VAULT_CONFIG_PATH } from "./vault-config.ts";
+import { openVault, setVaultName } from "./vault-state.ts";
+import { NewAccountSetup } from "../accounts/auth.ts";
 
 type VaultsServiceShape = {
   readonly createVault: (
@@ -104,24 +101,6 @@ web_search: false
 #     description: the people the document discusses at length
 `;
 
-const insertVault = (
-  tx: TransactionClient,
-  input: { readonly vaultId: Uuid; readonly name: string; readonly ownerId: Uuid },
-) =>
-  Effect.gen(function* () {
-    const rows = yield* tx
-      .insert(vaults)
-      .values({ id: input.vaultId, name: input.name, ownerId: input.ownerId })
-      .returning();
-    yield* tx.insert(vaultMemberships).values({
-      id: newUuid(),
-      userId: input.ownerId,
-      role: "EDITOR",
-    });
-    const row = rows[0];
-    return row ?? (yield* Effect.die(new Error("vault insert returned no row")));
-  });
-
 const userMemberships = (vaultFiles: VaultFiles["Service"], userId: Uuid, guard?: SQL) =>
   Effect.flatMap(vaultFiles.all, (files) =>
     Effect.map(
@@ -151,15 +130,11 @@ const createVaultFile = (
   Effect.gen(function* () {
     const db = yield* vaultFiles.create(input.vaultId);
     return yield* db
-      .transaction((tx) => insertVault(tx, input))
+      .transaction((tx) => openVault(tx, input))
       .pipe(Effect.onError(() => vaultFiles.remove(input.vaultId)));
   });
 
-export const ensureDefaultVault = (
-  vaultFiles: VaultFiles["Service"],
-  userId: Uuid,
-  email: Email | null,
-) =>
+const ensureDefaultVault = (vaultFiles: VaultFiles["Service"], userId: Uuid, email: Email | null) =>
   Effect.gen(function* () {
     if ((yield* userMemberships(vaultFiles, userId)).length > 0) return;
     yield* createVaultFile(vaultFiles, {
@@ -307,7 +282,7 @@ export const VaultsServiceLive = Layer.effect(
           db.transaction((tx) =>
             Effect.gen(function* () {
               yield* lockOwnedVault(tx, userId, vaultId);
-              yield* tx.update(vaults).set({ name: input.name }).where(eq(vaults.id, vaultId));
+              yield* setVaultName(tx, vaultId, input.name);
             }),
           ),
         ),
@@ -325,4 +300,11 @@ export const VaultsServiceLive = Layer.effect(
         }),
     } satisfies VaultsServiceShape;
   }),
+);
+
+export const DefaultVaultLive = Layer.effect(
+  NewAccountSetup,
+  Effect.map(VaultFiles, (vaultFiles) => ({
+    prepare: (userId: Uuid, email: Email | null) => ensureDefaultVault(vaultFiles, userId, email),
+  })),
 );
