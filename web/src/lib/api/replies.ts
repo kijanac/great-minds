@@ -5,17 +5,20 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 
+import { Effect, Stream } from "effect";
+
 import { api, run, stream } from "./app";
-import { selectedVault } from "./selected-vault";
+import { inVault } from "./selected-vault";
 import { followReply } from "@great-minds/client";
 
 export function createReply(
   payload: CreateReplyRequest,
   signal?: AbortSignal,
 ): Promise<CreateReplyResponse> {
-  return run(api.replies.createReply({ params: { vault_id: selectedVault() }, payload }), {
-    signal,
-  });
+  return run(
+    inVault((vault_id) => api.replies.createReply({ params: { vault_id }, payload })),
+    { signal },
+  );
 }
 
 export function retryReply(
@@ -24,20 +27,26 @@ export function retryReply(
   signal?: AbortSignal,
 ): Promise<CreateReplyResponse> {
   return run(
-    api.replies.retryReply({
-      params: { vault_id: selectedVault(), reply_id: replyId },
-      payload: { reply_id: nextReplyId },
-    }),
+    inVault((vault_id) =>
+      api.replies.retryReply({
+        params: { vault_id, reply_id: replyId },
+        payload: { reply_id: nextReplyId },
+      }),
+    ),
     { signal },
   );
 }
 
 export function stopReply(replyId: Uuid, signal?: AbortSignal): Promise<void> {
-  return run(api.replies.stopReply({ params: { vault_id: selectedVault(), reply_id: replyId } }), {
-    signal,
-  });
+  return run(
+    inVault((vault_id) => api.replies.stopReply({ params: { vault_id, reply_id: replyId } })),
+    { signal },
+  );
 }
 
 export function streamReply(replyId: Uuid, signal?: AbortSignal): AsyncIterable<ReplySnapshot> {
-  return stream(followReply(api, selectedVault(), replyId), signal);
+  return stream(
+    Stream.unwrap(inVault((vaultId) => Effect.succeed(followReply(api, vaultId, replyId)))),
+    signal,
+  );
 }

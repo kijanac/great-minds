@@ -1,4 +1,4 @@
-import type { FileIngestBatch, Uuid } from "@great-minds/domain";
+import { type FileIngestBatch, Uuid } from "@great-minds/domain";
 import {
   createMutation,
   createQuery,
@@ -6,7 +6,7 @@ import {
   useQueryClient,
   type MutationState,
 } from "@tanstack/svelte-query";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { errorMessage } from "@great-minds/client";
 import { run } from "#lib/api/app.ts";
@@ -34,6 +34,7 @@ type Transfers = Effect.Success<ReturnType<typeof sendFileIngestFiles>>;
 export const fileIngestKey = (batchId: Uuid | null, userId = auth.userId) =>
   ["file-ingest", userId, batchId] as const;
 const uploadKey = ["file-ingest", "upload"];
+const isUpload = Schema.is(Schema.Struct({ batchId: Uuid }));
 
 export const missingUploadFiles = (batch: FileIngestBatch) =>
   batch.files.filter((file) => file.status === "pending");
@@ -132,7 +133,7 @@ export function useFileUpload() {
         yield* refresh;
         return transfers;
       });
-      return run(upload.pipe(Effect.tapError(() => Effect.ignore(refresh))));
+      return run(upload.pipe(Effect.tapError(() => Effect.ignore(refresh, { log: "Warn" }))));
     },
     onSettled: (_data, _error, { vaultId }) => {
       void queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "active-job"] });
@@ -147,10 +148,7 @@ export function useFileUpload() {
         mutationKey: uploadKey,
         exact: true,
         predicate: ({ state: { variables } }) =>
-          typeof variables === "object" &&
-          variables !== null &&
-          "batchId" in variables &&
-          variables.batchId === command.batchId,
+          isUpload(variables) && variables.batchId === command.batchId,
       })
     )
       return;
@@ -161,9 +159,7 @@ export function useFileUpload() {
     send({ ...draft, action: "create", files });
 
   return {
-    begin(vaultId: Uuid, files: readonly HashedFile[]) {
-      const userId = auth.userId;
-      if (!userId) throw new Error("Sign in to start an upload.");
+    begin(userId: string, vaultId: Uuid, files: readonly HashedFile[]) {
       const draft = rememberUpload(userId, vaultId, fileIngestManifest(files));
       create(draft, files);
       return draft.batchId;

@@ -18,8 +18,8 @@
     item: SourceDocumentSummary;
     role: string | null;
     busy?: boolean;
-    onDeleteSource: (sourceId: Uuid) => Promise<void>;
-    onRequestDeletion: (sourceId: Uuid) => Promise<void>;
+    onDeleteSource: (sourceId: Uuid) => Promise<boolean>;
+    onRequestDeletion: (sourceId: Uuid) => Promise<boolean>;
   } = $props();
 
   let open = $state(false);
@@ -47,13 +47,8 @@
 
   async function confirm() {
     if (!action || busy) return;
-    try {
-      if (action.kind === "delete") await onDeleteSource(item.id);
-      else await onRequestDeletion(item.id);
-      open = false;
-    } catch {
-      // The library owns the visible error message.
-    }
+    const done = await (action.kind === "delete" ? onDeleteSource : onRequestDeletion)(item.id);
+    if (done) open = false;
   }
 </script>
 

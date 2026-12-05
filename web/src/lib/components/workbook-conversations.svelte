@@ -32,7 +32,7 @@
     deleteError: string | null;
     place: (conversation: AccountConversation) => { label: string; lost: boolean };
     onOpen: (conversation: AccountConversation) => void;
-    onDelete: (conversation: AccountConversation) => Promise<unknown>;
+    onDelete: (conversation: AccountConversation, done: () => void) => void;
     onLoadMore: () => void;
     onRetry: () => void;
   } = $props();
@@ -44,7 +44,7 @@
       question={conversation.query}
       busy={deleting === conversation.id}
       error={deleteError}
-      onDelete={() => onDelete(conversation)}
+      onDelete={(done) => onDelete(conversation, done)}
     />
   {/snippet}
 </ConversationRows>

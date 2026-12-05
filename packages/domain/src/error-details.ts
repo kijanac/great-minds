@@ -1,4 +1,4 @@
-import { Cause, Effect, Predicate } from "effect";
+import { Cause, Effect, Exit, Option, Predicate } from "effect";
 
 export type ErrorDetails = {
   readonly errorType: string;
@@ -83,5 +83,10 @@ export const unlessInterrupted =
   <C, A, E, R>(handle: (cause: Cause.Cause<C>) => Effect.Effect<A, E, R>) =>
   (cause: Cause.Cause<C>) =>
     Cause.hasInterruptsOnly(cause) ? Effect.interrupt : handle(cause);
+
+export const failedCause = <A, E>(exit: Exit.Exit<A, E>): Option.Option<Cause.Cause<E>> =>
+  Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
+    ? Option.some(exit.cause)
+    : Option.none();
 
 export const formatError = (details: ErrorDetails) => `${details.errorType}: ${details.message}`;

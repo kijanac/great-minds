@@ -17,11 +17,16 @@ export interface Placement {
 
 const MARK_CLASS = "btw-anchor-mark";
 
+const sectionOf = (node: HastNode) => {
+  const id = node.properties?.id;
+  return typeof id === "string" ? passageOf(id) : null;
+};
+
 function blockSection(block: HastNode): number | null {
-  const own = passageOf(block.properties?.id);
+  const own = sectionOf(block);
   if (own !== null) return own;
   const first = block.children?.find((child) => child.type === "element");
-  return first?.tagName === "span" ? passageOf(first.properties?.id) : null;
+  return first?.tagName === "span" ? sectionOf(first) : null;
 }
 
 export function resolvePassage(

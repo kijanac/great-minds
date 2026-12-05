@@ -10,10 +10,17 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { type ApiKey, causeFields, Email, unlessInterrupted, Uuid } from "@great-minds/domain";
+import {
+  type ApiKey,
+  causeFields,
+  Email,
+  failedCause,
+  unlessInterrupted,
+  Uuid,
+} from "@great-minds/domain";
 import { printJson, reportFailure, vaultMatches } from "@great-minds/domain/command-line";
 import { and, eq, isNull } from "drizzle-orm";
-import { Cause, Config, Console, Data, Effect, Exit, Layer, Option, type Redacted } from "effect";
+import { Config, Console, Data, Effect, Layer, Option, type Redacted } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import manifest from "../package.json" with { type: "json" };
@@ -419,6 +426,5 @@ const program = Command.runWith(greatMinds, { version: manifest.version })(
 
 NodeRuntime.runMain(program, {
   disableErrorReporting: true,
-  teardown: (exit, onExit) =>
-    onExit(Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause) ? 0 : 1),
+  teardown: (exit, onExit) => onExit(Option.isSome(failedCause(exit)) ? 1 : 0),
 });

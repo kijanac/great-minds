@@ -1,7 +1,7 @@
 import type { WikiArticleOverview, WikiArticlePage } from "@great-minds/domain";
 
 import { api, run } from "./app";
-import { selectedVault } from "./selected-vault";
+import { inVault } from "./selected-vault";
 
 export type { WikiArticleOverview, WikiArticlePage };
 
@@ -19,7 +19,7 @@ export function fetchWikiArticles(params: {
     ...(params.tag !== undefined ? { tag: params.tag } : {}),
     ...(params.sort !== undefined ? { sort: params.sort } : {}),
   };
-  return run(api.wiki.listWikiArticles({ params: { vault_id: selectedVault() }, query }));
+  return run(inVault((vault_id) => api.wiki.listWikiArticles({ params: { vault_id }, query })));
 }
 
 const ALL_PAGE = 200;

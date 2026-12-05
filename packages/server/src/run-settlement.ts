@@ -8,8 +8,8 @@ import {
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { causeDetails, formatError } from "@great-minds/domain";
-import { Cause, Effect, Exit, Layer, Option } from "effect";
+import { causeDetails, failedCause, formatError } from "@great-minds/domain";
+import { Effect, Layer, Option } from "effect";
 import type * as Workflow from "effect/workflow/Workflow";
 
 import { backgroundLoop } from "./background-loop.ts";
@@ -54,9 +54,10 @@ const pollTask = (run: ActiveRun & { readonly activeTaskId: Uuid }) => {
 
 const failureOf = (result: Option.Option<Workflow.Result<unknown, unknown>>) => {
   if (Option.isNone(result) || result.value._tag !== "Complete") return undefined;
-  const { exit } = result.value;
-  if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return undefined;
-  return formatError(causeDetails(exit.cause));
+  return failedCause(result.value.exit).pipe(
+    Option.map((cause) => formatError(causeDetails(cause))),
+    Option.getOrUndefined,
+  );
 };
 
 const settleVaultRuns = (db: VaultDatabase) =>

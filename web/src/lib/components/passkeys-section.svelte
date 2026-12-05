@@ -40,17 +40,21 @@
   let name = $state("");
   let adding = $state(false);
   let cancelled = false;
-  let addError = $state<string | null>(null);
+  let problem = $state<string | null>(null);
   let deleteOpen = $state(false);
   let selected = $state<Passkey | null>(null);
   let signOut = $state<SignOutTarget | null>(null);
   let confirmedUntil = $state<Date | null>(null);
 
   async function offerSignOut(): Promise<void> {
-    const browsers = await run(api.auth.listWebSessions()).catch(() => null);
-    if (browsers === null || !browsers.sessions.some((session) => !session.current)) return;
-    confirmedUntil = browsers.confirmed_until;
-    signOut = { kind: "others" };
+    try {
+      const browsers = await run(api.auth.listWebSessions());
+      if (!browsers.sessions.some((session) => !session.current)) return;
+      confirmedUntil = browsers.confirmed_until;
+      signOut = { kind: "others" };
+    } catch (error) {
+      problem = errorMessage(error, "Couldn’t check your other signed-in browsers.");
+    }
   }
 
   function defaultPasskeyName(): string {
@@ -61,7 +65,7 @@
   function startNaming(): void {
     naming = true;
     name = defaultPasskeyName();
-    addError = null;
+    problem = null;
   }
 
   // Safari: no modal or pause between the gesture and credentials.create().
@@ -70,7 +74,7 @@
     if (adding || !trimmed) return;
     adding = true;
     cancelled = false;
-    addError = null;
+    problem = null;
     try {
       const optionsJSON = await run(api.auth.passkeyRegisterOptions());
       const response = await startRegistration({ optionsJSON });
@@ -80,7 +84,7 @@
       await offerSignOut();
     } catch (error) {
       if (!cancelled) {
-        addError = errorMessage(error, "We couldn't add this passkey. Please try again.");
+        problem = errorMessage(error, "We couldn't add this passkey. Please try again.");
       }
     } finally {
       adding = false;
@@ -151,12 +155,12 @@
     </div>
   {/if}
 
-  {#if addError}
+  {#if problem}
     <Alert variant="destructive" class="mb-4 rounded-sm border-red-400/25 bg-red-400/5">
       <AlertDescription
         class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-red-400/90"
       >
-        {addError}
+        {problem}
       </AlertDescription>
     </Alert>
   {/if}

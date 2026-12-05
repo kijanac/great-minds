@@ -36,7 +36,7 @@ import type { StructuredLogger } from "./logging.ts";
 import { progressStepper, type PipelineRunsService } from "./pipeline-runs.ts";
 import { loadPrompt } from "./prompts.ts";
 import type { ContentStorage } from "./storage.ts";
-import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
+import { readVaultConfig } from "./vault-config.ts";
 import { type Failures, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
 
 const PIVOTS_IN_FLIGHT = 120;
@@ -60,7 +60,7 @@ const slugify = (title: string, seen: Set<string>) => {
 
 const tightFootnotes = (markdown: string) => markdown.replace(/ +(\[\^\d+\])/g, "$1");
 
-export const makeThemesPipeline = (options: {
+export const makeThemesPipeline = <E>(options: {
   readonly config: AppConfigShape;
   readonly account: DatabaseHandle;
   readonly db: VaultHandles;
@@ -73,14 +73,14 @@ export const makeThemesPipeline = (options: {
     vaultId: Uuid,
     runId: Uuid,
     transitions: readonly ArchiveTransition[],
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, E>;
   readonly materializeArticle: (
     vaultId: Uuid,
     runId: Uuid,
     topic: ValidatedTopic,
     output: { readonly body: string; readonly tags: readonly string[] },
-  ) => Effect.Effect<void, unknown>;
-  readonly rebuildWiki: (vaultId: Uuid, runId: Uuid) => Effect.Effect<number, unknown>;
+  ) => Effect.Effect<void, E>;
+  readonly rebuildWiki: (vaultId: Uuid, runId: Uuid) => Effect.Effect<number, E>;
 }) => {
   const { account, config, db, embeddings, languageModel, logger, pipeline, storage } = options;
   const embeddingsFor = (vaultId: Uuid, runId: Uuid, phase: string) => ({
@@ -108,9 +108,7 @@ export const makeThemesPipeline = (options: {
     });
   const promptsFor = (vaultId: Uuid) =>
     Effect.gen(function* () {
-      const vaultConfig = yield* readVaultConfig(storage, vaultId).pipe(
-        Effect.catchTag("VaultConfigMalformed", () => Effect.succeed(defaultVaultConfigFile)),
-      );
+      const vaultConfig = yield* readVaultConfig(storage, vaultId);
       const hint = vaultConfig.thematicHint.trim();
       const focus =
         hint === "" ? "" : ` Its editorial focus: ${/[.!?]$/.test(hint) ? hint : `${hint}.`}`;

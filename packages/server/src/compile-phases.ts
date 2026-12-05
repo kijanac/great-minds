@@ -29,9 +29,10 @@ import {
 } from "./compile-contract.ts";
 import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
+import type { VaultConfigMalformed } from "./vault-config.ts";
 import { AppConfig } from "./config.ts";
 import { bodyContentHash, contentHash, fileContentHash } from "./crypto.ts";
-import { EmbeddingsService } from "./embeddings.ts";
+import { type EmbeddingBatchFailed, EmbeddingsService } from "./embeddings.ts";
 import { LanguageModel } from "./llm.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
@@ -48,7 +49,12 @@ import {
   UNSEARCHABLE_MESSAGE,
 } from "./pipeline-runs.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { ContentStorage, READ_CONCURRENCY, vaultOwner } from "./storage.ts";
+import {
+  ContentStorage,
+  READ_CONCURRENCY,
+  type StorageFileMissing,
+  vaultOwner,
+} from "./storage.ts";
 import { append } from "./collections.ts";
 import { RandomBytesService } from "./random.ts";
 import { failedAttempts, recordFailure, SET_ASIDE_AFTER } from "./failure-ledger.ts";
@@ -111,29 +117,31 @@ const chunkDocument = (
   return result;
 };
 
+type PhaseError = EmbeddingBatchFailed | StorageFileMissing | VaultConfigMalformed;
+
 type CompilePhasesShape = {
   readonly archiveTransitions: (
     vaultId: Uuid,
     runId: Uuid,
     transitions: readonly ArchiveTransition[],
-  ) => Effect.Effect<void, unknown>;
-  readonly ingest: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, unknown>;
-  readonly extract: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, PhaseError>;
+  readonly ingest: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, PhaseError>;
+  readonly extract: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, PhaseError>;
   readonly abstract: (
     vaultId: Uuid,
     runId: Uuid,
-  ) => Effect.Effect<readonly ValidatedTopic[], unknown>;
+  ) => Effect.Effect<readonly ValidatedTopic[], PhaseError>;
   readonly derive: (
     vaultId: Uuid,
     runId: Uuid,
     validated: readonly ValidatedTopic[],
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, PhaseError>;
   readonly render: (
     vaultId: Uuid,
     runId: Uuid,
     validated: readonly ValidatedTopic[],
-  ) => Effect.Effect<void, unknown>;
-  readonly publish: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, PhaseError>;
+  readonly publish: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, PhaseError>;
 };
 
 export class CompilePhases extends Context.Service<CompilePhases, CompilePhasesShape>()(

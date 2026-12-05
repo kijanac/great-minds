@@ -7,7 +7,7 @@ import {
   type DatabaseHandle,
 } from "@great-minds/database";
 import { insertCost, ownerOf } from "./cost-ledger.ts";
-import { errorDetails, Uuid } from "@great-minds/domain";
+import { DerivedExtras, errorDetails, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
@@ -32,12 +32,7 @@ import {
   SET_ASIDE_AFTER,
   SET_ASIDE_MESSAGE,
 } from "./failure-ledger.ts";
-import {
-  defaultVaultConfigFile,
-  readVaultConfig,
-  type EnrichedField,
-  type VaultConfigFile,
-} from "./vault-config.ts";
+import { readVaultConfig, type EnrichedField, type VaultConfigFile } from "./vault-config.ts";
 
 class MalformedLlmOutput extends Data.TaggedError("MalformedLlmOutput")<{
   readonly message: string;
@@ -66,7 +61,7 @@ const ExtractResponse = Schema.Struct({
       anchors: Schema.Array(Schema.Struct({ claim: Schema.String, quote: Schema.String })),
     }),
   ),
-  derived_extras: Schema.Record(Schema.String, Schema.Unknown),
+  derived_extras: DerivedExtras,
 });
 
 const Anchor = Schema.Struct({
@@ -96,7 +91,7 @@ const SourceCard = Schema.Struct({
   publishedDate: MetadataText,
   genre: MetadataText,
   tags: Schema.Array(Schema.String),
-  derivedExtras: Schema.Record(Schema.String, Schema.Unknown),
+  derivedExtras: DerivedExtras,
   ideas: Schema.Array(Idea),
 })
   .pipe(
@@ -244,9 +239,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
 
   const extract = (vaultId: Uuid, runId: Uuid) =>
     Effect.gen(function* () {
-      const vaultConfig = yield* readVaultConfig(storage, vaultId).pipe(
-        Effect.catchTag("VaultConfigMalformed", () => Effect.succeed(defaultVaultConfigFile)),
-      );
+      const vaultConfig = yield* readVaultConfig(storage, vaultId);
       const promptTemplate = yield* loadPrompt(storage, vaultId, "extract");
       const renderedTemplate = promptTemplate
         .replace("{kinds}", () => vaultConfig.kinds.join(", "))
@@ -780,7 +773,7 @@ const buildSourceCard = (
       publishedDate: nullableString(data.published_date),
       genre: nullableString(data.genre),
       tags: data.tags,
-      derivedExtras: { ...data.derived_extras },
+      derivedExtras: data.derived_extras,
       ideas: parsedIdeas,
     } satisfies SourceCard;
   });

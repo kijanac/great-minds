@@ -1,4 +1,4 @@
-import type { Uuid } from "@great-minds/domain";
+import type { ReferenceOverview, Uuid } from "@great-minds/domain";
 import {
   createInfiniteQuery,
   createMutation,
@@ -41,7 +41,8 @@ export function useReferences(search: () => string = () => "") {
   }));
 
   return {
-    create: (url: string) => create.mutateAsync(url),
+    create: (url: string, onCreated: (reading: ReferenceOverview) => void) =>
+      create.mutate(url, { onSuccess: onCreated }),
     get createError() {
       return create.error ? errorMessage(create.error) : null;
     },

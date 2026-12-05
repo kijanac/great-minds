@@ -6,7 +6,7 @@ import { StorageFileMissing, type ContentStorage } from "../../src/storage.ts";
 import { ObjectVersionConflict } from "../../src/storage/object-store.ts";
 import { readSourceControl } from "../../src/source-identity.ts";
 
-type SeededSource = Omit<typeof sourceDocuments.$inferInsert, "incarnationId">;
+export type SeededSource = Omit<typeof sourceDocuments.$inferInsert, "incarnationId">;
 
 export const seedSources = (tx: TransactionClient, input: SeededSource | readonly SeededSource[]) =>
   Effect.forEach(

@@ -18,8 +18,8 @@
     role?: string | null;
     busy?: boolean;
     onOpen: () => void;
-    onDeleteSource?: (sourceId: Uuid) => Promise<void>;
-    onRequestDeletion?: (sourceId: Uuid) => Promise<void>;
+    onDeleteSource?: (sourceId: Uuid) => Promise<boolean>;
+    onRequestDeletion?: (sourceId: Uuid) => Promise<boolean>;
   } = $props();
 
   const author = $derived("author" in source ? source.author : null);

@@ -5,6 +5,8 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Pencil from "@lucide/svelte/icons/pencil";
 
+  import type { DerivedExtras } from "@great-minds/domain";
+
   import { articleMeta, type Article, type DocumentScope } from "#lib/api/doc.ts";
   import { errorMessage } from "@great-minds/client";
   import ReferencePromoteAction from "#lib/components/reference-promote-action.svelte";
@@ -67,15 +69,11 @@
     ),
   );
   const extraEntries = $derived(
-    Object.entries(metadata.derived_extras ?? {}).filter(([key]) => key !== "topic_id"),
+    Object.entries(metadata.derived_extras).filter(([key]) => key !== "topic_id"),
   );
 
-  function formatValue(value: unknown): string {
-    if (value === null || value === undefined) return "—";
-    if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
-    if (typeof value === "object") return JSON.stringify(value);
-    return String(value);
-  }
+  const formatValue = (value: DerivedExtras[string]) =>
+    (typeof value === "string" ? value : value?.join(", ")) || "—";
 
   $effect(() => {
     // A different document arrived: drop any rename state carried over.

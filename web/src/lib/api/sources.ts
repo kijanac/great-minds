@@ -6,7 +6,7 @@ import type {
 } from "@great-minds/domain";
 
 import { api, run } from "./app";
-import { selectedVault } from "./selected-vault";
+import { inVault } from "./selected-vault";
 
 export type { SourceDocumentPage, SourceDocumentSummary };
 
@@ -24,21 +24,19 @@ export function fetchSourceDocuments(params: {
     ...(params.search !== undefined ? { search: params.search } : {}),
     ...(params.tag !== undefined ? { tag: params.tag } : {}),
   };
-  return run(api.sources.listSources({ params: { vault_id: selectedVault() }, query }));
+  return run(inVault((vault_id) => api.sources.listSources({ params: { vault_id }, query })));
 }
 
 export function deleteSourceDocument(sourceId: Uuid): Promise<void> {
   return run(
-    api.sources.deleteSource({
-      params: { vault_id: selectedVault(), source_id: sourceId },
-    }),
+    inVault((vault_id) => api.sources.deleteSource({ params: { vault_id, source_id: sourceId } })),
   );
 }
 
 export function requestSourceDeletion(sourceId: Uuid): Promise<Proposal> {
   return run(
-    api.sources.requestSourceDeletion({
-      params: { vault_id: selectedVault(), source_id: sourceId },
-    }),
+    inVault((vault_id) =>
+      api.sources.requestSourceDeletion({ params: { vault_id, source_id: sourceId } }),
+    ),
   );
 }

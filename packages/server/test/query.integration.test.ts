@@ -2475,6 +2475,22 @@ describe("query stream", () => {
     expect(snapshots.at(-1)?.status).toBe("completed");
   });
 
+  it("fails an ask on an invalid config.yaml with the reason, before asking the model", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [{ kind: "parts", parts: [tokenPart("Unused"), finishPart("stop", "unused")] }],
+    });
+    await startHarness({ language });
+    await writeVaultFile(id.vault, "config.yaml", "web_search: sometimes\n");
+    const reply = await runReply({ question: "What does the vault say?" });
+    expect(reply.snapshots.at(-1)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining(
+        "This vault's config.yaml is invalid: Expected boolean | null",
+      ),
+    });
+    expect(language.streamCalls).toHaveLength(0);
+  });
+
   it("fails model-step defects without retry and persists sanitized mid-loop failures", async () => {
     const defectLanguage = makeScriptedLanguageModel({
       streams: [{ kind: "stream", stream: Stream.die(new Error("stub defect detail")) }],

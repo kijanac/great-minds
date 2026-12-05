@@ -57,7 +57,6 @@ export const topicContentHash = (topic: ValidatedTopic) =>
 const PHASE_FAILURE_MESSAGE_LIMIT = 500;
 
 export const phaseFailure = (phase: CompilePhase, cause: unknown) => {
-  if (cause instanceof CompilePhaseFailed) return cause;
   const error = errorDetails(cause);
   return new CompilePhaseFailed({
     phase,

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type {
+  DerivedExtras,
   JobResponse,
   PipelineStage,
   PipelineWarning,
@@ -351,7 +352,7 @@ export const sourceDocuments = defineTable(
       .default(sql`'[]'`)
       .notNull(),
     derivedExtras: jsonb("derived_extras")
-      .$type<Readonly<Record<string, unknown>>>()
+      .$type<DerivedExtras>()
       .default(sql`'{}'`)
       .notNull(),
     createdAt: timestamptz("created_at").default(NOW).notNull(),

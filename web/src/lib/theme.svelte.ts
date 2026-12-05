@@ -4,6 +4,14 @@ export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "theme";
 
+const storage = (() => {
+  try {
+    return browser ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+})();
+
 function applyTheme(value: Theme): void {
   document.documentElement.classList.toggle("dark", value === "dark");
   document.documentElement.classList.toggle("light", value === "light");
@@ -25,10 +33,8 @@ class ThemeState {
       applyTheme(this.current);
     };
     const syncStorage = () => {
-      try {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        this.override = stored === "light" || stored === "dark" ? stored : null;
-      } catch {}
+      const stored = storage?.getItem(STORAGE_KEY);
+      this.override = stored === "light" || stored === "dark" ? stored : null;
       applyTheme(this.current);
     };
     this.system = preference.matches ? "dark" : "light";
@@ -44,10 +50,8 @@ class ThemeState {
   toggle(): void {
     const next = this.current === "dark" ? "light" : "dark";
     this.override = next === this.system ? null : next;
-    try {
-      if (this.override === null) localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, this.override);
-    } catch {}
+    if (this.override === null) storage?.removeItem(STORAGE_KEY);
+    else storage?.setItem(STORAGE_KEY, this.override);
     applyTheme(this.current);
   }
 }

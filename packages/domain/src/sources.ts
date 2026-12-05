@@ -10,6 +10,12 @@ import { IsoDateTime, SessionId, Uuid } from "./primitives.ts";
 import { Proposal } from "./proposals.ts";
 import { VaultIdParams } from "./vaults.ts";
 
+export const DerivedExtras = Schema.Record(
+  Schema.String,
+  Schema.NullOr(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+);
+export type DerivedExtras = typeof DerivedExtras.Type;
+
 export const SourceDocumentSummary = Schema.Struct({
   id: Uuid,
   file_path: Schema.String,
@@ -22,7 +28,7 @@ export const SourceDocumentSummary = Schema.Struct({
   genre: Schema.NullOr(Schema.String),
   precis: Schema.NullOr(Schema.String),
   tags: Schema.Array(Schema.String),
-  derived_extras: Schema.Record(Schema.String, Schema.Unknown),
+  derived_extras: DerivedExtras,
   updated_at: Schema.NullOr(IsoDateTime),
 });
 export type SourceDocumentSummary = typeof SourceDocumentSummary.Type;
@@ -102,7 +108,7 @@ export const SourceDocument = Schema.Struct({
   published_date: Schema.NullOr(Schema.String),
   genre: Schema.NullOr(Schema.String),
   tags: Schema.Array(Schema.String),
-  derived_extras: Schema.Record(Schema.String, Schema.Unknown),
+  derived_extras: DerivedExtras,
   created_at: Schema.NullOr(IsoDateTime),
   updated_at: Schema.NullOr(IsoDateTime),
 });

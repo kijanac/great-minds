@@ -66,7 +66,8 @@ export function useConversationDeletion() {
         ? errorMessage(mutation.error, "Couldn't delete this conversation.")
         : null;
     },
-    remove: (sessionId: SessionId) => mutation.mutateAsync(sessionId),
+    remove: (sessionId: SessionId, onRemoved: () => void) =>
+      mutation.mutate(sessionId, { onSuccess: onRemoved }),
   };
 }
 

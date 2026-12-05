@@ -17,18 +17,12 @@
     toolbar?: boolean;
     busy?: boolean;
     error?: string | null;
-    onDelete: () => Promise<unknown>;
+    onDelete: (done: () => void) => void;
     open?: boolean;
   } = $props();
 
-  async function confirm() {
-    if (busy) return;
-    try {
-      await onDelete();
-      open = false;
-    } catch {
-      return;
-    }
+  function confirm() {
+    if (!busy) onDelete(() => (open = false));
   }
 </script>
 
@@ -85,7 +79,7 @@
         disabled={busy}
         onclick={(event) => {
           event.preventDefault();
-          void confirm();
+          confirm();
         }}
         class="border border-destructive/60 bg-destructive/10 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-destructive hover:bg-destructive/20 disabled:opacity-40"
       >

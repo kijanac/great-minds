@@ -15,8 +15,8 @@
     showAll: () => void;
     openArticle: (article: WikiArticleOverview) => void;
     openSource: (source: SourceDocumentSummary) => void;
-    deleteSource: (sourceId: Uuid) => Promise<void>;
-    requestDeletion: (sourceId: Uuid) => Promise<void>;
+    deleteSource: (sourceId: Uuid) => Promise<boolean>;
+    requestDeletion: (sourceId: Uuid) => Promise<boolean>;
   };
 
   let {

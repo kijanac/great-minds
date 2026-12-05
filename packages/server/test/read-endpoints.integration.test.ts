@@ -53,7 +53,7 @@ import {
   resetWorkflowQueue,
 } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
-import { seedSources } from "./fixtures/source-documents.ts";
+import { seedSources, type SeededSource } from "./fixtures/source-documents.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 
 const initialTime = new Date("2026-07-09T12:00:00.000Z");
@@ -612,7 +612,7 @@ const seedFixtures = async (): Promise<Fixture> => {
             .transaction((tx) =>
               seedSources(
                 tx,
-                onlyVault(vaultId, [
+                onlyVault<SeededSource>(vaultId, [
                   {
                     id: id.sourceBook,
                     vaultId: id.vaultAlpha,
@@ -1254,11 +1254,24 @@ describe("read-only HTTP integration", () => {
 
     await writeVaultFile(id.vaultAlpha, "config.yaml", "kinds: [movement\n");
     const malformedConfig = await api("GET", `/vaults/${id.vaultAlpha}/config`, bobToken);
-    expect(malformedConfig.status).toBe(500);
+    expect(malformedConfig.status).toBe(422);
 
-    await writeVaultFile(id.vaultAlpha, "config.yaml", "- movement\n");
-    const sequenceConfig = await api("GET", `/vaults/${id.vaultAlpha}/config`, bobToken);
-    expect(sequenceConfig.status).toBe(500);
+    for (const [text, problem] of [
+      ["- movement\n", "Expected object | null"],
+      ["kinds: movement\n", 'Expected array | null\n  at ["kinds"]'],
+      ["web_search: sometimes\n", 'Expected boolean | null\n  at ["web_search"]'],
+      ["metadata:\n  region:\n    type: number\n", '"string" | "list"'],
+    ] as const) {
+      await writeVaultFile(id.vaultAlpha, "config.yaml", text);
+      const invalid = await api("GET", `/vaults/${id.vaultAlpha}/config`, bobToken);
+      expect(invalid.status).toBe(422);
+      expect(invalid.body).toMatchObject({
+        detail: expect.stringContaining(`This vault's config.yaml is invalid: `),
+      });
+      expect(JSON.stringify(invalid.body)).toContain(JSON.stringify(problem).slice(1, -1));
+      const queried = await api("POST", `/vaults/${id.vaultAlpha}/raw/sources/query`, bobToken, {});
+      expect(queried.status).toBe(422);
+    }
 
     const nonMember = await api("GET", `/vaults/${id.vaultAlpha}/config`, malloryToken);
     expect(nonMember.status).toBe(403);

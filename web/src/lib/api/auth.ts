@@ -35,5 +35,5 @@ export function signedInUser(): Promise<Me | null> {
 }
 
 export function logout(): Promise<void> {
-  return run(api.auth.logout());
+  return run(api.auth.logout().pipe(Effect.catchTag("Unauthorized", () => Effect.void)));
 }

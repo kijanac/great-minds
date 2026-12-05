@@ -10,6 +10,7 @@ import {
   type SourceQuery,
   type SourceQueryPage,
   type Uuid,
+  type Validation,
 } from "@great-minds/domain";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -17,7 +18,7 @@ import { Context, Effect, Layer } from "effect";
 import { sourceSummary } from "./document-metadata.ts";
 import { querySourceRows, sourceTextCondition, tagCondition } from "./source-query.ts";
 import { ContentStorage } from "./storage.ts";
-import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
+import { invalidConfig, readVaultConfig } from "./vault-config.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
@@ -33,7 +34,7 @@ type SourcesServiceShape = {
     userId: Uuid,
     vaultId: Uuid,
     query: SourceQuery,
-  ) => Effect.Effect<SourceQueryPage, BadRequest | Forbidden>;
+  ) => Effect.Effect<SourceQueryPage, BadRequest | Forbidden | Validation>;
   readonly deleteSource: (
     userId: Uuid,
     vaultId: Uuid,
@@ -101,7 +102,7 @@ export const SourcesServiceLive = Layer.effect(
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
           const config = yield* readVaultConfig(storage, vaultId).pipe(
-            Effect.catchTag("VaultConfigMalformed", () => Effect.succeed(defaultVaultConfigFile)),
+            Effect.mapError(invalidConfig),
           );
           const page = yield* querySourceRows(
             vaultFiles.vault(vaultId),

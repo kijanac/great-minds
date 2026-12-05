@@ -1,4 +1,5 @@
 import { Context, Data, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
+import { errorDetails } from "@great-minds/domain";
 import * as Sse from "effect/encoding/Sse";
 
 import {
@@ -265,15 +266,20 @@ export const retryAfterMs = (headers: Headers) => {
 };
 
 export const responseDetail = (response: Response) =>
-  Effect.tryPromise(() => response.text()).pipe(
-    Effect.map((text) => {
+  Effect.tryPromise({
+    try: () => response.text(),
+    catch: (cause) => errorDetails(cause).message,
+  }).pipe(
+    Effect.match({
+      onSuccess: (text) => text.slice(0, 500),
+      onFailure: (reason) => `response body unreadable: ${reason}`,
+    }),
+    Effect.map((body) => {
       const retryAfter = response.headers.get("retry-after");
-      const body = text.slice(0, 500);
       return [String(response.status), retryAfter === null ? "" : `retry-after ${retryAfter}`, body]
         .filter((part) => part !== "")
         .join(": ");
     }),
-    Effect.orElseSucceed(() => String(response.status)),
   );
 
 const OPENROUTER_DEFAULTS: Provider = {

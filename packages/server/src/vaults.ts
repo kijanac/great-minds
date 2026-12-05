@@ -17,6 +17,7 @@ import {
   type VaultDetail,
   type VaultPage,
   type VaultRename,
+  type Validation,
 } from "@great-minds/domain";
 import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option } from "effect";
@@ -33,7 +34,7 @@ import {
   VaultAccessService,
   vaultRow,
 } from "./vault-access.ts";
-import { readVaultConfig, VAULT_CONFIG_PATH } from "./vault-config.ts";
+import { invalidConfig, readVaultConfig, VAULT_CONFIG_PATH } from "./vault-config.ts";
 import { liveArticleConditions } from "./wiki-articles.ts";
 
 type VaultsServiceShape = {
@@ -52,12 +53,15 @@ type VaultsServiceShape = {
     vaultId: Uuid,
     input: VaultRename,
   ) => Effect.Effect<void, Forbidden>;
-  readonly getVaultConfig: (userId: Uuid, vaultId: Uuid) => Effect.Effect<VaultConfig, Forbidden>;
+  readonly getVaultConfig: (
+    userId: Uuid,
+    vaultId: Uuid,
+  ) => Effect.Effect<VaultConfig, Forbidden | Validation>;
   readonly updateVaultConfig: (
     userId: Uuid,
     vaultId: Uuid,
     input: VaultConfigUpdate,
-  ) => Effect.Effect<VaultConfig, Forbidden>;
+  ) => Effect.Effect<VaultConfig, Forbidden | Validation>;
 };
 
 export class VaultsService extends Context.Service<VaultsService, VaultsServiceShape>()(
@@ -207,7 +211,7 @@ export const VaultsServiceLive = Layer.effect(
           thematic_hint: config.thematicHint,
           kinds: config.kinds,
         })),
-        Effect.catchTag("VaultConfigMalformed", Effect.die),
+        Effect.mapError(invalidConfig),
       );
 
     const createVault = (
@@ -325,6 +329,7 @@ export const VaultsServiceLive = Layer.effect(
       updateVaultConfig: (userId, vaultId, input) =>
         Effect.gen(function* () {
           yield* access.requireOwner(userId, vaultId);
+          yield* readConfig(vaultId);
           yield* applyConfigUpdate(vaultId, input);
           return yield* readConfig(vaultId);
         }),

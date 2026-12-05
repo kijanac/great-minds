@@ -64,10 +64,10 @@ export const CompileWorkflow = Workflow.make("CompileTask", {
 });
 
 export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
-  const runPhase = <Success extends Schema.Top, R>(
+  const runPhase = <Success extends Schema.Top, E extends { readonly _tag: string }, R>(
     phase: CompilePhase,
     success: Success,
-    execute: Effect.Effect<Success["Type"], unknown, R>,
+    execute: Effect.Effect<Success["Type"], E, R>,
   ) =>
     Activity.make({
       name: `compile-phase-${phase}`,
