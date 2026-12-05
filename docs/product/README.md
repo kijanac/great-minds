@@ -68,7 +68,7 @@ For each document:
 
 1. Read the relevant Svelte route, component, state object, and hook under `web/src/routes` and `web/src/lib`.
 2. Read the matching API client and the server service or workflow under `packages/server/src`.
-3. Read the integration tests in `packages/server/test`. the `*-writes.integration.test.ts` files, `read-endpoints.integration.test.ts`, `query.integration.test.ts`, `jobs-http.integration.test.ts`, `sessions.test.ts`, `shares.integration.test.ts`, and the workflow-resume tests are close to executable specifications of edge cases.
+3. Read the integration tests in `packages/server/test`. the `*-writes.integration.test.ts` files, the `*-reads.integration.test.ts` files, `query.integration.test.ts`, `jobs-http.integration.test.ts`, `sessions.test.ts`, `shares.integration.test.ts`, and the workflow-resume tests are close to executable specifications of edge cases.
 4. Draft the document from the user's point of view.
 5. Try ambiguous behavior in the local web app at `http://localhost:5173` when the required database and provider setup is available. Tests settle what happens; the running product settles what is visible while it happens and how the timing feels.
 6. Record the source commit.
