@@ -917,7 +917,8 @@ describe("M3.1 write endpoint integration", () => {
       role: "viewer",
     });
     expect(existingInvite.status).toBe(201);
-    expect(existingInvite.body).toMatchObject({ email: "bob@example.com", role: "viewer" });
+    expect(existingInvite.body).toMatchObject({ email: "bob@example.com", role: "editor" });
+    expect(currentState().mailer.sent.at(-1)?.body).toContain("as editor");
     const bobMemberships = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
@@ -1057,6 +1058,39 @@ describe("M3.1 write endpoint integration", () => {
     expect(response.status).toBe(400);
     expect(response.body).toMatchObject({ detail: "That account is being deleted" });
     expect(await vaultOwnerId(id.vault)).toBe(id.alice);
+  });
+
+  it("refuses an invite to an account whose deletion committed first", async () => {
+    const { aliceToken } = currentFixture();
+    const commitDeletion = await holdUncommitted(
+      (db) => db.account,
+      (tx) =>
+        tx
+          .update(users)
+          .set({ deletedAt: sql`now()` })
+          .where(eq(users.id, id.mallory)),
+    );
+    const invite = api("POST", `/vaults/${id.vault}/members`, aliceToken, {
+      email: "mallory@example.com",
+    });
+    await commitDeletion();
+    const response = await invite;
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ detail: "That account is being deleted" });
+    const memberships = await runDb(
+      Effect.flatMap(testDb, (db) =>
+        db
+          .vault(id.vault)
+          .query((d) =>
+            d
+              .select({ id: vaultMemberships.id })
+              .from(vaultMemberships)
+              .where(eq(vaultMemberships.userId, id.mallory)),
+          ),
+      ),
+    );
+    expect(memberships).toEqual([]);
+    expect(currentState().mailer.sent).toHaveLength(0);
   });
 
   it("refuses vault access and transfer once vault deletion committed, then finishes cleanup", async () => {
