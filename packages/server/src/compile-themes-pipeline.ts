@@ -36,7 +36,7 @@ import type { StructuredLogger } from "./logging.ts";
 import { progressStepper, type PipelineRunsService } from "./pipeline-runs.ts";
 import { loadPrompt } from "./prompts.ts";
 import type { ContentStorage } from "./storage.ts";
-import { defaultVaultConfigFile, readVaultConfig } from "./vault-config.ts";
+import { readVaultConfig } from "./vault-config.ts";
 import { type Failures, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
 
 const PIVOTS_IN_FLIGHT = 120;
@@ -108,9 +108,7 @@ export const makeThemesPipeline = <E>(options: {
     });
   const promptsFor = (vaultId: Uuid) =>
     Effect.gen(function* () {
-      const vaultConfig = yield* readVaultConfig(storage, vaultId).pipe(
-        Effect.catchTag("VaultConfigMalformed", () => Effect.succeed(defaultVaultConfigFile)),
-      );
+      const vaultConfig = yield* readVaultConfig(storage, vaultId);
       const hint = vaultConfig.thematicHint.trim();
       const focus =
         hint === "" ? "" : ` Its editorial focus: ${/[.!?]$/.test(hint) ? hint : `${hint}.`}`;

@@ -25,7 +25,7 @@ import {
 import { testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
-import { Effect, Exit, Layer, Option, Redacted, Schema, Stream } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { type ValidatedTopic } from "../src/compile-contract.ts";
@@ -601,6 +601,27 @@ describe("M4.3a deterministic compile phases", () => {
     ]);
     expect(parseFrontmatter(files.get(path)!).body).toBe("# Replacement\n\nFresh body.\n");
     expect(parseFrontmatter(files.get(path)!).frontmatter.precis).toBeUndefined();
+  });
+
+  it("fails extract on an invalid config.yaml before asking the model anything", async () => {
+    files.set("config.yaml", "kinds: person\n");
+    files.set("raw/docs/source.md", "# Source\n\nBody\n");
+    await insertSource(id.source, "raw/docs/source.md");
+    let asked = 0;
+    complete = async () => {
+      asked += 1;
+      return { text: JSON.stringify(fullCard([])), finishReason: "stop" };
+    };
+
+    const exit = await run(
+      Effect.exit(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run))),
+    );
+
+    expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toMatchObject({
+      _tag: "VaultConfigMalformed",
+      message: expect.stringContaining("This vault's config.yaml is invalid"),
+    });
+    expect(asked).toBe(0);
   });
 
   it("isolates malformed extract output per document under the strict contract", async () => {
