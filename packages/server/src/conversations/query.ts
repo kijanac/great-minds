@@ -42,7 +42,7 @@ import {
   type VaultConfigMalformed,
 } from "../vaults/vault-config.ts";
 import { countLiveArticles } from "../library/wiki-articles.ts";
-import { countSources, distinctSourceTags } from "../sources/source-query.ts";
+import { countSources } from "../sources/source-query.ts";
 
 export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 export { webFactExtractionPrompt } from "./research/tools/web-search.ts";
@@ -196,8 +196,6 @@ export const QueryServiceLive = Layer.effect(
           `${rawCount} raw source${rawCount === 1 ? "" : "s"}.`
         );
       });
-
-    const distinctTags = (vaultId: Uuid) => distinctSourceTags(vaultFiles.vault(vaultId));
 
     const buildSystemPrompt = (
       vaultId: Uuid,
@@ -453,9 +451,7 @@ export const QueryServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         const vaultLabel = input.vaultLabel;
-        const [config, tags] = yield* Effect.all([vaultConfig(vaultId), distinctTags(vaultId)], {
-          concurrency: "unbounded",
-        });
+        const config = yield* vaultConfig(vaultId);
         const webSearchEnabled = config.webSearch && parallel.hasApiKey;
         const systemPrompt = yield* buildSystemPrompt(
           vaultId,
@@ -475,7 +471,6 @@ export const QueryServiceLive = Layer.effect(
           mode: input.mode,
           correlationId,
           tools: toolDefinitions({
-            tags,
             fields: config.enrichedFields,
             webSearch: webSearchEnabled,
           }),
