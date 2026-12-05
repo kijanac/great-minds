@@ -5,6 +5,22 @@ import { Effect } from "effect";
 
 import type { VaultConfigFile } from "../vaults/vault-config.ts";
 
+export const countSources = (db: VaultDatabase) =>
+  db
+    .query((d) => d.select({ total: sql<number>`count(*)` }).from(sourceDocuments))
+    .pipe(Effect.map((rows) => rows[0]?.total ?? 0));
+
+export const distinctSourceTags = (db: VaultDatabase) =>
+  db
+    .query((d) =>
+      d
+        .selectDistinct({ tag: sql<string>`tag_values.value`.as("tag") })
+        .from(sourceDocuments)
+        .innerJoin(sql`json_each(${sourceDocuments.tags}) as tag_values`, sql`true`)
+        .orderBy(asc(sql`tag`)),
+    )
+    .pipe(Effect.map((rows) => rows.map((row) => row.tag).filter((tag) => tag.length > 0)));
+
 export const tagCondition = (tag: string) =>
   sql`${sourceDocuments.id} in (select source_id from source_tags where tag = lower(${tag}))`;
 

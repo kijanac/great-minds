@@ -10,7 +10,12 @@ import { Context, Effect, Layer } from "effect";
 
 import { pageEnvelope, oneTotal } from "../platform/pagination.ts";
 import { type MemberGrant } from "../vaults/vault-access.ts";
-import { liveArticleConditions, liveInboundLinks, wikiOverview } from "./wiki-articles.ts";
+import {
+  countLiveArticles,
+  liveArticleConditions,
+  liveInboundLinks,
+  wikiOverview,
+} from "./wiki-articles.ts";
 
 type WikiServiceShape = {
   readonly listArticles: (
@@ -107,16 +112,7 @@ export const WikiServiceLive = Layer.effect(
             articleOrder.recent,
           );
         }),
-      countArticles: ({ vaultId }) =>
-        Effect.gen(function* () {
-          const totals = yield* vaultFiles.vault(vaultId).query((d) =>
-            d
-              .select({ total: sql<number>`count(*)` })
-              .from(wikiArticles)
-              .where(and(...liveArticleConditions())),
-          );
-          return yield* oneTotal(totals);
-        }),
+      countArticles: ({ vaultId }) => countLiveArticles(vaultFiles.vault(vaultId)),
     } satisfies WikiServiceShape;
   }),
 );

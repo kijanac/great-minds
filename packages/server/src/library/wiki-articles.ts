@@ -1,6 +1,7 @@
-import { backlinks, wikiArticles } from "@great-minds/database";
+import { backlinks, type VaultDatabase, wikiArticles } from "@great-minds/database";
 import type { WikiArticleOverview } from "@great-minds/domain";
-import { eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
+import { Effect } from "effect";
 
 const WIKI_INDEX_PATH = "wiki/_index.md";
 
@@ -8,6 +9,16 @@ export const liveArticleConditions = () => [
   eq(wikiArticles.archived, false),
   ne(wikiArticles.filePath, WIKI_INDEX_PATH),
 ];
+
+export const countLiveArticles = (db: VaultDatabase) =>
+  db
+    .query((d) =>
+      d
+        .select({ total: sql<number>`count(*)` })
+        .from(wikiArticles)
+        .where(and(...liveArticleConditions())),
+    )
+    .pipe(Effect.map((rows) => rows[0]?.total ?? 0));
 
 export const liveInboundLinks = sql<number>`(select count(*) from ${backlinks} join ${wikiArticles} as linking on linking.id = ${backlinks.sourceArticleId} where ${backlinks.targetArticleId} = ${wikiArticles.id} and not linking.archived)`;
 

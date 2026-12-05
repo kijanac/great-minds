@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { AccountDatabase, VaultFiles, sourceDocuments, wikiArticles } from "@great-minds/database";
+import { AccountDatabase, VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
   causeFields,
@@ -12,7 +12,6 @@ import {
   unlessInterrupted,
   type Uuid,
 } from "@great-minds/domain";
-import { and, asc, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Stream } from "effect";
 
 import { ClockService } from "../platform/clock.ts";
@@ -42,7 +41,8 @@ import {
   type VaultConfigFile,
   type VaultConfigMalformed,
 } from "../vaults/vault-config.ts";
-import { liveArticleConditions } from "../library/wiki-articles.ts";
+import { countLiveArticles } from "../library/wiki-articles.ts";
+import { countSources, distinctSourceTags } from "../sources/source-query.ts";
 
 export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 export { webFactExtractionPrompt } from "./research/tools/web-search.ts";
@@ -184,22 +184,10 @@ export const QueryServiceLive = Layer.effect(
 
     const buildIdentity = (vaultId: Uuid, label: string, vaultConfig: VaultConfigFile) =>
       Effect.gen(function* () {
-        const [wikiCountRows, rawCountRows] = yield* Effect.all(
-          [
-            vaultFiles.vault(vaultId).query((d) =>
-              d
-                .select({ count: sql<number>`count(*)` })
-                .from(wikiArticles)
-                .where(and(...liveArticleConditions())),
-            ),
-            vaultFiles
-              .vault(vaultId)
-              .query((d) => d.select({ count: sql<number>`count(*)` }).from(sourceDocuments)),
-          ],
-          { concurrency: "unbounded" },
-        );
-        const wikiCount = wikiCountRows[0]?.count ?? 0;
-        const rawCount = rawCountRows[0]?.count ?? 0;
+        const db = vaultFiles.vault(vaultId);
+        const [wikiCount, rawCount] = yield* Effect.all([countLiveArticles(db), countSources(db)], {
+          concurrency: "unbounded",
+        });
         const focus = vaultConfig.thematicHint.trim() || "(no editorial focus set)";
         return (
           `### ${label}\n` +
@@ -209,17 +197,7 @@ export const QueryServiceLive = Layer.effect(
         );
       });
 
-    const distinctTags = (vaultId: Uuid) =>
-      vaultFiles
-        .vault(vaultId)
-        .query((d) =>
-          d
-            .selectDistinct({ tag: sql<string>`tag_values.value`.as("tag") })
-            .from(sourceDocuments)
-            .innerJoin(sql`json_each(${sourceDocuments.tags}) as tag_values`, sql`true`)
-            .orderBy(asc(sql`tag`)),
-        )
-        .pipe(Effect.map((rows) => rows.map((row) => row.tag).filter((tag) => tag.length > 0)));
+    const distinctTags = (vaultId: Uuid) => distinctSourceTags(vaultFiles.vault(vaultId));
 
     const buildSystemPrompt = (
       vaultId: Uuid,
