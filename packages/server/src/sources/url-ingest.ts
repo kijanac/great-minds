@@ -18,7 +18,6 @@ import {
 } from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import { jobResponse, selectJobs } from "../runs/job-response.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { isActiveRun, openRun, progressSteps } from "../runs/pipeline-runs.ts";
 import {
   type CanonicalSourceUrl,
@@ -74,11 +73,9 @@ export const UrlIngestServiceLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const workflow = yield* workflowHandle(UrlIngestWorkflow);
-    const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
 
     const { dispatchBestEffort } = dispatcher({
-      logger,
       deferredEvent: "url_ingest_dispatch_deferred",
       fields: (item: { readonly vaultId: Uuid; readonly request: PersistedRequest }) => ({
         pipeline_run_id: item.request.id,

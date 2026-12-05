@@ -16,7 +16,6 @@ import { Context, Effect, Layer } from "effect";
 
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { parseFrontmatter } from "../platform/markdown.ts";
 import { sharedSessionPublication } from "./publication/markdown.ts";
 import { RandomBytesService, uuid7 } from "../platform/random.ts";
@@ -24,6 +23,7 @@ import { SessionsService } from "./sessions.ts";
 import { VaultAccessService } from "../vaults/vault-access.ts";
 import { UserDocumentsService } from "../sources/user-documents.ts";
 import { revokeShare, saveShare } from "./share-state.ts";
+import { logWarn } from "../platform/logging.ts";
 
 type ShareRow = typeof shares.$inferSelect;
 
@@ -62,7 +62,6 @@ export const SharesServiceLive = Layer.effect(
     const randomBytes = yield* RandomBytesService;
     const sessionsService = yield* SessionsService;
     const documents = yield* UserDocumentsService;
-    const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
     const access = yield* VaultAccessService;
 
@@ -120,7 +119,7 @@ export const SharesServiceLive = Layer.effect(
             sessionsService.readPublication(userId, row.vaultId, row.id),
           );
           if (events._tag === "Failure") {
-            yield* logger.warn("share_annotation_skipped", {
+            yield* logWarn("share_annotation_skipped", {
               session_id: row.id,
               file_path: filePath,
               reason: "session_unreadable",

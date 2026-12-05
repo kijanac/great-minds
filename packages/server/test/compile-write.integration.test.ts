@@ -76,14 +76,13 @@ const languageModel = {
   streamChat: () => Stream.empty,
   complete: (input: CompleteInput) => Effect.sync(() => reply(input)),
 };
-const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => Effect.void };
 
 const write = (runId: Uuid) =>
   runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel },
         { vaultId: id.vault, runId },
       );
       return yield* writeArticles({ db: db.vault(id.vault), runner }, [article], settings);
@@ -237,7 +236,7 @@ describe("writing articles", () => {
       Effect.gen(function* () {
         const db = yield* testDb;
         const runner = yield* makeAskRunner(
-          { account: db.account, db: db.vault(id.vault), languageModel, logger },
+          { account: db.account, db: db.vault(id.vault), languageModel },
           { vaultId: id.vault, runId: runs[3] ?? id.article },
         );
         return yield* writeArticles(
@@ -261,7 +260,7 @@ describe("writing articles", () => {
         Effect.gen(function* () {
           const db = yield* testDb;
           const runner = yield* makeAskRunner(
-            { account: db.account, db: db.vault(id.vault), languageModel: failing, logger },
+            { account: db.account, db: db.vault(id.vault), languageModel: failing },
             { vaultId: id.vault, runId: runs[attempt] ?? id.article },
           );
           return yield* writeArticles({ db: db.vault(id.vault), runner }, [article], settings);

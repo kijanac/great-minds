@@ -12,7 +12,7 @@ import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { ClockLive } from "../src/platform/clock.ts";
 import { AppConfigLive } from "../src/platform/config.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
-import { StructuredLoggerLive } from "../src/platform/logging.ts";
+import { JsonLoggerLive } from "../src/platform/logging.ts";
 import { RandomBytesLive } from "../src/platform/random.ts";
 import { sourceIdForKey } from "../src/sources/source-identity.ts";
 import { HistoryStoreLive } from "../src/conversations/history/store.ts";
@@ -67,7 +67,7 @@ const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(AppConfigLive)),
   ClockLive,
   RandomBytesLive,
-  StructuredLoggerLive,
+  JsonLoggerLive,
 );
 const SeedLive = Layer.mergeAll(
   HistoryStoreLive.pipe(Layer.provide(StorageBackendLive), Layer.provideMerge(BaseLive)),

@@ -13,7 +13,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from 
 import { assert, beforeEach, expect, it } from "vitest";
 
 import { fileContentHash } from "../src/platform/crypto.ts";
-import { StructuredLogger } from "../src/platform/logging.ts";
+import { loggerTo } from "../src/platform/logging.ts";
 import {
   SourceDocumentsService,
   SourceDocumentsServiceLive,
@@ -66,11 +66,7 @@ const SourcesLive = SourceDocumentsServiceLive.pipe(
   Layer.provide(
     Layer.mergeAll(
       Layer.succeed(ContentStorage, storage),
-      Layer.succeed(StructuredLogger, {
-        info: () => Effect.void,
-        warn: () => Effect.void,
-        error: () => Effect.void,
-      }),
+      loggerTo(() => undefined),
     ),
   ),
 );

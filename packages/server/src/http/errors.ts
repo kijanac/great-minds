@@ -4,8 +4,8 @@ import { HttpServerRequest } from "effect/http";
 import { HttpApiMiddleware } from "effect/http-api";
 import * as HttpServerError from "effect/http/HttpServerError";
 
-import { StructuredLogger } from "../platform/logging.ts";
 import { jsonResponse } from "./handler.ts";
+import { logError } from "../platform/logging.ts";
 
 const invalidRequestPart = {
   Params: "Invalid path parameter",
@@ -30,8 +30,7 @@ export const handleHttpCause = (cause: Cause.Cause<unknown>) =>
     }
 
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const logger = yield* StructuredLogger;
-    yield* logger.error("http_request_failed", {
+    yield* logError("http_request_failed", {
       method: request.method,
       path: request.url,
       status: 500,

@@ -37,7 +37,7 @@ import { ConversationTurnFixture, savedConversation } from "./saved-conversation
 import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
 import { sha256Hex } from "../../src/platform/crypto.ts";
-import { StructuredLoggerLive } from "../../src/platform/logging.ts";
+import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import { makeTestMailer } from "../../src/platform/mailer.ts";
 import { startServer } from "../../src/server.ts";
 import { authHeaders, issueSession } from "./web-session.ts";
@@ -189,7 +189,7 @@ export const buildTestState = async () => {
     }),
     clock: clock.layer,
     mailer: makeTestMailer().layer,
-    logger: StructuredLoggerLive,
+    logger: JsonLoggerLive,
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });
   return { started, clock, storageRoot } satisfies TestState;

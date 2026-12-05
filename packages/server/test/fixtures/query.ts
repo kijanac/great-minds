@@ -28,7 +28,7 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { makeAppLayer } from "../../src/app-layer.ts";
 import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../../src/platform/logging.ts";
+import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import { type LlmAssistantToolCall, type LlmMessage } from "../../src/platform/llm.ts";
 import { searchQueryInput } from "../../src/platform/embeddings.ts";
 import { makeTestMailer } from "../../src/platform/mailer.ts";
@@ -85,7 +85,6 @@ export type TestServices =
   | ReplyAdmission
   | ReplySettlement
   | SessionsService
-  | StructuredLogger
   | VaultAccessService
   | WebSessionService
   | WorkflowEngine.WorkflowEngine;
@@ -103,7 +102,7 @@ export type HarnessOptions = {
   readonly parallel?: ReturnType<typeof makeParallelSearch>;
   readonly parallelLayer?: ReturnType<typeof makeDisabledParallelSearch>;
   readonly historyStore?: (histories: HistoryStoreShape) => HistoryStoreShape;
-  readonly logger?: Layer.Layer<StructuredLogger>;
+  readonly logger?: Layer.Layer<never>;
   readonly configOverrides?: Partial<
     Pick<AppConfigShape, "openRouterApiKey" | "queryModel" | "queryFallbackModels">
   >;
@@ -216,7 +215,7 @@ export const startHarness = async (options: HarnessOptions) => {
     config: configLayer,
     clock: clock.layer,
     mailer: makeTestMailer().layer,
-    logger: options.logger ?? StructuredLoggerLive,
+    logger: options.logger ?? JsonLoggerLive,
     languageModel: options.language.layer,
     embeddings: embeddings.layer,
     costLookup: costs.layer,
@@ -253,7 +252,7 @@ export const startLiveHarness = async () => {
     config: configLayer,
     clock: clock.layer,
     mailer: makeTestMailer().layer,
-    logger: StructuredLoggerLive,
+    logger: JsonLoggerLive,
     parallelSearch: makeDisabledParallelSearch(),
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });

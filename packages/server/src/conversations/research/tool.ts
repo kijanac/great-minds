@@ -5,7 +5,6 @@ import { Data, Effect, Schema } from "effect";
 import type { AppConfig } from "../../platform/config.ts";
 import type { EmbeddingBatchFailed } from "../../platform/embeddings.ts";
 import type { LanguageModel, LlmToolDefinition } from "../../platform/llm.ts";
-import type { StructuredLogger } from "../../platform/logging.ts";
 import type { ParallelSearchService } from "../../platform/parallel.ts";
 import type { SearchService } from "../../library/search.ts";
 import type { ContentStorage } from "../../platform/storage.ts";
@@ -21,7 +20,6 @@ export type ToolEnv = {
   readonly search: SearchService["Service"];
   readonly parallel: ParallelSearchService["Service"];
   readonly languageModel: LanguageModel["Service"];
-  readonly logger: StructuredLogger["Service"];
   readonly config: AppConfig["Service"];
   readonly sources: Sources;
   readonly vaultConfig: (vaultId: Uuid) => Effect.Effect<VaultConfigFile, VaultConfigMalformed>;

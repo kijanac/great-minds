@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeAppLayer } from "../src/app-layer.ts";
 import { ClockService, makeTestClock } from "../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../src/platform/logging.ts";
+import { JsonLoggerLive } from "../src/platform/logging.ts";
 import { makeTestMailer } from "../src/platform/mailer.ts";
 import { snapshotSse } from "../src/platform/snapshot-sse.ts";
 import { startServer } from "../src/server.ts";
@@ -53,13 +53,7 @@ const ids = {
   articleBeta: uuid("00000000-0000-4000-8000-000000060402"),
 } as const;
 
-type Services =
-  | AppConfig
-  | AccountDatabase
-  | VaultFiles
-  | ClockService
-  | StructuredLogger
-  | WebSessionService;
+type Services = AppConfig | AccountDatabase | VaultFiles | ClockService | WebSessionService;
 type State = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
   readonly dataDir: string;
@@ -273,7 +267,7 @@ beforeEach(async () => {
     config: Layer.succeed(AppConfig, config(dataDir)),
     clock: clock.layer,
     mailer: makeTestMailer().layer,
-    logger: StructuredLoggerLive,
+    logger: JsonLoggerLive,
   });
   const started = await startServer({ layer, host: "127.0.0.1", port: 0 });
   state = { started, dataDir, aliceToken: "", bobToken: "" };

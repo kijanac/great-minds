@@ -25,7 +25,6 @@ import {
   type ModelProviderError,
   type RetryableModelError,
 } from "../platform/llm.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { ParallelSearchService } from "../platform/parallel.ts";
 import { loadPrompt } from "../vaults/prompts.ts";
 import { recordGeneration, settleCosts } from "./research/costs.ts";
@@ -43,6 +42,7 @@ import {
 } from "../vaults/vault-config.ts";
 import { countLiveArticles } from "../library/wiki-articles.ts";
 import { countSources, distinctSourceTags } from "../sources/source-query.ts";
+import { logInfo, logWarn, logError } from "../platform/logging.ts";
 
 export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 export { webFactExtractionPrompt } from "./research/tools/web-search.ts";
@@ -160,7 +160,6 @@ export const QueryServiceLive = Layer.effect(
     const vaultFiles = yield* VaultFiles;
     const account = yield* AccountDatabase;
     const storage = yield* ContentStorage;
-    const logger = yield* StructuredLogger;
     const languageModel = yield* LanguageModel;
     const search = yield* SearchService;
     const costs = yield* CostLookupService;
@@ -176,7 +175,6 @@ export const QueryServiceLive = Layer.effect(
       search,
       parallel,
       languageModel,
-      logger,
       config: appConfig,
       sources: makeSources(vaultFiles),
       vaultConfig,
@@ -292,8 +290,8 @@ export const QueryServiceLive = Layer.effect(
           ...causeFields(Cause.fail(error)),
         };
         yield* transient
-          ? logger.warn("query.stream_retryable", fields)
-          : logger.error("query.stream_failed", fields);
+          ? logWarn("query.stream_retryable", fields)
+          : logError("query.stream_failed", fields);
         if (!transient || context.modelIndex + 1 >= context.models.length)
           return { kind: "failed", error: sanitizedStreamError };
         context.modelIndex += 1;
@@ -311,7 +309,7 @@ export const QueryServiceLive = Layer.effect(
         const messages = context.messages;
         context.selectedModel = model;
         context.trace.llmRounds += 1;
-        yield* logger.info("query.stream_tool_round_start", {
+        yield* logInfo("query.stream_tool_round_start", {
           correlation_id: context.correlationId,
           model,
           round: context.trace.llmRounds,
@@ -319,7 +317,7 @@ export const QueryServiceLive = Layer.effect(
         const round = yield* Effect.result(
           runModelRound(context, model, onToken).pipe(
             Effect.tapDefect((defect) =>
-              logger.error("query.stream_failed", {
+              logError("query.stream_failed", {
                 correlation_id: context.correlationId,
                 model,
                 ...causeFields(Cause.die(defect)),
@@ -390,7 +388,7 @@ export const QueryServiceLive = Layer.effect(
           ),
           Effect.tapCause(
             unlessInterrupted((cause) =>
-              logger.error("query.stream_failed", {
+              logError("query.stream_failed", {
                 correlation_id: context.correlationId,
                 model: context.selectedModel,
                 ...causeFields(cause),
@@ -513,8 +511,8 @@ export const QueryServiceLive = Layer.effect(
 
     const finalize = (context: QueryExecutionState) =>
       Effect.gen(function* () {
-        yield* settleCosts({ account, costs, logger }, context);
-        yield* logger.info("query.stream_finalize", {
+        yield* settleCosts({ account, costs }, context);
+        yield* logInfo("query.stream_finalize", {
           correlation_id: context.correlationId,
           user_id: context.userId,
           vault_id: context.vaultId,
@@ -549,7 +547,7 @@ export const QueryServiceLive = Layer.effect(
             startedAt,
             prior,
           );
-          yield* logger.info("query.stream_start", {
+          yield* logInfo("query.stream_start", {
             correlation_id: context.correlationId,
             user_id: userId,
             vault_id: vaultId,
@@ -561,7 +559,7 @@ export const QueryServiceLive = Layer.effect(
         }).pipe(
           Effect.tapCause(
             unlessInterrupted((cause) =>
-              logger.error("query.stream_setup_failed", {
+              logError("query.stream_setup_failed", {
                 correlation_id: correlationId,
                 vault_id: vaultId,
                 user_id: userId,
@@ -580,7 +578,7 @@ export const QueryServiceLive = Layer.effect(
         finalize(state).pipe(
           Effect.catchCause(
             unlessInterrupted((cause) =>
-              logger.error("query.stream_finalize_failed", {
+              logError("query.stream_finalize_failed", {
                 correlation_id: state.correlationId,
                 vault_id: state.vaultId,
                 user_id: state.userId,

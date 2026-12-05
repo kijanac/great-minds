@@ -39,7 +39,6 @@ import {
   openBatch,
 } from "./file-ingest-state.ts";
 import { jobResponse, selectJobs } from "../runs/job-response.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import {
   assignRunTask,
   isActiveRun,
@@ -212,7 +211,6 @@ export const FileIngestBatchesLive = Layer.effect(
     const pipeline = yield* PipelineRunsService;
     const workflow = yield* workflowHandle(StagedFileIngestWorkflow);
     const clock = yield* ClockService;
-    const logger = yield* StructuredLogger;
 
     const loadBatch = (vaultId: Uuid, batchId: Uuid) =>
       vaultFiles
@@ -374,7 +372,6 @@ export const FileIngestBatchesLive = Layer.effect(
       });
 
     const { dispatch, dispatchBestEffort } = dispatcher({
-      logger,
       deferredEvent: "file_ingest_dispatch_deferred",
       fields: (item: { readonly batch: BatchRecord; readonly files: readonly FileRecord[] }) => ({
         batch_id: item.batch.id,
@@ -506,7 +503,6 @@ export const FileIngestBatchesLive = Layer.effect(
           .clearStagedBatch(batch.vaultId, batchId)
           .pipe(
             deferOnFailure(
-              logger,
               "file_ingest.cancel_cleanup_failed",
               { vault_id: batch.vaultId, batch_id: batchId },
               undefined,
@@ -557,7 +553,6 @@ export const FileIngestBatchesLive = Layer.effect(
             .clearStagedBatch(vaultId, row.id)
             .pipe(
               deferOnFailure(
-                logger,
                 "file_ingest.expiry_cleanup_failed",
                 { vault_id: vaultId, batch_id: row.id },
                 undefined,

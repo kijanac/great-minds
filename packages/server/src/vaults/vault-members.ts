@@ -23,7 +23,6 @@ import { eq, inArray } from "drizzle-orm";
 import { Cause, Context, Effect, Layer } from "effect";
 
 import { AppConfig } from "../platform/config.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { Mailer } from "../platform/mailer.ts";
 import { pageEnvelope } from "../platform/pagination.ts";
 import {
@@ -37,6 +36,7 @@ import {
 } from "./vault-access.ts";
 import { findOrCreateUser } from "../accounts/user-state.ts";
 import { addMember, removeMember, setMemberRole, transferVault } from "./vault-state.ts";
+import { logError } from "../platform/logging.ts";
 
 type VaultMembersShape = {
   readonly list: (grant: OwnerGrant, params: PageParams) => Effect.Effect<MemberPage, Forbidden>;
@@ -94,7 +94,6 @@ export const VaultMembersLive = Layer.effect(
     const account = yield* AccountDatabase;
     const vaultFiles = yield* VaultFiles;
     const mailer = yield* Mailer;
-    const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
 
     const ensureUser = (email: Email) =>
@@ -190,14 +189,12 @@ export const VaultMembersLive = Layer.effect(
             })
             .pipe(
               Effect.catchCause((cause) =>
-                logger
-                  .error("vault_member_invite_email_failed", {
-                    vault_id: vaultId,
-                    email: invitee,
-                    role: member.role,
-                    error_message: Cause.pretty(cause),
-                  })
-                  .pipe(Effect.andThen(Effect.failCause(cause))),
+                logError("vault_member_invite_email_failed", {
+                  vault_id: vaultId,
+                  email: invitee,
+                  role: member.role,
+                  error_message: Cause.pretty(cause),
+                }).pipe(Effect.andThen(Effect.failCause(cause))),
               ),
             );
           return {

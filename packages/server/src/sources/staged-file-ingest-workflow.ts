@@ -18,7 +18,6 @@ import { stagedFileToMarkdown } from "../platform/conversion.ts";
 import { fileContentHash, rawFileHash } from "../platform/crypto.ts";
 import { completeBatch, completeFiles, endBatch, endFiles } from "./file-ingest-state.ts";
 import { buildDocument } from "../platform/markdown.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import {
   endedByRunNotActive,
   linkRunToIntent,
@@ -31,6 +30,7 @@ import { identifySourceMarkdown } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
 import { StagedStorage } from "../platform/storage.ts";
 import { SMALL_FAN_OUT } from "../platform/policy.ts";
+import { logWarn, logError } from "../platform/logging.ts";
 
 export const STAGED_FILE_INGEST_STEP_LABELS = {
   prepare_sources: "Uploading files",
@@ -85,7 +85,6 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
       const stagedStorage = yield* StagedStorage;
       const sourceDocumentsService = yield* SourceDocumentsService;
       const pipeline = yield* PipelineRunsService;
-      const logger = yield* StructuredLogger;
       const vaultId = payload.vaultId;
       const batchId = payload.batchId;
       const runId = payload.pipelineRunId;
@@ -156,28 +155,26 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           }).pipe(
             Effect.catchCause(
               unlessInterrupted((cause) =>
-                logger
-                  .warn("staged_file_ingest.fetch_failed", {
-                    vault_id: vaultId,
-                    pipeline_run_id: runId,
-                    file_name: file.name,
-                    ...causeFields(cause),
-                  })
-                  .pipe(
-                    Effect.andThen(
-                      Effect.fail({
-                        name: file.name,
-                        hash: file.hash,
-                        error: Option.match(Cause.findErrorOption(cause), {
-                          onSome: (error) =>
-                            error instanceof Conflict
-                              ? error.detail
-                              : "The file could not be read or converted",
-                          onNone: () => "The file could not be read or converted",
-                        }),
+                logWarn("staged_file_ingest.fetch_failed", {
+                  vault_id: vaultId,
+                  pipeline_run_id: runId,
+                  file_name: file.name,
+                  ...causeFields(cause),
+                }).pipe(
+                  Effect.andThen(
+                    Effect.fail({
+                      name: file.name,
+                      hash: file.hash,
+                      error: Option.match(Cause.findErrorOption(cause), {
+                        onSome: (error) =>
+                          error instanceof Conflict
+                            ? error.detail
+                            : "The file could not be read or converted",
+                        onNone: () => "The file could not be read or converted",
                       }),
-                    ),
+                    }),
                   ),
+                ),
               ),
             ),
             Effect.result,
@@ -259,7 +256,6 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         const vaultFiles = yield* VaultFiles;
         const stagedStorage = yield* StagedStorage;
         const pipeline = yield* PipelineRunsService;
-        const logger = yield* StructuredLogger;
         const vaultId = payload.vaultId;
         const batchId = payload.batchId;
         const runId = payload.pipelineRunId;
@@ -275,7 +271,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         );
         const cleanupFailures = cleanupResults.filter(Exit.isFailure).length;
         if (cleanupFailures > 0) {
-          yield* logger.warn("staged_file_ingest.cleanup_failures", {
+          yield* logWarn("staged_file_ingest.cleanup_failures", {
             vault_id: vaultId,
             pipeline_run_id: runId,
             failed: cleanupFailures,
@@ -354,10 +350,9 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
     Effect.gen(function* () {
       const vaultFiles = yield* VaultFiles;
       const pipeline = yield* PipelineRunsService;
-      const logger = yield* StructuredLogger;
       const error = causeDetails(cause);
       const formatted = formatError(error);
-      yield* logger.error("staged_file_ingest.failed", {
+      yield* logError("staged_file_ingest.failed", {
         vault_id: payload.vaultId,
         pipeline_run_id: payload.pipelineRunId,
         step,

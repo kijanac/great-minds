@@ -10,8 +10,7 @@ import { Cause, type Duration, Effect, Layer, Option, type Schema } from "effect
 import * as DurableDeferred from "effect/workflow/DurableDeferred";
 import type * as Workflow from "effect/workflow/Workflow";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
-
-import { StructuredLogger } from "./logging.ts";
+import { logWarn } from "./logging.ts";
 
 export type WorkflowStatus =
   | { readonly _tag: "Missing" }
@@ -75,23 +74,17 @@ export const workflowHandle = <
   });
 
 export const deferOnFailure =
-  <B>(
-    logger: StructuredLogger["Service"],
-    event: string,
-    fields: Record<string, string>,
-    fallback: B,
-  ) =>
+  <B>(event: string, fields: Record<string, string>, fallback: B) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.catchCause(
         unlessInterrupted((cause: Cause.Cause<E>) =>
-          logger.warn(event, { ...fields, ...causeFields(cause) }).pipe(Effect.as(fallback)),
+          logWarn(event, { ...fields, ...causeFields(cause) }).pipe(Effect.as(fallback)),
         ),
       ),
     );
 
 export const dispatcher = <Item, R1, R2>(options: {
-  readonly logger: StructuredLogger["Service"];
   readonly deferredEvent: string;
   readonly fields: (item: Item) => Record<string, string>;
   readonly start: (item: Item) => Effect.Effect<unknown, never, R1>;
@@ -102,9 +95,7 @@ export const dispatcher = <Item, R1, R2>(options: {
   return {
     dispatch,
     dispatchBestEffort: (item: Item) =>
-      dispatch(item).pipe(
-        deferOnFailure(options.logger, options.deferredEvent, options.fields(item), undefined),
-      ),
+      dispatch(item).pipe(deferOnFailure(options.deferredEvent, options.fields(item), undefined)),
   };
 };
 
@@ -149,10 +140,9 @@ const backgroundLoop = <E, R>(options: {
   readonly tick: Effect.Effect<unknown, E, R>;
 }) =>
   Effect.gen(function* () {
-    const logger = yield* StructuredLogger;
     const tick = options.tick.pipe(
       Effect.catchCause((cause) =>
-        logger.warn(options.failureEvent, { error_message: Cause.pretty(cause) }),
+        logWarn(options.failureEvent, { error_message: Cause.pretty(cause) }),
       ),
     );
     yield* tick;

@@ -9,9 +9,9 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { StructuredLogger } from "../src/platform/logging.ts";
+import { loggerTo } from "../src/platform/logging.ts";
 import { ModelProviderError, parseChatStream } from "../src/platform/llm.ts";
 import { RepliesService, ReplyWorkflow } from "../src/conversations/replies.ts";
 import { openMcp } from "./fixtures/mcp.ts";
@@ -188,7 +188,7 @@ describe("accepting and retrying a reply", () => {
 
   it("settles failed preparation after history recovery without silently generating a response", async () => {
     let unavailable = false;
-    const log = vi.fn<StructuredLogger["Service"]["warn"]>(() => Effect.void);
+    const log = vi.fn<(event: string, fields: Record<string, unknown>) => void>();
     const diagnostic = "storage read refused";
     const language = makeScriptedLanguageModel({
       streams: [
@@ -197,7 +197,7 @@ describe("accepting and retrying a reply", () => {
     });
     await startHarness({
       language,
-      logger: Layer.succeed(StructuredLogger, { info: log, warn: log, error: log }),
+      logger: loggerTo(({ event, fields }) => log(event, fields)),
       historyStore: (histories) => ({
         ...histories,
         read: (address, receipt) =>

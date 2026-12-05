@@ -29,7 +29,7 @@ import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
 import { EmbeddingsService } from "../src/platform/embeddings.ts";
 import { LanguageModel, type CompleteInput, type ModelCompletion } from "../src/platform/llm.ts";
-import { StructuredLogger } from "../src/platform/logging.ts";
+import { loggerTo } from "../src/platform/logging.ts";
 import { PipelineRunsService, PipelineRunsServiceLive } from "../src/runs/pipeline-runs.ts";
 import { RandomBytesLive } from "../src/platform/random.ts";
 import { SourceDocumentsServiceLive } from "../src/sources/source-documents.ts";
@@ -165,11 +165,7 @@ const EmbeddingsLive = Layer.succeed(EmbeddingsService, {
       ),
     ),
 });
-const LoggerLive = Layer.succeed(StructuredLogger, {
-  info: () => Effect.void,
-  warn: () => Effect.void,
-  error: () => Effect.void,
-});
+const LoggerLive = loggerTo(() => undefined);
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(Layer.succeed(AppConfig, config))),
   ClockLive,

@@ -96,14 +96,13 @@ const languageModel = {
   streamChat: () => Stream.empty,
   complete: (input: CompleteInput) => Effect.sync(() => reply(input)),
 };
-const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => Effect.void };
 
 const build = (runId: Uuid, input: readonly Theme[] = themes) =>
   runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel },
         { vaultId: id.vault, runId },
       );
       const blocks = yield* loadBlocks(db.vault(id.vault), yield* loadLibrary(db.vault(id.vault)));

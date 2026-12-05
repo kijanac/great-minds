@@ -20,7 +20,7 @@ import { AuthService } from "../../src/accounts/auth.ts";
 import { Oidc } from "../../src/accounts/oidc.ts";
 import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../../src/platform/logging.ts";
+import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import { makeTestMailer } from "../../src/platform/mailer.ts";
 import { startServer } from "../../src/server.ts";
 import { makeAppLayer } from "../../src/app-layer.ts";
@@ -40,7 +40,6 @@ export type TestDbServices =
   | VaultFiles
   | VaultDeletion
   | ClockService
-  | StructuredLogger
   | WebSessionService
   | Oidc;
 
@@ -89,7 +88,7 @@ export const buildTestState = async (
     config: configLayer,
     clock: clock.layer,
     mailer: mailer.layer,
-    logger: StructuredLoggerLive,
+    logger: JsonLoggerLive,
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });
   return { started, clock, mailer, storageRoot } satisfies TestState;

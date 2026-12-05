@@ -32,8 +32,8 @@ import { clientAddress } from "../platform/client-address.ts";
 import { ClockService } from "../platform/clock.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
 import { AppConfig } from "../platform/config.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
+import { logWarn } from "../platform/logging.ts";
 
 const MOUNT = "/v1/oauth";
 const API_PATH = "/v1";
@@ -105,7 +105,6 @@ export const OAuthLive = Layer.effect(
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
     const clock = yield* ClockService;
-    const logger = yield* StructuredLogger;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
     const origin = config.publicWebUrl.origin;
     const issuer = `${origin}${MOUNT}`;
@@ -128,7 +127,7 @@ export const OAuthLive = Layer.effect(
       }));
     const unreadable = opened.filter((key) => Option.isNone(key.jwk)).map((key) => key.kid);
     if (unreadable.length > 0) {
-      yield* logger.warn("oauth.signing_keys_replaced", {
+      yield* logWarn("oauth.signing_keys_replaced", {
         reason: "sealed with a different JWT_SECRET",
         count: unreadable.length,
       });
