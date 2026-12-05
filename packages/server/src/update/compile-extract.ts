@@ -26,12 +26,8 @@ import { loadPrompt } from "../vaults/prompts.ts";
 import { type RandomBytesService, uuid7 } from "../platform/random.ts";
 import type { SourceDocumentsService } from "../sources/source-documents.ts";
 import { READ_CONCURRENCY, type ContentStorage } from "../platform/storage.ts";
-import {
-  failedAttempts,
-  recordFailure,
-  SET_ASIDE_AFTER,
-  SET_ASIDE_MESSAGE,
-} from "./failure-ledger.ts";
+import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
+import { SET_ASIDE_AFTER, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
 import {
   readVaultConfig,
   type EnrichedField,
@@ -317,10 +313,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
               );
               yield* insertCost(account, owner, cost);
               yield* db(vaultId).write((d) =>
-                d
-                  .insert(compileCacheEntries)
-                  .values({ phase: "extract", cacheKey, value })
-                  .onConflictDoNothing(),
+                saveCacheEntry(d, { phase: "extract", cacheKey, value }),
               );
               return sourceCard;
             }

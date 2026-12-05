@@ -14,11 +14,10 @@ import type { ReasoningEffort } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
 import {
   type Failures,
-  failedAttempts,
-  recordFailure,
   SET_ASIDE_AFTER,
   sortedFailures,
 } from "./failure-ledger.ts";
+import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import { type LanguageModel, type LlmMessage, stripJsonFence } from "../platform/llm.ts";
 import type { StructuredLogger } from "../platform/logging.ts";
 
@@ -143,7 +142,7 @@ export const makeAskRunner = (
     const keep = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>
       Effect.gen(function* () {
         const row = yield* answerRow(kind, key, codec, value);
-        yield* db.write((d) => d.insert(compileCacheEntries).values(row).onConflictDoNothing());
+        yield* db.write((d) => saveCacheEntry(d, row));
       });
 
     const ask = <A, I>(request: AskRequest<A, I>) =>
@@ -205,12 +204,7 @@ export const makeAskRunner = (
             ? (tx: TransactionClient) => recordFailure(tx, phase, key, outcome.failure)
             : yield* Effect.map(
                 answerRow(request.kind, key, request.answer, outcome.success),
-                (row) => (tx: TransactionClient) =>
-                  tx
-                    .insert(compileCacheEntries)
-                    .values(row)
-                    .onConflictDoNothing()
-                    .pipe(Effect.asVoid),
+                (row) => (tx: TransactionClient) => saveCacheEntry(tx, row),
               );
         yield* insertCost(account, yield* ownerOf(db), {
           vaultId: scope.vaultId,

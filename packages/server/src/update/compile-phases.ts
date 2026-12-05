@@ -8,7 +8,6 @@ import {
   sourceDocuments,
   topicMembership,
   topicRelated,
-  topics,
   uuidPairs,
   wikiArticles,
   AccountDatabase,
@@ -54,7 +53,9 @@ import {
 } from "../platform/storage.ts";
 import { append } from "../platform/collections.ts";
 import { RandomBytesService } from "../platform/random.ts";
-import { failedAttempts, recordFailure, SET_ASIDE_AFTER } from "./failure-ledger.ts";
+import { failedAttempts, recordFailure } from "./compile-cache.ts";
+import { SET_ASIDE_AFTER } from "./failure-ledger.ts";
+import { archiveTopic, markTopicRendered } from "./topic-state.ts";
 
 const SEARCH_WRITE_BATCH = 200;
 
@@ -548,16 +549,9 @@ export const CompilePhasesLive = Layer.effect(
         ) {
           yield* storage.deletePath(vaultOwner(vaultId), previousPath);
         }
-        yield* vaultFiles.vault(vaultId).write((d) =>
-          d
-            .update(topics)
-            .set({
-              articleStatus: "rendered",
-              renderedFromHash: topicContentHash(topic),
-              updatedAt: sql`now()`,
-            })
-            .where(eq(topics.topicId, topic.topicId)),
-        );
+        yield* vaultFiles
+          .vault(vaultId)
+          .write((d) => markTopicRendered(d, topic.topicId, topicContentHash(topic)));
       });
 
     const applyArchiveTransitions = (
@@ -567,16 +561,9 @@ export const CompilePhasesLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         for (const transition of transitions) {
-          yield* vaultFiles.vault(vaultId).write((d) =>
-            d
-              .update(topics)
-              .set({
-                articleStatus: "archived",
-                supersededBy: transition.supersededBy,
-                updatedAt: sql`now()`,
-              })
-              .where(eq(topics.topicId, transition.topicId)),
-          );
+          yield* vaultFiles
+            .vault(vaultId)
+            .write((d) => archiveTopic(d, transition.topicId, transition.supersededBy));
           const wikiPath = `wiki/${transition.slug}.md`;
           const content = yield* Effect.result(storage.readText(vaultOwner(vaultId), wikiPath));
           if (content._tag === "Failure") continue;

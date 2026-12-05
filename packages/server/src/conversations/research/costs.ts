@@ -1,8 +1,8 @@
-import { type AccountDatabase, llmCostEvents } from "@great-minds/database";
+import type { AccountDatabase } from "@great-minds/database";
 import { causeFields, unlessInterrupted } from "@great-minds/domain";
 import { Effect } from "effect";
 
-import { existingUser } from "../../platform/cost-ledger.ts";
+import { saveQueryCost } from "../../platform/cost-ledger.ts";
 import type { CostLookupService } from "../../platform/llm-costs.ts";
 import { type StructuredLogger } from "../../platform/logging.ts";
 import type { QueryExecutionState } from "./state.ts";
@@ -45,21 +45,13 @@ export const settleCosts = (
       { discard: true },
     );
     if (context.costUsd === 0) return;
-    yield* deps.account
-      .write((d) =>
-        d
-          .insert(llmCostEvents)
-          .values({
-            userId: existingUser(context.userId),
-            vaultId: context.vaultId,
-            eventType: "query.stream",
-            costUsd: context.costUsd.toFixed(6),
-            correlationId: context.correlationId,
-            model: context.selectedModel,
-            promptHash: context.systemPromptHash,
-          })
-          .onConflictDoNothing(),
-      )
+    yield* saveQueryCost(deps.account, context.userId, {
+      vaultId: context.vaultId,
+      costUsd: context.costUsd.toFixed(6),
+      correlationId: context.correlationId,
+      model: context.selectedModel,
+      promptHash: context.systemPromptHash,
+    })
       .pipe(
         Effect.catchCause(
           unlessInterrupted((cause) =>

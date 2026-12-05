@@ -35,7 +35,7 @@ export class CostLedger extends Context.Service<CostLedger, CostLedgerShape>()(
 ) {}
 
 // A call can finish after its account is deleted; its cost row then saves with no user.
-export const existingUser = (userId: Uuid) =>
+const existingUser = (userId: Uuid) =>
   sql<Uuid | null>`(select ${users.id} from ${users} where ${eq(users.id, userId)})`;
 
 export const ownerOf = (db: VaultDatabase) =>
@@ -44,6 +44,18 @@ export const ownerOf = (db: VaultDatabase) =>
       d.select({ ownerId: vaults.ownerId }).from(vaults).where(eq(vaults.id, db.vaultId)),
     ),
     (rows) => rows[0]?.ownerId ?? null,
+  );
+
+export const saveQueryCost = (
+  account: DatabaseHandle,
+  userId: Uuid,
+  values: Omit<typeof llmCostEvents.$inferInsert, "userId" | "eventType">,
+) =>
+  account.write((d) =>
+    d
+      .insert(llmCostEvents)
+      .values({ ...values, eventType: "query.stream", userId: existingUser(userId) })
+      .onConflictDoNothing(),
   );
 
 export const insertCost = (
@@ -81,10 +93,8 @@ export const CostLedgerLive = Layer.effect(
             entry.userId === undefined
               ? yield* vaultOwnerId(vaultFiles, entry.vaultId)
               : entry.userId;
-          yield* db.write((d) =>
-            d.insert(llmCostEvents).values({
-              userId: owner === null ? null : existingUser(owner),
-              vaultId: entry.vaultId,
+          yield* insertCost(db, owner, {
+            vaultId: entry.vaultId,
               eventType: entry.eventType,
               phase: entry.phase,
               model: entry.model,
@@ -94,10 +104,9 @@ export const CostLedgerLive = Layer.effect(
                 (entry.runId === undefined ? null : `compile-${entry.runId}`),
               promptTokens: entry.promptTokens ?? null,
               completionTokens: null,
-              costUsd: entry.costUsd.toFixed(6),
-            }),
-          );
-        }),
-    } satisfies CostLedgerShape;
+                costUsd: entry.costUsd.toFixed(6),
+              });
+              }),
+              } satisfies CostLedgerShape;
   }),
 );

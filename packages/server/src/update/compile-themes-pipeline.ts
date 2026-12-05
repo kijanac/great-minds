@@ -7,7 +7,7 @@ import {
   type DatabaseHandle,
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
-import { inArray, sql } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
 import { buildArticles } from "./compile-articles.ts";
@@ -38,6 +38,7 @@ import { loadPrompt } from "../vaults/prompts.ts";
 import type { ContentStorage } from "../platform/storage.ts";
 import { readVaultConfig } from "../vaults/vault-config.ts";
 import { type Failures, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
+import { saveTopics, vacateSlugs } from "./topic-state.ts";
 
 const PIVOTS_IN_FLIGHT = 120;
 
@@ -250,36 +251,19 @@ export const makeThemesPipeline = <E>(options: {
         .filter((topic) => !kept.has(topic.topicId) && taken.has(topic.slug))
         .map((topic) => topic.topicId);
       if (vacated.length > 0)
-        yield* db(vaultId).write((d) =>
-          d
-            .update(topics)
-            .set({ slug: sql`'~' || ${topics.topicId}` })
-            .where(inArray(topics.topicId, vacated)),
-        );
+        yield* db(vaultId).write((d) => vacateSlugs(d, vacated));
       if (validated.length > 0)
         yield* db(vaultId).write((d) =>
-          d
-            .insert(topics)
-            .values(
-              validated.map((topic) => ({
-                topicId: topic.topicId,
-                slug: topic.slug,
-                title: topic.title,
-                description: topic.description,
-                compiledFromHash: topicContentHash(topic),
-              })),
-            )
-            .onConflictDoUpdate({
-              target: topics.topicId,
-              set: {
-                title: sql`excluded.title`,
-                description: sql`excluded.description`,
-                compiledFromHash: sql`excluded.compiled_from_hash`,
-                articleStatus: sql`case when ${topics.articleStatus} = 'archived' then 'no_article' else ${topics.articleStatus} end`,
-                supersededBy: null,
-                updatedAt: sql`now()`,
-              },
-            }),
+          saveTopics(
+            d,
+            validated.map((topic) => ({
+              topicId: topic.topicId,
+              slug: topic.slug,
+              title: topic.title,
+              description: topic.description,
+              compiledFromHash: topicContentHash(topic),
+            })),
+          ),
         );
       yield* steps.finish;
       return validated;
