@@ -24,7 +24,7 @@ import {
 } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -941,6 +941,71 @@ describe("M4.3a deterministic compile phases", () => {
     embeddingRequests.length = 0;
     await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
     expect(embeddingRequests).toEqual([]);
+  });
+
+  it("ingest copies the stored vector for passage text already in the index instead of embedding it again", async () => {
+    const seed = (sourceId: Uuid, path: string) =>
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db
+          .vault(id.vault)
+          .transaction((tx) =>
+            seedSources(tx, {
+              id: sourceId,
+              filePath: path,
+              fileHash: `file-${path}`,
+              bodyHash: `body-${path}`,
+              sourceType: "document",
+            }),
+          )
+          .pipe(Effect.orDie);
+      });
+    const vectorOf = (path: string, chunkIndex: number) =>
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        const [row] = yield* db.vault(id.vault).query((d) =>
+          d
+            .select({ embedding: searchIndex.embedding })
+            .from(searchIndex)
+            .where(and(eq(searchIndex.path, path), eq(searchIndex.chunkIndex, chunkIndex))),
+        );
+        return row?.embedding;
+      });
+    files.set(
+      "raw/docs/a.md",
+      `---\nsource_id: ${id.source}\nsource_incarnation: ${id.source}\n---\nShared paragraph ^p0\n\nOnly in A ^p1\n`,
+    );
+    etags.set("raw/docs/a.md", "etag-a");
+    await run(
+      Effect.gen(function* () {
+        yield* seed(id.source, "raw/docs/a.md");
+        yield* (yield* CompilePhases).ingest(id.vault, id.run);
+      }),
+    );
+    expect(embeddingRequests).toEqual([["Shared paragraph", "Only in A"]]);
+    embeddingRequests.length = 0;
+
+    files.set(
+      "raw/docs/b.md",
+      `---\nsource_id: ${id.sourceB}\nsource_incarnation: ${id.sourceB}\n---\nOnly in B ^p0\n\nShared paragraph ^p1\n\nOnly in B ^p2\n`,
+    );
+    etags.set("raw/docs/b.md", "etag-b");
+    const [fromA, copied, ownFirst, ownRepeat] = await run(
+      Effect.gen(function* () {
+        yield* seed(id.sourceB, "raw/docs/b.md");
+        yield* (yield* CompilePhases).ingest(id.vault, id.run);
+        return yield* Effect.all([
+          vectorOf("raw/docs/a.md", 0),
+          vectorOf("raw/docs/b.md", 1),
+          vectorOf("raw/docs/b.md", 0),
+          vectorOf("raw/docs/b.md", 2),
+        ]);
+      }),
+    );
+    expect(embeddingRequests).toEqual([["Only in B"]]);
+    expect(copied).toEqual(fromA);
+    expect(ownRepeat).toEqual(ownFirst);
+    expect(ownFirst).toBeDefined();
   });
 
   it("ingest indexes every chunk of a document longer than one search write", async () => {

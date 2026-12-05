@@ -228,6 +228,22 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
           } else embeddable.push(document);
         }
         const recordedFailures = new Set<Indexed>();
+        const wanted = [
+          ...new Set(
+            embeddable.flatMap((document) => document.changed.map((chunk) => chunk.contentHash)),
+          ),
+        ];
+        const known = new Map<string, readonly number[]>();
+        if (wanted.length > 0)
+          for (const row of yield* vaultFiles.vault(vaultId).query((d) =>
+            d
+              .select({ contentHash: searchIndex.contentHash, embedding: searchIndex.embedding })
+              .from(searchIndex)
+              .where(
+                sql`${searchIndex}.rowid in (select min(rowid) from search_index where content_hash in (select value from json_each(${JSON.stringify(wanted)})) and embedding is not null group by content_hash)`,
+              ),
+          ))
+            if (row.embedding !== null) known.set(row.contentHash, row.embedding);
         const embedPieces = (group: readonly Piece[]) =>
           Effect.result(
             embeddings.embed(
@@ -235,15 +251,21 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
               { vaultId, runId, eventType: "compile", phase: `embed:search_${scope}` },
             ),
           );
+        const claimed = new Set(known.keys());
         const groups: Piece[][] = [];
         let passages = 50;
         for (const document of embeddable) {
-          for (let offset = 0; offset < document.changed.length;) {
+          const own = document.changed.filter((chunk) => {
+            if (claimed.has(chunk.contentHash)) return false;
+            claimed.add(chunk.contentHash);
+            return true;
+          });
+          for (let offset = 0; offset < own.length;) {
             if (passages === 50) {
               groups.push([]);
               passages = 0;
             }
-            const chunks = document.changed.slice(offset, offset + 50 - passages);
+            const chunks = own.slice(offset, offset + 50 - passages);
             groups.at(-1)?.push({ document, chunks });
             passages += chunks.length;
             offset += chunks.length;
@@ -290,26 +312,35 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
             continue;
           }
           let position = 0;
-          for (const { document, chunks } of group) {
-            const documentRows = rows.get(document) ?? [];
+          for (const { chunks } of group) {
             for (const chunk of chunks) {
               const embedding = result.success[position];
               position += 1;
               if (embedding === undefined)
                 return yield* Effect.die(new Error(`Embedding ${position - 1} missing from batch`));
-              documentRows.push({
-                path: document.file.path,
-                chunkIndex: chunk.chunkIndex,
-                heading: chunk.heading,
-                body: chunk.body,
-                contentHash: chunk.contentHash,
-
-                embedding,
-                updatedAt: sql`now()`,
-              });
+              known.set(chunk.contentHash, embedding);
             }
-            rows.set(document, documentRows);
           }
+        }
+        for (const document of embeddable) {
+          const documentRows = document.changed.flatMap((chunk) => {
+            const embedding = known.get(chunk.contentHash);
+            return embedding === undefined
+              ? []
+              : [
+                  {
+                    path: document.file.path,
+                    chunkIndex: chunk.chunkIndex,
+                    heading: chunk.heading,
+                    body: chunk.body,
+                    contentHash: chunk.contentHash,
+                    embedding,
+                    updatedAt: sql`now()`,
+                  },
+                ];
+          });
+          if (documentRows.length < document.changed.length) unindexed.add(document);
+          if (documentRows.length > 0) rows.set(document, documentRows);
         }
         for (const document of unindexed)
           if (!setAsideSearch.includes(document.file.path)) timedOut.push(document.file.path);
