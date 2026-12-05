@@ -21,7 +21,7 @@ import { LanguageModel, stripJsonFence } from "../platform/llm.ts";
 import { recordPrompt } from "../platform/llm-costs.ts";
 import { markdownParagraphs } from "../platform/markdown.ts";
 import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
-import { loadPrompt } from "../vaults/prompts.ts";
+import { makePromptLoader } from "../vaults/prompts.ts";
 import { RandomBytesService, uuid7 } from "../platform/random.ts";
 import { saveSourceCard, SourceDocumentsService } from "../sources/source-documents.ts";
 import { READ_CONCURRENCY, ContentStorage } from "../platform/storage.ts";
@@ -189,6 +189,7 @@ export const makeCompileExtract = Effect.gen(function* () {
   const languageModel = yield* LanguageModel;
   const pipeline = yield* PipelineRunsService;
   const storage = yield* ContentStorage;
+  const loadPrompt = yield* makePromptLoader;
   const sourceRegistry = yield* SourceDocumentsService;
   const randomBytes = yield* RandomBytesService;
   const clock = yield* ClockService;
@@ -222,7 +223,7 @@ export const makeCompileExtract = Effect.gen(function* () {
   const extract = (vaultId: Uuid, runId: Uuid) =>
     Effect.gen(function* () {
       const vaultConfig = yield* readVaultConfig(storage, vaultId);
-      const promptTemplate = yield* loadPrompt(storage, vaultId, "extract");
+      const promptTemplate = yield* loadPrompt(vaultId, "extract");
       const renderedTemplate = promptTemplate
         .replace("{kinds}", () => vaultConfig.kinds.join(", "))
         .replace("{vault_enriched_fields}", () => formatEnrichedFields(vaultConfig.enrichedFields));

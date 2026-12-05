@@ -1,28 +1,29 @@
-import { dirname, join } from "node:path";
-
 import { filePath, layerAccountFile, layerVaultFiles } from "@great-minds/database";
-import { Config, Effect, Layer, Redacted } from "effect";
+import { Config, Effect, Layer, Path, Redacted } from "effect";
 
 import { AppConfig } from "./config.ts";
+import { NodeFilesLive } from "./node-files.ts";
 
 export const databaseFiles = (
   databaseUrl: Redacted.Redacted<string>,
   options: { readonly migrate: boolean; readonly readers: number },
 ) =>
   Layer.unwrap(
-    Effect.map(Config.String("USEARCH_SQLITE_EXT"), (usearch) => {
+    Effect.gen(function* () {
+      const usearch = yield* Config.String("USEARCH_SQLITE_EXT");
+      const path = yield* Path.Path;
       const file = filePath(Redacted.value(databaseUrl));
       return Layer.mergeAll(
         layerAccountFile({ file, readers: options.readers, migrate: options.migrate }),
         layerVaultFiles({
-          directory: join(dirname(file), "vaults"),
+          directory: path.join(path.dirname(file), "vaults"),
           readers: options.readers,
           extensions: [usearch],
           migrate: options.migrate,
         }),
       );
     }),
-  );
+  ).pipe(Layer.provide(NodeFilesLive));
 
 export const DatabaseFilesLive = Layer.unwrap(
   Effect.map(AppConfig, (config) =>

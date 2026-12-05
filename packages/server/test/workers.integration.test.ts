@@ -51,6 +51,7 @@ import {
 } from "../src/runs/pipeline-runs.ts";
 import { ProgressChangesLive } from "../src/platform/progress-changes.ts";
 import { RandomBytesLive } from "../src/platform/random.ts";
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import { sourceIdForKey } from "../src/sources/source-identity.ts";
 import {
   admitSource,
@@ -253,6 +254,7 @@ const BaseLive = Layer.mergeAll(
   TestLoggerLive,
   ClockLive,
   RandomBytesLive,
+  NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));
 const VaultAccessLive = VaultAccessServiceLive.pipe(Layer.provideMerge(BaseLive));

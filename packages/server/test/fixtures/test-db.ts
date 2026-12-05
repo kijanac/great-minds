@@ -8,6 +8,9 @@ import {
 import type { Uuid } from "@great-minds/domain";
 import { Effect } from "effect";
 
+import type { LanguageModel } from "../../src/platform/llm.ts";
+import { makeAskRunner } from "../../src/update/compile-asks.ts";
+
 export type TestDb = {
   readonly account: DatabaseHandle;
   readonly vault: (vaultId: Uuid) => VaultDatabase;
@@ -36,3 +39,11 @@ export const testDb = Effect.gen(function* () {
 
 export const onlyVault = <Row>(vaultId: Uuid, rows: Readonly<Record<string, Row[]>>): Row[] =>
   rows[vaultId] ?? [];
+
+export const testAskRunner = (
+  languageModel: LanguageModel["Service"],
+  scope: { readonly vaultId: Uuid; readonly runId: Uuid },
+) =>
+  Effect.flatMap(testDb, (db) =>
+    makeAskRunner({ account: db.account, db: db.vault(scope.vaultId), languageModel }, scope),
+  );

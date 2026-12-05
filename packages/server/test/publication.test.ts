@@ -14,6 +14,7 @@ import {
   sharedSessionPublication,
 } from "../src/conversations/publication/markdown.ts";
 import { makePdfRenderer } from "../src/conversations/publication/pdf.ts";
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import { sessionId, uuid, vaultId } from "./fixtures/conversation-history.ts";
 
 const links = { webUrl: new URL("https://research.example"), vaultId };
@@ -207,7 +208,9 @@ describe("conversation publication", () => {
   });
 
   it("renders representative Markdown as tagged PDF and rejects missing glyphs", async () => {
-    const renderer = await Effect.runPromise(makePdfRenderer(process.env.TYPST_BINARY ?? "typst"));
+    const renderer = await Effect.runPromise(
+      makePdfRenderer(process.env.TYPST_BINARY ?? "typst").pipe(Effect.provide(NodeFilesLive)),
+    );
     const body =
       '## Evidence\n\nPROSEMARKER 💡\n\n**Strong**, *emphasis*, ~~deleted~~, `inline` and a citation.[^1]\n\n[^1]: FIRST_CITATION [source](https://example.org)\n\n> A quotation.\n\n- [x] LISTMARKER Done\n- [ ] Open\n\n1. First\n2. Second\n\n| Claim | Evidence |\n| --- | --- |\n| **TABLEMARKER Rich cell** | [source][ref] |\n\n[ref]: https://example.org/evidence\n\n![Image description](https://example.org/image.png)\n\n```js\nconst answer = 42;\n```\n\nLiteral #panic("injected") and <script>text</script>.\n\nÉléments Ελληνικά Русский 中文 العربية.\n\n---\n\nEnd.';
     const publication = await Effect.runPromise(

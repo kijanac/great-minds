@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const publicationFonts = fileURLToPath(
@@ -7,7 +7,7 @@ export const publicationFonts = fileURLToPath(
 const fontSource =
   "https://raw.githubusercontent.com/google/fonts/66928797f271fed5ee428544e7229685e2d90127/ofl/";
 const googleFont = (path: string, sha256: string) => ({
-  name: path.endsWith("/OFL.txt") ? path.replace("/", "-") : basename(path),
+  name: path.endsWith("/OFL.txt") ? path.replace("/", "-") : posix.basename(path),
   url: new URL(path.split("/").map(encodeURIComponent).join("/"), fontSource),
   sha256,
 });
