@@ -21,11 +21,34 @@ greatmind.dev {
 		reverse_proxy 127.0.0.1:8787
 	}
 
+	# Hashed scripts and styles: the running release's, then those of earlier releases, which a tab
+	# opened before a deploy still asks for (great-minds-deploy keeps them). One that is in neither
+	# place is a 404, never the app's page.
+	handle /_app/immutable/* {
+		@current file {
+			root /var/lib/great-minds-web/current
+		}
+		@kept file {
+			root /var/lib/great-minds-web/kept
+		}
+		handle @current {
+			root * /var/lib/great-minds-web/current
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle @kept {
+			root * /var/lib/great-minds-web/kept
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			respond 404
+		}
+	}
+
 	handle {
 		root * /var/lib/great-minds-web/current
-		@immutable path /_app/immutable/*
-		header @immutable Cache-Control "public, max-age=31536000, immutable"
-		header !@immutable Cache-Control "public, max-age=0, must-revalidate"
+		header Cache-Control "public, max-age=0, must-revalidate"
 		try_files {path} /index.html
 		file_server
 	}
