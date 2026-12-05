@@ -1,4 +1,4 @@
-import { searchIndex } from "@great-minds/database";
+import { backlinks, searchIndex } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -15,11 +15,17 @@ import {
   useReadEndpoints,
 } from "./fixtures/read-endpoints.ts";
 
+const expectMembersOnly = async (path: string) => {
+  const { malloryToken } = currentFixture();
+  expect((await api("GET", `/vaults/${id.vaultAlpha}${path}`, malloryToken)).status).toBe(403);
+  expect((await api("GET", `/vaults/${id.vaultAlpha}${path}`)).status).toBe(401);
+};
+
 describe("library reads", () => {
   useReadEndpoints();
 
   it("lists wiki articles alphabetically, filters archived/index/run rows, and enforces authz", async () => {
-    const { aliceToken, malloryToken, aliceApiKey: rawKey } = currentFixture();
+    const { aliceToken, aliceApiKey: rawKey } = currentFixture();
     const listed = await api("GET", `/vaults/${id.vaultAlpha}/wiki`, aliceToken);
     expect(listed.status).toBe(200);
     const page = asPage(listed.body);
@@ -112,30 +118,33 @@ describe("library reads", () => {
     const overCap = await api("GET", `/vaults/${id.vaultAlpha}/wiki?limit=201`, aliceToken);
     expect(overCap.status).toBe(422);
 
-    const nonMember = await api("GET", `/vaults/${id.vaultAlpha}/wiki`, malloryToken);
-    expect(nonMember.status).toBe(403);
-
-    const unauthenticated = await api("GET", `/vaults/${id.vaultAlpha}/wiki`);
-    expect(unauthenticated.status).toBe(401);
+    await expectMembersOnly("/wiki");
   });
 
   it("returns the whole contents list and the most-linked articles in one response", async () => {
-    const { aliceToken, malloryToken } = currentFixture();
+    const { aliceToken } = currentFixture();
+    await runDb(
+      Effect.flatMap(testDb, (db) =>
+        db.vault(id.vaultAlpha).write((d) =>
+          d.insert(backlinks).values([
+            { sourceArticleId: id.articleAlpha, targetArticleId: id.articleGamma },
+            { sourceArticleId: id.articleBeta, targetArticleId: id.articleGamma },
+          ]),
+        ),
+      ),
+    );
     const contents = await api("GET", `/vaults/${id.vaultAlpha}/wiki/contents`, aliceToken);
     expect(contents.status).toBe(200);
     const body = asRecord(contents.body);
     const slugs = (value: unknown) => asArray(value).map((article) => asRecord(article).slug);
     expect(slugs(body.articles)).toEqual(["alpha-practice", "beta-theory", "gamma-lines"]);
-    expect(slugs(body.start_here)).toEqual(["alpha-practice", "beta-theory", "gamma-lines"]);
+    expect(slugs(body.start_here)).toEqual(["gamma-lines", "alpha-practice", "beta-theory"]);
 
-    expect((await api("GET", `/vaults/${id.vaultAlpha}/wiki/contents`, malloryToken)).status).toBe(
-      403,
-    );
-    expect((await api("GET", `/vaults/${id.vaultAlpha}/wiki/contents`)).status).toBe(401);
+    await expectMembersOnly("/wiki/contents");
   });
 
   it("lists recent wiki articles by updated time with pagination boundaries", async () => {
-    const { aliceToken, malloryToken } = currentFixture();
+    const { aliceToken } = currentFixture();
     const recent = await api("GET", `/vaults/${id.vaultAlpha}/wiki/recent`, aliceToken);
     expect(recent.status).toBe(200);
     expect(itemRecords(asPage(recent.body)).map((article) => article.slug)).toEqual([
@@ -165,15 +174,11 @@ describe("library reads", () => {
     const overCap = await api("GET", `/vaults/${id.vaultAlpha}/wiki/recent?limit=201`, aliceToken);
     expect(overCap.status).toBe(422);
 
-    const nonMember = await api("GET", `/vaults/${id.vaultAlpha}/wiki/recent`, malloryToken);
-    expect(nonMember.status).toBe(403);
-
-    const unauthenticated = await api("GET", `/vaults/${id.vaultAlpha}/wiki/recent`);
-    expect(unauthenticated.status).toBe(401);
+    await expectMembersOnly("/wiki/recent");
   });
 
   it("reads document bodies from storage with registry lookup, archived fallback, encoding, and authz", async () => {
-    const { aliceToken, malloryToken } = currentFixture();
+    const { aliceToken } = currentFixture();
     const wikiDoc = await api(
       "GET",
       `/vaults/${id.vaultAlpha}/doc?path=wiki/alpha-practice.md`,
@@ -277,22 +282,11 @@ describe("library reads", () => {
     );
     expect(invalid.status).toBe(400);
 
-    const nonMember = await api(
-      "GET",
-      `/vaults/${id.vaultAlpha}/doc?path=wiki/alpha-practice.md`,
-      malloryToken,
-    );
-    expect(nonMember.status).toBe(403);
-
-    const unauthenticated = await api(
-      "GET",
-      `/vaults/${id.vaultAlpha}/doc?path=wiki/alpha-practice.md`,
-    );
-    expect(unauthenticated.status).toBe(401);
+    await expectMembersOnly("/doc?path=wiki/alpha-practice.md");
   });
 
   it("reads chunk ranges with inclusive slicing, the 100 chunk cap, and authz", async () => {
-    const { aliceToken, malloryToken } = currentFixture();
+    const { aliceToken } = currentFixture();
     const cappedQuery = new URLSearchParams({
       path: "raw/books/capital.md",
       start: "0",
@@ -365,18 +359,7 @@ describe("library reads", () => {
     );
     expect(invalidQuery.status).toBe(422);
 
-    const nonMember = await api(
-      "GET",
-      `/vaults/${id.vaultAlpha}/chunks?${cappedQuery.toString()}`,
-      malloryToken,
-    );
-    expect(nonMember.status).toBe(403);
-
-    const unauthenticated = await api(
-      "GET",
-      `/vaults/${id.vaultAlpha}/chunks?${cappedQuery.toString()}`,
-    );
-    expect(unauthenticated.status).toBe(401);
+    await expectMembersOnly(`/chunks?${cappedQuery.toString()}`);
   });
 
   it("returns each wiki paragraph with the footnotes it cites, read from the article file", async () => {
@@ -429,7 +412,7 @@ describe("library reads", () => {
   });
 
   it("reads live wiki links with archived exclusions, 404s non-wiki paths, and enforces authz", async () => {
-    const { aliceToken, malloryToken } = currentFixture();
+    const { aliceToken } = currentFixture();
     const alphaQuery = new URLSearchParams({ path: "wiki/alpha-practice.md" });
     const alphaLinks = await api(
       "GET",
@@ -497,17 +480,6 @@ describe("library reads", () => {
     );
     expect(archivedLinks.status).toBe(404);
 
-    const nonMember = await api(
-      "GET",
-      `/vaults/${id.vaultAlpha}/links?${alphaQuery.toString()}`,
-      malloryToken,
-    );
-    expect(nonMember.status).toBe(403);
-
-    const unauthenticated = await api(
-      "GET",
-      `/vaults/${id.vaultAlpha}/links?${alphaQuery.toString()}`,
-    );
-    expect(unauthenticated.status).toBe(401);
+    await expectMembersOnly(`/links?${alphaQuery.toString()}`);
   });
 });
