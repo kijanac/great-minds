@@ -21,9 +21,9 @@ import {
 } from "@great-minds/domain";
 import { and, asc, count, eq, inArray, lt, ne, notExists } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Stream } from "effect";
-import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 import { backgroundLoop } from "../platform/background-loop.ts";
+import { workflowHandle } from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { rawFileHash } from "../platform/crypto.ts";
 import {
@@ -205,7 +205,7 @@ export const FileIngestBatchesLive = Layer.effect(
     const stagedStorage = yield* StagedStorage;
     const uploads = yield* StagedUploadGateway;
     const pipeline = yield* PipelineRunsService;
-    const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
+    const workflow = yield* workflowHandle(StagedFileIngestWorkflow);
     const clock = yield* ClockService;
     const logger = yield* StructuredLogger;
 
@@ -369,21 +369,18 @@ export const FileIngestBatchesLive = Layer.effect(
       });
 
     const dispatch = (batch: BatchRecord, files: readonly FileRecord[]) =>
-      StagedFileIngestWorkflow.execute(
-        {
-          vaultId: batch.vaultId,
-          batchId: batch.id,
-          pipelineRunId: batch.id,
-          files: files.map((file) => ({
-            name: file.name,
-            size: file.size,
-            hash: file.hash,
-            mimetype: file.mimetype,
-            needsCompile: file.needsCompile,
-          })),
-        },
-        { discard: true },
-      ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine));
+      workflow.start({
+        vaultId: batch.vaultId,
+        batchId: batch.id,
+        pipelineRunId: batch.id,
+        files: files.map((file) => ({
+          name: file.name,
+          size: file.size,
+          hash: file.hash,
+          mimetype: file.mimetype,
+          needsCompile: file.needsCompile,
+        })),
+      });
 
     const commit = (grant: OwnerGrant, batchId: Uuid) =>
       Effect.gen(function* () {

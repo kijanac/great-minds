@@ -10,9 +10,9 @@ import { and, asc, eq, inArray, isNotNull, isNull, notExists, or } from "drizzle
 import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
-import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 import { backgroundLoop } from "../platform/background-loop.ts";
+import { workflowHandle } from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import {
   COMPILE_PHASE_ORDER,
@@ -112,25 +112,23 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
   return phases;
 });
 
-export const cancelCompileWorkflow = (vaultId: Uuid, intentId: Uuid) =>
-  Effect.gen(function* () {
-    const pipeline = yield* PipelineRunsService;
-    const engine = yield* WorkflowEngine.WorkflowEngine;
-    yield* pipeline.cancelCompileIntent(vaultId, intentId);
-    const run = yield* pipeline.runOfIntent(vaultId, intentId);
-    if (run === undefined) return;
-    yield* engine.interruptUnsafe(
-      CompileWorkflow,
-      yield* CompileWorkflow.executionId({ intentId, vaultId, pipelineRunId: run.id }),
-    );
-  });
+export const makeCompileCanceller = Effect.gen(function* () {
+  const pipeline = yield* PipelineRunsService;
+  const workflow = yield* workflowHandle(CompileWorkflow);
+  return (vaultId: Uuid, intentId: Uuid) =>
+    Effect.gen(function* () {
+      yield* pipeline.cancelCompileIntent(vaultId, intentId);
+      const run = yield* pipeline.runOfIntent(vaultId, intentId);
+      if (run === undefined) return;
+      yield* workflow.interrupt({ intentId, vaultId, pipelineRunId: run.id });
+    });
+});
 
 type CompileIntentReconcilerShape = {
-  readonly reconcileOnce: () => Effect.Effect<
-    { readonly satisfied: number; readonly dispatched: number },
-    never,
-    WorkflowEngine.WorkflowEngine
-  >;
+  readonly reconcileOnce: () => Effect.Effect<{
+    readonly satisfied: number;
+    readonly dispatched: number;
+  }>;
 };
 
 export class CompileIntentReconciler extends Context.Service<
@@ -149,6 +147,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
+    const workflow = yield* workflowHandle(CompileWorkflow);
 
     const markSatisfied = (db: VaultDatabase) =>
       Effect.gen(function* () {
@@ -171,12 +170,11 @@ export const CompileIntentReconcilerLive = Layer.effect(
         );
         const finished: Uuid[] = [];
         for (const row of terminal) {
-          const executionId = yield* CompileWorkflow.executionId({
+          const result = yield* workflow.poll({
             intentId: row.intentId,
             vaultId: db.vaultId,
             pipelineRunId: row.pipelineRunId,
           });
-          const result = yield* CompileWorkflow.poll(executionId);
           if (Option.isSome(result) && result.value._tag === "Complete")
             finished.push(row.intentId);
         }
@@ -237,14 +235,11 @@ export const CompileIntentReconcilerLive = Layer.effect(
 
     const dispatch = (item: Dispatch) =>
       Effect.gen(function* () {
-        yield* CompileWorkflow.execute(
-          {
-            intentId: item.intentId,
-            vaultId: item.vaultId,
-            pipelineRunId: item.pipelineRunId,
-          },
-          { discard: true },
-        );
+        yield* workflow.start({
+          intentId: item.intentId,
+          vaultId: item.vaultId,
+          pipelineRunId: item.pipelineRunId,
+        });
         const db = vaultFiles.vault(item.vaultId);
         yield* db.write((d) => markIntentDispatched(d, item.intentId));
         yield* db.write((d) =>

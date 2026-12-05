@@ -7,7 +7,7 @@ import { Effect, Layer, Schema } from "effect";
 import { AppConfigLive } from "../../src/platform/config.ts";
 import { ClockLive } from "../../src/platform/clock.ts";
 import {
-  cancelCompileWorkflow,
+  makeCompileCanceller,
   CompileWorkflow,
   CompileWorkflowLive,
 } from "../../src/update/compile-intents.ts";
@@ -121,7 +121,7 @@ if (mode === "cancel") {
         }
         throw new Error("extract activity did not start");
       });
-      yield* cancelCompileWorkflow(vaultId, intentId);
+      yield* (yield* makeCompileCanceller)(vaultId, intentId);
       return executionId;
     }).pipe(Effect.provide(MainLive)),
   );

@@ -13,6 +13,7 @@ import { Effect, Layer, Option } from "effect";
 import type * as Workflow from "effect/workflow/Workflow";
 
 import { backgroundLoop } from "../platform/background-loop.ts";
+import { workflowHandle } from "../platform/durable-operation.ts";
 import { CompileWorkflow } from "./compile-intents.ts";
 import { StructuredLogger } from "../platform/logging.ts";
 import { isActiveRun, PipelineRunsService } from "../runs/pipeline-runs.ts";
@@ -32,26 +33,35 @@ type ActiveRun = {
   readonly compileIntentId: Uuid | null;
 };
 
-const pollTask = (vaultId: Uuid, run: ActiveRun & { readonly activeTaskId: Uuid }) => {
+const runWorkflows = Effect.gen(function* () {
+  return {
+    compile: yield* workflowHandle(CompileWorkflow),
+    stagedFileIngest: yield* workflowHandle(StagedFileIngestWorkflow),
+    urlIngest: yield* workflowHandle(UrlIngestWorkflow),
+  };
+});
+
+const pollTask = (
+  workflows: Effect.Success<typeof runWorkflows>,
+  vaultId: Uuid,
+  run: ActiveRun & { readonly activeTaskId: Uuid },
+): Effect.Effect<Option.Option<Workflow.Result<unknown, unknown>>> => {
   if (run.activeTaskType === "compile")
-    return CompileWorkflow.executionId({
+    return workflows.compile.poll({
       intentId: run.activeTaskId,
       vaultId,
       pipelineRunId: run.id,
-    }).pipe(Effect.flatMap((executionId) => CompileWorkflow.poll(executionId)));
+    });
   if (run.activeTaskType === "staged_file_ingest")
-    return StagedFileIngestWorkflow.executionId({
+    return workflows.stagedFileIngest.poll({
       vaultId,
       batchId: run.activeTaskId,
       pipelineRunId: run.activeTaskId,
       files: [],
-    }).pipe(Effect.flatMap((executionId) => StagedFileIngestWorkflow.poll(executionId)));
+    });
   if (run.activeTaskType === "url_ingest")
-    return UrlIngestWorkflow.executionId({
-      vaultId,
-      pipelineRunId: run.activeTaskId,
-    }).pipe(Effect.flatMap((executionId) => UrlIngestWorkflow.poll(executionId)));
-  return Effect.succeed(Option.none<Workflow.Result<unknown, unknown>>());
+    return workflows.urlIngest.poll({ vaultId, pipelineRunId: run.activeTaskId });
+  return Effect.succeed(Option.none());
 };
 
 const failureOf = (result: Option.Option<Workflow.Result<unknown, unknown>>) => {
@@ -66,6 +76,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
   Effect.gen(function* () {
     const pipeline = yield* PipelineRunsService;
     const logger = yield* StructuredLogger;
+    const workflows = yield* runWorkflows;
     const vaultId = db.vaultId;
     const active = yield* db.query((d) =>
       d
@@ -95,14 +106,11 @@ const settleVaultRuns = (db: VaultDatabase) =>
               .limit(1),
           );
           if (intent !== undefined && intent.dispatchedAt !== null) {
-            yield* CompileWorkflow.execute(
-              {
-                intentId: task,
-                vaultId,
-                pipelineRunId: intent.pipelineRunId ?? run.id,
-              },
-              { discard: true },
-            );
+            yield* workflows.compile.start({
+              intentId: task,
+              vaultId,
+              pipelineRunId: intent.pipelineRunId ?? run.id,
+            });
             return true;
           }
           if (intent !== undefined) return true;
@@ -116,7 +124,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
               .limit(1),
           );
           if (request !== undefined && request.dispatchedAt !== null) {
-            yield* UrlIngestWorkflow.execute({ vaultId, pipelineRunId: task }, { discard: true });
+            yield* workflows.urlIngest.start({ vaultId, pipelineRunId: task });
             return true;
           }
           if (request !== undefined) return true;
@@ -158,7 +166,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
       const result =
         run.activeTaskId === null
           ? Option.none<Workflow.Result<unknown, unknown>>()
-          : yield* pollTask(vaultId, { ...run, activeTaskId: run.activeTaskId });
+          : yield* pollTask(workflows, vaultId, { ...run, activeTaskId: run.activeTaskId });
       const failure = failureOf(result);
       if (failure !== undefined) {
         yield* logger.warn("pipeline_run.settled_from_workflow", {

@@ -9,9 +9,9 @@ import {
 import { BadRequest, Forbidden, type JobResponse, NotFound, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer } from "effect";
-import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 import { backgroundLoop } from "../platform/background-loop.ts";
+import { workflowHandle } from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import { jobResponse, selectJobs } from "../runs/job-response.ts";
 import { StructuredLogger } from "../platform/logging.ts";
@@ -69,16 +69,13 @@ export const UrlIngestServiceLive = Layer.effect(
   UrlIngestService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
+    const workflow = yield* workflowHandle(UrlIngestWorkflow);
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
 
     const dispatch = (vaultId: Uuid, request: PersistedRequest) =>
       Effect.gen(function* () {
-        yield* UrlIngestWorkflow.execute(
-          { vaultId, pipelineRunId: request.id },
-          { discard: true },
-        ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine));
+        yield* workflow.start({ vaultId, pipelineRunId: request.id });
         yield* vaultFiles.vault(vaultId).write((d) =>
           d
             .update(urlIngestRequests)

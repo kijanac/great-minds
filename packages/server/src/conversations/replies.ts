@@ -24,10 +24,10 @@ import { and, asc, desc, eq, gt, inArray, lt, lte, or } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
-import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 import { backgroundLoop } from "../platform/background-loop.ts";
 import { AppConfig } from "../platform/config.ts";
+import { workflowHandle } from "../platform/durable-operation.ts";
 import {
   acceptedRequestFor,
   ReplyAdmission,
@@ -265,16 +265,6 @@ export const ReplyWorkflow = Workflow.make("ReplyGeneration", {
   success: Schema.Void,
 });
 
-const dispatchReply = (replyId: Uuid, db: AccountDatabase["Service"]) =>
-  Effect.gen(function* () {
-    const rows = yield* db.query((d) =>
-      d.select({ status: replies.status }).from(replies).where(eq(replies.id, replyId)),
-    );
-    if (rows[0]?.status !== "running") return;
-    yield* ReplyWorkflow.execute({ replyId }, { discard: true });
-    yield* db.write((d) => markReplyDispatched(d, replyId));
-  });
-
 type RepliesServiceShape = {
   readonly stop: (grant: MemberGrant, replyId: Uuid) => Effect.Effect<void, Forbidden | NotFound>;
   readonly create: (
@@ -317,9 +307,8 @@ export const RepliesServiceLive = Layer.effect(
     const admission = yield* ReplyAdmission;
     const settlement = yield* ReplySettlement;
     const storage = yield* ContentStorage;
-    const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
+    const workflow = yield* workflowHandle(ReplyWorkflow);
     const changes = yield* ProgressChanges;
-    const withEngine = Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine);
 
     const readReply = (userId: Uuid, vaultId: Uuid, replyId: Uuid) =>
       Effect.gen(function* () {
@@ -748,10 +737,14 @@ export const RepliesServiceLive = Layer.effect(
       }).pipe(Effect.catchCause(deferFailure("reply_finalization_deferred", replyId)));
 
     const dispatchBestEffort = (replyId: Uuid) =>
-      dispatchReply(replyId, db).pipe(
-        withEngine,
-        Effect.catchCause(deferFailure("reply_dispatch_deferred", replyId)),
-      );
+      Effect.gen(function* () {
+        const rows = yield* db.query((d) =>
+          d.select({ status: replies.status }).from(replies).where(eq(replies.id, replyId)),
+        );
+        if (rows[0]?.status !== "running") return;
+        yield* workflow.start({ replyId });
+        yield* db.write((d) => markReplyDispatched(d, replyId));
+      }).pipe(Effect.catchCause(deferFailure("reply_dispatch_deferred", replyId)));
 
     const acceptAndDispatch = (accept: Effect.Effect<CreateReplyResponse, ReplyAdmissionError>) =>
       Effect.gen(function* () {
@@ -772,12 +765,11 @@ export const RepliesServiceLive = Layer.effect(
         } else if (row.dispatchedAt === null) {
           yield* dispatchBestEffort(row.id);
         } else {
-          const executionId = yield* ReplyWorkflow.executionId({ replyId: row.id });
-          const state = yield* ReplyWorkflow.poll(executionId).pipe(withEngine);
+          const state = yield* workflow.poll({ replyId: row.id });
           if (Option.isNone(state)) {
             yield* dispatchBestEffort(row.id);
           } else if (state.value._tag === "Suspended") {
-            yield* ReplyWorkflow.resume(executionId).pipe(withEngine);
+            yield* workflow.resume({ replyId: row.id });
           } else {
             const checkpoint = yield* recoverCheckpoint(row);
             const control = checkpoint?.lastControl;
