@@ -133,6 +133,7 @@ export const migrateDatabase = (kinds: ReadonlyArray<FileKind>) =>
       if (before.length === 0)
         yield* writer.unsafe("select vector_quantize('search_index', 'embedding')");
     }
+    yield* writer.unsafe("pragma optimize=0x10002");
     return { applied: after.filter((name) => !before.includes(name)) } satisfies MigrationResult;
   }).pipe(Effect.orDie);
 
