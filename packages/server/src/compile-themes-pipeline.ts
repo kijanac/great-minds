@@ -7,7 +7,7 @@ import {
   type DatabaseHandle,
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
-import { eq, inArray, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 
 import { buildArticles } from "./compile-articles.ts";
@@ -140,22 +140,16 @@ export const makeThemesPipeline = <E>(options: {
         progress: steps.progress,
       };
       yield* steps.start("propose_topics");
-      const library = yield* loadLibrary(db(vaultId), vaultId);
+      const library = yield* loadLibrary(db(vaultId));
       const proposed = yield* proposeTopics(
         { db: db(vaultId), embeddings: embeddingsFor(vaultId, runId, "embed:topics"), runner },
-        vaultId,
         library,
         themeSettings,
       );
       yield* steps.start("group_topics");
-      yield* pairCandidates(db(vaultId), vaultId);
-      const blocks = yield* loadBlocks(db(vaultId), vaultId, library);
-      const grouped = yield* groupThemes(
-        { db: db(vaultId), runner },
-        vaultId,
-        blocks,
-        themeSettings,
-      );
+      yield* pairCandidates(db(vaultId));
+      const blocks = yield* loadBlocks(db(vaultId), library);
+      const grouped = yield* groupThemes({ db: db(vaultId), runner }, blocks, themeSettings);
       yield* steps.start("build_articles");
       const built = yield* buildArticles({ db: db(vaultId), runner }, blocks, grouped.themes, {
         model: config.mapModel,
@@ -194,8 +188,7 @@ export const makeThemesPipeline = <E>(options: {
             title: topics.title,
             description: topics.description,
           })
-          .from(topics)
-          .where(eq(topics.vaultId, vaultId)),
+          .from(topics),
       );
       const kept = new Set(built.articles.map((article) => article.id));
       const existingById = new Map(existing.map((topic) => [topic.topicId, topic]));
@@ -270,7 +263,6 @@ export const makeThemesPipeline = <E>(options: {
             .values(
               validated.map((topic) => ({
                 topicId: topic.topicId,
-                vaultId,
                 slug: topic.slug,
                 title: topic.title,
                 description: topic.description,
@@ -301,7 +293,6 @@ export const makeThemesPipeline = <E>(options: {
       yield* steps.start("write_articles");
       const written = yield* writeArticles(
         { db: db(vaultId), runner },
-        vaultId,
         validated.map((topic) => ({
           id: topic.topicId,
           title: topic.title,

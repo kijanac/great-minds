@@ -15,7 +15,6 @@ const step = (
 
 const run = (overrides: Partial<Row>): Row => ({
   id: "00000000-0000-4000-8000-000000000001" as Row["id"],
-  vaultId: "00000000-0000-4000-8000-000000000002" as Row["vaultId"],
   trigger: "manual",
   status: "running",
   currentPhase: "",

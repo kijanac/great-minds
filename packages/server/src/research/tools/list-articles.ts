@@ -41,7 +41,7 @@ export const listArticlesTool = researchTool({
       const listed = yield* listArticlePage(
         env.vaultFiles.vault(context.vaultId),
         { limit: articlesPerPage, offset },
-        listedArticleConditions(context.vaultId, contains ? { contains } : {}),
+        listedArticleConditions(contains ? { contains } : {}),
         articleOrder[sort === "central" ? "linked" : sort === "alpha" ? "title" : "recent"],
       );
       const total = listed.pagination.total;

@@ -51,8 +51,8 @@ export class SourcesService extends Context.Service<SourcesService, SourcesServi
   "@great-minds/server/SourcesService",
 ) {}
 
-const sourceConditions = (vaultId: Uuid, query: SourceListQuery) => {
-  const conditions: SQL[] = [eq(sourceDocuments.vaultId, vaultId)];
+const sourceConditions = (query: SourceListQuery) => {
+  const conditions: SQL[] = [];
   if (query.source_type !== undefined && query.source_type !== "") {
     conditions.push(eq(sourceDocuments.sourceType, query.source_type));
   }
@@ -78,7 +78,7 @@ export const SourcesServiceLive = Layer.effect(
       listSources: (userId, vaultId, query) =>
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
-          const where = and(...sourceConditions(vaultId, query));
+          const where = and(...sourceConditions(query));
           const countRows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ total: sql<number>`count(*)` })
@@ -104,13 +104,7 @@ export const SourcesServiceLive = Layer.effect(
           const config = yield* readVaultConfig(storage, vaultId).pipe(
             Effect.mapError(invalidConfig),
           );
-          const page = yield* querySourceRows(
-            vaultFiles.vault(vaultId),
-            vaultId,
-            config,
-            query,
-            50,
-          );
+          const page = yield* querySourceRows(vaultFiles.vault(vaultId), config, query, 50);
           return pageEnvelope(
             page.rows.map(sourceSummary),
             { limit: page.limit, offset: page.offset },

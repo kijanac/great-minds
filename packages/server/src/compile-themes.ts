@@ -168,7 +168,7 @@ export const pivotGroups = <K extends string, E, R>(
     return leader;
   });
 
-export const loadLibrary = (db: VaultDatabase, vaultId: Uuid) =>
+export const loadLibrary = (db: VaultDatabase) =>
   Effect.gen(function* () {
     const documents = yield* db.query((d) =>
       d
@@ -180,7 +180,6 @@ export const loadLibrary = (db: VaultDatabase, vaultId: Uuid) =>
           tags: sourceDocuments.tags,
         })
         .from(sourceDocuments)
-        .where(eq(sourceDocuments.vaultId, vaultId))
         .orderBy(asc(sourceDocuments.id)),
     );
     const ideaRows = yield* db.query((d) =>
@@ -193,7 +192,6 @@ export const loadLibrary = (db: VaultDatabase, vaultId: Uuid) =>
           description: ideas.description,
         })
         .from(ideas)
-        .where(eq(ideas.vaultId, vaultId))
         .orderBy(asc(ideas.ideaId)),
     );
     const claimRows = yield* db.query((d) =>
@@ -201,7 +199,6 @@ export const loadLibrary = (db: VaultDatabase, vaultId: Uuid) =>
         .select({ ideaId: anchors.ideaId, claim: anchors.claim })
         .from(anchors)
         .innerJoin(ideas, eq(ideas.ideaId, anchors.ideaId))
-        .where(eq(ideas.vaultId, vaultId))
         .orderBy(asc(anchors.ideaId), asc(anchors.position)),
     );
     const claimsOf = new Map<string, string[]>();
@@ -267,7 +264,6 @@ export type Library = Effect.Success<ReturnType<typeof loadLibrary>>;
 
 export const proposeTopics = (
   dependencies: Dependencies,
-  vaultId: Uuid,
   library: Library,
   settings: ThemeSettings,
 ) =>
@@ -320,7 +316,6 @@ export const proposeTopics = (
         .delete(topicProposals)
         .where(
           and(
-            eq(topicProposals.vaultId, vaultId),
             sql`${topicProposals.askKey} not in (select value from json_each(${JSON.stringify(keys)}))`,
             sql`${topicProposals.documentId} not in (select value from json_each(${JSON.stringify(failedDocuments)}))`,
           ),
@@ -328,10 +323,7 @@ export const proposeTopics = (
     );
     const stored = new Set(
       (yield* db.query((d) =>
-        d
-          .selectDistinct({ askKey: topicProposals.askKey })
-          .from(topicProposals)
-          .where(eq(topicProposals.vaultId, vaultId)),
+        d.selectDistinct({ askKey: topicProposals.askKey }).from(topicProposals),
       )).map((row) => row.askKey),
     );
     const fresh = answered
@@ -357,17 +349,13 @@ export const proposeTopics = (
               .select({ id: sourceDocuments.id })
               .from(sourceDocuments)
               .where(
-                and(
-                  eq(sourceDocuments.vaultId, vaultId),
-                  inUuidArray(sourceDocuments.id, [...new Set(batch.map((row) => row.documentId))]),
-                ),
+                inUuidArray(sourceDocuments.id, [...new Set(batch.map((row) => row.documentId))]),
               )).map((row) => row.id),
           );
           const rows = batch.flatMap(({ documentId, askKey, position, topic }, index) =>
             live.has(documentId)
               ? [
                   {
-                    vaultId,
                     documentId,
                     askKey,
                     position,
@@ -392,13 +380,13 @@ export const proposeTopics = (
     };
   });
 
-export const pairCandidates = (db: VaultDatabase, vaultId: Uuid) =>
+export const pairCandidates = (db: VaultDatabase) =>
   Effect.gen(function* () {
     const unpaired = (yield* db.query((d) =>
       d
         .select({ id: topicProposals.id })
         .from(topicProposals)
-        .where(and(eq(topicProposals.vaultId, vaultId), eq(topicProposals.paired, false)))
+        .where(eq(topicProposals.paired, false))
         .orderBy(asc(topicProposals.id)),
     )).map((row) => row.id);
     for (let offset = 0; offset < unpaired.length; offset += PAIRING_BATCH) {
@@ -406,7 +394,7 @@ export const pairCandidates = (db: VaultDatabase, vaultId: Uuid) =>
       yield* db.transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.run(
-            sql`insert into ${topicCandidates} (vault_id, lower_id, higher_id, similarity) select ${vaultId}, min(n.id, o.id), max(n.id, o.id), 1 - distance_cosine_f16(n.embedding, o.embedding) from ${topicProposals} n join ${topicProposals} o on o.vault_id = n.vault_id and o.document_id <> n.document_id and (o.paired or o.id > n.id) where n.id in (select value from json_each(${JSON.stringify(batch)})) and distance_cosine_f16(n.embedding, o.embedding) <= ${1 - SAME_TOPIC_SIMILARITY} on conflict do nothing`,
+            sql`insert into ${topicCandidates} (lower_id, higher_id, similarity) select min(n.id, o.id), max(n.id, o.id), 1 - distance_cosine_f16(n.embedding, o.embedding) from ${topicProposals} n join ${topicProposals} o on o.document_id <> n.document_id and (o.paired or o.id > n.id) where n.id in (select value from json_each(${JSON.stringify(batch)})) and distance_cosine_f16(n.embedding, o.embedding) <= ${1 - SAME_TOPIC_SIMILARITY} on conflict do nothing`,
           );
           yield* tx
             .update(topicProposals)
@@ -419,7 +407,7 @@ export const pairCandidates = (db: VaultDatabase, vaultId: Uuid) =>
     return { paired: unpaired.length };
   });
 
-export const loadBlocks = (db: VaultDatabase, vaultId: Uuid, library: Library) =>
+export const loadBlocks = (db: VaultDatabase, library: Library) =>
   Effect.gen(function* () {
     const { documents, ideaById, claimsOf } = library;
     const documentById = new Map(documents.map((document) => [document.id, document]));
@@ -435,8 +423,7 @@ export const loadBlocks = (db: VaultDatabase, vaultId: Uuid, library: Library) =
           inclusionTest: topicProposals.inclusionTest,
           ideaIds: topicProposals.ideaIds,
         })
-        .from(topicProposals)
-        .where(eq(topicProposals.vaultId, vaultId)),
+        .from(topicProposals),
     );
     const blocks = new Map(
       proposals.map((proposal) => {
@@ -473,7 +460,6 @@ export type Blocks = Effect.Success<ReturnType<typeof loadBlocks>>;
 
 export const groupThemes = (
   dependencies: Omit<Dependencies, "embeddings">,
-  vaultId: Uuid,
   loaded: Blocks,
   settings: ThemeSettings,
 ) =>
@@ -487,8 +473,7 @@ export const groupThemes = (
           higherId: topicCandidates.higherId,
           similarity: topicCandidates.similarity,
         })
-        .from(topicCandidates)
-        .where(eq(topicCandidates.vaultId, vaultId)),
+        .from(topicCandidates),
     );
     const scored = new Map<Uuid, [Uuid, number][]>();
     for (const { lowerId, higherId, similarity } of candidates) {

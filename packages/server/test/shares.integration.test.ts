@@ -211,13 +211,11 @@ const seedBase = async (): Promise<Fixture> => {
           yield* tx.insert(vaultMemberships).values([
             {
               id: decodeUuid("00000000-0000-4000-8000-000000012001"),
-              vaultId: id.vault,
               userId: id.alice,
               role: "EDITOR",
             },
             {
               id: decodeUuid("00000000-0000-4000-8000-000000012002"),
-              vaultId: id.vault,
               userId: id.bob,
               role: "EDITOR",
             },

@@ -152,6 +152,7 @@ const PauseAfterPersistLive = StagedFileIngestWorkflow.toLayer(() => {
       const source = yield* documents.admission(vaultId, incarnationId).pipe(Effect.orDie);
       yield* documents
         .write(
+          vaultId,
           source,
           identifySourceMarkdown(
             "---\nsource_type: document\n---\n# Persisted before crash",

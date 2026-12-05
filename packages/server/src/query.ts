@@ -12,7 +12,7 @@ import {
   unlessInterrupted,
   type Uuid,
 } from "@great-minds/domain";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Stream } from "effect";
 
 import { ClockService } from "./clock.ts";
@@ -190,14 +190,11 @@ export const QueryServiceLive = Layer.effect(
               d
                 .select({ count: sql<number>`count(*)` })
                 .from(wikiArticles)
-                .where(and(...liveArticleConditions(vaultId))),
+                .where(and(...liveArticleConditions())),
             ),
-            vaultFiles.vault(vaultId).query((d) =>
-              d
-                .select({ count: sql<number>`count(*)` })
-                .from(sourceDocuments)
-                .where(eq(sourceDocuments.vaultId, vaultId)),
-            ),
+            vaultFiles
+              .vault(vaultId)
+              .query((d) => d.select({ count: sql<number>`count(*)` }).from(sourceDocuments)),
           ],
           { concurrency: "unbounded" },
         );
@@ -220,7 +217,6 @@ export const QueryServiceLive = Layer.effect(
             .selectDistinct({ tag: sql<string>`tag_values.value`.as("tag") })
             .from(sourceDocuments)
             .innerJoin(sql`json_each(${sourceDocuments.tags}) as tag_values`, sql`true`)
-            .where(eq(sourceDocuments.vaultId, vaultId))
             .orderBy(asc(sql`tag`)),
         )
         .pipe(Effect.map((rows) => rows.map((row) => row.tag).filter((tag) => tag.length > 0)));

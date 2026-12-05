@@ -34,7 +34,5 @@ export const testDb = Effect.gen(function* () {
   } satisfies TestDb;
 });
 
-export const onlyVault = <Row extends { readonly id?: unknown; readonly vaultId?: unknown }>(
-  vaultId: Uuid,
-  rows: readonly Row[],
-) => rows.filter((row) => (row.vaultId ?? row.id) === vaultId);
+export const onlyVault = <Row>(vaultId: Uuid, rows: Readonly<Record<string, Row[]>>): Row[] =>
+  rows[vaultId] ?? [];

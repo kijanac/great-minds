@@ -133,7 +133,7 @@ const userVaults = (userId: Uuid) =>
             d
               .select({ id: vaults.id, name: vaults.name })
               .from(vaultMemberships)
-              .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
+              .crossJoin(vaults)
               .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt))),
           ),
         ),

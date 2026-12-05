@@ -69,7 +69,7 @@ type PipelineRunsServiceShape = {
   readonly runOfIntent: (
     vaultId: Uuid,
     intentId: Uuid,
-  ) => Effect.Effect<{ readonly id: Uuid; readonly vaultId: Uuid } | undefined>;
+  ) => Effect.Effect<{ readonly id: Uuid } | undefined>;
   readonly recordOutcome: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void>;
 };
 
@@ -170,7 +170,7 @@ export const PipelineRunsServiceLive = Layer.effect(
       Effect.gen(function* () {
         const target = and(eq(pipelineRuns.id, runId), guard);
         const [run] = yield* database
-          .select({ vaultId: pipelineRuns.vaultId, createdAt: pipelineRuns.createdAt })
+          .select({ createdAt: pipelineRuns.createdAt })
           .from(pipelineRuns)
           .where(target);
         if (run === undefined) return;
@@ -187,19 +187,13 @@ export const PipelineRunsServiceLive = Layer.effect(
           })
           .from(wikiArticles)
           .innerJoin(topics, eq(topics.topicId, wikiArticles.topicId))
-          .where(
-            and(
-              eq(wikiArticles.vaultId, run.vaultId),
-              sql`${wikiArticles.filePath} <> 'wiki/_index.md'`,
-            ),
-          )
+          .where(sql`${wikiArticles.filePath} <> 'wiki/_index.md'`)
           .orderBy(asc(sql`lower(${wikiArticles.title})`));
         const [sources] = yield* database
           .select({ count: sql<number>`count(*)` })
           .from(compileCacheEntries)
           .where(
             and(
-              eq(compileCacheEntries.vaultId, run.vaultId),
               eq(compileCacheEntries.phase, "extract"),
               sql`${compileCacheEntries.createdAt} >= ${run.createdAt}`,
             ),
@@ -364,7 +358,7 @@ export const PipelineRunsServiceLive = Layer.effect(
           .vault(vaultId)
           .query((d) =>
             d
-              .select({ id: pipelineRuns.id, vaultId: pipelineRuns.vaultId })
+              .select({ id: pipelineRuns.id })
               .from(pipelineRuns)
               .innerJoin(compileIntents, eq(compileIntents.pipelineRunId, pipelineRuns.id))
               .where(eq(compileIntents.id, intentId))

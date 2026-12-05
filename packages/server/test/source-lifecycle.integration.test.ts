@@ -82,7 +82,7 @@ const publish = (body: string) =>
   Effect.gen(function* () {
     const sources = yield* SourceDocumentsService;
     const admission = yield* sources.admit(id.vault, id.source, path);
-    yield* sources.write(admission, body, null);
+    yield* sources.write(id.vault, admission, body, null);
     const document = yield* sources.getById(id.vault, id.source);
     assert(document !== undefined);
     return document;
@@ -115,7 +115,7 @@ beforeEach(async () => {
             .values({ id: id.vault, name: "Source lifetimes", ownerId: id.user });
           yield* tx
             .insert(vaultMemberships)
-            .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+            .values({ id: id.membership, userId: id.user, role: "EDITOR" });
         }),
       );
     }),
@@ -150,14 +150,14 @@ it("does not rediscover failed deletions or reuse their ownership on repeated im
       expect(Cause.squash(stale.cause)).toMatchObject({ _tag: "Conflict" });
       let projected = false;
       expect(
-        yield* sources.withCurrent(original, () =>
+        yield* sources.withCurrent(id.vault, original, () =>
           Effect.sync(() => {
             projected = true;
           }),
         ),
       ).toBe(false);
       expect(projected).toBe(false);
-      expect(yield* sources.readCurrent(original)).toBeUndefined();
+      expect(yield* sources.readCurrent(id.vault, original)).toBeUndefined();
 
       expect(yield* sources.deleteSource(id.vault, id.source, replacement.incarnationId)).toBe(
         true,
@@ -236,7 +236,7 @@ it.each(["reservation", "body"] as const)(
             }
           });
         const writing = yield* Effect.forkScoped(
-          Effect.exit(sources.write(original, "# Delayed content", null)),
+          Effect.exit(sources.write(id.vault, original, "# Delayed content", null)),
         );
         yield* Deferred.await(started);
         expect(yield* sources.deleteSource(id.vault, id.source)).toBe(true);
@@ -266,13 +266,17 @@ it("repairs registration after an uncertain body PUT without repeating it", () =
             ? Effect.die(new Error("Lost body-write acknowledgment"))
             : Effect.void,
         );
-      const first = yield* Effect.exit(sources.write(admission, "# Saved exactly once", null));
+      const first = yield* Effect.exit(
+        sources.write(id.vault, admission, "# Saved exactly once", null),
+      );
       assert(Exit.isFailure(first));
       expect(yield* sources.getById(id.vault, id.source)).toBeUndefined();
       const stored = files.get(path);
       const writes = writeCount;
       afterWrite = () => Effect.void;
-      expect(yield* sources.write(admission, "# Saved exactly once", null)).toBe(id.source);
+      expect(yield* sources.write(id.vault, admission, "# Saved exactly once", null)).toBe(
+        id.source,
+      );
       expect(writeCount).toBe(writes);
       expect(files.get(path)).toBe(stored);
       expect((yield* sources.getById(id.vault, id.source))?.incarnationId).toBe(

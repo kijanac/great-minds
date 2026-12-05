@@ -114,7 +114,6 @@ const insertVault = (
       .returning();
     yield* tx.insert(vaultMemberships).values({
       id: newUuid(),
-      vaultId: input.vaultId,
       userId: input.ownerId,
       role: "EDITOR",
     });
@@ -136,7 +135,7 @@ const userMemberships = (vaultFiles: VaultFiles["Service"], userId: Uuid, guard?
               role: vaultMemberships.role,
             })
             .from(vaultMemberships)
-            .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
+            .crossJoin(vaults)
             .where(and(eq(vaultMemberships.userId, userId), isNull(vaults.deletedAt), guard)),
         ),
       ),
@@ -294,16 +293,13 @@ export const VaultsServiceLive = Layer.effect(
             return yield* new Forbidden({ detail: "Not a member of this vault" });
           }
           const memberCounts = yield* db.query((d) =>
-            d
-              .select({ total: sql<number>`count(*)` })
-              .from(vaultMemberships)
-              .where(eq(vaultMemberships.vaultId, vaultId)),
+            d.select({ total: sql<number>`count(*)` }).from(vaultMemberships),
           );
           const articleCounts = yield* db.query((d) =>
             d
               .select({ total: sql<number>`count(*)` })
               .from(wikiArticles)
-              .where(and(...liveArticleConditions(vaultId))),
+              .where(and(...liveArticleConditions())),
           );
           return {
             ...vaultResponse(vault),

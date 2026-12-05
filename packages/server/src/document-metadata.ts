@@ -2,6 +2,7 @@ import type { sourceDocuments } from "@great-minds/database";
 import type {
   SourceDocument,
   SourceDocumentSummary,
+  Uuid,
   WikiArticleOverview,
 } from "@great-minds/domain";
 
@@ -23,10 +24,10 @@ export const sourceSummary = (row: SourceRow): SourceDocumentSummary => ({
   updated_at: row.updatedAt,
 });
 
-export const sourceDocument = (row: SourceRow): SourceDocument => ({
+export const sourceDocument = (vaultId: Uuid, row: SourceRow): SourceDocument => ({
   ...sourceSummary(row),
   kind: "source",
-  vault_id: row.vaultId,
+  vault_id: vaultId,
   body_hash: row.bodyHash,
   etag: row.etag,
   canonical_url: row.canonicalUrl,

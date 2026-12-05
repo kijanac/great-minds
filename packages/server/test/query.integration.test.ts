@@ -27,7 +27,7 @@ import {
   ShareOverview,
   Uuid,
 } from "@great-minds/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Deferred, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -341,7 +341,6 @@ const seedFixtures = async (webSearch: boolean) => {
           });
           yield* tx.insert(vaultMemberships).values({
             id: uuid("00000000-0000-4000-8000-000000020701"),
-            vaultId: id.vault,
             userId: id.alice,
             role: "EDITOR",
           });
@@ -353,7 +352,6 @@ const seedFixtures = async (webSearch: boolean) => {
           d.insert(topics).values([
             {
               topicId: id.topicAlpha,
-              vaultId: id.vault,
               slug: "alpha",
               title: "Alpha",
               description: "Alpha topic",
@@ -361,7 +359,6 @@ const seedFixtures = async (webSearch: boolean) => {
             },
             {
               topicId: id.topicBeta,
-              vaultId: id.vault,
               slug: "beta",
               title: "Beta",
               description: "Beta topic",
@@ -376,7 +373,6 @@ const seedFixtures = async (webSearch: boolean) => {
           d.insert(wikiArticles).values([
             {
               id: id.articleAlpha,
-              vaultId: id.vault,
               topicId: id.topicAlpha,
               filePath: "wiki/alpha.md",
               fileHash: "wiki-alpha-file",
@@ -387,7 +383,6 @@ const seedFixtures = async (webSearch: boolean) => {
             },
             {
               id: id.articleBeta,
-              vaultId: id.vault,
               topicId: id.topicBeta,
               filePath: "wiki/beta.md",
               fileHash: "wiki-beta-file",
@@ -413,7 +408,6 @@ const seedFixtures = async (webSearch: boolean) => {
         .transaction((tx) =>
           seedSources(tx, {
             id: id.source,
-            vaultId: id.vault,
             filePath: "raw/texts/source.md",
             fileHash: "source-file",
             bodyHash: "source-body",
@@ -431,7 +425,6 @@ const seedFixtures = async (webSearch: boolean) => {
         .write((d) =>
           d.insert(searchIndex).values([
             {
-              vaultId: id.vault,
               path: "wiki/alpha.md",
               chunkIndex: 0,
               heading: "Alpha heading",
@@ -439,7 +432,6 @@ const seedFixtures = async (webSearch: boolean) => {
               contentHash: "alpha-0",
             },
             {
-              vaultId: id.vault,
               path: "raw/texts/source.md",
               chunkIndex: 0,
               heading: "Raw heading",
@@ -447,7 +439,6 @@ const seedFixtures = async (webSearch: boolean) => {
               contentHash: "raw-0",
             },
             {
-              vaultId: id.vault,
               path: "raw/texts/source.md",
               chunkIndex: 1,
               heading: "Raw heading",
@@ -1061,7 +1052,6 @@ describe("query stream", () => {
         db.vault(id.vault).write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
-            vaultId: id.vault,
             userId: id.bob,
             role: "VIEWER",
           }),
@@ -1094,7 +1084,6 @@ describe("query stream", () => {
         yield* db.vault(id.vault).write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(crypto.randomUUID()),
-            vaultId: id.vault,
             userId: id.bob,
             role: "EDITOR",
           }),
@@ -1123,14 +1112,7 @@ describe("query stream", () => {
                 ? db
                     .vault(id.vault)
                     .write((d) =>
-                      d
-                        .delete(vaultMemberships)
-                        .where(
-                          and(
-                            eq(vaultMemberships.userId, id.bob),
-                            eq(vaultMemberships.vaultId, id.vault),
-                          ),
-                        ),
+                      d.delete(vaultMemberships).where(eq(vaultMemberships.userId, id.bob)),
                     )
                 : Effect.void,
             ),
@@ -2271,7 +2253,6 @@ describe("query stream", () => {
           .write((d) =>
             d.insert(searchIndex).values([
               {
-                vaultId: id.vault,
                 path: "raw/texts/semantic.md",
                 chunkIndex: 0,
                 heading: "Semantic",
@@ -2280,7 +2261,6 @@ describe("query stream", () => {
                 embedding: vector1024([1, 0, 0]),
               },
               {
-                vaultId: id.vault,
                 path: "raw/texts/bm25-first.md",
                 chunkIndex: 0,
                 heading: "Lexical",
@@ -2288,7 +2268,6 @@ describe("query stream", () => {
                 contentHash: "bm25-0",
               },
               {
-                vaultId: id.vault,
                 path: "raw/texts/bm25-second.md",
                 chunkIndex: 0,
                 heading: "Lexical",
@@ -2738,7 +2717,6 @@ describe("query stream", () => {
           .write((d) =>
             d.insert(searchIndex).values(
               Object.entries(bodies).map(([path, body]) => ({
-                vaultId: id.vault,
                 path,
                 chunkIndex: 0,
                 heading: "",

@@ -24,29 +24,28 @@ export const LOST_RUN_ERROR =
 
 type ActiveRun = {
   readonly id: Uuid;
-  readonly vaultId: Uuid;
   readonly activeTaskId: Uuid | null;
   readonly activeTaskType: string | null;
   readonly compileIntentId: Uuid | null;
 };
 
-const pollTask = (run: ActiveRun & { readonly activeTaskId: Uuid }) => {
+const pollTask = (vaultId: Uuid, run: ActiveRun & { readonly activeTaskId: Uuid }) => {
   if (run.activeTaskType === "compile")
     return CompileWorkflow.executionId({
       intentId: run.activeTaskId,
-      vaultId: run.vaultId,
+      vaultId,
       pipelineRunId: run.id,
     }).pipe(Effect.flatMap((executionId) => CompileWorkflow.poll(executionId)));
   if (run.activeTaskType === "staged_file_ingest")
     return StagedFileIngestWorkflow.executionId({
-      vaultId: run.vaultId,
+      vaultId,
       batchId: run.activeTaskId,
       pipelineRunId: run.activeTaskId,
       files: [],
     }).pipe(Effect.flatMap((executionId) => StagedFileIngestWorkflow.poll(executionId)));
   if (run.activeTaskType === "url_ingest")
     return UrlIngestWorkflow.executionId({
-      vaultId: run.vaultId,
+      vaultId,
       pipelineRunId: run.activeTaskId,
     }).pipe(Effect.flatMap((executionId) => UrlIngestWorkflow.poll(executionId)));
   return Effect.succeed(Option.none<Workflow.Result<unknown, unknown>>());
@@ -64,11 +63,11 @@ const settleVaultRuns = (db: VaultDatabase) =>
   Effect.gen(function* () {
     const pipeline = yield* PipelineRunsService;
     const logger = yield* StructuredLogger;
+    const vaultId = db.vaultId;
     const active = yield* db.query((d) =>
       d
         .select({
           id: pipelineRuns.id,
-          vaultId: pipelineRuns.vaultId,
           activeTaskId: pipelineRuns.activeTaskId,
           activeTaskType: pipelineRuns.activeTaskType,
           compileIntentId: pipelineRuns.compileIntentId,
@@ -85,7 +84,6 @@ const settleVaultRuns = (db: VaultDatabase) =>
           const [intent] = yield* db.query((d) =>
             d
               .select({
-                vaultId: compileIntents.vaultId,
                 pipelineRunId: compileIntents.pipelineRunId,
                 dispatchedAt: compileIntents.dispatchedAt,
               })
@@ -97,7 +95,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
             yield* CompileWorkflow.execute(
               {
                 intentId: task,
-                vaultId: intent.vaultId,
+                vaultId,
                 pipelineRunId: intent.pipelineRunId ?? run.id,
               },
               { discard: true },
@@ -115,10 +113,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
               .limit(1),
           );
           if (request !== undefined && request.dispatchedAt !== null) {
-            yield* UrlIngestWorkflow.execute(
-              { vaultId: run.vaultId, pipelineRunId: task },
-              { discard: true },
-            );
+            yield* UrlIngestWorkflow.execute({ vaultId, pipelineRunId: task }, { discard: true });
             return true;
           }
           if (request !== undefined) return true;
@@ -160,26 +155,26 @@ const settleVaultRuns = (db: VaultDatabase) =>
       const result =
         run.activeTaskId === null
           ? Option.none<Workflow.Result<unknown, unknown>>()
-          : yield* pollTask({ ...run, activeTaskId: run.activeTaskId });
+          : yield* pollTask(vaultId, { ...run, activeTaskId: run.activeTaskId });
       const failure = failureOf(result);
       if (failure !== undefined) {
         yield* logger.warn("pipeline_run.settled_from_workflow", {
           pipeline_run_id: run.id,
-          vault_id: run.vaultId,
+          vault_id: vaultId,
           active_task_type: run.activeTaskType ?? "",
           error_message: failure,
         });
-        yield* pipeline.failPreservingProgress(run.vaultId, run.id, failure);
+        yield* pipeline.failPreservingProgress(vaultId, run.id, failure);
         settled.push(run.id);
         continue;
       }
       if (Option.isSome(result) || (yield* continueWork(run))) continue;
       yield* logger.warn("pipeline_run.lost", {
         pipeline_run_id: run.id,
-        vault_id: run.vaultId,
+        vault_id: vaultId,
         active_task_type: run.activeTaskType ?? "",
       });
-      yield* pipeline.failPreservingProgress(run.vaultId, run.id, LOST_RUN_ERROR);
+      yield* pipeline.failPreservingProgress(vaultId, run.id, LOST_RUN_ERROR);
       settled.push(run.id);
     }
     return settled;

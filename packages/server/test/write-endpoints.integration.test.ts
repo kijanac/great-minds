@@ -468,19 +468,16 @@ const seedBase = async (): Promise<Fixture> => {
           yield* tx.insert(vaultMemberships).values([
             {
               id: decodeUuid("00000000-0000-4000-8000-000000012001"),
-              vaultId: id.vault,
               userId: id.alice,
               role: "EDITOR",
             },
             {
               id: decodeUuid("00000000-0000-4000-8000-000000012002"),
-              vaultId: id.vault,
               userId: id.bob,
               role: "EDITOR",
             },
             {
               id: decodeUuid("00000000-0000-4000-8000-000000012003"),
-              vaultId: id.vault,
               userId: id.carol,
               role: "VIEWER",
             },
@@ -511,7 +508,6 @@ const seedSourceGraph = async () => {
         .transaction((tx) =>
           seedSources(tx, {
             id: id.source,
-            vaultId: id.vault,
             filePath: "raw/books/capital.md",
             fileHash: "file-hash",
             bodyHash: "body-hash",
@@ -527,7 +523,6 @@ const seedSourceGraph = async () => {
         .write((d) =>
           d.insert(topics).values({
             topicId: id.topic,
-            vaultId: id.vault,
             slug: "capital",
             title: "Capital",
             description: "Capital",
@@ -540,7 +535,6 @@ const seedSourceGraph = async () => {
           d.insert(ideas).values([
             {
               ideaId: id.ideaOne,
-              vaultId: id.vault,
               documentId: id.source,
               kind: "concept",
               label: "value",
@@ -548,7 +542,6 @@ const seedSourceGraph = async () => {
             },
             {
               ideaId: id.ideaTwo,
-              vaultId: id.vault,
               documentId: id.source,
               kind: "concept",
               label: "labor",
@@ -570,7 +563,6 @@ const seedSourceGraph = async () => {
         .vault(id.vault)
         .write((d) =>
           d.insert(searchIndex).values({
-            vaultId: id.vault,
             path: "raw/books/capital.md",
             chunkIndex: 0,
             heading: "Capital",
@@ -929,9 +921,7 @@ describe("M3.1 write endpoint integration", () => {
             d
               .select({ role: vaultMemberships.role })
               .from(vaultMemberships)
-              .where(
-                and(eq(vaultMemberships.vaultId, id.vault), eq(vaultMemberships.userId, id.bob)),
-              ),
+              .where(eq(vaultMemberships.userId, id.bob)),
           )
           .pipe(Effect.orDie);
       }),
@@ -1030,9 +1020,7 @@ describe("M3.1 write endpoint integration", () => {
             d
               .select({ role: vaultMemberships.role })
               .from(vaultMemberships)
-              .where(
-                and(eq(vaultMemberships.vaultId, id.vault), eq(vaultMemberships.userId, id.alice)),
-              ),
+              .where(eq(vaultMemberships.userId, id.alice)),
           )
           .pipe(Effect.orDie);
         return {
@@ -1242,9 +1230,7 @@ describe("M3.1 write endpoint integration", () => {
                 dispatchedAt: compileIntents.dispatchedAt,
               })
               .from(compileIntents)
-              .where(
-                and(eq(compileIntents.vaultId, id.vault), isNull(compileIntents.dispatchedAt)),
-              ),
+              .where(isNull(compileIntents.dispatchedAt)),
           )
           .pipe(Effect.orDie);
       }),
@@ -1467,7 +1453,6 @@ describe("M3.1 write endpoint integration", () => {
             d.insert(sourceProposals).values({
               id: id.conflictingProposal,
               sourceIncarnationId: sql`(SELECT incarnation_id FROM source_documents WHERE id = ${id.source})`,
-              vaultId: id.vault,
               userId: id.bob,
               status: "PENDING",
               contentType: "user_suggestion",
@@ -1644,12 +1629,7 @@ describe("M3.1 write endpoint integration", () => {
         const db = yield* testDb;
         return yield* db
           .vault(id.vault)
-          .query((d) =>
-            d
-              .select()
-              .from(sourceDocuments)
-              .where(and(eq(sourceDocuments.vaultId, id.vault), eq(sourceDocuments.id, rawId))),
-          )
+          .query((d) => d.select().from(sourceDocuments).where(eq(sourceDocuments.id, rawId)))
           .pipe(Effect.orDie);
       }),
     );
@@ -2099,15 +2079,7 @@ describe("M3.1 write endpoint integration", () => {
         return yield* db
           .vault(id.vault)
           .query((d) =>
-            d
-              .select()
-              .from(sourceProposals)
-              .where(
-                and(
-                  eq(sourceProposals.vaultId, id.vault),
-                  eq(sourceProposals.destPath, editorPath),
-                ),
-              ),
+            d.select().from(sourceProposals).where(eq(sourceProposals.destPath, editorPath)),
           )
           .pipe(Effect.orDie);
       }),
@@ -2156,7 +2128,6 @@ describe("M3.1 write endpoint integration", () => {
             seedSources(tx, [
               {
                 id: id.m32SourceA,
-                vaultId: id.vault,
                 filePath: "raw/docs/a.md",
                 fileHash: "file-a",
                 bodyHash: "body-a",
@@ -2167,7 +2138,6 @@ describe("M3.1 write endpoint integration", () => {
               },
               {
                 id: id.m32SourceB,
-                vaultId: id.vault,
                 filePath: "raw/docs/b.md",
                 fileHash: "file-b",
                 bodyHash: "body-b",
@@ -2897,12 +2867,7 @@ describe("M3.1 write endpoint integration", () => {
             return yield* db
               .vault(id.vault)
               .query((d) =>
-                d
-                  .select()
-                  .from(sourceDocuments)
-                  .where(
-                    and(eq(sourceDocuments.vaultId, id.vault), eq(sourceDocuments.id, sourceId)),
-                  ),
+                d.select().from(sourceDocuments).where(eq(sourceDocuments.id, sourceId)),
               )
               .pipe(Effect.orDie);
           }),
@@ -3179,9 +3144,7 @@ describe("M3.1 write endpoint integration", () => {
             const db = yield* testDb;
             return yield* db
               .vault(id.vault)
-              .query((d) =>
-                d.select().from(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vault)),
-              )
+              .query((d) => d.select().from(sourceDocuments))
               .pipe(Effect.orDie);
           }),
         );
@@ -3239,12 +3202,7 @@ describe("M3.1 write endpoint integration", () => {
                 d
                   .select()
                   .from(sourceDocuments)
-                  .where(
-                    and(
-                      eq(sourceDocuments.vaultId, id.vault),
-                      eq(sourceDocuments.canonicalUrl, `${origin}/pdf`),
-                    ),
-                  ),
+                  .where(eq(sourceDocuments.canonicalUrl, `${origin}/pdf`)),
               )
               .pipe(Effect.orDie);
             const intentRows = yield* db
@@ -3304,7 +3262,6 @@ describe("M3.1 write endpoint integration", () => {
               .write((d) =>
                 d.insert(pipelineRuns).values({
                   id: id.m32UrlReconcileRun,
-                  vaultId: id.vault,
                   trigger: "url",
                   status: "pending",
                   currentPhase: "source_ingest",
@@ -3319,7 +3276,6 @@ describe("M3.1 write endpoint integration", () => {
                 const sourceId = sourceIdForKey(id.vault, `url:${reconciledUrl}`);
                 const source = yield* admitSource(
                   tx,
-                  id.vault,
                   sourceId,
                   `raw/docs/reconcile-${sourceId}.md`,
                 );
@@ -3407,12 +3363,7 @@ describe("M3.1 write endpoint integration", () => {
         return yield* db
           .vault(id.vault)
           .query((d) =>
-            d
-              .select()
-              .from(sourceDocuments)
-              .where(
-                and(eq(sourceDocuments.vaultId, id.vault), eq(sourceDocuments.id, ownerSourceId)),
-              ),
+            d.select().from(sourceDocuments).where(eq(sourceDocuments.id, ownerSourceId)),
           )
           .pipe(Effect.orDie);
       }),
@@ -3469,14 +3420,7 @@ describe("M3.1 write endpoint integration", () => {
         const db = yield* testDb;
         return yield* db
           .vault(id.vault)
-          .query((d) =>
-            d
-              .select()
-              .from(sourceProposals)
-              .where(
-                and(eq(sourceProposals.vaultId, id.vault), eq(sourceProposals.id, proposalId)),
-              ),
-          )
+          .query((d) => d.select().from(sourceProposals).where(eq(sourceProposals.id, proposalId)))
           .pipe(Effect.orDie);
       }),
     );
@@ -3579,7 +3523,6 @@ describe("M3.1 write endpoint integration", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.run,
-              vaultId: id.vault,
               trigger: "manual",
               status: "completed",
               currentPhase: "render",
@@ -3589,9 +3532,7 @@ describe("M3.1 write endpoint integration", () => {
           .pipe(Effect.orDie);
         yield* db
           .vault(id.vault)
-          .write((d) =>
-            d.insert(compileIntents).values({ vaultId: id.vault, pipelineRunId: id.run }),
-          )
+          .write((d) => d.insert(compileIntents).values({ pipelineRunId: id.run }))
           .pipe(Effect.orDie);
         yield* db
           .vault(id.vault)
@@ -3599,7 +3540,6 @@ describe("M3.1 write endpoint integration", () => {
             d.insert(pipelineRuns).values([
               {
                 id: id.deleteUploadRun,
-                vaultId: id.vault,
                 trigger: "staged_files",
                 status: "completed",
                 currentPhase: "publish",
@@ -3607,7 +3547,6 @@ describe("M3.1 write endpoint integration", () => {
               },
               {
                 id: id.deleteUrlRun,
-                vaultId: id.vault,
                 trigger: "url",
                 status: "completed",
                 currentPhase: "publish",
@@ -3620,7 +3559,6 @@ describe("M3.1 write endpoint integration", () => {
           Effect.gen(function* () {
             const uploaded = yield* admitSource(
               tx,
-              id.vault,
               sourceIdForKey(id.vault, "upload:deleted-vault"),
               "raw/docs/uploaded.md",
             );
@@ -3643,7 +3581,6 @@ describe("M3.1 write endpoint integration", () => {
             });
             const linked = yield* admitSource(
               tx,
-              id.vault,
               sourceIdForKey(id.vault, "url:https://example.test/deleted-vault"),
               "raw/docs/linked.md",
             );
@@ -3660,7 +3597,6 @@ describe("M3.1 write endpoint integration", () => {
           .write((d) =>
             d.insert(compileCacheEntries).values({
               id: id.cache,
-              vaultId: id.vault,
               phase: "extract",
               cacheKey: "k",
               value: {},

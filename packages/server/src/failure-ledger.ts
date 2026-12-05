@@ -4,7 +4,6 @@ import {
   type DrizzleClient,
   type TransactionClient,
 } from "@great-minds/database";
-import type { Uuid } from "@great-minds/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
@@ -27,7 +26,7 @@ export const sortedFailures = (failures: Failures): Failures => ({
   setAside: failures.setAside.toSorted(),
 });
 
-export const failedAttempts = (db: VaultDatabase, vaultId: Uuid, phase: string, key: string) =>
+export const failedAttempts = (db: VaultDatabase, phase: string, key: string) =>
   db
     .query((d) =>
       d
@@ -35,7 +34,6 @@ export const failedAttempts = (db: VaultDatabase, vaultId: Uuid, phase: string, 
         .from(compileCacheEntries)
         .where(
           and(
-            eq(compileCacheEntries.vaultId, vaultId),
             eq(compileCacheEntries.phase, `failed:${phase}`),
             eq(compileCacheEntries.cacheKey, key),
           ),
@@ -55,7 +53,6 @@ export const failedAttempts = (db: VaultDatabase, vaultId: Uuid, phase: string, 
 
 export const recordFailure = (
   client: DrizzleClient | TransactionClient,
-  vaultId: Uuid,
   phase: string,
   key: string,
   failure: { readonly reason: string; readonly message: string },
@@ -63,17 +60,12 @@ export const recordFailure = (
   client
     .insert(compileCacheEntries)
     .values({
-      vaultId,
       phase: `failed:${phase}`,
       cacheKey: key,
       value: { attempts: 1, reason: failure.reason, message: failure.message },
     })
     .onConflictDoUpdate({
-      target: [
-        compileCacheEntries.vaultId,
-        compileCacheEntries.phase,
-        compileCacheEntries.cacheKey,
-      ],
+      target: [compileCacheEntries.phase, compileCacheEntries.cacheKey],
       set: {
         value: sql`json_object('attempts', coalesce(${compileCacheEntries.value} ->> 'attempts', 0) + 1, 'reason', ${failure.reason}, 'message', ${failure.message})`,
       },

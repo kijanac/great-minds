@@ -134,7 +134,7 @@ beforeEach(async () => {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Links", ownerId: id.user });
           yield* tx
             .insert(vaultMemberships)
-            .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+            .values({ id: id.membership, userId: id.user, role: "EDITOR" });
         }),
       );
     }),

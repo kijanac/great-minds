@@ -137,7 +137,7 @@ const withReply = async (
             yield* tx.insert(vaults).values({ id: vaultId, name: "Reply resume", ownerId: userId });
             yield* tx
               .insert(vaultMemberships)
-              .values({ id: Uuid.make(randomUUID()), vaultId, userId, role: "EDITOR" });
+              .values({ id: Uuid.make(randomUUID()), userId, role: "EDITOR" });
           }),
         );
         const access = yield* VaultAccessService.pipe(Effect.provide(VaultAccessServiceLive));

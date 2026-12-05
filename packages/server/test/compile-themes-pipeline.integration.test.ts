@@ -238,7 +238,6 @@ const compile = (runId: Uuid) =>
       yield* db.vault(id.vault).write((d) =>
         d.insert(pipelineRuns).values({
           id: runId,
-          vaultId: id.vault,
           trigger: "manual",
           status: "running",
           currentPhase: "",
@@ -322,12 +321,11 @@ describe("the themes Update pipeline", () => {
             yield* tx.insert(vaults).values({ id: id.vault, name: "Themes", ownerId: id.user });
             yield* tx
               .insert(vaultMemberships)
-              .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+              .values({ id: id.membership, userId: id.user, role: "EDITOR" });
             for (const subject of subjects)
               for (const n of subject.documents) {
                 yield* seedSources(tx, {
                   id: document(n),
-                  vaultId: id.vault,
                   filePath: `raw/${subject.name.toLowerCase()}-${n}.md`,
                   fileHash: `file-${n}`,
                   bodyHash: `body-${n}`,
@@ -337,7 +335,6 @@ describe("the themes Update pipeline", () => {
                 });
                 yield* tx.insert(ideas).values({
                   ideaId: idea(n),
-                  vaultId: id.vault,
                   documentId: document(n),
                   kind: "concept",
                   label: `${subject.name} idea ${n}`,
@@ -353,7 +350,6 @@ describe("the themes Update pipeline", () => {
               }
             yield* tx.insert(topics).values({
               topicId: id.oldTopic,
-              vaultId: id.vault,
               slug: "old-topic",
               title: "Old topic",
               description: "From the previous pipeline.",
@@ -361,7 +357,6 @@ describe("the themes Update pipeline", () => {
             });
             yield* tx.insert(wikiArticles).values({
               id: id.oldArticle,
-              vaultId: id.vault,
               topicId: id.oldTopic,
               filePath: "wiki/old-topic.md",
               fileHash: "old",
@@ -477,7 +472,6 @@ describe("the themes Update pipeline", () => {
         yield* db.vault(id.vault).write((d) =>
           d.insert(pipelineRuns).values({
             id: id.run,
-            vaultId: id.vault,
             trigger: "manual",
             status: "running",
             currentPhase: "",

@@ -82,12 +82,7 @@ const write = (runId: Uuid) =>
         { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
-      return yield* writeArticles(
-        { db: db.vault(id.vault), runner },
-        id.vault,
-        [article],
-        settings,
-      );
+      return yield* writeArticles({ db: db.vault(id.vault), runner }, [article], settings);
     }),
   );
 
@@ -107,10 +102,9 @@ beforeEach(async () => {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Write", ownerId: id.user });
           yield* tx
             .insert(vaultMemberships)
-            .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+            .values({ id: id.membership, userId: id.user, role: "EDITOR" });
           yield* seedSources(tx, {
             id: id.document,
-            vaultId: id.vault,
             filePath: "raw/liquidators.md",
             fileHash: "file",
             bodyHash: "body",
@@ -121,7 +115,6 @@ beforeEach(async () => {
           yield* tx.insert(ideas).values([
             {
               ideaId: id.first,
-              vaultId: id.vault,
               documentId: id.document,
               kind: "concept",
               label: "Liquidationism",
@@ -129,7 +122,6 @@ beforeEach(async () => {
             },
             {
               ideaId: id.second,
-              vaultId: id.vault,
               documentId: id.document,
               kind: "event",
               label: "Party conference",
@@ -246,7 +238,6 @@ describe("writing articles", () => {
         );
         return yield* writeArticles(
           { db: db.vault(id.vault), runner },
-          id.vault,
           [{ ...article, description: "The fight to keep the illegal party, revised." }],
           settings,
         );
@@ -269,12 +260,7 @@ describe("writing articles", () => {
             { account: db.account, db: db.vault(id.vault), languageModel: failing, logger },
             { vaultId: id.vault, runId: runs[attempt] ?? id.article },
           );
-          return yield* writeArticles(
-            { db: db.vault(id.vault), runner },
-            id.vault,
-            [article],
-            settings,
-          );
+          return yield* writeArticles({ db: db.vault(id.vault), runner }, [article], settings);
         }),
       );
       expect(result.failedArticles).toEqual({

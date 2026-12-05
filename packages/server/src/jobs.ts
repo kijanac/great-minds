@@ -30,9 +30,12 @@ import { liveVaultMember, VaultAccessService } from "./vault-access.ts";
 
 const terminalStatuses = new Set(["completed", "failed", "cancelled"]);
 
-const progressSnapshot = (row: typeof pipelineRuns.$inferSelect): JobProgressSnapshot => ({
+const progressSnapshot = (
+  vaultId: Uuid,
+  row: typeof pipelineRuns.$inferSelect,
+): JobProgressSnapshot => ({
   id: row.id,
-  vault_id: row.vaultId,
+  vault_id: vaultId,
   trigger: row.trigger,
   job_status: row.status,
   phase: row.currentPhase,
@@ -99,13 +102,7 @@ export const JobsServiceLive = Layer.effect(
           d
             .select()
             .from(pipelineRuns)
-            .where(
-              and(
-                eq(pipelineRuns.id, jobId),
-                eq(pipelineRuns.vaultId, vaultId),
-                liveVaultMember(d, userId, vaultId),
-              ),
-            )
+            .where(and(eq(pipelineRuns.id, jobId), liveVaultMember(d, userId)))
             .limit(1),
         )
         .pipe(Effect.map((rows) => rows[0]));
@@ -117,7 +114,6 @@ export const JobsServiceLive = Layer.effect(
             .insert(pipelineRuns)
             .values({
               id: jobId,
-              vaultId,
               trigger: "manual",
               status: "pending",
               currentPhase: "",
@@ -127,22 +123,20 @@ export const JobsServiceLive = Layer.effect(
             .returning({ id: pipelineRuns.id });
           const insertedRun = insertedRuns.length === 1;
 
-          const intent = yield* queueCompile(tx, vaultId, jobId);
+          const intent = yield* queueCompile(tx, jobId);
           const runId = intent.runId ?? jobId;
           yield* linkRunToIntent(tx, runId, intent.id);
           if (insertedRun && runId !== jobId) {
             yield* tx.delete(pipelineRuns).where(eq(pipelineRuns.id, jobId));
           }
-          const rows = yield* selectJobs(tx)
-            .where(and(eq(pipelineRuns.id, runId), eq(pipelineRuns.vaultId, vaultId)))
-            .limit(1);
+          const rows = yield* selectJobs(tx).where(eq(pipelineRuns.id, runId)).limit(1);
           const job = rows[0];
           if (job === undefined) {
             return yield* Effect.die(
               new Error(`compile pipeline run missing for vault ${vaultId}, job ${jobId}`),
             );
           }
-          return jobResponse(job);
+          return jobResponse(vaultId, job);
         }),
       );
 
@@ -175,9 +169,7 @@ export const JobsServiceLive = Layer.effect(
                 activeTaskType: pipelineRuns.activeTaskType,
               })
               .from(pipelineRuns)
-              .where(
-                and(eq(pipelineRuns.id, runId), eq(pipelineRuns.vaultId, vaultId), isActiveRun),
-              )
+              .where(and(eq(pipelineRuns.id, runId), isActiveRun))
               .limit(1),
           );
           const run = rows[0];
@@ -214,7 +206,7 @@ export const JobsServiceLive = Layer.effect(
       list: (userId, vaultId, query) =>
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
-          const conditions: SQL[] = [eq(pipelineRuns.vaultId, vaultId)];
+          const conditions: SQL[] = [];
           if (query.status === "active") {
             conditions.push(isActiveRun);
           } else if (query.status !== undefined) {
@@ -233,19 +225,21 @@ export const JobsServiceLive = Layer.effect(
                 .limit(query.limit)
                 .offset(query.offset),
             );
-          return pageEnvelope(rows.map(jobResponse), query, yield* oneTotal(totals));
+          return pageEnvelope(
+            rows.map((row) => jobResponse(vaultId, row)),
+            query,
+            yield* oneTotal(totals),
+          );
         }),
       get: (userId, vaultId, jobId) =>
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
-          const rows = yield* vaultFiles.vault(vaultId).query((d) =>
-            selectJobs(d)
-              .where(and(eq(pipelineRuns.id, jobId), eq(pipelineRuns.vaultId, vaultId)))
-              .limit(1),
-          );
+          const rows = yield* vaultFiles
+            .vault(vaultId)
+            .query((d) => selectJobs(d).where(eq(pipelineRuns.id, jobId)).limit(1));
           const job = rows[0];
           if (job === undefined) return yield* new NotFound({ detail: "Job not found" });
-          return jobResponse(job);
+          return jobResponse(vaultId, job);
         }),
       stream: (userId, vaultId, jobId) =>
         Effect.gen(function* () {
@@ -257,7 +251,7 @@ export const JobsServiceLive = Layer.effect(
             changes.subscribe("pipeline_runs", member, jobId),
             read,
             (row) => {
-              const snapshot = progressSnapshot(row);
+              const snapshot = progressSnapshot(vaultId, row);
               const data = encodeProgressSnapshot(snapshot);
               return {
                 version: data,

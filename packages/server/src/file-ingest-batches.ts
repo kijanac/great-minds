@@ -202,7 +202,6 @@ export const FileIngestBatchesLive = Layer.effect(
           d
             .select({
               id: fileIngestBatches.id,
-              vaultId: pipelineRuns.vaultId,
               createdBy: fileIngestBatches.createdBy,
               status: fileIngestBatches.status,
               error: fileIngestBatches.error,
@@ -216,14 +215,7 @@ export const FileIngestBatchesLive = Layer.effect(
         .pipe(
           Effect.map((rows) => {
             const row = rows[0];
-            return row === undefined
-              ? undefined
-              : ({
-                  ...row,
-                  id: row.id,
-                  vaultId: row.vaultId,
-                  createdBy: row.createdBy,
-                } satisfies BatchRecord);
+            return row === undefined ? undefined : ({ ...row, vaultId } satisfies BatchRecord);
           }),
         );
 
@@ -465,7 +457,7 @@ export const FileIngestBatchesLive = Layer.effect(
         const job = rows[0];
         if (job === undefined)
           return yield* Effect.die(new Error(`Pipeline run missing for file ingest ${batch.id}`));
-        return jobResponse(job);
+        return jobResponse(vaultId, job);
       });
 
     const releaseAdmissions = (vaultId: Uuid, batchId: Uuid) =>
@@ -566,7 +558,7 @@ export const FileIngestBatchesLive = Layer.effect(
         const now = yield* clock.now;
         const expired = yield* db.query((d) =>
           d
-            .select({ id: fileIngestBatches.id, vaultId: pipelineRuns.vaultId })
+            .select({ id: fileIngestBatches.id })
             .from(fileIngestBatches)
             .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
             .where(
@@ -620,10 +612,10 @@ export const FileIngestBatchesLive = Layer.effect(
             }),
             UPLOAD_EXPIRED_ERROR,
           );
-          yield* stagedStorage.clearStagedBatch(row.vaultId, row.id).pipe(
+          yield* stagedStorage.clearStagedBatch(vaultId, row.id).pipe(
             Effect.catchCause((cause) =>
               logger.warn("file_ingest.expiry_cleanup_failed", {
-                vault_id: row.vaultId,
+                vault_id: vaultId,
                 batch_id: row.id,
                 error: "Cause",
                 error_message: Cause.pretty(cause),
@@ -693,7 +685,6 @@ export const FileIngestBatchesLive = Layer.effect(
                 .insert(pipelineRuns)
                 .values({
                   id: batchId,
-                  vaultId,
                   trigger: "staged_files",
                   status: "running",
                   currentPhase: "source_ingest",
@@ -717,12 +708,9 @@ export const FileIngestBatchesLive = Layer.effect(
                 .select({ hash: sourceDocuments.clientHash })
                 .from(sourceDocuments)
                 .where(
-                  and(
-                    eq(sourceDocuments.vaultId, vaultId),
-                    inArray(
-                      sourceDocuments.clientHash,
-                      manifest.map((file) => file.hash),
-                    ),
+                  inArray(
+                    sourceDocuments.clientHash,
+                    manifest.map((file) => file.hash),
                   ),
                 );
               const existingHashes = new Set(existingSources.map((source) => source.hash));
@@ -742,7 +730,7 @@ export const FileIngestBatchesLive = Layer.effect(
               const files = yield* Effect.forEach(
                 sources,
                 ({ file, position, sourceId }) => {
-                  return admitSource(tx, vaultId, sourceId, `raw/docs/${sourceId}.md`).pipe(
+                  return admitSource(tx, sourceId, `raw/docs/${sourceId}.md`).pipe(
                     Effect.map((source) => ({
                       batchId,
                       position,

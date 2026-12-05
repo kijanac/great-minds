@@ -1,6 +1,6 @@
 import { sourceDocuments, type VaultDatabase } from "@great-minds/database";
-import { BadRequest, type SourceQuery, type Uuid } from "@great-minds/domain";
-import { and, asc, eq, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { BadRequest, type SourceQuery } from "@great-minds/domain";
+import { and, asc, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { Effect } from "effect";
 
 import type { VaultConfigFile } from "./vault-config.ts";
@@ -73,13 +73,12 @@ const sortOrder = (sort: SourceQuery["sort"]) => {
 
 export const querySourceRows = (
   db: VaultDatabase,
-  vaultId: Uuid,
   config: VaultConfigFile,
   query: SourceQuery,
   defaultLimit: number,
 ) =>
   Effect.gen(function* () {
-    const conditions: SQL[] = [eq(sourceDocuments.vaultId, vaultId)];
+    const conditions: SQL[] = [];
     for (const tag of query.tags ?? []) conditions.push(tagCondition(tag));
     if (query.author !== undefined && query.author !== "")
       conditions.push(sourceTextCondition(query.author, "author"));

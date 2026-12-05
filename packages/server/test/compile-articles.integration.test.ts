@@ -106,11 +106,7 @@ const build = (runId: Uuid, input: readonly Theme[] = themes) =>
         { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
-      const blocks = yield* loadBlocks(
-        db.vault(id.vault),
-        id.vault,
-        yield* loadLibrary(db.vault(id.vault), id.vault),
-      );
+      const blocks = yield* loadBlocks(db.vault(id.vault), yield* loadLibrary(db.vault(id.vault)));
       return yield* buildArticles({ db: db.vault(id.vault), runner }, blocks, input, settings);
     }),
   );
@@ -130,7 +126,7 @@ beforeEach(async () => {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Articles", ownerId: id.user });
           yield* tx
             .insert(vaultMemberships)
-            .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+            .values({ id: id.membership, userId: id.user, role: "EDITOR" });
           const all = [...Object.values(specs), ...Object.values(facets)].flatMap((spec) =>
             spec.docs.map((n) => ({ n, spec })),
           );
@@ -138,7 +134,6 @@ beforeEach(async () => {
             tx,
             all.map(({ n }) => ({
               id: document(n),
-              vaultId: id.vault,
               filePath: `raw/doc-${n}.md`,
               fileHash: `file-${n}`,
               bodyHash: `body-${n}`,
@@ -149,7 +144,6 @@ beforeEach(async () => {
           yield* tx.insert(ideas).values(
             all.map(({ n, spec }) => ({
               ideaId: idea(n),
-              vaultId: id.vault,
               documentId: document(n),
               kind: "concept",
               label: `${spec.title} ${n}`,
@@ -159,7 +153,6 @@ beforeEach(async () => {
           yield* tx.insert(topicProposals).values(
             all.map(({ n, spec }) => ({
               id: proposal(n),
-              vaultId: id.vault,
               documentId: document(n),
               askKey: `answer-${n}`,
               position: 0,

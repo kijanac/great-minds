@@ -523,6 +523,7 @@ const makeSessions = Effect.gen(function* () {
         const source = yield* sourceDocuments.admit(vaultId, sourceId, dest);
         if (scope.role === "owner") {
           const result = yield* ingest.ingestSessionExchange(
+            vaultId,
             source,
             sessionId,
             exchange,
@@ -536,7 +537,7 @@ const makeSessions = Effect.gen(function* () {
             proposal_id: null,
           };
         }
-        const proposal = yield* proposals.createRendered(source, userId, {
+        const proposal = yield* proposals.createRendered(vaultId, source, userId, {
           contentType: "session",
           title: null,
           author: null,

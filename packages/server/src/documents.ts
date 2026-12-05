@@ -61,10 +61,10 @@ export class DocumentsService extends Context.Service<DocumentsService, Document
   "@great-minds/server/DocumentsService",
 ) {}
 
-const wikiArticle = (row: typeof wikiArticles.$inferSelect): WikiArticle => ({
+const wikiArticle = (vaultId: Uuid, row: typeof wikiArticles.$inferSelect): WikiArticle => ({
   kind: "wiki",
   id: row.id,
-  vault_id: row.vaultId,
+  vault_id: vaultId,
   topic_id: row.topicId,
   file_path: row.filePath,
   body_hash: row.bodyHash,
@@ -115,7 +115,6 @@ export const chunkRange = (
         .from(searchIndex)
         .where(
           and(
-            eq(searchIndex.vaultId, vaultId),
             eq(searchIndex.path, path),
             gte(searchIndex.chunkIndex, start),
             lte(searchIndex.chunkIndex, end),
@@ -126,19 +125,13 @@ export const chunkRange = (
     return yield* withFootnoteNotes(storage, vaultId, rows);
   });
 
-export const articleLinks = (db: VaultDatabase, vaultId: Uuid, path: string) =>
+export const articleLinks = (db: VaultDatabase, path: string) =>
   Effect.gen(function* () {
     const sourceArticle = yield* db.query((d) =>
       d
         .select({ id: wikiArticles.id, topicId: wikiArticles.topicId })
         .from(wikiArticles)
-        .where(
-          and(
-            eq(wikiArticles.vaultId, vaultId),
-            eq(wikiArticles.filePath, path),
-            eq(wikiArticles.archived, false),
-          ),
-        )
+        .where(and(eq(wikiArticles.filePath, path), eq(wikiArticles.archived, false)))
         .limit(1),
     );
     const source = first(sourceArticle);
@@ -156,13 +149,7 @@ export const articleLinks = (db: VaultDatabase, vaultId: Uuid, path: string) =>
         })
         .from(backlinks)
         .innerJoin(outgoingArticle, eq(outgoingArticle.id, backlinks.targetArticleId))
-        .where(
-          and(
-            eq(backlinks.sourceArticleId, source.id),
-            eq(outgoingArticle.vaultId, vaultId),
-            eq(outgoingArticle.archived, false),
-          ),
-        )
+        .where(and(eq(backlinks.sourceArticleId, source.id), eq(outgoingArticle.archived, false)))
         .orderBy(asc(sql`lower(${outgoingArticle.title})`)),
     );
     const incoming = yield* db.query((d) =>
@@ -175,13 +162,7 @@ export const articleLinks = (db: VaultDatabase, vaultId: Uuid, path: string) =>
         })
         .from(backlinks)
         .innerJoin(incomingArticle, eq(incomingArticle.id, backlinks.sourceArticleId))
-        .where(
-          and(
-            eq(backlinks.targetArticleId, source.id),
-            eq(incomingArticle.vaultId, vaultId),
-            eq(incomingArticle.archived, false),
-          ),
-        )
+        .where(and(eq(backlinks.targetArticleId, source.id), eq(incomingArticle.archived, false)))
         .orderBy(asc(sql`lower(${incomingArticle.title})`)),
     );
 
@@ -200,7 +181,6 @@ export const articleLinks = (db: VaultDatabase, vaultId: Uuid, path: string) =>
           and(
             eq(topicRelated.topicId, source.topicId),
             gte(topicRelated.sharedDocuments, 2),
-            eq(relatedArticle.vaultId, vaultId),
             eq(relatedArticle.archived, false),
           ),
         )
@@ -225,43 +205,29 @@ export const DocumentsServiceLive = Layer.effect(
     const findWiki = (vaultId: Uuid, match: SQL) =>
       vaultFiles
         .vault(vaultId)
-        .query((d) =>
-          d
-            .select()
-            .from(wikiArticles)
-            .where(and(eq(wikiArticles.vaultId, vaultId), match))
-            .limit(1),
-        )
+        .query((d) => d.select().from(wikiArticles).where(match).limit(1))
         .pipe(
           Effect.map((rows) => {
             const row = first(rows);
-            return row === undefined ? undefined : wikiArticle(row);
+            return row === undefined ? undefined : wikiArticle(vaultId, row);
           }),
         );
 
     const findSource = (vaultId: Uuid, match: SQL) =>
       Effect.gen(function* () {
-        const rows = yield* vaultFiles.vault(vaultId).query((d) =>
-          d
-            .select()
-            .from(sourceDocuments)
-            .where(and(eq(sourceDocuments.vaultId, vaultId), match))
-            .limit(1),
-        );
+        const rows = yield* vaultFiles
+          .vault(vaultId)
+          .query((d) => d.select().from(sourceDocuments).where(match).limit(1));
         const row = first(rows);
-        return row === undefined ? undefined : sourceDocument(row);
+        return row === undefined ? undefined : sourceDocument(vaultId, row);
       });
 
     const readArchivedWiki = (vaultId: Uuid, filePath: string) =>
       Effect.gen(function* () {
         const slug = wikiSlug(filePath.slice(filePath.lastIndexOf("/") + 1));
-        const topicRows = yield* vaultFiles.vault(vaultId).query((d) =>
-          d
-            .select()
-            .from(topics)
-            .where(and(eq(topics.vaultId, vaultId), eq(topics.slug, slug)))
-            .limit(1),
-        );
+        const topicRows = yield* vaultFiles
+          .vault(vaultId)
+          .query((d) => d.select().from(topics).where(eq(topics.slug, slug)).limit(1));
         const topic = first(topicRows);
         if (topic === undefined || topic.articleStatus !== "archived") {
           return undefined;
@@ -396,7 +362,7 @@ export const DocumentsServiceLive = Layer.effect(
     const readLinks = (userId: Uuid, vaultId: Uuid, query: LinkQuery) =>
       Effect.gen(function* () {
         yield* access.requireMember(userId, vaultId);
-        const links = yield* articleLinks(vaultFiles.vault(vaultId), vaultId, query.path);
+        const links = yield* articleLinks(vaultFiles.vault(vaultId), query.path);
         if (links === undefined)
           return yield* new NotFound({ detail: `Not a wiki article: ${query.path}` });
         return links;

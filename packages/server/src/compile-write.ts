@@ -6,7 +6,7 @@ import {
   sourceDocuments,
 } from "@great-minds/database";
 import { passageId, type Uuid } from "@great-minds/domain";
-import { asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { Array, Effect, Schema } from "effect";
 
 import { append } from "./collections.ts";
@@ -113,7 +113,6 @@ export const withFootnotes = (body: string, numbered: readonly Numbered[]) => {
 
 export const writeArticles = (
   dependencies: { readonly db: VaultDatabase; readonly runner: AskRunner },
-  vaultId: Uuid,
   articles: readonly ArticleContent[],
   settings: WriterSettings,
 ) =>
@@ -158,8 +157,7 @@ export const writeArticles = (
           publishedDate: sourceDocuments.publishedDate,
           filePath: sourceDocuments.filePath,
         })
-        .from(sourceDocuments)
-        .where(eq(sourceDocuments.vaultId, vaultId)),
+        .from(sourceDocuments),
     );
     const ideaById = new Map(ideaRows.map((idea) => [idea.ideaId, idea]));
     const anchorsOf = new Map<Uuid, (typeof anchorRows)[number][]>();

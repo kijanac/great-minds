@@ -102,28 +102,23 @@ export const credentialVaultIds = Effect.map(credentialVaults, (limited) =>
   Option.isSome(limited) ? limited.value.ids : null,
 );
 
-const vaultMember = (
-  db: ReadClient | TransactionClient,
-  userId: Uuid,
-  vaultId: Uuid,
-  guard?: SQL,
-) =>
+const vaultMember = (db: ReadClient | TransactionClient, userId: Uuid, guard?: SQL) =>
   db
     .select({ role: vaultMemberships.role, ownerId: vaults.ownerId, deletedAt: vaults.deletedAt })
     .from(vaultMemberships)
-    .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
-    .where(and(eq(vaultMemberships.userId, userId), eq(vaultMemberships.vaultId, vaultId), guard))
+    .crossJoin(vaults)
+    .where(and(eq(vaultMemberships.userId, userId), guard))
     .limit(1);
 
-export const liveVaultMember = (db: ReadClient | TransactionClient, userId: Uuid, vaultId: Uuid) =>
-  exists(vaultMember(db, userId, vaultId, isNull(vaults.deletedAt)));
+export const liveVaultMember = (db: ReadClient | TransactionClient, userId: Uuid) =>
+  exists(vaultMember(db, userId, isNull(vaults.deletedAt)));
 
 export const isLiveMember = (vaultFiles: VaultFiles["Service"], userId: Uuid, vaultId: Uuid) =>
   Effect.flatMap(vaultFiles.find(vaultId), (file) =>
     Option.isNone(file)
       ? Effect.succeed(false)
       : Effect.map(
-          file.value.query((d) => vaultMember(d, userId, vaultId, isNull(vaults.deletedAt))),
+          file.value.query((d) => vaultMember(d, userId, isNull(vaults.deletedAt))),
           (rows) => rows.length > 0,
         ),
   );
@@ -144,7 +139,7 @@ export const VaultAccessServiceLive = Layer.effect(
           return yield* new Forbidden({ detail: `${limited.value.name} can't reach this vault.` });
         const file = yield* vaultFiles.find(vaultId);
         if (Option.isNone(file)) return undefined;
-        const [row] = yield* file.value.query((d) => vaultMember(d, userId, vaultId));
+        const [row] = yield* file.value.query((d) => vaultMember(d, userId));
         return row;
       });
     const scopeOf = (

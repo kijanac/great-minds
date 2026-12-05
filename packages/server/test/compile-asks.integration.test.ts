@@ -70,11 +70,7 @@ const rows = () =>
     Effect.gen(function* () {
       const db = yield* testDb;
       return {
-        saved: yield* db
-          .vault(id.vault)
-          .query((d) =>
-            d.select().from(compileCacheEntries).where(eq(compileCacheEntries.vaultId, id.vault)),
-          ),
+        saved: yield* db.vault(id.vault).query((d) => d.select().from(compileCacheEntries)),
         costs: yield* db.account.query((d) =>
           d.select().from(llmCostEvents).where(eq(llmCostEvents.vaultId, id.vault)),
         ),
@@ -102,7 +98,7 @@ beforeEach(async () => {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Asks", ownerId: id.user });
           yield* tx
             .insert(vaultMemberships)
-            .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+            .values({ id: id.membership, userId: id.user, role: "EDITOR" });
         }),
       );
     }),
@@ -126,12 +122,9 @@ describe("saved model questions", () => {
     await withRunner(id.run, (runner) => runner.ask(question("Is A part of B?")));
     await runHistoryDatabase(
       Effect.flatMap(testDb, (db) =>
-        db.vault(id.vault).write((d) =>
-          d
-            .update(compileCacheEntries)
-            .set({ value: { verdict: "perhaps" } })
-            .where(eq(compileCacheEntries.vaultId, id.vault)),
-        ),
+        db
+          .vault(id.vault)
+          .write((d) => d.update(compileCacheEntries).set({ value: { verdict: "perhaps" } })),
       ),
     );
     await expect(

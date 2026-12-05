@@ -252,7 +252,7 @@ const seedBase = () =>
             .values({ id: id.vault, name: "Compile Phases", ownerId: id.user });
           yield* tx
             .insert(vaultMemberships)
-            .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+            .values({ id: id.membership, userId: id.user, role: "EDITOR" });
         }),
       );
       yield* db
@@ -260,7 +260,6 @@ const seedBase = () =>
         .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.run,
-            vaultId: id.vault,
             trigger: "manual",
             status: "pending",
             currentPhase: "",
@@ -291,7 +290,6 @@ const insertSource = async (
       yield* db.vault(id.vault).transaction((tx) =>
         seedSources(tx, {
           id: documentId,
-          vaultId: id.vault,
           filePath,
           fileHash: fileContentHash(content),
           bodyHash,
@@ -315,7 +313,6 @@ const seedSourceAndIdeas = async () => {
         d.insert(ideas).values(
           [id.ideaA, id.ideaB, id.ideaC].map((ideaId, index) => ({
             ideaId,
-            vaultId: id.vault,
             documentId: id.source,
             kind: "claim",
             label: `Idea ${index}`,
@@ -575,7 +572,7 @@ describe("M4.3a deterministic compile phases", () => {
           const sources = yield* SourceDocumentsService;
           expect(yield* sources.deleteSource(id.vault, id.source)).toBe(true);
           const replacement = yield* sources.admit(id.vault, id.source, path);
-          yield* sources.write(replacement, "# Replacement\n\nFresh body.\n", null);
+          yield* sources.write(id.vault, replacement, "# Replacement\n\nFresh body.\n", null);
         }),
       );
     } finally {
@@ -727,7 +724,6 @@ describe("M4.3a deterministic compile phases", () => {
         Effect.flatMap(testDb, (db) =>
           db.vault(id.vault).write((d) =>
             d.insert(compileCacheEntries).values({
-              vaultId: id.vault,
               phase: "extract",
               cacheKey: contentHash(
                 `doc=${id.source}`,
@@ -951,7 +947,6 @@ describe("M4.3a deterministic compile phases", () => {
           .transaction((tx) =>
             seedSources(tx, {
               id: id.source,
-              vaultId: id.vault,
               filePath: "raw/docs/source.md",
               fileHash: "file",
               bodyHash: "body",
@@ -1046,7 +1041,6 @@ describe("M4.3a deterministic compile phases", () => {
           .transaction((tx) =>
             seedSources(tx, {
               id: id.source,
-              vaultId: id.vault,
               filePath: "raw/docs/long.md",
               fileHash: "file",
               bodyHash: "body",
@@ -1212,7 +1206,6 @@ describe("M4.3a deterministic compile phases", () => {
           .transaction((tx) =>
             seedSources(tx, {
               id: id.source,
-              vaultId: id.vault,
               filePath: "raw/docs/source.md",
               fileHash: "file",
               bodyHash: "body",
@@ -1309,7 +1302,6 @@ describe("M4.3a deterministic compile phases", () => {
             Effect.all([
               seedSources(tx, {
                 id: id.source,
-                vaultId: id.vault,
                 filePath: "raw/docs/slow.md",
                 fileHash: "file",
                 bodyHash: "body",
@@ -1317,7 +1309,6 @@ describe("M4.3a deterministic compile phases", () => {
               }),
               seedSources(tx, {
                 id: id.sourceB,
-                vaultId: id.vault,
                 filePath: "raw/docs/fast.md",
                 fileHash: "file-b",
                 bodyHash: "body-b",
@@ -1382,7 +1373,6 @@ describe("M4.3a deterministic compile phases", () => {
           .transaction((tx) =>
             seedSources(tx, {
               id: id.source,
-              vaultId: id.vault,
               filePath: path,
               fileHash: "file",
               bodyHash: "body",
@@ -1447,7 +1437,6 @@ describe("M4.3a deterministic compile phases", () => {
           .transaction((tx) =>
             seedSources(tx, {
               id: id.source,
-              vaultId: id.vault,
               filePath: "raw/docs/source.md",
               fileHash: "file",
               bodyHash: "body",
@@ -1482,7 +1471,6 @@ describe("M4.3a deterministic compile phases", () => {
           .transaction((tx) =>
             seedSources(tx, {
               id: id.source,
-              vaultId: id.vault,
               filePath: oldPath,
               fileHash: "old-file-hash",
               bodyHash: "old-body-hash",
@@ -1501,7 +1489,6 @@ describe("M4.3a deterministic compile phases", () => {
           .write((d) =>
             d.insert(ideas).values({
               ideaId: id.ideaA,
-              vaultId: id.vault,
               documentId: id.source,
               kind: "concept",
               label: "Stable idea",
@@ -1513,7 +1500,6 @@ describe("M4.3a deterministic compile phases", () => {
           .vault(id.vault)
           .write((d) =>
             d.insert(searchIndex).values({
-              vaultId: id.vault,
               path: oldPath,
               chunkIndex: 0,
               heading: "Original",
@@ -1575,7 +1561,6 @@ describe("M4.3a deterministic compile phases", () => {
           .transaction((tx) =>
             seedSources(tx, {
               id: id.source,
-              vaultId: id.vault,
               filePath: originalPath,
               fileHash: fileContentHash(content),
               bodyHash: bodyContentHash("# Duplicate identity\n"),
@@ -1628,7 +1613,6 @@ describe("M4.3a deterministic compile phases", () => {
             d.insert(topics).values(
               validated.map((topic) => ({
                 topicId: topic.topicId,
-                vaultId: id.vault,
                 slug: topic.slug,
                 title: topic.title,
                 description: topic.description,
@@ -1690,7 +1674,6 @@ describe("M4.3a deterministic compile phases", () => {
             d.insert(topics).values([
               {
                 topicId: id.topicA,
-                vaultId: id.vault,
                 slug: "alpha",
                 title: "Alpha",
                 description: "A",
@@ -1698,14 +1681,12 @@ describe("M4.3a deterministic compile phases", () => {
               },
               {
                 topicId: id.topicB,
-                vaultId: id.vault,
                 slug: "beta",
                 title: "Beta",
                 description: "B",
               },
               {
                 topicId: id.topicC,
-                vaultId: id.vault,
                 slug: "no-file",
                 title: "No File",
                 description: "C",
@@ -1718,7 +1699,6 @@ describe("M4.3a deterministic compile phases", () => {
           .write((d) =>
             d.insert(wikiArticles).values({
               id: id.articleA,
-              vaultId: id.vault,
               topicId: id.topicA,
               filePath: "wiki/alpha.md",
               fileHash: "file",
