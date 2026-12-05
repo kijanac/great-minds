@@ -51,15 +51,14 @@ export const settleCosts = (
       correlationId: context.correlationId,
       model: context.selectedModel,
       promptHash: context.systemPromptHash,
-    })
-      .pipe(
-        Effect.catchCause(
-          unlessInterrupted((cause) =>
-            deps.logger.error("query.cost_write_failed", {
-              correlation_id: context.correlationId,
-              ...causeFields(cause),
-            }),
-          ),
+    }).pipe(
+      Effect.catchCause(
+        unlessInterrupted((cause) =>
+          deps.logger.error("query.cost_write_failed", {
+            correlation_id: context.correlationId,
+            ...causeFields(cause),
+          }),
         ),
-      );
+      ),
+    );
   });

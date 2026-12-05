@@ -250,8 +250,7 @@ export const makeThemesPipeline = <E>(options: {
       const vacated = existing
         .filter((topic) => !kept.has(topic.topicId) && taken.has(topic.slug))
         .map((topic) => topic.topicId);
-      if (vacated.length > 0)
-        yield* db(vaultId).write((d) => vacateSlugs(d, vacated));
+      if (vacated.length > 0) yield* db(vaultId).write((d) => vacateSlugs(d, vacated));
       if (validated.length > 0)
         yield* db(vaultId).write((d) =>
           saveTopics(

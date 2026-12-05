@@ -95,18 +95,17 @@ export const CostLedgerLive = Layer.effect(
               : entry.userId;
           yield* insertCost(db, owner, {
             vaultId: entry.vaultId,
-              eventType: entry.eventType,
-              phase: entry.phase,
-              model: entry.model,
-              runId: entry.runId ?? null,
-              correlationId:
-                entry.correlationId ??
-                (entry.runId === undefined ? null : `compile-${entry.runId}`),
-              promptTokens: entry.promptTokens ?? null,
-              completionTokens: null,
-                costUsd: entry.costUsd.toFixed(6),
-              });
-              }),
-              } satisfies CostLedgerShape;
+            eventType: entry.eventType,
+            phase: entry.phase,
+            model: entry.model,
+            runId: entry.runId ?? null,
+            correlationId:
+              entry.correlationId ?? (entry.runId === undefined ? null : `compile-${entry.runId}`),
+            promptTokens: entry.promptTokens ?? null,
+            completionTokens: null,
+            costUsd: entry.costUsd.toFixed(6),
+          });
+        }),
+    } satisfies CostLedgerShape;
   }),
 );

@@ -12,11 +12,7 @@ import { Effect, Schema } from "effect";
 
 import type { ReasoningEffort } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
-import {
-  type Failures,
-  SET_ASIDE_AFTER,
-  sortedFailures,
-} from "./failure-ledger.ts";
+import { type Failures, SET_ASIDE_AFTER, sortedFailures } from "./failure-ledger.ts";
 import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import { type LanguageModel, type LlmMessage, stripJsonFence } from "../platform/llm.ts";
 import type { StructuredLogger } from "../platform/logging.ts";
