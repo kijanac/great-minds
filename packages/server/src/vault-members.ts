@@ -32,11 +32,9 @@ import {
   lockOwnedVault,
   memberRole,
   ownedFile,
-  ownerOnly,
   roleFromDb,
   roleToDb,
   VaultAccessService,
-  vaultRow,
 } from "./vault-access.ts";
 
 type VaultMembersShape = {
@@ -178,37 +176,48 @@ export const VaultMembersLive = Layer.effect(
         Effect.gen(function* () {
           yield* access.requireOwner(userId, vaultId);
           const vaultDb = yield* ownedFile(vaultFiles, vaultId);
-          const vault = yield* vaultRow(vaultDb);
-          if (vault === undefined) return yield* ownerOnly();
           const inviter = (yield* emailsOf([userId])).get(userId) ?? "A Great Minds user";
-          const role = input.role ?? "editor";
           const invitee = normalizeEmail(input.email);
-          const target = yield* account.transaction(() =>
+          const target = yield* ensureUser(invitee);
+          const member = yield* account.transaction(() =>
             Effect.gen(function* () {
-              const target = yield* ensureUser(invitee);
-              if (target.deletedAt !== null) return yield* accountBeingDeleted();
-              yield* vaultDb.write((d) =>
-                d
-                  .insert(vaultMemberships)
-                  .values({
-                    id: newUuid(),
-                    userId: target.id,
-                    role: roleToDb(role),
-                  })
-                  .onConflictDoNothing({
-                    target: vaultMemberships.userId,
-                  }),
+              const [user] = yield* account.query((d) =>
+                d.select({ deletedAt: users.deletedAt }).from(users).where(eq(users.id, target.id)),
               );
-              return target;
+              if (user === undefined || user.deletedAt !== null)
+                return yield* accountBeingDeleted();
+              return yield* vaultDb.transaction((tx) =>
+                Effect.gen(function* () {
+                  const vault = yield* lockOwnedVault(tx, userId, vaultId);
+                  yield* tx
+                    .insert(vaultMemberships)
+                    .values({
+                      id: newUuid(),
+                      userId: target.id,
+                      role: roleToDb(input.role ?? "editor"),
+                    })
+                    .onConflictDoNothing({ target: vaultMemberships.userId });
+                  const [row] = yield* tx
+                    .select({ role: vaultMemberships.role })
+                    .from(vaultMemberships)
+                    .where(eq(vaultMemberships.userId, target.id));
+                  if (row === undefined)
+                    return yield* Effect.die(new Error(`membership of ${target.id} was not saved`));
+                  return {
+                    vaultName: vault.name,
+                    role: memberRole(vault.ownerId, target.id, row.role),
+                  };
+                }),
+              );
             }),
           );
           yield* mailer
             .send({
               to: invitee,
-              subject: `You've been invited to ${vault.name}`,
+              subject: `You've been invited to ${member.vaultName}`,
               body:
-                `${inviter} invited you to the project "${vault.name}" ` +
-                `on Great Minds as ${role}.\n\n` +
+                `${inviter} invited you to the project "${member.vaultName}" ` +
+                `on Great Minds as ${member.role}.\n\n` +
                 `Sign in at ${config.publicWebUrl.origin} to access it.`,
             })
             .pipe(
@@ -217,7 +226,7 @@ export const VaultMembersLive = Layer.effect(
                   .error("vault_member_invite_email_failed", {
                     vault_id: vaultId,
                     email: invitee,
-                    role,
+                    role: member.role,
                     error_message: Cause.pretty(cause),
                   })
                   .pipe(Effect.andThen(Effect.failCause(cause))),
@@ -226,7 +235,7 @@ export const VaultMembersLive = Layer.effect(
           return {
             user_id: target.id,
             email: invitee,
-            role,
+            role: member.role,
           };
         }),
       updateRole: (userId, vaultId, memberUserId, role) =>

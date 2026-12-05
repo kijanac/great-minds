@@ -73,7 +73,7 @@ export const vaultBeingDeleted = () => new Forbidden({ detail: "This vault is be
 export const lockOwnedVault = (tx: TransactionClient, userId: Uuid, vaultId: Uuid) =>
   Effect.gen(function* () {
     const [vault] = yield* tx
-      .select({ ownerId: vaults.ownerId, deletedAt: vaults.deletedAt })
+      .select({ name: vaults.name, ownerId: vaults.ownerId, deletedAt: vaults.deletedAt })
       .from(vaults)
       .where(eq(vaults.id, vaultId));
     if (vault?.ownerId !== userId) return yield* ownerOnly();
