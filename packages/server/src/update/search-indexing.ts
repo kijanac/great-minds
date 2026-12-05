@@ -1,0 +1,368 @@
+import {
+  VaultFiles,
+  type DatabaseInfraError,
+  type TransactionClient,
+  searchIndex,
+  sourceDocuments,
+} from "@great-minds/database";
+import { errorDetails, type Uuid } from "@great-minds/domain";
+import { inArray, sql } from "drizzle-orm";
+import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
+import { Effect } from "effect";
+
+import { INGEST_STEP_LABELS, LEFT_OUT_MESSAGE, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
+import { AppConfig } from "../platform/config.ts";
+import { contentHash } from "../platform/crypto.ts";
+import { EmbeddingsService } from "../platform/embeddings.ts";
+import { StructuredLogger } from "../platform/logging.ts";
+import {
+  markdownParagraphs,
+  parseFrontmatter,
+  withoutFootnoteDefinitions,
+} from "../platform/markdown.ts";
+import { PipelineRunsService, progressSteps } from "../runs/pipeline-runs.ts";
+import {
+  dropIndexedChunksExcept,
+  dropIndexedPathsExcept,
+  saveIndexedChunks,
+} from "../sources/search-index.ts";
+import { setSourceEtag, SourceDocumentsService } from "../sources/source-documents.ts";
+import { ContentStorage, READ_CONCURRENCY, vaultOwner } from "../platform/storage.ts";
+import { failedAttempts, recordFailure } from "./compile-cache.ts";
+import { SET_ASIDE_AFTER } from "./failure-ledger.ts";
+
+export const SEARCH_WRITE_BATCH = 200;
+
+const metadataText = (frontmatter: Record<string, unknown>) => {
+  const parts: string[] = [];
+  const title = frontmatter.title;
+  if (title) parts.push(String(title));
+  const precis = frontmatter.precis || frontmatter.description;
+  if (precis) parts.push(String(precis));
+  const author = frontmatter.author;
+  if (author) parts.push(`by ${String(author)}`);
+  return parts.length === 0 ? undefined : parts.join("\n\n");
+};
+
+type SearchDocument =
+  | {
+      readonly kind: "source";
+      readonly path: string;
+      readonly etag: string | null;
+      readonly source: typeof sourceDocuments.$inferSelect;
+    }
+  | { readonly kind: "wiki"; readonly path: string; readonly etag: string | null };
+
+type SearchChunk = {
+  readonly chunkIndex: number;
+  readonly heading: string;
+  readonly body: string;
+  readonly contentHash: string;
+};
+
+const chunkDocument = (
+  parsed: ReturnType<typeof parseFrontmatter>,
+  kind: SearchDocument["kind"],
+): readonly SearchChunk[] => {
+  const result: SearchChunk[] = [];
+  const metadata = metadataText(parsed.frontmatter);
+  if (metadata !== undefined) {
+    result.push({
+      chunkIndex: -1,
+      heading: "",
+      body: metadata,
+      contentHash: contentHash("chunk", metadata),
+    });
+  }
+  const body = kind === "wiki" ? withoutFootnoteDefinitions(parsed.body) : parsed.body;
+  for (const paragraph of markdownParagraphs(body)) {
+    const body =
+      paragraph.heading.length === 0 ? paragraph.body : `${paragraph.heading}\n\n${paragraph.body}`;
+    result.push({
+      chunkIndex: paragraph.index,
+      heading: paragraph.heading,
+      body,
+      contentHash: contentHash("chunk", body),
+    });
+  }
+  return result;
+};
+
+export const makeRebuildSearchScope = Effect.gen(function* () {
+  const config = yield* AppConfig;
+  const vaultFiles = yield* VaultFiles;
+  const embeddings = yield* EmbeddingsService;
+  const logger = yield* StructuredLogger;
+  const pipeline = yield* PipelineRunsService;
+  const storage = yield* ContentStorage;
+  const sourceRegistry = yield* SourceDocumentsService;
+
+  return (vaultId: Uuid, runId: Uuid, scope: "raw" | "wiki") =>
+    Effect.gen(function* () {
+      const prefix = `${scope}/`;
+      const found =
+        scope === "raw" ? yield* sourceRegistry.discover(vaultId) : { sources: [], setAside: [] };
+      if (found.setAside.length > 0)
+        yield* pipeline.recordWarning(vaultId, runId, {
+          phase: "ingest",
+          message: LEFT_OUT_MESSAGE,
+          count: found.setAside.length,
+          items: found.setAside,
+        });
+      const files: SearchDocument[] =
+        scope === "raw"
+          ? found.sources.map((document) => ({
+              kind: "source",
+              path: document.source.filePath,
+              ...document,
+            }))
+          : (yield* storage.listMarkdown(vaultOwner(vaultId), "wiki"))
+              .filter((file) => !file.path.slice(file.path.lastIndexOf("/") + 1).startsWith("_"))
+              .map((file) => ({ kind: "wiki", ...file }));
+      const project = (
+        document: SearchDocument,
+        mutate: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError>,
+      ) =>
+        document.kind === "source"
+          ? sourceRegistry.withCurrent(vaultId, document.source, mutate)
+          : vaultFiles.vault(vaultId).transaction((tx) => mutate(tx).pipe(Effect.as(true)));
+      const reportProgress = (done: number) =>
+        scope === "raw"
+          ? pipeline.updateProgress(
+              vaultId,
+              runId,
+              "ingest",
+              progressSteps(INGEST_STEP_LABELS, "index_sources", {
+                counts: { index_sources: [done, files.length] },
+              }),
+            )
+          : Effect.void;
+      yield* reportProgress(0);
+
+      const indexedPaths: string[] = [];
+      const timedOut: string[] = [];
+      const setAsideSearch: string[] = [];
+      let indexedChunks = 0;
+      for (let start = 0; start < files.length; start += 100) {
+        const batch = files.slice(start, start + 100);
+        const indexed = yield* vaultFiles.vault(vaultId).query((d) =>
+          d
+            .select({
+              path: searchIndex.path,
+              chunkIndex: searchIndex.chunkIndex,
+              contentHash: searchIndex.contentHash,
+            })
+            .from(searchIndex)
+            .where(
+              inArray(
+                searchIndex.path,
+                batch.map((file) => file.path),
+              ),
+            ),
+        );
+        const existing = new Map<string, Map<number, string>>();
+        for (const row of indexed) {
+          const hashes = existing.get(row.path) ?? new Map<number, string>();
+          hashes.set(row.chunkIndex, row.contentHash);
+          existing.set(row.path, hashes);
+        }
+
+        const stale: SearchDocument[] = [];
+        for (const file of batch) {
+          if (file.kind === "source" && file.etag !== null && file.source.etag === file.etag)
+            indexedChunks += existing.get(file.path)?.size ?? 0;
+          else stale.push(file);
+        }
+        const markdown = yield* Effect.forEach(
+          stale,
+          (file) =>
+            file.kind === "source"
+              ? sourceRegistry.readCurrent(vaultId, file.source)
+              : storage
+                  .readText(vaultOwner(vaultId), file.path)
+                  .pipe(Effect.map((content) => parseFrontmatter(content))),
+          { concurrency: READ_CONCURRENCY },
+        );
+        const documents: {
+          readonly file: SearchDocument;
+          readonly indexes: ReadonlySet<number>;
+          readonly changed: readonly SearchChunk[];
+        }[] = [];
+        for (const [index, file] of stale.entries()) {
+          const parsed = markdown[index];
+          if (parsed === undefined) continue;
+          const chunks = chunkDocument(parsed, file.kind);
+          documents.push({
+            file,
+            indexes: new Set(chunks.map((chunk) => chunk.chunkIndex)),
+            changed: chunks.filter(
+              (chunk) => existing.get(file.path)?.get(chunk.chunkIndex) !== chunk.contentHash,
+            ),
+          });
+        }
+
+        type Indexed = (typeof documents)[number];
+        type Piece = { readonly document: Indexed; readonly chunks: readonly SearchChunk[] };
+        const rows = new Map<Indexed, SQLiteInsertValue<typeof searchIndex>[]>();
+        const unindexed = new Set<Indexed>();
+        const failureKey = (document: Indexed) =>
+          contentHash(
+            document.file.path,
+            ...document.changed.map((chunk) => chunk.contentHash),
+            `model=${config.embeddingModel}`,
+            `chars=${config.embeddingRequestChars}`,
+            `timeout=${config.embeddingTimeoutSeconds}`,
+          );
+        const embeddable: Indexed[] = [];
+        for (const document of documents) {
+          if (
+            document.changed.length > 0 &&
+            (yield* failedAttempts(
+              vaultFiles.vault(vaultId),
+              "embed:search",
+              failureKey(document),
+            )) >= SET_ASIDE_AFTER
+          ) {
+            unindexed.add(document);
+            setAsideSearch.push(document.file.path);
+          } else embeddable.push(document);
+        }
+        const recordedFailures = new Set<Indexed>();
+        const embedPieces = (group: readonly Piece[]) =>
+          Effect.result(
+            embeddings.embed(
+              group.flatMap((piece) => piece.chunks.map((chunk) => chunk.body)),
+              { vaultId, runId, eventType: "compile", phase: `embed:search_${scope}` },
+            ),
+          );
+        const groups: Piece[][] = [];
+        let passages = 50;
+        for (const document of embeddable) {
+          for (let offset = 0; offset < document.changed.length;) {
+            if (passages === 50) {
+              groups.push([]);
+              passages = 0;
+            }
+            const chunks = document.changed.slice(offset, offset + 50 - passages);
+            groups.at(-1)?.push({ document, chunks });
+            passages += chunks.length;
+            offset += chunks.length;
+          }
+        }
+        const embedded = yield* Effect.forEach(
+          groups,
+          (group) =>
+            Effect.gen(function* () {
+              const together = yield* embedPieces(group);
+              if (together._tag === "Success" || group.length === 1 || !together.failure.timedOut)
+                return [{ group, result: together }];
+              return yield* Effect.forEach(group, (piece) =>
+                embedPieces([piece]).pipe(Effect.map((result) => ({ group: [piece], result }))),
+              );
+            }),
+          { concurrency: config.compileEmbedConcurrency },
+        );
+        for (const { group, result } of embedded.flat()) {
+          if (result._tag === "Failure") {
+            if (!result.failure.timedOut) return yield* Effect.fail(result.failure);
+            const details = errorDetails(result.failure.cause);
+            const [piece] = group;
+            if (piece === undefined) continue;
+            yield* logger.warn("search_index.embed_timeout", {
+              vault_id: vaultId,
+              run_id: runId,
+              scope,
+              path: piece.document.file.path,
+              passages: piece.chunks.length,
+              error_type: details.errorType,
+              error: details.message,
+            });
+            unindexed.add(piece.document);
+            if (!recordedFailures.has(piece.document)) {
+              recordedFailures.add(piece.document);
+              yield* vaultFiles.vault(vaultId).write((d) =>
+                recordFailure(d, "embed:search", failureKey(piece.document), {
+                  reason: "timeout",
+                  message: details.message,
+                }),
+              );
+            }
+            continue;
+          }
+          let position = 0;
+          for (const { document, chunks } of group) {
+            const documentRows = rows.get(document) ?? [];
+            for (const chunk of chunks) {
+              const embedding = result.success[position];
+              position += 1;
+              if (embedding === undefined)
+                return yield* Effect.die(new Error(`Embedding ${position - 1} missing from batch`));
+              documentRows.push({
+                path: document.file.path,
+                chunkIndex: chunk.chunkIndex,
+                heading: chunk.heading,
+                body: chunk.body,
+                contentHash: chunk.contentHash,
+
+                embedding,
+                updatedAt: sql`now()`,
+              });
+            }
+            rows.set(document, documentRows);
+          }
+        }
+        for (const document of unindexed)
+          if (!setAsideSearch.includes(document.file.path)) timedOut.push(document.file.path);
+
+        for (const document of documents) {
+          const { file, indexes } = document;
+          const upserts = rows.get(document) ?? [];
+          const removed = [...(existing.get(file.path)?.keys() ?? [])].some(
+            (chunkIndex) => !indexes.has(chunkIndex),
+          );
+          const etag =
+            file.kind === "source" &&
+            file.etag !== null &&
+            file.etag !== file.source.etag &&
+            !unindexed.has(document)
+              ? { id: file.source.id, value: file.etag }
+              : undefined;
+          if (!unindexed.has(document)) indexedChunks += indexes.size;
+          if (indexes.size > 0) indexedPaths.push(file.path);
+          if (upserts.length === 0 && !removed && etag === undefined) continue;
+          yield* project(file, (tx) =>
+            Effect.gen(function* () {
+              for (let offset = 0; offset < upserts.length; offset += SEARCH_WRITE_BATCH)
+                yield* saveIndexedChunks(tx, upserts.slice(offset, offset + SEARCH_WRITE_BATCH));
+              if (removed) yield* dropIndexedChunksExcept(tx, file.path, indexes);
+              if (etag !== undefined) yield* setSourceEtag(tx, etag.id, etag.value);
+            }),
+          );
+        }
+        yield* reportProgress(start + batch.length);
+      }
+
+      if (scope === "wiki") {
+        yield* vaultFiles
+          .vault(vaultId)
+          .write((tx) => dropIndexedPathsExcept(tx, prefix, indexedPaths));
+      }
+      if (timedOut.length > 0)
+        yield* pipeline.recordWarning(vaultId, runId, {
+          phase: scope === "raw" ? "ingest" : "publish",
+          message:
+            "documents not yet searchable (embedding timed out); the next Update retries them",
+          count: timedOut.length,
+          items: timedOut,
+        });
+      if (setAsideSearch.length > 0)
+        yield* pipeline.recordWarning(vaultId, runId, {
+          phase: scope === "raw" ? "ingest" : "publish",
+          message: UNSEARCHABLE_MESSAGE,
+          count: setAsideSearch.length,
+          items: setAsideSearch.toSorted(),
+        });
+      yield* vaultFiles.vault(vaultId).quantizeSearchIndex;
+      return indexedChunks;
+    });
+});

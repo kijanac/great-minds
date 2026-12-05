@@ -3,8 +3,8 @@ import {
   compileCacheEntries,
   ideas,
   sourceDocuments,
-  type VaultHandles,
-  type DatabaseHandle,
+  AccountDatabase,
+  VaultFiles,
 } from "@great-minds/database";
 import { insertCost, ownerOf } from "../platform/cost-ledger.ts";
 import { DerivedExtras, errorDetails, Uuid } from "@great-minds/domain";
@@ -12,20 +12,20 @@ import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
 
-import type { ClockService } from "../platform/clock.ts";
+import { ClockService } from "../platform/clock.ts";
 import { EXTRACT_STEP_LABELS } from "./compile-contract.ts";
-import type { AppConfigShape } from "../platform/config.ts";
+import { AppConfig } from "../platform/config.ts";
 import { contentHash, promptContentHash } from "../platform/crypto.ts";
-import type { EmbeddingsService } from "../platform/embeddings.ts";
-import { type LanguageModel, stripJsonFence } from "../platform/llm.ts";
+import { EmbeddingsService } from "../platform/embeddings.ts";
+import { LanguageModel, stripJsonFence } from "../platform/llm.ts";
 import { recordPrompt } from "../platform/llm-costs.ts";
-import type { StructuredLogger } from "../platform/logging.ts";
+import { StructuredLogger } from "../platform/logging.ts";
 import { markdownParagraphs } from "../platform/markdown.ts";
-import { progressStepper, type PipelineRunsService } from "../runs/pipeline-runs.ts";
+import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { loadPrompt } from "../vaults/prompts.ts";
-import { type RandomBytesService, uuid7 } from "../platform/random.ts";
-import { saveSourceCard, type SourceDocumentsService } from "../sources/source-documents.ts";
-import { READ_CONCURRENCY, type ContentStorage } from "../platform/storage.ts";
+import { RandomBytesService, uuid7 } from "../platform/random.ts";
+import { saveSourceCard, SourceDocumentsService } from "../sources/source-documents.ts";
+import { READ_CONCURRENCY, ContentStorage } from "../platform/storage.ts";
 import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import { SET_ASIDE_AFTER, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
 import {
@@ -181,34 +181,18 @@ const formatEnrichedFields = (fields: readonly EnrichedField[]) =>
     })
     .join("\n");
 
-type CompileExtractOptions = {
-  readonly config: AppConfigShape;
-  readonly account: DatabaseHandle;
-  readonly db: VaultHandles;
-  readonly embeddings: EmbeddingsService["Service"];
-  readonly languageModel: LanguageModel["Service"];
-  readonly pipeline: PipelineRunsService["Service"];
-  readonly storage: ContentStorage["Service"];
-  readonly sourceRegistry: SourceDocumentsService["Service"];
-  readonly randomBytes: RandomBytesService["Service"];
-  readonly clock: ClockService["Service"];
-  readonly logger: StructuredLogger["Service"];
-};
-
-export const makeCompileExtract = (options: CompileExtractOptions) => {
-  const {
-    account,
-    config,
-    db,
-    embeddings,
-    languageModel,
-    pipeline,
-    storage,
-    sourceRegistry,
-    randomBytes,
-    clock,
-    logger,
-  } = options;
+export const makeCompileExtract = Effect.gen(function* () {
+  const account = yield* AccountDatabase;
+  const config = yield* AppConfig;
+  const db = (yield* VaultFiles).vault;
+  const embeddings = yield* EmbeddingsService;
+  const languageModel = yield* LanguageModel;
+  const pipeline = yield* PipelineRunsService;
+  const storage = yield* ContentStorage;
+  const sourceRegistry = yield* SourceDocumentsService;
+  const randomBytes = yield* RandomBytesService;
+  const clock = yield* ClockService;
+  const logger = yield* StructuredLogger;
   let lastMintTimestamp = -1;
 
   const mintUuid7 = Effect.gen(function* () {
@@ -620,7 +604,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
     });
 
   return extract;
-};
+});
 
 type Word = { readonly text: string; readonly start: number; readonly end: number };
 

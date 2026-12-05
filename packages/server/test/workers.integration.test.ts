@@ -329,7 +329,6 @@ const RenderFailurePhasesLive = Layer.effect(
   Effect.gen(function* () {
     const pipeline = yield* PipelineRunsService;
     return {
-      archiveTransitions: () => Effect.void,
       ingest: () => Effect.void,
       extract: () => Effect.void,
       abstract: () =>

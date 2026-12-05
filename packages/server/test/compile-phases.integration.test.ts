@@ -29,6 +29,7 @@ import { Cause, Effect, Exit, Layer, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { type ValidatedTopic } from "../src/update/compile-contract.ts";
+import { makeArticlePublisher } from "../src/update/article-publisher.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/update/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
 import { DEFAULT_RENDER_MODEL } from "../src/platform/config.ts";
@@ -198,7 +199,7 @@ const run = <A>(
   effect: Effect.Effect<
     A,
     unknown,
-    AccountDatabase | VaultFiles | CompilePhases | SourceDocumentsService
+    AccountDatabase | VaultFiles | CompilePhases | SourceDocumentsService | ContentStorage
   >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(TestLive)));
 
@@ -1605,8 +1606,8 @@ describe("M4.3a deterministic compile phases", () => {
           .write((d) =>
             d.insert(topicLinks).values({ sourceTopicId: id.topicB, targetTopicId: id.topicA }),
           );
-        const phases = yield* CompilePhases;
-        yield* phases.archiveTransitions(id.vault, id.run, [
+        const publisher = yield* makeArticlePublisher;
+        yield* publisher.archiveTransitions(id.vault, id.run, [
           { topicId: id.topicA, slug: "alpha", supersededBy: id.topicB },
           { topicId: id.topicC, slug: "no-file", supersededBy: null },
         ]);
