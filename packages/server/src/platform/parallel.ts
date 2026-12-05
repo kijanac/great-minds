@@ -1,8 +1,9 @@
 import { Context, Data, Effect, Layer, Schema } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { AppConfig, optionalRedactedValue } from "./config.ts";
 
-const WEB_SEARCH_TIMEOUT_MS = 20_000;
+const WEB_SEARCH_TIMEOUT = "20 seconds";
 
 export type ParallelSearchResult = {
   readonly title: string;
@@ -43,9 +44,14 @@ const ParallelSearchResponse = Schema.Struct({
   ),
 });
 
+const searchFailed = (cause: unknown) =>
+  new ParallelSearchError({ message: "Parallel search failed", cause });
+
 export const ParallelSearchLive = Layer.effect(
   ParallelSearchService,
-  Effect.map(AppConfig, (config) => {
+  Effect.gen(function* () {
+    const config = yield* AppConfig;
+    const client = yield* HttpClient.HttpClient;
     const apiKey = optionalRedactedValue(config.parallelApiKey);
     return {
       hasApiKey: apiKey !== undefined,
@@ -59,33 +65,30 @@ export const ParallelSearchLive = Layer.effect(
             "Find concrete facts — events, dates, figures, named people and " +
             "organizations, and what people concretely said or did — relevant " +
             `to this question: ${question}`;
-          const response = yield* Effect.tryPromise({
-            try: (signal) =>
-              fetch(config.parallelSearchUrl, {
-                method: "POST",
-                headers: {
-                  "x-api-key": apiKey,
-                  "parallel-beta": "search-extract-2025-10-10",
-                  "content-type": "application/json",
-                },
-                body: JSON.stringify({
-                  objective,
-                  search_queries: [query],
-                  max_results: 5,
-                  max_chars_per_result: 1500,
-                }),
-                signal: AbortSignal.any([signal, AbortSignal.timeout(WEB_SEARCH_TIMEOUT_MS)]),
-              }),
-            catch: (cause) => new ParallelSearchError({ message: "Parallel search failed", cause }),
-          });
-          if (!response.ok)
-            return yield* new ParallelSearchError({
-              message: `Parallel search returned ${response.status}`,
-            });
-          const json = yield* Effect.tryPromise({
-            try: () => response.json(),
-            catch: (cause) => new ParallelSearchError({ message: "Parallel search failed", cause }),
-          });
+          const json = yield* Effect.gen(function* () {
+            const response = yield* client
+              .execute(
+                HttpClientRequest.post(config.parallelSearchUrl, {
+                  headers: { "x-api-key": apiKey, "parallel-beta": "search-extract-2025-10-10" },
+                }).pipe(
+                  HttpClientRequest.bodyJsonUnsafe({
+                    objective,
+                    search_queries: [query],
+                    max_results: 5,
+                    max_chars_per_result: 1500,
+                  }),
+                ),
+              )
+              .pipe(Effect.mapError(searchFailed));
+            if (response.status < 200 || response.status > 299)
+              return yield* new ParallelSearchError({
+                message: `Parallel search returned ${response.status}`,
+              });
+            return yield* response.json.pipe(Effect.mapError(searchFailed));
+          }).pipe(
+            Effect.timeout(WEB_SEARCH_TIMEOUT),
+            Effect.catchTag("TimeoutError", (error) => Effect.fail(searchFailed(error))),
+          );
           const body = yield* Schema.decodeUnknownEffect(ParallelSearchResponse)(json).pipe(
             Effect.mapError(
               (error) =>

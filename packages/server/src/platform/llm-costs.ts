@@ -1,8 +1,8 @@
 import { type VaultDatabase, prompts } from "@great-minds/database";
 import { Context, Data, Effect, Layer, Schedule, Schema } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { AppConfig, optionalRedactedValue } from "./config.ts";
-import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 
 const COST_LOOKUP_BACKOFF = "100 millis";
 const COST_LOOKUP_RETRIES = 4;
@@ -31,7 +31,9 @@ const decodeGenerationCost = Schema.decodeUnknownEffect(GenerationCost);
 
 export const CostLookupLive = Layer.effect(
   CostLookupService,
-  Effect.map(AppConfig, (config) => {
+  Effect.gen(function* () {
+    const config = yield* AppConfig;
+    const client = yield* HttpClient.HttpClient;
     const apiKey = optionalRedactedValue(config.openRouterApiKey);
     return {
       lookupGenerationCost: (generationId) => {
@@ -42,22 +44,11 @@ export const CostLookupLive = Layer.effect(
           generationId,
         )}`;
         return Effect.gen(function* () {
-          const signal = yield* scopedAbortSignal;
-          const response = yield* Effect.tryPromise({
-            try: () =>
-              fetch(url, {
-                method: "GET",
-                headers: { authorization: `Bearer ${apiKey}` },
-                signal,
-              }),
-            catch: (error) => error,
-          });
-          if (response.ok) {
-            const json = yield* Effect.tryPromise({
-              try: () => response.json(),
-              catch: (error) => error,
-            });
-            const body = yield* decodeGenerationCost(json);
+          const response = yield* client.execute(
+            HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(apiKey)),
+          );
+          if (response.status >= 200 && response.status < 300) {
+            const body = yield* decodeGenerationCost(yield* response.json);
             return body.data.total_cost;
           }
           if (retryableStatuses.has(response.status)) {
@@ -65,7 +56,6 @@ export const CostLookupLive = Layer.effect(
           }
           return null;
         }).pipe(
-          Effect.scoped,
           Effect.retry({
             schedule: Schedule.exponential(COST_LOOKUP_BACKOFF),
             times: COST_LOOKUP_RETRIES,

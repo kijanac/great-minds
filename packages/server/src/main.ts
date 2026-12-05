@@ -30,6 +30,7 @@ import { ClockLive, ClockService } from "./platform/clock.ts";
 import { AppConfig, AppConfigLive } from "./platform/config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./platform/db.ts";
 import { JsonLoggerLive, logError, logInfo } from "./platform/logging.ts";
+import { HttpClientLive } from "./platform/http.ts";
 import { MailerLive } from "./platform/mailer.ts";
 import { RandomBytesLive } from "./platform/random.ts";
 import { DefaultVaultLive } from "./vaults/vaults.ts";
@@ -87,6 +88,7 @@ const AdminBase = Layer.mergeAll(
   ClockLive,
   RandomBytesLive,
   JsonLoggerLive,
+  HttpClientLive,
 ).pipe(Layer.provideMerge(AppConfigLive));
 
 const AdminLive = AuthServiceLive.pipe(

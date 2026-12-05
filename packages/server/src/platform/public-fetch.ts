@@ -1,15 +1,13 @@
 import { lookup } from "node:dns";
 import { isIP, type LookupFunction } from "node:net";
 
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import { Data, Effect, Stream } from "effect";
+import { HttpClient } from "effect/http";
 import ipaddr from "ipaddr.js";
-import {
-  Agent,
-  buildConnector,
-  fetch,
-  type RequestInit as FetchRequestInit,
-  type Response as FetchResponse,
-} from "undici";
+import { Agent, buildConnector } from "undici";
+
+import { withoutTracePropagation } from "./http.ts";
 
 // SSRF guard for fetching user-supplied URLs: addresses are validated at
 // socket-connect time, so every redirect hop is covered and a DNS answer
@@ -53,14 +51,22 @@ const guardedConnect: buildConnector.connector = (options, callback) => {
 };
 
 const publicInternetAgent = new Agent({ connect: guardedConnect });
+const anyAddressAgent = new Agent();
 
-export const fetchPublicUrl = (url: string, init?: Omit<FetchRequestInit, "dispatcher">) =>
-  fetch(url, { ...init, dispatcher: publicInternetAgent });
+const MAX_REDIRECTS = 20;
 
-// Escape hatch for loopback fixtures (ALLOW_PRIVATE_URL_FETCH); production URL
-// ingest must go through fetchPublicUrl.
-export const fetchAnyUrl = (url: string, init?: Omit<FetchRequestInit, "dispatcher">) =>
-  fetch(url, init);
+// anyAddress is the escape hatch for loopback fixtures (ALLOW_PRIVATE_URL_FETCH);
+// production URL ingest goes through the guarded agent.
+export const makeUrlClient = (anyAddress: boolean) =>
+  NodeHttpClient.makeUndici.pipe(
+    Effect.provideService(
+      NodeHttpClient.Dispatcher,
+      anyAddress ? anyAddressAgent : publicInternetAgent,
+    ),
+    Effect.map((client) =>
+      withoutTracePropagation(client).pipe(HttpClient.followRedirects(MAX_REDIRECTS)),
+    ),
+  );
 
 export class ResponseTooLarge extends Data.TaggedError("ResponseTooLarge")<{
   readonly maxBytes: number;
@@ -68,26 +74,20 @@ export class ResponseTooLarge extends Data.TaggedError("ResponseTooLarge")<{
   override readonly message = `Response body exceeds the ${this.maxBytes}-byte limit`;
 }
 
-export class ResponseUnreadable extends Data.TaggedError("ResponseUnreadable")<{
-  readonly cause: unknown;
-}> {}
-
-export const responseBytesCapped = (response: FetchResponse, maxBytes: number) =>
-  response.body === null
-    ? Effect.succeed(Buffer.alloc(0))
-    : Stream.fromAsyncIterable(response.body, (cause) => new ResponseUnreadable({ cause })).pipe(
-        Stream.runFoldEffect(
-          (): { readonly chunks: readonly Uint8Array[]; readonly received: number } => ({
-            chunks: [],
-            received: 0,
-          }),
-          (read, chunk: Uint8Array) =>
-            read.received + chunk.byteLength > maxBytes
-              ? Effect.fail(new ResponseTooLarge({ maxBytes }))
-              : Effect.succeed({
-                  chunks: [...read.chunks, chunk],
-                  received: read.received + chunk.byteLength,
-                }),
-        ),
-        Effect.map((read) => Buffer.concat(read.chunks)),
-      );
+export const bytesCapped = <E>(body: Stream.Stream<Uint8Array, E>, maxBytes: number) =>
+  body.pipe(
+    Stream.runFoldEffect(
+      (): { readonly chunks: readonly Uint8Array[]; readonly received: number } => ({
+        chunks: [],
+        received: 0,
+      }),
+      (read, chunk: Uint8Array) =>
+        read.received + chunk.byteLength > maxBytes
+          ? Effect.fail(new ResponseTooLarge({ maxBytes }))
+          : Effect.succeed({
+              chunks: [...read.chunks, chunk],
+              received: read.received + chunk.byteLength,
+            }),
+    ),
+    Effect.map((read) => Buffer.concat(read.chunks)),
+  );
