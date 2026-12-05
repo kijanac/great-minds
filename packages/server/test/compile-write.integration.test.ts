@@ -8,14 +8,14 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { testDb } from "./fixtures/test-db.ts";
+import { testAskRunner, testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Article } from "../src/update/compile-articles.ts";
-import { makeAskRunner } from "../src/update/compile-asks.ts";
+
 import { writeArticles } from "../src/update/compile-write.ts";
 import {
   type CompleteInput,
@@ -81,10 +81,7 @@ const write = (runId: Uuid) =>
   runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* testDb;
-      const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel },
-        { vaultId: id.vault, runId },
-      );
+      const runner = yield* testAskRunner(languageModel, { vaultId: id.vault, runId });
       return yield* writeArticles({ db: db.vault(id.vault), runner }, [article], settings);
     }),
   );
@@ -235,10 +232,10 @@ describe("writing articles", () => {
     const changed = await runHistoryDatabase(
       Effect.gen(function* () {
         const db = yield* testDb;
-        const runner = yield* makeAskRunner(
-          { account: db.account, db: db.vault(id.vault), languageModel },
-          { vaultId: id.vault, runId: runs[3] ?? id.article },
-        );
+        const runner = yield* testAskRunner(languageModel, {
+          vaultId: id.vault,
+          runId: runs[3] ?? id.article,
+        });
         return yield* writeArticles(
           { db: db.vault(id.vault), runner },
           [{ ...article, description: "The fight to keep the illegal party, revised." }],
@@ -259,10 +256,10 @@ describe("writing articles", () => {
       const result = await runHistoryDatabase(
         Effect.gen(function* () {
           const db = yield* testDb;
-          const runner = yield* makeAskRunner(
-            { account: db.account, db: db.vault(id.vault), languageModel: failing },
-            { vaultId: id.vault, runId: runs[attempt] ?? id.article },
-          );
+          const runner = yield* testAskRunner(failing, {
+            vaultId: id.vault,
+            runId: runs[attempt] ?? id.article,
+          });
           return yield* writeArticles({ db: db.vault(id.vault), runner }, [article], settings);
         }),
       );

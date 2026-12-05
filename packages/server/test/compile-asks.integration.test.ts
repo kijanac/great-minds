@@ -5,13 +5,13 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { testDb } from "./fixtures/test-db.ts";
+import { testAskRunner, testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { makeAskRunner, type AskRequest } from "../src/update/compile-asks.ts";
+import { type AskRequest } from "../src/update/compile-asks.ts";
 import type { CompleteInput, ModelCompletion } from "../src/platform/llm.ts";
 import { runHistoryDatabase } from "./fixtures/reply-history-database.ts";
 
@@ -51,15 +51,11 @@ const languageModel = {
 
 const withRunner = <A, E>(
   runId: Uuid,
-  use: (runner: Effect.Success<ReturnType<typeof makeAskRunner>>) => Effect.Effect<A, E>,
+  use: (runner: Effect.Success<ReturnType<typeof testAskRunner>>) => Effect.Effect<A, E>,
 ) =>
   runHistoryDatabase(
     Effect.gen(function* () {
-      const db = yield* testDb;
-      const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel },
-        { vaultId: id.vault, runId },
-      );
+      const runner = yield* testAskRunner(languageModel, { vaultId: id.vault, runId });
       return yield* use(runner);
     }),
   );
