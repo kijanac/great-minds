@@ -25,8 +25,7 @@ export const expandContextTool = researchTool({
     "Use to fetch a specific `start`-`end` chunk range you ALREADY obtained from a search hit or a read_document outline. Do NOT use it to explore a document — guessing a range (e.g. chunks 1-10) wastes turns; run search_in_document(path, query) first and expand only the chunks it returns.",
   args: Schema.Struct({
     path: Schema.NonEmptyString.annotate({
-      description:
-        "Document path from a search result or outline, e.g. raw/texts/lenin/works/1916/imperialism/03.md",
+      description: "Document path from a search result or outline",
     }),
     start: ToolInteger.annotate({ description: "First chunk index to read (inclusive)" }),
     end: ToolInteger.annotate({ description: "Last chunk index to read (inclusive)" }),

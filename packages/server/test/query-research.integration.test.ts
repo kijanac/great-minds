@@ -442,9 +442,10 @@ describe("research tools in a reply", () => {
         yield* db.vault(id.vault).quantizeSearchIndex;
       }),
     );
-    const found = async (query: string) => {
+    const found = async (query: string, path?: string) => {
+      const scope = path === undefined ? "" : `&path=${encodeURIComponent(path)}`;
       const response = await fetch(
-        `${currentState().started.url}/v1/vaults/${id.vault}/search?q=${encodeURIComponent(query)}`,
+        `${currentState().started.url}/v1/vaults/${id.vault}/search?q=${encodeURIComponent(query)}${scope}`,
         { headers: authHeaders(currentState().token) },
       );
       expect(response.status).toBe(200);
@@ -455,5 +456,9 @@ describe("research tools in a reply", () => {
     expect(await found("self-determination")).toEqual(["raw/texts/nations.md"]);
     expect(await found("Ленин!")).toEqual(["raw/texts/lenin.md"]);
     expect(await found("café, naïve")).toEqual(["raw/texts/cafe.md"]);
+    expect(await found("self-determination", "raw/texts/nations.md")).toEqual([
+      "raw/texts/nations.md",
+    ]);
+    expect(await found("self-determination", "raw/texts/missing.md")).toEqual([]);
   });
 });

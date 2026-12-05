@@ -11,8 +11,7 @@ export const searchInDocumentTool = researchTool({
     "Use when you HAVE a document `path` and want the passages of THAT document relevant to a query — hybrid search scoped to one document. ALWAYS prefer this over read_document + expand_context for any document large enough to return an outline: it finds the relevant chunks instead of making you guess a range. Returns matching chunks with indexes for expand_context(path, start, end).",
   args: Schema.Struct({
     path: Schema.NonEmptyString.annotate({
-      description:
-        "Document path to search within, e.g. raw/texts/lenin/works/1916/imperialism/03.md",
+      description: "Path of the document to search within, as returned by another tool",
     }),
     query: Schema.NonEmptyString.annotate({ description: "Search term or phrase" }),
   }),
