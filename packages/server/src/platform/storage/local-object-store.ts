@@ -1,119 +1,101 @@
-import { access, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
+import { Effect, FileSystem, Option, Path, type PlatformError } from "effect";
 
-import { Effect } from "effect";
+import { ObjectMissing, type ObjectStore, storageBackendError } from "./object-store.ts";
 
-import {
-  hasCode,
-  ObjectMissing,
-  type ObjectStore,
-  storageBackendError,
-  tryFs,
-} from "./object-store.ts";
+const isMissing = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
 
-const isNodeMissing = (error: unknown) => hasCode(error, "ENOENT");
+const resolveKey = (path: Path.Path, root: string, key: string) =>
+  Option.match(path.resolveWithin(root, key), {
+    onNone: () => Effect.die(new Error(`Object key escapes storage root: ${key}`)),
+    onSome: Effect.succeed,
+  });
 
-const isWithinRoot = (root: string, child: string) => {
-  const rel = relative(root, child);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-};
-
-const resolveKey = (root: string, key: string) => {
-  const path = resolve(root, key);
-  return isWithinRoot(root, path)
-    ? Effect.succeed(path)
-    : Effect.die(new Error(`Object key escapes storage root: ${key}`));
-};
-
-const fsAt = <A>(root: string, key: string, run: (path: string) => Promise<A>) =>
-  Effect.flatMap(resolveKey(root, key), (path) => tryFs(() => run(path)));
-
-export const makeLocalObjectStore = (directory: string): ObjectStore => {
-  const root = resolve(directory);
-  return {
-    get: (key) =>
-      fsAt(root, key, (path) => readFile(path)).pipe(
-        Effect.mapError((error) =>
-          isNodeMissing(error)
-            ? new ObjectMissing({ key })
-            : storageBackendError("read", key, error),
+export const makeLocalObjectStore = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = path.resolve(directory);
+    const at = <A>(
+      key: string,
+      run: (file: string) => Effect.Effect<A, PlatformError.PlatformError>,
+    ) => Effect.flatMap(resolveKey(path, root, key), run);
+    return {
+      get: (key) =>
+        at(key, (file) => fs.readFile(file)).pipe(
+          Effect.mapError((error) =>
+            isMissing(error) ? new ObjectMissing({ key }) : storageBackendError("read", key, error),
+          ),
         ),
-      ),
-    put: (key, bytes) =>
-      fsAt(root, key, async (path) => {
-        await mkdir(resolve(path, ".."), { recursive: true });
-        await writeFile(path, bytes);
-      }).pipe(Effect.mapError((error) => storageBackendError("write", key, error))),
-    remove: (key) =>
-      fsAt(root, key, (path) => unlink(path)).pipe(
-        Effect.catch((error) =>
-          isNodeMissing(error)
-            ? Effect.void
-            : Effect.fail(storageBackendError("delete", key, error)),
+      put: (key, bytes) =>
+        at(key, (file) =>
+          fs
+            .makeDirectory(path.dirname(file), { recursive: true })
+            .pipe(Effect.andThen(fs.writeFile(file, bytes))),
+        ).pipe(Effect.mapError((error) => storageBackendError("write", key, error))),
+      remove: (key) =>
+        at(key, (file) => fs.remove(file)).pipe(
+          Effect.catch((error) =>
+            isMissing(error) ? Effect.void : Effect.fail(storageBackendError("delete", key, error)),
+          ),
         ),
-      ),
-    removePrefix: (prefix) =>
-      fsAt(root, prefix, (path) => rm(path, { recursive: true, force: true })).pipe(
-        Effect.mapError((error) => storageBackendError("delete", prefix, error)),
-      ),
-    list: (prefix, recursive) =>
-      fsAt(root, prefix, (path) => readdir(path, { recursive })).pipe(
-        Effect.catch((error) =>
-          isNodeMissing(error)
-            ? Effect.succeed([])
-            : Effect.fail(storageBackendError("list", prefix, error)),
+      removePrefix: (prefix) =>
+        at(prefix, (file) => fs.remove(file, { recursive: true, force: true })).pipe(
+          Effect.mapError((error) => storageBackendError("delete", prefix, error)),
         ),
-        Effect.map((entries) => entries.map((entry) => ({ key: `${prefix}${entry}`, etag: null }))),
-      ),
-    exists: (key) =>
-      fsAt(root, key, (path) => access(path)).pipe(
-        Effect.matchEffect({
-          onFailure: (error) =>
-            isNodeMissing(error)
-              ? Effect.succeed(false)
-              : Effect.fail(storageBackendError("exists", key, error)),
-          onSuccess: () => Effect.succeed(true),
-        }),
-      ),
-  };
-};
+      list: (prefix, recursive) =>
+        at(prefix, (file) => fs.readDirectory(file, { recursive })).pipe(
+          Effect.catch((error) =>
+            isMissing(error)
+              ? Effect.succeed([])
+              : Effect.fail(storageBackendError("list", prefix, error)),
+          ),
+          Effect.map((entries) =>
+            entries.map((entry) => ({ key: `${prefix}${entry}`, etag: null })),
+          ),
+        ),
+      exists: (key) =>
+        at(key, (file) => fs.exists(file)).pipe(
+          Effect.mapError((error) => storageBackendError("exists", key, error)),
+        ),
+    } satisfies ObjectStore;
+  });
 
-export const pruneLocalStaging = (directory: string, expiresBefore: number) => {
-  const root = resolve(directory);
+export const pruneLocalStaging = (directory: string, expiresBefore: number) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
 
-  const removeIfExpired = (path: string) =>
-    tryFs(() => stat(path)).pipe(
-      Effect.flatMap((details) =>
-        details.mtimeMs < expiresBefore ? tryFs(() => unlink(path)) : Effect.void,
-      ),
-      Effect.catch((error) => (isNodeMissing(error) ? Effect.void : Effect.fail(error))),
-    );
+    const removeIfExpired = (file: string) =>
+      fs.stat(file).pipe(
+        Effect.flatMap((details) =>
+          Option.exists(details.mtime, (mtime) => mtime.getTime() < expiresBefore)
+            ? fs.remove(file)
+            : Effect.void,
+        ),
+        Effect.catch((error) => (isMissing(error) ? Effect.void : Effect.fail(error))),
+      );
 
-  const pruneEntry = (
-    parent: string,
-    entry: { name: string; isDirectory(): boolean; isFile(): boolean },
-  ) => {
-    const child = resolve(parent, entry.name);
-    if (entry.isDirectory()) return pruneDirectory(child);
-    if (entry.isFile()) return removeIfExpired(child);
-    return Effect.void;
-  };
+    const pruneDirectory = (parent: string): Effect.Effect<void, PlatformError.PlatformError> =>
+      fs.readDirectoryEntries(parent).pipe(
+        Effect.flatMap((entries) =>
+          Effect.forEach(
+            entries,
+            (entry) => {
+              const child = path.join(parent, entry.name);
+              if (entry.type === "Directory") return pruneDirectory(child);
+              if (entry.type === "File") return removeIfExpired(child);
+              return Effect.void;
+            },
+            { concurrency: "unbounded", discard: true },
+          ),
+        ),
+      );
 
-  const pruneDirectory = (path: string): Effect.Effect<void, unknown> =>
-    tryFs(() => readdir(path, { withFileTypes: true })).pipe(
-      Effect.flatMap((entries) =>
-        Effect.forEach(entries, (entry) => pruneEntry(path, entry), {
-          concurrency: "unbounded",
-          discard: true,
-        }),
+    return yield* pruneDirectory(path.join(path.resolve(directory), "staging")).pipe(
+      Effect.catch((error) =>
+        isMissing(error)
+          ? Effect.void
+          : Effect.fail(storageBackendError("delete", "staging/", error)),
       ),
     );
-
-  return pruneDirectory(resolve(root, "staging")).pipe(
-    Effect.catch((error) =>
-      isNodeMissing(error)
-        ? Effect.void
-        : Effect.fail(storageBackendError("delete", "staging/", error)),
-    ),
-  );
-};
+  });

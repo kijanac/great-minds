@@ -1,8 +1,7 @@
-import { mkdir } from "node:fs/promises";
-import { posix, resolve } from "node:path";
+import { posix } from "node:path";
 
 import type { FileFingerprint, FileIngestUploadTarget, Uuid } from "@great-minds/domain";
-import { Cause, Clock, Context, Effect, Layer, Schema } from "effect";
+import { Cause, Clock, Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
 
 import { reconcilerLoop } from "./durable-operation.ts";
 import { AppConfig } from "./config.ts";
@@ -203,16 +202,16 @@ const makeStorageBackend = Effect.gen(function* () {
   if (config.storage.kind === "s3") {
     return { kind: "s3", ...makeS3ObjectStoreBackend(config.storage) } satisfies S3StorageBackend;
   }
-  const directory = resolve(config.dataDir);
-  yield* Effect.tryPromise({
-    try: () => mkdir(directory, { recursive: true }),
-    catch: (error) => storageBackendError("prepare", directory, error),
-  }).pipe(Effect.orDie);
+  const directory = (yield* Path.Path).resolve(config.dataDir);
+  yield* (yield* FileSystem.FileSystem).makeDirectory(directory, { recursive: true }).pipe(
+    Effect.mapError((error) => storageBackendError("prepare", directory, error)),
+    Effect.orDie,
+  );
   const conditional = yield* openLocalConditionalObjectStore(directory).pipe(Effect.orDie);
   return {
     kind: "local",
     directory,
-    objects: { ...makeLocalObjectStore(directory), ...conditional },
+    objects: { ...(yield* makeLocalObjectStore(directory)), ...conditional },
   } satisfies LocalStorageBackend;
 });
 

@@ -32,6 +32,7 @@ import { LanguageModel, type CompleteInput, type ModelCompletion } from "../src/
 import { loggerTo } from "../src/platform/logging.ts";
 import { PipelineRunsService, PipelineRunsServiceLive } from "../src/runs/pipeline-runs.ts";
 import { RandomBytesLive } from "../src/platform/random.ts";
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import { SourceDocumentsServiceLive } from "../src/sources/source-documents.ts";
 import { ContentStorage } from "../src/platform/storage.ts";
 import { seedSources, versionedSourceStorage } from "./fixtures/source-documents.ts";
@@ -170,6 +171,7 @@ const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(Layer.succeed(AppConfig, config))),
   ClockLive,
   RandomBytesLive,
+  NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));
 const TestLive = CompilePhasesLive.pipe(

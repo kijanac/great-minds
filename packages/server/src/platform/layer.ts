@@ -4,6 +4,7 @@ import { ClockLive, type ClockService } from "./clock.ts";
 import { type AppConfig, AppConfigLive } from "./config.ts";
 import { CostLedgerLive } from "./cost-ledger.ts";
 import { DatabaseFilesLive } from "./db.ts";
+import { NodeFilesLive } from "./node-files.ts";
 import { EmbeddingsLive, type EmbeddingsService } from "./embeddings.ts";
 import { CostLookupLive, type CostLookupService } from "./llm-costs.ts";
 import { type LanguageModel, LanguageModelLive } from "./llm.ts";
@@ -45,6 +46,7 @@ export const makePlatformLive = (overrides: PlatformOverrides = {}) => {
   ).pipe(
     Layer.provideMerge(overrides.logger ?? JsonLoggerLive),
     Layer.provideMerge(overrides.config ?? AppConfigLive),
+    Layer.provideMerge(NodeFilesLive),
   );
   const StorageLive = Layer.mergeAll(
     ContentStorageLive,

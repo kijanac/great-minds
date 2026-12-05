@@ -1,8 +1,17 @@
-import * as fs from "node:fs";
-import { join } from "node:path";
-
 import { Uuid } from "@great-minds/domain";
-import { Context, Data, Effect, Exit, Layer, Option, Schema, Scope, SynchronizedRef } from "effect";
+import {
+  Context,
+  Data,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+  Scope,
+  SynchronizedRef,
+} from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 
 import { makeVaultDatabase, type VaultDatabase } from "./client.ts";
@@ -34,9 +43,6 @@ export class VaultFiles extends Context.Service<VaultFiles, VaultFilesShape>()(
 
 const decodeVaultId = Schema.decodeUnknownOption(Uuid);
 
-export const vaultFileName = (directory: string, vaultId: Uuid) =>
-  join(directory, `${vaultId}.sqlite`);
-
 export const layerVaultFiles = (options: {
   readonly directory: string;
   readonly readers: number;
@@ -48,13 +54,16 @@ export const layerVaultFiles = (options: {
     Effect.gen(function* () {
       const outer = yield* Scope.Scope;
       const reactivity = yield* Reactivity.Reactivity;
-      yield* Effect.promise(() => fs.promises.mkdir(options.directory, { recursive: true }));
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const vaultFileName = (vaultId: Uuid) => path.join(options.directory, `${vaultId}.sqlite`);
+      yield* fs.makeDirectory(options.directory, { recursive: true }).pipe(Effect.orDie);
 
       const openOne = (vaultId: Uuid, migrate: boolean) =>
         Effect.gen(function* () {
           const scope = yield* Scope.fork(outer, "sequential");
           const opened = yield* openDatabaseFile({
-            file: vaultFileName(options.directory, vaultId),
+            file: vaultFileName(vaultId),
             kinds: ["vault"],
             readers: options.readers,
             extensions: options.extensions,
@@ -63,19 +72,19 @@ export const layerVaultFiles = (options: {
           }).pipe(
             Scope.provide(scope),
             Effect.provideService(Reactivity.Reactivity, reactivity),
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
             Effect.onError(() => Scope.close(scope, Exit.void)),
           );
           const database = yield* makeVaultDatabase(vaultId, opened.writer, opened.readers);
           return { opened: { database, scope } satisfies Opened, migration: opened.migration };
         }).pipe(Effect.orDie);
 
-      const listed = Effect.map(
-        Effect.promise(() => fs.promises.readdir(options.directory)),
-        (names) =>
-          names.toSorted().flatMap((name) => {
-            const match = /^(.+)\.sqlite$/.exec(name);
-            return match === null ? [] : Option.toArray(decodeVaultId(match[1]));
-          }),
+      const listed = Effect.map(fs.readDirectory(options.directory).pipe(Effect.orDie), (names) =>
+        names.toSorted().flatMap((name) => {
+          const match = /^(.+)\.sqlite$/.exec(name);
+          return match === null ? [] : Option.toArray(decodeVaultId(match[1]));
+        }),
       );
 
       const initial = new Map<Uuid, Opened>();
@@ -87,7 +96,7 @@ export const layerVaultFiles = (options: {
       }
       const files = yield* SynchronizedRef.make(initial);
 
-      const present = (vaultId: Uuid) => fs.existsSync(vaultFileName(options.directory, vaultId));
+      const present = (vaultId: Uuid) => fs.exists(vaultFileName(vaultId)).pipe(Effect.orDie);
 
       const refresh = SynchronizedRef.modifyEffect(files, (map) =>
         Effect.gen(function* () {
@@ -107,13 +116,11 @@ export const layerVaultFiles = (options: {
       );
 
       const find = (vaultId: Uuid) =>
-        Effect.flatMap(SynchronizedRef.get(files), (map) =>
-          Effect.map(
-            map.has(vaultId) && present(vaultId) ? Effect.succeed(map) : refresh,
-            (current) =>
-              Option.map(Option.fromNullishOr(current.get(vaultId)), (entry) => entry.database),
-          ),
-        );
+        Effect.gen(function* () {
+          const map = yield* SynchronizedRef.get(files);
+          const current = map.has(vaultId) && (yield* present(vaultId)) ? map : yield* refresh;
+          return Option.map(Option.fromNullishOr(current.get(vaultId)), (entry) => entry.database);
+        });
 
       const get = (vaultId: Uuid) =>
         Effect.flatMap(find(vaultId), (found) =>
@@ -138,7 +145,7 @@ export const layerVaultFiles = (options: {
           SynchronizedRef.modifyEffect(files, (map) =>
             Effect.gen(function* () {
               const existing = map.get(vaultId);
-              if (existing !== undefined && present(vaultId))
+              if (existing !== undefined && (yield* present(vaultId)))
                 return [existing.database, map] as const;
               if (existing !== undefined) yield* Scope.close(existing.scope, Exit.void);
               const { opened } = yield* openOne(vaultId, true);
@@ -152,14 +159,12 @@ export const layerVaultFiles = (options: {
             Effect.gen(function* () {
               const existing = map.get(vaultId);
               if (existing !== undefined) yield* Scope.close(existing.scope, Exit.void);
-              const file = vaultFileName(options.directory, vaultId);
-              yield* Effect.promise(() =>
-                Promise.all(
-                  [file, `${file}-wal`, `${file}-shm`, `${file}.lock`].map((path) =>
-                    fs.promises.rm(path, { force: true }),
-                  ),
-                ),
-              );
+              const file = vaultFileName(vaultId);
+              yield* Effect.forEach(
+                [file, `${file}-wal`, `${file}-shm`, `${file}.lock`],
+                (sibling) => fs.remove(sibling, { force: true }),
+                { concurrency: "unbounded", discard: true },
+              ).pipe(Effect.orDie);
               const next = new Map(map);
               next.delete(vaultId);
               return next;

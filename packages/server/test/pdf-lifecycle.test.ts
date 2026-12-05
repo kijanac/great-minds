@@ -6,6 +6,7 @@ import { Effect, Fiber } from "effect";
 import { expect, it } from "vitest";
 
 import { makePdfRenderer } from "../src/conversations/publication/pdf.ts";
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import type { Publication } from "../src/conversations/publication/markdown.ts";
 
 const publication = (title: string): Publication => ({
@@ -45,7 +46,9 @@ else { fs.writeFileSync('document.pdf', '%PDF-fixture\\n%%EOF'); }
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const renderer = yield* makePdfRenderer(binary, root, work);
+          const renderer = yield* makePdfRenderer(binary, root, work).pipe(
+            Effect.provide(NodeFilesLive),
+          );
           const running = yield* Effect.forkChild(
             renderer.render(publication("wait"), "a4", new Date()),
           );

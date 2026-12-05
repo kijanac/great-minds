@@ -1,11 +1,17 @@
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ServiceUnavailable, type PublicationPaper } from "@great-minds/domain";
-import { Context, Effect, Layer, Option, Semaphore } from "effect";
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  type PlatformError,
+  Semaphore,
+} from "effect";
 
 import { AppConfig } from "../../platform/config.ts";
 import { publicationFonts } from "./assets.ts";
@@ -29,10 +35,16 @@ const unavailable = () =>
     detail:
       "The PDF could not be prepared. Try again, or contact the server administrator if this continues.",
   });
-const io = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: unavailable }).pipe(Effect.uninterruptible);
+const io = <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, R>) =>
+  effect.pipe(Effect.mapError(unavailable), Effect.uninterruptible);
 
-const runCompiler = (binary: string, directory: string, fonts: string, createdAt: Date) =>
+const runCompiler = (
+  binary: string,
+  directory: string,
+  packages: string,
+  fonts: string,
+  createdAt: Date,
+) =>
   Effect.callback<void, ServiceUnavailable>((resume) => {
     const child = spawn(
       binary,
@@ -45,9 +57,9 @@ const runCompiler = (binary: string, directory: string, fonts: string, createdAt
         "--ignore-system-fonts",
         "--ignore-embedded-fonts",
         "--package-path",
-        join(directory, "packages"),
+        packages,
         "--package-cache-path",
-        join(directory, "packages"),
+        packages,
         "--pdf-standard",
         "ua-1",
         "--jobs",
@@ -81,12 +93,10 @@ const runCompiler = (binary: string, directory: string, fonts: string, createdAt
     });
   });
 
-export const makePdfRenderer = (
-  binary: string,
-  fonts = publicationFonts,
-  temporaryRoot = tmpdir(),
-) =>
+export const makePdfRenderer = (binary: string, fonts = publicationFonts, temporaryRoot?: string) =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const gate = yield* Semaphore.make(1);
     return {
       render: (publication: Publication, paper: PublicationPaper, createdAt: Date) =>
@@ -94,23 +104,27 @@ export const makePdfRenderer = (
           const result = yield* gate.withPermitsIfAvailable(1)(
             Effect.scoped(
               Effect.gen(function* () {
-                const directory = yield* Effect.acquireRelease(
-                  io(() => mkdtemp(join(temporaryRoot, "great-minds-pdf-"))),
-                  (path) => io(() => rm(path, { recursive: true, force: true })).pipe(Effect.orDie),
+                const directory = yield* io(
+                  fs.makeTempDirectoryScoped({
+                    directory: temporaryRoot,
+                    prefix: "great-minds-pdf-",
+                  }),
                 );
-                yield* io(() => mkdir(join(directory, "packages")));
-                yield* io(() => copyFile(template, join(directory, "document.typ")));
-                yield* io(() =>
-                  writeFile(
-                    join(directory, "publication.json"),
+                const packages = path.join(directory, "packages");
+                yield* io(fs.makeDirectory(packages));
+                yield* io(fs.copyFile(template, path.join(directory, "document.typ")));
+                yield* io(
+                  fs.writeFileString(
+                    path.join(directory, "publication.json"),
                     JSON.stringify({ title: publication.title, tree: publication.tree, paper }),
                     { mode: 0o600, flag: "wx" },
                   ),
                 );
-                yield* runCompiler(binary, directory, fonts, createdAt);
-                const bytes = yield* io(() => readFile(join(directory, "document.pdf")));
-                if (bytes.subarray(0, 5).toString() !== "%PDF-") return yield* unavailable();
-                return new Uint8Array(bytes);
+                yield* runCompiler(binary, directory, packages, fonts, createdAt);
+                const bytes = yield* io(fs.readFile(path.join(directory, "document.pdf")));
+                if (new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-")
+                  return yield* unavailable();
+                return bytes;
               }),
             ),
           );
