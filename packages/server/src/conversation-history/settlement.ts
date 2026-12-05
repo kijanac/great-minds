@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 
 import { ClockService } from "../clock.ts";
+import { freezeSettlement, settleReply } from "../reply-state.ts";
 import type { LlmMessage } from "../llm.ts";
 import { type ConversationHistory, type HistoryInvalid, verifyHistoryReceipt } from "./history.ts";
 import {
@@ -154,19 +155,12 @@ export const makeReplySettlement = (
               : sql`max(${sessions.updatedAt}, ${new Date(payload.settled_at)})`,
         })
         .where(and(eq(sessions.id, row.sessionId), eq(sessions.vaultId, row.vaultId)));
-      yield* tx
-        .update(replies)
-        .set({
-          status: payload.outcome.status,
-          answer: payload.answer,
-          sources: payload.sources,
-          error: payload.outcome.status === "failed" ? payload.outcome.message : null,
-          settlement: null,
-          activeGenerationStep: null,
-          version: sql`${replies.version} + 1`,
-          updatedAt: now,
-        })
-        .where(eq(replies.id, row.id));
+      yield* settleReply(
+        tx,
+        row.id,
+        { ...payload.outcome, answer: payload.answer, sources: payload.sources },
+        now,
+      );
     });
 
   const restoreRecorded = (replyId: Uuid) =>
@@ -239,15 +233,7 @@ export const makeReplySettlement = (
                 : result.context_messages,
             generation: result.generation,
           } satisfies HistorySettlementWrite;
-          yield* tx
-            .update(replies)
-            .set({
-              status: "settling",
-              settlement: encodeSettlement(payload),
-              version: sql`${replies.version} + 1`,
-              updatedAt: now,
-            })
-            .where(eq(replies.id, replyId));
+          yield* freezeSettlement(tx, replyId, encodeSettlement(payload), now);
           return true;
         }),
       );

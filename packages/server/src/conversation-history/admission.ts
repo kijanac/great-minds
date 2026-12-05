@@ -15,6 +15,8 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
+
+import { admitReply, openReply } from "../reply-state.ts";
 import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 
 import { ClockService } from "../clock.ts";
@@ -423,20 +425,17 @@ export const makeReplyAdmission = (
             acceptedWrites({ id: command.reply_id, userId, sessionId: session.id }, request),
           );
           if (Result.isFailure(planned)) return yield* planned.failure;
-          const [inserted] = yield* tx
-            .insert(replies)
-            .values({
+          const [inserted] = yield* openReply(
+            tx,
+            {
               id: command.reply_id,
               vaultId,
               userId,
               sessionId: session.id,
-              status: "admitting",
               request: encodeRequest(request),
-              createdAt: now,
-              updatedAt: now,
-            })
-            .onConflictDoNothing({ target: replies.id })
-            .returning();
+            },
+            now,
+          );
           if (inserted !== undefined) return responseFor(inserted);
           const [winner] = yield* submitted();
           if (winner === undefined)
@@ -487,10 +486,7 @@ export const makeReplyAdmission = (
               updatedAt: sql`max(${sessions.updatedAt}, ${new Date(request.accepted_at)})`,
             })
             .where(and(eq(sessions.id, session.id), eq(sessions.vaultId, session.vaultId)));
-          yield* tx
-            .update(replies)
-            .set({ status: "running", version: sql`${replies.version} + 1`, updatedAt: now })
-            .where(eq(replies.id, replyId));
+          yield* admitReply(tx, replyId, now);
           return true;
         }),
       );

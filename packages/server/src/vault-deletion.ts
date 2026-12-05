@@ -1,6 +1,5 @@
 import {
   AccountDatabase,
-  replies,
   sessions,
   shares,
   type TransactionClient,
@@ -26,6 +25,7 @@ import { discardBatchesBy } from "./file-ingest-state.ts";
 import { StructuredLogger } from "./logging.ts";
 import { endActiveRuns } from "./pipeline-runs.ts";
 import { discardProposalsBy } from "./proposals.ts";
+import { requestVaultRepliesStop } from "./reply-state.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./storage.ts";
 import { discardUrlRequestsBy } from "./url-ingest.ts";
 import { ownerOnly, vaultRow } from "./vault-access.ts";
@@ -52,17 +52,7 @@ export const VaultDeletionLive = Layer.effect(
     const stopLiveReplies = (vaultIds: readonly Uuid[]) =>
       vaultIds.length === 0
         ? Effect.void
-        : account.write((d) =>
-            d
-              .update(replies)
-              .set({ stopRequested: true, updatedAt: sql`now()` })
-              .where(
-                and(
-                  inArray(replies.vaultId, [...vaultIds]),
-                  inArray(replies.status, ["admitting", "running"]),
-                ),
-              ),
-          );
+        : account.write((d) => requestVaultRepliesStop(d, vaultIds));
 
     const markDeleted = (tx: TransactionClient, vaultId: Uuid) =>
       Effect.gen(function* () {

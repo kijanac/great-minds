@@ -2128,6 +2128,7 @@ describe("read-only HTTP integration", () => {
               sessionId: inBeta,
               status: "failed",
               answer: "A partial answer.",
+              error: "Generation failed",
               request: {},
             },
           ]),
