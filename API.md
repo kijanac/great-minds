@@ -1267,6 +1267,24 @@ is a `WikiArticleOverview`:
 
 Errors: `403 Forbidden`, `422 Validation`.
 
+#### GET /v1/vaults/:vault_id/wiki/contents
+
+Auth: required.
+
+Returns every live wiki article for the Library contents page in one response,
+without pagination.
+
+Path parameters: `vault_id` (`Uuid`).
+
+Response: `200` with a `WikiContents` object:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `articles` | array of `WikiArticleOverview` | Every live article, in ascending title order (case-insensitive). |
+| `start_here` | array of `WikiArticleOverview` | Up to 8 articles with the most incoming links from live articles. |
+
+Errors: `403 Forbidden`.
+
 #### GET /v1/vaults/:vault_id/wiki/recent
 
 Auth: required.
