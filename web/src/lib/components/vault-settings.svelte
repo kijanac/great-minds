@@ -16,6 +16,7 @@
     updateMemberRole,
     updateVaultConfig,
   } from "#lib/api/vaults.ts";
+  import { usePendingChanges } from "#lib/hooks/use-pending-changes.svelte.ts";
   import { switchVault, useRenameVault, useVaultDetail } from "#lib/hooks/use-vault.svelte.ts";
   import VaultTitle from "#lib/components/vault-title.svelte";
   import VaultOwnershipTransfer from "#lib/components/vault-ownership-transfer.svelte";
@@ -67,14 +68,46 @@
   }));
   const loading = $derived(vault.isLoading || members.isLoading || config.isLoading);
 
-  async function refreshMembers() {
-    await queryClient.invalidateQueries({
-      queryKey: ["vault", vaultId, "members"],
-    });
-    await queryClient.invalidateQueries({
-      queryKey: ["vault", vaultId, "detail"],
-    });
+  function refreshMembers(id: Uuid = vaultId) {
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["vault", id, "members"] }),
+      queryClient.invalidateQueries({ queryKey: ["vault", id, "detail"] }),
+    ]);
   }
+
+  type MemberChange = {
+    readonly vaultId: Uuid;
+    readonly memberId: Uuid;
+    readonly role: AssignableMemberRole | "removed";
+  };
+  const memberChanges = usePendingChanges<MemberChange>({
+    name: "member-change",
+    save: (change) =>
+      change.role === "removed"
+        ? removeMember(change.vaultId, change.memberId)
+        : updateMemberRole(change.vaultId, change.memberId, change.role),
+    refresh: (change) => refreshMembers(change.vaultId),
+    failure: (change) =>
+      change.role === "removed" ? "Couldn’t remove this member." : "Couldn’t change this role.",
+  });
+  const shownMembers = $derived.by(() => {
+    const latest = new Map(
+      memberChanges.pending
+        .filter((change) => change.vaultId === vaultId)
+        .map((change) => [change.memberId, change.role]),
+    );
+    return (members.data ?? []).flatMap((member) => {
+      const role = latest.get(member.user_id);
+      if (role === undefined) return [member];
+      return role === "removed" ? [] : [{ ...member, role }];
+    });
+  });
+
+  const changeMember = (memberId: Uuid, role: MemberChange["role"]) => {
+    membersError = null;
+    memberChanges.apply({ vaultId, memberId, role });
+  };
+  const membersProblem = $derived(membersError ?? memberChanges.error);
 
   async function submitInvite(event: SubmitEvent) {
     event.preventDefault();
@@ -107,26 +140,6 @@
       saveError = errorMessage(error, "Couldn’t save the editorial focus.");
     } finally {
       savePending = false;
-    }
-  }
-
-  async function remove(memberId: Uuid) {
-    membersError = null;
-    try {
-      await removeMember(vaultId, memberId);
-      await refreshMembers();
-    } catch (error) {
-      membersError = errorMessage(error, "Couldn’t remove this member.");
-    }
-  }
-
-  async function changeRole(memberId: Uuid, role: AssignableMemberRole) {
-    membersError = null;
-    try {
-      await updateMemberRole(vaultId, memberId, role);
-      await refreshMembers();
-    } catch (error) {
-      membersError = errorMessage(error, "Couldn’t change this role.");
     }
   }
 
@@ -199,14 +212,14 @@
     {#if isOwner}
       <SettingsSection title="Members">
         {#snippet action()}
-          <VaultOwnershipTransfer members={members.data ?? []} onTransfer={transfer} />
+          <VaultOwnershipTransfer members={shownMembers} onTransfer={transfer} />
         {/snippet}
         <div class="mb-4 divide-y divide-ink-subtle border-y border-ink-subtle">
-          {#each members.data ?? [] as member (member.user_id)}
+          {#each shownMembers as member (member.user_id)}
             <MemberRow
               {member}
-              onChangeRole={(role) => changeRole(member.user_id, role)}
-              onRemove={() => remove(member.user_id)}
+              onChangeRole={(role) => changeMember(member.user_id, role)}
+              onRemove={() => changeMember(member.user_id, "removed")}
             />
           {/each}
         </div>
@@ -244,7 +257,7 @@
             ↵
           </span>
         </form>
-        {#if membersError}
+        {#if membersProblem}
           <Alert
             variant="destructive"
             class="mt-3 rounded-sm border-destructive/30 bg-destructive/5"
@@ -252,7 +265,7 @@
             <AlertDescription
               class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-destructive"
             >
-              {membersError}
+              {membersProblem}
             </AlertDescription>
           </Alert>
         {/if}

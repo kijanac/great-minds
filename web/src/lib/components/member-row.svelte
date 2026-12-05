@@ -13,8 +13,8 @@
     onRemove,
   }: {
     member: MemberWithEmail;
-    onChangeRole: (role: AssignableMemberRole) => Promise<void>;
-    onRemove: () => Promise<void>;
+    onChangeRole: (role: AssignableMemberRole) => void;
+    onRemove: () => void;
   } = $props();
 
   const isAssignableRole = Schema.is(AssignableMemberRole);
@@ -32,7 +32,7 @@
     <Select.Root
       type="single"
       value={member.role}
-      onValueChange={(role) => isAssignableRole(role) && void onChangeRole(role)}
+      onValueChange={(role) => isAssignableRole(role) && onChangeRole(role)}
     >
       <Select.Trigger
         size="sm"
@@ -50,7 +50,7 @@
     <Button
       variant="ghost"
       size="icon"
-      onclick={() => void onRemove()}
+      onclick={onRemove}
       aria-label={`remove ${name}`}
       class="text-warm-ghost hover:bg-destructive/10 hover:text-destructive"
     >
