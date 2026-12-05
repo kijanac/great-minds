@@ -4,11 +4,11 @@ import { readFile, readdir } from "node:fs/promises";
 import { ConfigProvider, Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { PlacementAnswer } from "../src/update/compile-articles.ts";
-import { Check, MentionList, Pick } from "../src/update/compile-links.ts";
-import { SuccessorPick } from "../src/update/compile-successors.ts";
-import { ProposalAnswer, RelationAnswer, responseFormat } from "../src/update/compile-themes.ts";
-import { WrittenArticle } from "../src/update/compile-write.ts";
+import { themeAttachFormat } from "../src/update/compile-articles.ts";
+import { articleMentionsFormat, linkCheckFormat, linkPickFormat } from "../src/update/compile-links.ts";
+import { successorPickFormat } from "../src/update/compile-successors.ts";
+import { documentTopicsFormat, topicRelationFormat } from "../src/update/compile-themes.ts";
+import { articleFormat } from "../src/update/compile-write.ts";
 import { AppConfig, AppConfigLive } from "../src/platform/config.ts";
 import {
   draftHintSystem,
@@ -191,14 +191,14 @@ describe("default prompts", () => {
 describe("model reply formats", () => {
   it("keeps every reply format byte-exact", () => {
     const formats = {
-      article: responseFormat("article", WrittenArticle),
-      article_mentions: responseFormat("article_mentions", MentionList),
-      document_topics: responseFormat("document_topics", ProposalAnswer),
-      link_check: responseFormat("link_check", Check),
-      link_pick: responseFormat("link_pick", Pick),
-      successor_pick: responseFormat("successor_pick", SuccessorPick),
-      theme_attach: responseFormat("theme_attach", PlacementAnswer),
-      topic_relation: responseFormat("topic_relation", RelationAnswer),
+      article: articleFormat,
+      article_mentions: articleMentionsFormat,
+      document_topics: documentTopicsFormat,
+      link_check: linkCheckFormat,
+      link_pick: linkPickFormat,
+      successor_pick: successorPickFormat,
+      theme_attach: themeAttachFormat,
+      topic_relation: topicRelationFormat,
     };
     const hashes = Object.fromEntries(
       Object.entries(formats).map(([name, format]) => [name, sha256(JSON.stringify(format))]),

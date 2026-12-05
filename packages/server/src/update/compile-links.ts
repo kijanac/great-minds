@@ -8,7 +8,7 @@ import type { ReasoningEffort } from "../platform/config.ts";
 import { type AskFailed, type AskRunner, orNoted, type Progress } from "./compile-asks.ts";
 import { contentHash } from "../platform/crypto.ts";
 import type { ArticleContent } from "./compile-write.ts";
-import { responseFormat } from "./compile-themes.ts";
+import { replyFormat } from "./compile-themes.ts";
 import { type EmbeddingsService, searchQueryInput } from "../platform/embeddings.ts";
 import { noFailures, sortedFailures } from "./failure-ledger.ts";
 import { EMBEDDING_BATCH } from "../platform/policy.ts";
@@ -21,6 +21,43 @@ export const MentionList = Schema.Struct({
 });
 export const Pick = Schema.Struct({ choice: Schema.Int });
 export const Check = Schema.Struct({ verdict: Schema.Literals(["yes", "no"] as const) });
+
+export const safeInteger = {
+  type: "integer",
+  minimum: Number.MIN_SAFE_INTEGER,
+  maximum: Number.MAX_SAFE_INTEGER,
+};
+
+export const articleMentionsFormat = replyFormat("article_mentions", {
+  type: "object",
+  properties: {
+    mentions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { phrase: { type: "string" }, about: { type: "string" } },
+        required: ["phrase", "about"],
+        additionalProperties: true,
+      },
+    },
+  },
+  required: ["mentions"],
+  additionalProperties: true,
+});
+
+export const linkPickFormat = replyFormat("link_pick", {
+  type: "object",
+  properties: { choice: safeInteger },
+  required: ["choice"],
+  additionalProperties: true,
+});
+
+export const linkCheckFormat = replyFormat("link_check", {
+  type: "object",
+  properties: { verdict: { type: "string", enum: ["yes", "no"] } },
+  required: ["verdict"],
+  additionalProperties: true,
+});
 
 export type LinkSettings = {
   readonly pickModel: string;
@@ -156,7 +193,7 @@ export const findLinks = (
               ],
               temperature: settings.pickTemperature,
               reasoningEffort: settings.pickReasoningEffort,
-              responseFormat: responseFormat("article_mentions", MentionList),
+              responseFormat: articleMentionsFormat,
               answer: MentionList,
             })
             .pipe(
@@ -295,7 +332,7 @@ export const findLinks = (
               ],
               temperature: settings.pickTemperature,
               reasoningEffort: settings.pickReasoningEffort,
-              responseFormat: responseFormat("link_pick", Pick),
+              responseFormat: linkPickFormat,
               answer: Pick,
             }),
             { choice: 0 },
@@ -320,7 +357,7 @@ export const findLinks = (
                     .replace("{description}", () => article.description),
                 },
               ],
-              responseFormat: responseFormat("link_check", Check),
+              responseFormat: linkCheckFormat,
               answer: Check,
             }),
             { verdict: "no" as const },

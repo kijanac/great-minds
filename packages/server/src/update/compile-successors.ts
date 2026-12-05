@@ -4,13 +4,21 @@ import { Effect, Schema } from "effect";
 
 import { append } from "../platform/collections.ts";
 import { type AskRunner, orNoted } from "./compile-asks.ts";
-import { responseFormat } from "./compile-themes.ts";
+import { safeInteger } from "./compile-links.ts";
+import { replyFormat } from "./compile-themes.ts";
 import type { ReasoningEffort } from "../platform/config.ts";
 import { noFailures, sortedFailures } from "./failure-ledger.ts";
 
 const CANDIDATES = 3;
 
 export const SuccessorPick = Schema.Struct({ choice: Schema.Int });
+
+export const successorPickFormat = replyFormat("successor_pick", {
+  type: "object",
+  properties: { choice: safeInteger },
+  required: ["choice"],
+  additionalProperties: true,
+});
 
 type Described = { readonly id: Uuid; readonly title: string; readonly description: string };
 
@@ -86,7 +94,7 @@ export const pickSuccessors = (
               ],
               temperature: settings.temperature,
               reasoningEffort: settings.reasoningEffort,
-              responseFormat: responseFormat("successor_pick", SuccessorPick),
+              responseFormat: successorPickFormat,
               answer: SuccessorPick,
             })
             .pipe(orNoted(failedQuestions, `successor of "${topic.title}"`, { choice: 0 }));

@@ -10,8 +10,9 @@ import {
   type Blocks,
   pivotGroups,
   RelationAnswer,
-  responseFormat,
+  replyFormat,
   type Theme,
+  topicRelationFormat,
 } from "./compile-themes.ts";
 import { contentHash } from "../platform/crypto.ts";
 import { noFailures, sortedFailures } from "./failure-ledger.ts";
@@ -28,6 +29,13 @@ const MERGE_NEAREST = 3;
 export const PlacementAnswer = Schema.Struct({
   verdict: Schema.Literals(["yes", "no"] as const),
   reason: Schema.String,
+});
+
+export const themeAttachFormat = replyFormat("theme_attach", {
+  type: "object",
+  properties: { verdict: { type: "string", enum: ["yes", "no"] }, reason: { type: "string" } },
+  required: ["verdict", "reason"],
+  additionalProperties: true,
 });
 
 const PairRows = Schema.Struct({
@@ -146,7 +154,7 @@ export const buildArticles = (
           ],
           temperature: settings.temperature,
           reasoningEffort: settings.reasoningEffort,
-          responseFormat: responseFormat("topic_relation", RelationAnswer),
+          responseFormat: topicRelationFormat,
           answer: RelationAnswer,
         })
         .pipe(
@@ -263,7 +271,7 @@ export const buildArticles = (
                 ],
                 temperature: settings.temperature,
                 reasoningEffort: settings.reasoningEffort,
-                responseFormat: responseFormat("theme_attach", PlacementAnswer),
+                responseFormat: themeAttachFormat,
                 answer: PlacementAnswer,
               })
               .pipe(
