@@ -83,17 +83,10 @@ app_role: great-minds
 
 ## SSH
 
-Closed by default: `ssh_sources` is empty, so no address can reach port 22. Deploys and the server's
-setup are pulled, so nothing needs to connect in. For work that needs a shell, such as a rebuild or a
-restore, an administrator opens it from the gate for that session and closes it afterwards:
-
-```sh
-tofu -chdir=infra apply -var 'ssh_sources={gate="2.31.60.10/32"}'   # open
-tofu -chdir=infra apply                                             # close
-```
-
-The gate keeps its key and the pinned host key for `great-minds`, so `render-gate host-ssh great-minds` works
-again as soon as the rule is back. The weekly drift check fails while SSH is open.
+Closed: `ssh_sources` is empty, so no address can reach port 22. Deploys and the server's setup are
+pulled, so nothing needs to connect in. Administrators get a shell on `great-minds` through the Exoscale
+console. `ssh_sources` can open port 22 to given addresses if SSH is ever needed; the weekly drift
+check fails for as long as it is set.
 
 ## Backups
 

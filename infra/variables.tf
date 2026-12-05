@@ -10,7 +10,7 @@ variable "state_passphrase" {
 }
 
 variable "ssh_sources" {
-  description = "Addresses allowed to reach SSH. None by default: deploys and setup are pulled. Open it from the gate for a session (README, \"SSH\")."
+  description = "Addresses allowed to reach SSH. None by default: deploys and setup are pulled, and administrators use the Exoscale console."
   type        = map(string)
   default     = {}
 }
