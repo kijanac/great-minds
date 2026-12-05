@@ -25,6 +25,7 @@ import {
 import { admitSource } from "./source-documents.ts";
 import { UrlIngestWorkflow, URL_INGEST_STEP_LABELS } from "./url-ingest-workflow.ts";
 import { type OwnerGrant } from "../vaults/vault-access.ts";
+import { RECONCILER_PAGE, RECONCILE_EVERY } from "../platform/policy.ts";
 
 export const URL_INGEST_TASK_TYPE = "url_ingest";
 
@@ -230,7 +231,7 @@ export const UrlIngestServiceLive = Layer.effect(
                 .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
                 .where(and(isNull(urlIngestRequests.dispatchedAt), isActiveRun))
                 .orderBy(asc(urlIngestRequests.createdAt))
-                .limit(100),
+                .limit(RECONCILER_PAGE),
             );
             yield* Effect.forEach(rows, (row) => dispatchBestEffort(db.vaultId, row), {
               concurrency: config.pipelineConcurrency,
@@ -247,7 +248,7 @@ export const UrlIngestReconcilerLoopLive = Layer.effectDiscard(
   Effect.flatMap(UrlIngestService, (service) =>
     backgroundLoop({
       failureEvent: "url_ingest_reconciler_tick_failed",
-      interval: "5 seconds",
+      interval: RECONCILE_EVERY.dispatch,
       tick: service.reconcileOnce(),
     }),
   ),

@@ -33,6 +33,7 @@ import { ClockService } from "../platform/clock.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
 import { AppConfig } from "../platform/config.ts";
 import { StructuredLogger } from "../platform/logging.ts";
+import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
 
 const MOUNT = "/v1/oauth";
 const API_PATH = "/v1";
@@ -44,7 +45,7 @@ const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const DAY = 24 * 60 * 60;
 const UNUSED_LIMIT = 90 * DAY;
 const RETENTION_HOURS = 1;
-const LAST_USED_RESOLUTION_MS = 60 * 1000;
+const COMPUTER_NAME_LIMIT = 100;
 
 const STARTS_PER_ADDRESS = { limit: 30, windowMs: 60 * 60 * 1000 };
 const LIMITED_PATHS = new Set(["/reg", "/device/auth"]);
@@ -248,8 +249,10 @@ export const OAuthLive = Layer.effect(
       ],
       extraParams: {
         computer: (_ctx, value) => {
-          if (value !== undefined && value.length > 100)
-            throw new errors.InvalidRequest("computer must be at most 100 characters");
+          if (value !== undefined && value.length > COMPUTER_NAME_LIMIT)
+            throw new errors.InvalidRequest(
+              `computer must be at most ${COMPUTER_NAME_LIMIT} characters`,
+            );
         },
       },
       ttl: {
@@ -685,7 +688,7 @@ export const OAuthRetentionLoopLive = Layer.effectDiscard(
   Effect.flatMap(OAuth, (oauth) =>
     backgroundLoop({
       failureEvent: "oauth.retention_failed",
-      interval: "1 hour",
+      interval: RECONCILE_EVERY.retention,
       tick: oauth.purgeOnce,
     }),
   ),

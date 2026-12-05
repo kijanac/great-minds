@@ -30,6 +30,7 @@ import {
 import { identifySourceMarkdown } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
 import { StagedStorage } from "../platform/storage.ts";
+import { SMALL_FAN_OUT } from "../platform/policy.ts";
 
 export const STAGED_FILE_INGEST_STEP_LABELS = {
   prepare_sources: "Uploading files",
@@ -181,7 +182,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
             ),
             Effect.result,
           ),
-        { concurrency: 4 },
+        { concurrency: SMALL_FAN_OUT },
       );
 
       let ingested = 0;
@@ -243,7 +244,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
             .write((d) =>
               endFiles(d, batchId, ["processing"], "failed", failure.error, failure.hash),
             ),
-        { concurrency: 4 },
+        { concurrency: SMALL_FAN_OUT },
       );
 
       return { ingested, skipped, failures, cleanupHashes: cleanup };
@@ -270,7 +271,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         const cleanupResults = yield* Effect.forEach(
           cleanupHashes,
           (hash) => Effect.exit(stagedStorage.deleteStaged(vaultId, batchId, hash)),
-          { concurrency: 4 },
+          { concurrency: SMALL_FAN_OUT },
         );
         const cleanupFailures = cleanupResults.filter(Exit.isFailure).length;
         if (cleanupFailures > 0) {

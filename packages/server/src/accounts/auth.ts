@@ -36,6 +36,7 @@ import { AppConfig } from "../platform/config.ts";
 import { generateApiKey, generateAuthCode, generateSecret, sha256Hex } from "../platform/crypto.ts";
 import { Mailer } from "../platform/mailer.ts";
 import { createAnonymousUser, findOrCreateUser, setUserSponsored } from "./user-state.ts";
+import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
 
 type ApiKeyRow = typeof apiKeys.$inferSelect;
 
@@ -124,8 +125,6 @@ export class NewAccountSetup extends Context.Service<
   NewAccountSetup,
   { readonly prepare: (userId: Uuid, email: Email | null) => Effect.Effect<void> }
 >()("@great-minds/server/NewAccountSetup") {}
-
-const LAST_USED_RESOLUTION_MS = 60 * 1000;
 
 const hours = (count: number) => count * 60 * 60 * 1000;
 
@@ -704,7 +703,7 @@ export const SignInCodeRetentionLoopLive = Layer.effectDiscard(
   Effect.flatMap(AuthService, (auth) =>
     backgroundLoop({
       failureEvent: "auth.sign_in_code_retention_failed",
-      interval: "1 hour",
+      interval: RECONCILE_EVERY.retention,
       tick: auth.purgeSignInCodesOnce(),
     }),
   ),

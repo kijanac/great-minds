@@ -2,6 +2,8 @@ import { Context, Data, Effect, Layer, Schema } from "effect";
 
 import { AppConfig, optionalRedactedValue } from "./config.ts";
 
+const WEB_SEARCH_TIMEOUT_MS = 20_000;
+
 export type ParallelSearchResult = {
   readonly title: string;
   readonly url: string;
@@ -72,7 +74,7 @@ export const ParallelSearchLive = Layer.effect(
                   max_results: 5,
                   max_chars_per_result: 1500,
                 }),
-                signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+                signal: AbortSignal.any([signal, AbortSignal.timeout(WEB_SEARCH_TIMEOUT_MS)]),
               }),
             catch: (cause) => new ParallelSearchError({ message: "Parallel search failed", cause }),
           });

@@ -32,6 +32,7 @@ import { wikiOverview, wikiSlug } from "./wiki-articles.ts";
 import { type MemberGrant } from "../vaults/vault-access.ts";
 
 const MAX_CHUNK_SPAN = 100;
+const RELATED_ARTICLES = 5;
 
 type DocumentsServiceShape = {
   readonly readDocument: (
@@ -172,7 +173,7 @@ export const articleLinks = (db: VaultDatabase, path: string) =>
           ),
         )
         .orderBy(desc(topicRelated.jaccard), asc(sql`lower(${relatedArticle.title})`))
-        .limit(5),
+        .limit(RELATED_ARTICLES),
     );
 
     return {

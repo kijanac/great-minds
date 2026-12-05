@@ -23,12 +23,12 @@ import {
   makeS3ObjectStoreBackend,
   type S3ObjectStoreBackend,
 } from "./storage/s3-object-store.ts";
+import { RECONCILE_EVERY, STAGED_UPLOAD_LIFETIME_MS } from "./policy.ts";
 
 const VAULTS_DIR = "vaults";
 const USERS_DIR = "users";
 const PROPOSALS_DIR = "proposals";
 const STAGING_DIR = "staging";
-const LOCAL_STAGED_UPLOAD_EXPIRES_MS = 24 * 60 * 60 * 1000;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -358,10 +358,10 @@ export const StorageMaintenanceLoopLive = Layer.effectDiscard(
     const clock = yield* ClockService;
     yield* backgroundLoop({
       failureEvent: "local_storage.staging_reap_failed",
-      interval: "1 hour",
+      interval: RECONCILE_EVERY.retention,
       tick: clock.now.pipe(
         Effect.flatMap((now) =>
-          pruneLocalStaging(backend.directory, now.getTime() - LOCAL_STAGED_UPLOAD_EXPIRES_MS),
+          pruneLocalStaging(backend.directory, now.getTime() - STAGED_UPLOAD_LIFETIME_MS),
         ),
       ),
     });
@@ -385,6 +385,4 @@ export const ProposalStorageLive = Layer.effect(
 export const ensureStorageReady = (config: AppConfig["Service"]) =>
   config.storage.kind === "s3"
     ? ensureS3Bucket(config.storage, config.corsOrigins)
-    : pruneLocalStaging(config.dataDir, Date.now() - LOCAL_STAGED_UPLOAD_EXPIRES_MS).pipe(
-        Effect.orDie,
-      );
+    : pruneLocalStaging(config.dataDir, Date.now() - STAGED_UPLOAD_LIFETIME_MS).pipe(Effect.orDie);

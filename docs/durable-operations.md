@@ -48,12 +48,6 @@ Conditional PUT (`If-Match` on the ETag, `If-None-Match: *`) is the documented o
 
 Local content and conversation histories share one scoped conditional backend. The process owns a stable exclusive lock inode and completes started filesystem I/O before releasing it. Test history hooks decorate that existing store instead of opening a second writer on the same root.
 
-### Introducing incarnation tracking
-
-Before applying `20261020200007_source_lifetimes`, drain accepted source/compile work, finish uploads, resolve pending proposals, and establish that old unconditional writers—including outstanding remote I/O—are quiescent. The migration refuses pending/running pipelines, uploading/processing batches and pending proposals. These metadata gates do **not** establish workflow or remote-I/O quiescence; a terminal pipeline row, a SQL lock or an elapsed delay is insufficient. Old and incarnation-aware source writers must not run concurrently.
-
-The forward migration preserves every recorded cleanup path, attempt and timestamp. Old completion moves to `legacy_completed_at`; separate completion tracks conditional reconciliation, including paths historically marked complete. Current registry rows receive distinct active legacy incarnations, even when a retired record shares their public ID or path. Old URL/file/proposal bindings remain null; unrecorded historical cycles and paths are not reconstructed. Only dangling topic memberships are removed before adding the cascading idea constraint.
-
 ### Personal references
 
 New Reading Room imports write to immutable reference-UUID paths. A SQL-only per-user/canonical-URL acceptance transaction selects one reference; a losing concurrent import removes only its own unpublished object. Existing reference IDs, paths and shares are preserved. URL deduplication is separate from vault-source ownership and does not substitute for object-version fencing.

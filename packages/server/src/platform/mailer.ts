@@ -3,6 +3,8 @@ import { Context, Effect, Layer, Option, Redacted } from "effect";
 import { AppConfig } from "./config.ts";
 import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 
+const SEND_TIMEOUT = "10 seconds";
+
 type EmailMessage = {
   readonly to: string;
   readonly subject: string;
@@ -44,7 +46,7 @@ const sendWithResend = (
     if (!response.ok) {
       return yield* Effect.die(new Error(`Resend returned ${response.status}`));
     }
-  }).pipe(Effect.scoped, Effect.timeout("10 seconds"), Effect.orDie);
+  }).pipe(Effect.scoped, Effect.timeout(SEND_TIMEOUT), Effect.orDie);
 
 export const MailerLive = Layer.effect(
   Mailer,

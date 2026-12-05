@@ -18,10 +18,10 @@ import { askKey, type AskRunner, failuresOf, orNoted, type Progress } from "./co
 import { contentHash } from "../platform/crypto.ts";
 import type { EmbeddingsService } from "../platform/embeddings.ts";
 import { noFailures, sortedFailures } from "./failure-ledger.ts";
+import { EMBEDDING_BATCH } from "../platform/policy.ts";
 
 const SAME_TOPIC_SIMILARITY = 0.75;
 const PAIRING_BATCH = 500;
-const EMBEDDING_BATCH = 50;
 const BLOCK_IDEAS = 6;
 const BLOCK_CLAIMS = 2;
 

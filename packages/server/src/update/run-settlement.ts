@@ -19,6 +19,9 @@ import { isActiveRun, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { StagedFileIngestWorkflow } from "../sources/staged-file-ingest-workflow.ts";
 import { UrlIngestWorkflow } from "../sources/url-ingest-workflow.ts";
 
+const SETTLEMENT_INTERVAL = "30 seconds";
+const ACTIVE_RUN_PAGE = 500;
+
 export const LOST_RUN_ERROR =
   "This run was lost: the record of its work is missing, so it cannot continue. Start it again.";
 
@@ -74,7 +77,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
         })
         .from(pipelineRuns)
         .where(isActiveRun)
-        .limit(500),
+        .limit(ACTIVE_RUN_PAGE),
     );
     const exists = (rows: readonly unknown[]) => rows.length > 0;
     const continueWork = (run: ActiveRun) =>
@@ -190,7 +193,7 @@ export const settleRuns = Effect.gen(function* () {
 export const RunSettlementLoopLive = Layer.effectDiscard(
   backgroundLoop({
     failureEvent: "run_settlement_tick_failed",
-    interval: "30 seconds",
+    interval: SETTLEMENT_INTERVAL,
     tick: settleRuns,
   }),
 );

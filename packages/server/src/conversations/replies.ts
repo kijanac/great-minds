@@ -57,6 +57,11 @@ import { SessionsService } from "./sessions.ts";
 import { snapshotSse } from "../platform/snapshot-sse.ts";
 import { ContentStorage, userOwner } from "../platform/storage.ts";
 import { isLiveMember, type MemberGrant } from "../vaults/vault-access.ts";
+import { RECONCILE_EVERY } from "../platform/policy.ts";
+
+const STOP_POLL = "100 millis";
+const SETTLED_READ_COOLDOWN = "100 millis";
+const SETTLED_BACKSTOP = "30 seconds";
 
 const generationFailed = (message: string = sanitizedStreamError): ReplyFailure => ({
   code: "generation_failed",
@@ -355,7 +360,7 @@ export const RepliesServiceLive = Layer.effect(
           const running = db.query((d) =>
             d.select({ id: replies.id }).from(replies).where(runningUnstoppedReply(replyId)),
           );
-          while ((yield* running).length > 0) yield* Effect.sleep("100 millis");
+          while ((yield* running).length > 0) yield* Effect.sleep(STOP_POLL);
           return Option.none<A>();
         }),
       );
@@ -824,8 +829,8 @@ export const RepliesServiceLive = Layer.effect(
           const wakes = yield* changes.subscribe("replies", member, replyId);
           const read = readReply(member.userId, member.vaultId, replyId);
           const waitForChange = Queue.take(wakes).pipe(
-            Effect.delay("100 millis"),
-            Effect.timeoutOption("30 seconds"),
+            Effect.delay(SETTLED_READ_COOLDOWN),
+            Effect.timeoutOption(SETTLED_BACKSTOP),
           );
           while (true) {
             const row = yield* read;
@@ -920,7 +925,7 @@ export const ReplyReconcilerLoopLive = Layer.effectDiscard(
   Effect.flatMap(RepliesService, (service) =>
     backgroundLoop({
       failureEvent: "reply_reconciler_tick_failed",
-      interval: "5 seconds",
+      interval: RECONCILE_EVERY.dispatch,
       tick: service.reconcileOnce(),
     }),
   ),

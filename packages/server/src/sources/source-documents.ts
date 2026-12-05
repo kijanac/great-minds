@@ -31,6 +31,7 @@ import {
   StorageFileMissing,
   vaultOwner,
 } from "../platform/storage.ts";
+import { RECONCILER_PAGE, RECONCILE_EVERY, SMALL_FAN_OUT } from "../platform/policy.ts";
 
 type SourceDocumentRow = typeof sourceDocuments.$inferSelect;
 export type SourceIncarnationRow = typeof sourceIncarnations.$inferSelect;
@@ -878,10 +879,10 @@ const makeSourceDocuments = Effect.gen(function* () {
                 ),
               )
               .orderBy(asc(sourceIncarnations.deletedAt))
-              .limit(100),
+              .limit(RECONCILER_PAGE),
           );
           yield* Effect.forEach(rows, (row) => cleanupDeletion(db.vaultId, row), {
-            concurrency: 4,
+            concurrency: SMALL_FAN_OUT,
           });
           cleaned += rows.length;
         }
@@ -896,7 +897,7 @@ export const SourceDeletionReconcilerLoopLive = Layer.effectDiscard(
   Effect.flatMap(SourceDocumentsService, (service) =>
     backgroundLoop({
       failureEvent: "source_deletion.reconciler_tick_failed",
-      interval: "1 minute",
+      interval: RECONCILE_EVERY.cleanup,
       tick: service.reconcileDeletionsOnce(),
     }),
   ),

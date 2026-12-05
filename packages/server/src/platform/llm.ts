@@ -137,6 +137,8 @@ export class ModelProviderError extends Data.TaggedError("ModelProviderError")<{
 export const stripJsonFence = (raw: string) =>
   raw.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
 
+const ERROR_BODY_LIMIT = 500;
+const RETRY_BACKOFF = "2 seconds";
 const streamChunkTimeoutMs = 30_000;
 const rateLimitRetries = 6;
 const maxRateLimitBackoffMs = 60_000;
@@ -145,7 +147,7 @@ const transientRetries = 2;
 export const rateLimitRetry = {
   times: rateLimitRetries,
   while: (error: RetryableModelError | ModelProviderError) => error._tag === "RetryableModelError",
-  schedule: Schedule.exponential("2 seconds").pipe(
+  schedule: Schedule.exponential(RETRY_BACKOFF).pipe(
     Schedule.modifyDelay(
       ({
         input,
@@ -165,7 +167,7 @@ export const transientRetry = {
   times: transientRetries,
   while: (error: RetryableModelError | ModelProviderError) =>
     error._tag === "ModelProviderError" && error.transient === true,
-  schedule: Schedule.exponential("2 seconds"),
+  schedule: Schedule.exponential(RETRY_BACKOFF),
 };
 
 const providerHeaders = (apiKey: string | undefined) => ({
@@ -271,7 +273,7 @@ export const responseDetail = (response: Response) =>
     catch: (cause) => errorDetails(cause).message,
   }).pipe(
     Effect.match({
-      onSuccess: (text) => text.slice(0, 500),
+      onSuccess: (text) => text.slice(0, ERROR_BODY_LIMIT),
       onFailure: (reason) => `response body unreadable: ${reason}`,
     }),
     Effect.map((body) => {

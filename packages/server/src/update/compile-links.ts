@@ -11,10 +11,10 @@ import type { ArticleContent } from "./compile-write.ts";
 import { responseFormat } from "./compile-themes.ts";
 import { type EmbeddingsService, searchQueryInput } from "../platform/embeddings.ts";
 import { noFailures, sortedFailures } from "./failure-ledger.ts";
+import { EMBEDDING_BATCH } from "../platform/policy.ts";
 
 const CANDIDATES = 5;
 const RRF_K = 60;
-const EMBEDDING_BATCH = 50;
 
 export const MentionList = Schema.Struct({
   mentions: Schema.Array(Schema.Struct({ phrase: Schema.String, about: Schema.String })),

@@ -4,6 +4,9 @@ import { Context, Data, Effect, Layer, Schedule, Schema } from "effect";
 import { AppConfig, optionalRedactedValue } from "./config.ts";
 import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 
+const COST_LOOKUP_BACKOFF = "100 millis";
+const COST_LOOKUP_RETRIES = 4;
+
 export const recordPrompt = (db: VaultDatabase, hash: string, content: string) =>
   db.write((d) => d.insert(prompts).values({ hash, content }).onConflictDoNothing());
 
@@ -64,8 +67,8 @@ export const CostLookupLive = Layer.effect(
         }).pipe(
           Effect.scoped,
           Effect.retry({
-            schedule: Schedule.exponential("100 millis"),
-            times: 4,
+            schedule: Schedule.exponential(COST_LOOKUP_BACKOFF),
+            times: COST_LOOKUP_RETRIES,
             while: (error) => error instanceof RetryableGenerationStatus,
           }),
           Effect.catchIf(

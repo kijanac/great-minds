@@ -29,6 +29,7 @@ import { ownerOnly, vaultRow } from "./vaults/vault-access.ts";
 import { deleteMarkedUser, markUserDeleted } from "./accounts/user-state.ts";
 import { discardSessionShares } from "./conversations/share-state.ts";
 import { markVaultDeleted, removeMember } from "./vaults/vault-state.ts";
+import { RECONCILER_PAGE, RECONCILE_EVERY } from "./platform/policy.ts";
 
 type VaultDeletionShape = {
   readonly deleteVault: (userId: Uuid, vaultId: Uuid) => Effect.Effect<void, Forbidden | NotFound>;
@@ -190,7 +191,7 @@ export const VaultDeletionLive = Layer.effect(
               .from(users)
               .where(isNotNull(users.deletedAt))
               .orderBy(asc(users.deletedAt))
-              .limit(100),
+              .limit(RECONCILER_PAGE),
           );
           yield* Effect.forEach(
             deletedUsers,
@@ -214,7 +215,7 @@ export const DeletionReconcilerLoopLive = Layer.effectDiscard(
   Effect.flatMap(VaultDeletion, (service) =>
     backgroundLoop({
       failureEvent: "deletion.reconciler_tick_failed",
-      interval: "1 minute",
+      interval: RECONCILE_EVERY.cleanup,
       tick: service.reconcileOnce(),
     }),
   ),

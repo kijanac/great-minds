@@ -14,6 +14,8 @@ import { ContentStorage } from "../platform/storage.ts";
 import { type MemberGrant } from "../vaults/vault-access.ts";
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
 
+const HIT_BODY_LIMIT = 500;
+
 const rrfK = 60;
 const maxSearchResults = 20;
 const searchArmMultiplier = 2;
@@ -151,7 +153,10 @@ export const SearchServiceLive = Layer.effect(
               : [
                   {
                     ...row,
-                    body: row.body.length > 500 ? row.body.slice(0, 500) : row.body,
+                    body:
+                      row.body.length > HIT_BODY_LIMIT
+                        ? row.body.slice(0, HIT_BODY_LIMIT)
+                        : row.body,
                     score,
                   },
                 ];

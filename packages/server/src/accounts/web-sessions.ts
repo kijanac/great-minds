@@ -17,6 +17,7 @@ import { backgroundLoop } from "../platform/background-loop.ts";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateSecret, sha256Hex } from "../platform/crypto.ts";
+import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -24,7 +25,7 @@ export const sessionPolicy = {
   lifetimeMs: 30 * DAY_MS,
   idleMs: 14 * DAY_MS,
   confirmationMs: 10 * 60 * 1000,
-  lastUsedResolutionMs: 60 * 1000,
+  lastUsedResolutionMs: LAST_USED_RESOLUTION_MS,
 } as const;
 
 export const sessionCookieName = (publicWebUrl: URL) =>
@@ -307,7 +308,7 @@ export const WebSessionRetentionLoopLive = Layer.effectDiscard(
   Effect.flatMap(WebSessionService, (sessions) =>
     backgroundLoop({
       failureEvent: "auth.web_session_retention_failed",
-      interval: "1 hour",
+      interval: RECONCILE_EVERY.retention,
       tick: sessions.purgeOnce(),
     }),
   ),

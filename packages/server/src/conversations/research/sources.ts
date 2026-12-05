@@ -12,6 +12,7 @@ import {
   documentOutline,
   indexedChunkCount,
 } from "../../library/document-index.ts";
+import { SMALL_FAN_OUT } from "../../platform/policy.ts";
 
 const maxSourceHits = 8;
 
@@ -71,7 +72,7 @@ export const makeSources = (vaultFiles: VaultFiles["Service"]) => {
       byPath,
       ([path, chunks]) =>
         documentForPath(vaultId, path).pipe(Effect.map(({ title }) => ({ path, title, chunks }))),
-      { concurrency: 4 },
+      { concurrency: SMALL_FAN_OUT },
     );
   };
 

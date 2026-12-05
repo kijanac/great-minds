@@ -3,6 +3,7 @@ import { Effect } from "effect";
 
 import { footnoteDefinitions, footnoteNotes } from "../platform/markdown.ts";
 import { type ContentStorage, vaultOwner } from "../platform/storage.ts";
+import { SMALL_FAN_OUT } from "../platform/policy.ts";
 
 export const withFootnoteNotes = <R extends { readonly path: string; readonly body: string }>(
   storage: ContentStorage["Service"],
@@ -22,7 +23,7 @@ export const withFootnoteNotes = <R extends { readonly path: string; readonly bo
             Effect.catchTag("StorageFileMissing", () => Effect.succeed(new Map<string, string>())),
             Effect.map((found) => [path, found] as const),
           ),
-        { concurrency: 4 },
+        { concurrency: SMALL_FAN_OUT },
       ),
     );
     return rows.map((row) => {

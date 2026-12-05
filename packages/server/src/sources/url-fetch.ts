@@ -17,6 +17,7 @@ const isSupportedUrlContentType = (contentType: string) =>
   contentType === "text/html" || contentType === "text/plain" || contentType === "application/pdf";
 
 const MAX_URL_RESPONSE_BYTES = 25 * 1024 * 1024;
+const URL_FETCH_TIMEOUT_MS = 30_000;
 
 export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: boolean) =>
   Effect.gen(function* () {
@@ -26,7 +27,7 @@ export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: 
       try: () =>
         fetchUrl(url, {
           redirect: "follow",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(URL_FETCH_TIMEOUT_MS)]),
           headers: { "User-Agent": USER_AGENT },
         }),
       catch: (error) =>

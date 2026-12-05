@@ -65,6 +65,7 @@ import {
 } from "../vaults/vault-access.ts";
 import { deleteSessions } from "./session-state.ts";
 import { discardSessionShares } from "./share-state.ts";
+import { SMALL_FAN_OUT } from "../platform/policy.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 type SessionReadError = Forbidden | NotFound | ServiceUnavailable;
@@ -721,7 +722,7 @@ const makeSessions = Effect.gen(function* () {
         yield* Effect.forEach(
           removed,
           (id) => storage.deletePath(userOwner(userId), historyPath(id)),
-          { concurrency: 4, discard: true },
+          { concurrency: SMALL_FAN_OUT, discard: true },
         );
       }),
     listSessionsByOrigin: ({ userId, vaultId }, docPath) =>
@@ -741,7 +742,7 @@ const makeSessions = Effect.gen(function* () {
         );
         const overview = yield* originTitles(userId, vaultId, rows);
         const details = yield* Effect.forEach(rows, (row) => sessionDetail(row, overview(row)), {
-          concurrency: 4,
+          concurrency: SMALL_FAN_OUT,
         });
         yield* confirmAccess(
           userId,
@@ -772,7 +773,7 @@ const makeSessions = Effect.gen(function* () {
         const threads = yield* Effect.forEach(
           children,
           (child) => sessionDetail(child, overview(child)),
-          { concurrency: 4 },
+          { concurrency: SMALL_FAN_OUT },
         );
         yield* confirmAccess(
           userId,

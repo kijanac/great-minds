@@ -54,9 +54,14 @@ import {
 } from "./staged-file-ingest-workflow.ts";
 import { StagedStorage, StagedUploadGateway } from "../platform/storage.ts";
 import { type MemberGrant, type OwnerGrant } from "../vaults/vault-access.ts";
+import {
+  RECONCILER_PAGE,
+  RECONCILE_EVERY,
+  SMALL_FAN_OUT,
+  STAGED_UPLOAD_LIFETIME_MS,
+} from "../platform/policy.ts";
 
 const STAGED_TASK_TYPE = "staged_file_ingest";
-const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 const UPLOAD_EXPIRED_ERROR = "Upload expired before all files arrived";
 
 declare const fileIngestManifestBrand: unique symbol;
@@ -325,7 +330,7 @@ export const FileIngestBatchesLive = Layer.effect(
                 Effect.fail(new BadRequest({ detail: error.message })),
               ),
             ),
-          { concurrency: 4 },
+          { concurrency: SMALL_FAN_OUT },
         );
         const arrived = existing
           .filter((result) => result.exists)
@@ -510,7 +515,7 @@ export const FileIngestBatchesLive = Layer.effect(
             .where(
               and(eq(fileIngestBatches.status, "uploading"), lt(fileIngestBatches.expiresAt, now)),
             )
-            .limit(100),
+            .limit(RECONCILER_PAGE),
         );
         let countExpired = 0;
         for (const row of expired) {
@@ -561,7 +566,7 @@ export const FileIngestBatchesLive = Layer.effect(
             .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
             .where(and(eq(fileIngestBatches.status, "processing"), isActiveRun))
             .orderBy(asc(fileIngestBatches.createdAt))
-            .limit(100),
+            .limit(RECONCILER_PAGE),
         );
         yield* Effect.forEach(
           rows,
@@ -572,7 +577,7 @@ export const FileIngestBatchesLive = Layer.effect(
               const files = yield* loadFiles(vaultId, batch.id);
               yield* dispatch(batch, files);
             }),
-          { concurrency: 4 },
+          { concurrency: SMALL_FAN_OUT },
         );
         return rows.length;
       });
@@ -601,7 +606,7 @@ export const FileIngestBatchesLive = Layer.effect(
         Effect.gen(function* () {
           const manifest = yield* parseFileIngestManifest(inputFiles);
           const now = yield* clock.now;
-          const expiresAt = new Date(now.getTime() + UPLOAD_TTL_MS);
+          const expiresAt = new Date(now.getTime() + STAGED_UPLOAD_LIFETIME_MS);
           const inserted = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
               const runs = yield* openRun(tx, {
@@ -741,7 +746,7 @@ export const FileIngestBatchReconcilerLoopLive = Layer.effectDiscard(
   Effect.flatMap(FileIngestBatches, (batches) =>
     backgroundLoop({
       failureEvent: "file_ingest_reconciler_tick_failed",
-      interval: "5 seconds",
+      interval: RECONCILE_EVERY.dispatch,
       tick: batches.reconcileOnce(),
     }),
   ),

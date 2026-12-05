@@ -40,6 +40,7 @@ import {
   SourceDocumentsService,
 } from "./source-documents.ts";
 import { type EditorGrant, type MemberGrant, type OwnerGrant } from "../vaults/vault-access.ts";
+import { RECONCILER_PAGE, RECONCILE_EVERY, SMALL_FAN_OUT } from "../platform/policy.ts";
 
 const SOURCE_DELETION_CONTENT_TYPE = "source_deletion";
 
@@ -566,10 +567,10 @@ export const ProposalsServiceLive = Layer.effect(
                   and(isNotNull(sourceProposals.reviewedAt), isNull(sourceProposals.completedAt)),
                 )
                 .orderBy(asc(sourceProposals.reviewedAt))
-                .limit(100),
+                .limit(RECONCILER_PAGE),
             );
             yield* Effect.forEach(rows, (row) => settleReview(db.vaultId, row), {
-              concurrency: 4,
+              concurrency: SMALL_FAN_OUT,
             });
             settled += rows.length;
           }
@@ -583,7 +584,7 @@ export const ProposalReviewReconcilerLoopLive = Layer.effectDiscard(
   Effect.flatMap(ProposalsService, (service) =>
     backgroundLoop({
       failureEvent: "proposal_review.reconciler_tick_failed",
-      interval: "1 minute",
+      interval: RECONCILE_EVERY.cleanup,
       tick: service.reconcileReviewsOnce(),
     }),
   ),

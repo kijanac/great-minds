@@ -35,6 +35,9 @@ import {
   RunNotActive,
   unlessRunEnded,
 } from "../runs/pipeline-runs.ts";
+import { RECONCILER_PAGE, RECONCILE_EVERY } from "../platform/policy.ts";
+
+const SATISFIED_PAGE = 200;
 
 export const CompileWorkflow = Workflow.make("CompileTask", {
   payload: {
@@ -163,7 +166,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
                 inArray(pipelineRuns.status, ["completed", "failed", "cancelled"]),
               ),
             )
-            .limit(200),
+            .limit(SATISFIED_PAGE),
         );
         const finished: Uuid[] = [];
         for (const row of terminal) {
@@ -200,7 +203,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
               ),
             )
             .orderBy(asc(compileIntents.createdAt))
-            .limit(100);
+            .limit(RECONCILER_PAGE);
           const dispatches: Dispatch[] = [];
           for (const intent of pending) {
             const active = yield* tx
@@ -279,7 +282,7 @@ export const CompileIntentReconcilerLoopLive = Layer.effectDiscard(
   Effect.flatMap(CompileIntentReconciler, (reconciler) =>
     backgroundLoop({
       failureEvent: "intent_reconciler_tick_failed",
-      interval: "5 seconds",
+      interval: RECONCILE_EVERY.dispatch,
       tick: reconciler.reconcileOnce(),
     }),
   ),

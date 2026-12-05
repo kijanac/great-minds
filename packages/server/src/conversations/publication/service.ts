@@ -15,6 +15,8 @@ import { SessionsService } from "../sessions.ts";
 import { prepareSessionPublication } from "./markdown.ts";
 import { PdfRenderer } from "./pdf.ts";
 
+const FILE_STEM_LIMIT = 60;
+
 export type SessionExportFile = { readonly filename: string } & (
   | { readonly format: "markdown"; readonly markdown: string }
   | { readonly format: "pdf"; readonly pdf: Uint8Array }
@@ -40,7 +42,7 @@ const filenameOf = (title: string, extension: string) =>
       .toLowerCase()
       .replace(/[^a-z0-9]+/gu, "-")
       .replace(/^-+|-+$/gu, "")
-      .slice(0, 60) || "conversation"
+      .slice(0, FILE_STEM_LIMIT) || "conversation"
   }.${extension}`;
 
 const makeSessionExports = Effect.gen(function* () {
