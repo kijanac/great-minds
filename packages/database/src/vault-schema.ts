@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import type {
   DerivedExtras,
-  JobResponse,
   PipelineStage,
   PipelineWarning,
   RunOutcome,
@@ -37,6 +36,10 @@ import {
 } from "./columns.ts";
 
 export const memberRole = textEnum(["EDITOR", "VIEWER"]);
+
+export const runTrigger = textEnum(["staged_files", "url", "manual"]);
+
+export const runStatus = textEnum(["pending", "running", "completed", "failed", "cancelled"]);
 
 export const proposalStatus = textEnum(["PENDING", "APPROVED", "REJECTED"]);
 
@@ -109,10 +112,9 @@ export const pipelineRuns = defineTable(
   "pipeline_runs",
   {
     id: uuidColumn("id").primaryKey(),
-    trigger: text("trigger").$type<JobResponse["trigger"]>().notNull(),
-    status: text("status").$type<JobResponse["status"]>().notNull(),
+    trigger: runTrigger("trigger").notNull(),
+    status: runStatus("status").notNull(),
     currentPhase: text("current_phase").notNull(),
-    phaseStatus: text("phase_status").notNull(),
     stages: jsonb("stages")
       .$type<readonly PipelineStage[]>()
       .default(sql`'[]'`)
@@ -130,7 +132,13 @@ export const pipelineRuns = defineTable(
     updatedAt: timestamptz("updated_at").default(NOW).notNull(),
     completedAt: timestamptz("completed_at"),
   },
-  (table) => [index("ix_pipeline_runs_compile_intent_id").on(table.compileIntentId)],
+  (table) => [
+    index("ix_pipeline_runs_compile_intent_id").on(table.compileIntentId),
+    check(
+      "ck_pipeline_runs_state",
+      sql`(${table.status} IN ('pending', 'running') AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'completed' AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NULL) OR (${table.status} IN ('failed', 'cancelled') AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NOT NULL)`,
+    ),
+  ],
 );
 
 export const fileIngestBatches = defineTable(
@@ -149,6 +157,10 @@ export const fileIngestBatches = defineTable(
   (table) => [
     references(table.id, pipelineRuns.id, "file_ingest_batches_id_fkey", "cascade"),
     index("ix_file_ingest_batches_status_expires_at").on(table.status, table.expiresAt),
+    check(
+      "ck_file_ingest_batches_state",
+      sql`(${table.status} = 'uploading' AND ${table.committedAt} IS NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'processing' AND ${table.committedAt} IS NOT NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'completed' AND ${table.committedAt} IS NOT NULL AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NULL) OR (${table.status} IN ('failed', 'cancelled') AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NOT NULL)`,
+    ),
   ],
 );
 
@@ -180,6 +192,10 @@ export const fileIngestFiles = defineTable(
     ),
     primaryKey({ columns: [table.batchId, table.hash] }),
     unique("uq_file_ingest_files_batch_position").on(table.batchId, table.position),
+    check(
+      "ck_file_ingest_files_state",
+      sql`(${table.status} = 'pending' AND ${table.uploadedAt} IS NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} IN ('uploaded', 'processing') AND ${table.uploadedAt} IS NOT NULL AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'completed' AND ${table.uploadedAt} IS NOT NULL AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NULL) OR (${table.status} IN ('failed', 'cancelled') AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NOT NULL)`,
+    ),
     check("ck_file_ingest_files_position_nonnegative", sql`${table.position} >= 0`),
     check("ck_file_ingest_files_name_nonempty", sql`length(${table.name}) > 0`),
     check("ck_file_ingest_files_size_nonnegative", sql`${table.size} >= 0`),
@@ -239,6 +255,10 @@ export const compileIntents = defineTable(
       .on(table.createdAt)
       .where(sql`${table.dispatchedAt} IS NULL`),
     index("ix_compile_intents_pipeline_run_id").on(table.pipelineRunId),
+    check(
+      "ck_compile_intents_state",
+      sql`${table.satisfiedAt} IS NULL OR ${table.dispatchedAt} IS NOT NULL`,
+    ),
   ],
 );
 

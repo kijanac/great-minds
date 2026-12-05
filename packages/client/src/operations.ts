@@ -19,9 +19,7 @@ import { followSnapshots } from "./sse.ts";
 const VAULT_PAGE = 50;
 
 const jobFinished = (snapshot: JobProgressSnapshot) =>
-  (snapshot.job_status !== "pending" && snapshot.job_status !== "running") ||
-  snapshot.phase_status === "failed" ||
-  (snapshot.phase === "publish" && snapshot.phase_status === "completed");
+  snapshot.job_status !== "pending" && snapshot.job_status !== "running";
 
 export const followJob = (api: Api, vaultId: Uuid, jobId: Uuid) =>
   followSnapshots(

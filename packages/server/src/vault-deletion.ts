@@ -1,13 +1,8 @@
 import {
   AccountDatabase,
-  fileIngestBatches,
-  pipelineRuns,
-  replies,
   sessions,
   shares,
-  sourceProposals,
   type TransactionClient,
-  urlIngestRequests,
   users,
   type VaultDatabase,
   VaultFiles,
@@ -26,9 +21,13 @@ import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
+import { discardBatchesBy } from "./file-ingest-state.ts";
 import { StructuredLogger } from "./logging.ts";
-import { isActiveRun } from "./pipeline-runs.ts";
+import { endActiveRuns } from "./pipeline-runs.ts";
+import { discardProposalsBy } from "./proposals.ts";
+import { requestVaultRepliesStop } from "./reply-state.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./storage.ts";
+import { discardUrlRequestsBy } from "./url-ingest.ts";
 import { ownerOnly, vaultRow } from "./vault-access.ts";
 
 type VaultDeletionShape = {
@@ -53,17 +52,7 @@ export const VaultDeletionLive = Layer.effect(
     const stopLiveReplies = (vaultIds: readonly Uuid[]) =>
       vaultIds.length === 0
         ? Effect.void
-        : account.write((d) =>
-            d
-              .update(replies)
-              .set({ stopRequested: true, updatedAt: sql`now()` })
-              .where(
-                and(
-                  inArray(replies.vaultId, [...vaultIds]),
-                  inArray(replies.status, ["admitting", "running"]),
-                ),
-              ),
-          );
+        : account.write((d) => requestVaultRepliesStop(d, vaultIds));
 
     const markDeleted = (tx: TransactionClient, vaultId: Uuid) =>
       Effect.gen(function* () {
@@ -71,16 +60,7 @@ export const VaultDeletionLive = Layer.effect(
           .update(vaults)
           .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
           .where(eq(vaults.id, vaultId));
-        yield* tx
-          .update(pipelineRuns)
-          .set({
-            status: "cancelled",
-            phaseStatus: "failed",
-            error: "Vault deleted",
-            completedAt: sql`now()`,
-            updatedAt: sql`now()`,
-          })
-          .where(isActiveRun);
+        yield* endActiveRuns(tx, undefined, "cancelled", "Vault deleted");
       });
 
     // Session shares reference sessions polymorphically (subject_kind/subject_id),
@@ -136,9 +116,9 @@ export const VaultDeletionLive = Layer.effect(
     const removeFromVault = (db: VaultDatabase, userId: Uuid) =>
       db.transaction((tx) =>
         Effect.gen(function* () {
-          yield* tx.delete(sourceProposals).where(eq(sourceProposals.userId, userId));
-          yield* tx.delete(urlIngestRequests).where(eq(urlIngestRequests.createdBy, userId));
-          yield* tx.delete(fileIngestBatches).where(eq(fileIngestBatches.createdBy, userId));
+          yield* discardProposalsBy(tx, userId);
+          yield* discardUrlRequestsBy(tx, userId);
+          yield* discardBatchesBy(tx, userId);
           yield* tx.delete(vaultMemberships).where(eq(vaultMemberships.userId, userId));
         }),
       );

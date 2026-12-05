@@ -263,7 +263,6 @@ const seedBase = () =>
             trigger: "manual",
             status: "pending",
             currentPhase: "",
-            phaseStatus: "",
           }),
         )
         .pipe(Effect.orDie);

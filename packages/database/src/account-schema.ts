@@ -368,6 +368,10 @@ export const replies = defineTable(
       "replies_settlement_check",
       sql`(${table.status} = 'settling') = (${table.settlement} IS NOT NULL)`,
     ),
+    check(
+      "ck_replies_state",
+      sql`((${table.status} = 'failed') = (${table.error} IS NOT NULL)) AND (${table.status} <> 'admitting' OR (${table.dispatchedAt} IS NULL AND ${table.activeGenerationStep} IS NULL)) AND (${table.activeGenerationStep} IS NULL OR ${table.status} IN ('running', 'settling'))`,
+    ),
   ],
 );
 

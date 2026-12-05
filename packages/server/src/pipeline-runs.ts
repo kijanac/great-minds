@@ -9,7 +9,9 @@ import {
   wikiArticles,
 } from "@great-minds/database";
 import {
+  type JobResponse,
   type PipelineProgressStep,
+  type PipelineStage,
   type PipelineWarning,
   unlessInterrupted,
   Uuid,
@@ -17,9 +19,74 @@ import {
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 
+import { closeIntent } from "./compile-intent-state.ts";
 import { SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
 
 export const isActiveRun = inArray(pipelineRuns.status, ["pending", "running"]);
+
+type RunTask = { readonly id: Uuid; readonly type: string };
+
+export const openRun = (
+  tx: TransactionClient,
+  run: {
+    readonly id: Uuid;
+    readonly trigger: JobResponse["trigger"];
+    readonly status: "pending" | "running";
+    readonly stage?: PipelineStage;
+    readonly task?: RunTask;
+    readonly compileIntentId?: Uuid;
+  },
+) =>
+  tx
+    .insert(pipelineRuns)
+    .values({
+      id: run.id,
+      trigger: run.trigger,
+      status: run.status,
+      currentPhase: run.stage?.phase ?? "",
+      stages: run.stage === undefined ? [] : [run.stage],
+      activeTaskId: run.task?.id,
+      activeTaskType: run.task?.type,
+      compileIntentId: run.compileIntentId,
+    })
+    .onConflictDoNothing({ target: pipelineRuns.id })
+    .returning({ id: pipelineRuns.id });
+
+export const discardRun = (tx: TransactionClient, runId: Uuid) =>
+  tx.delete(pipelineRuns).where(eq(pipelineRuns.id, runId));
+
+export const linkRunToIntent = (tx: TransactionClient, runId: Uuid, intentId: Uuid) =>
+  tx
+    .update(pipelineRuns)
+    .set({ compileIntentId: intentId, updatedAt: sql`now()` })
+    .where(eq(pipelineRuns.id, runId));
+
+export const assignRunTask = (
+  database: DrizzleClient | TransactionClient,
+  where: SQL | undefined,
+  task: RunTask,
+) =>
+  database
+    .update(pipelineRuns)
+    .set({ activeTaskId: task.id, activeTaskType: task.type, updatedAt: sql`now()` })
+    .where(where);
+
+export const endActiveRuns = (
+  tx: TransactionClient,
+  where: SQL | undefined,
+  status: "cancelled" | "failed",
+  error: string,
+) =>
+  tx
+    .update(pipelineRuns)
+    .set({ status, error, completedAt: sql`now()`, updatedAt: sql`now()` })
+    .where(and(where, isActiveRun))
+    .returning({ id: pipelineRuns.id });
+
+const stageWrite = (stage: PipelineStage) => ({
+  currentPhase: stage.phase,
+  stages: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.stages}) where value ->> 'phase' <> ${stage.phase} order by key)), '$[#]', json(${JSON.stringify({ phase: stage.phase, steps: stage.steps })}))`,
+});
 
 export class RunNotActive extends Schema.TaggedError<RunNotActive>()("RunNotActive", {
   runId: Uuid,
@@ -51,21 +118,21 @@ type PipelineRunsServiceShape = {
     vaultId: Uuid,
     runId: Uuid,
     phase: string,
-    phaseStatus: string,
     steps: readonly PipelineProgressStep[],
-    error?: string,
+  ) => Effect.Effect<void>;
+  readonly failStage: (
+    vaultId: Uuid,
+    runId: Uuid,
+    stage: PipelineStage,
+    error: string,
   ) => Effect.Effect<void>;
   readonly recordWarning: (
     vaultId: Uuid,
     runId: Uuid,
     warning: PipelineWarning,
   ) => Effect.Effect<void>;
-  readonly failPreservingProgress: (
-    vaultId: Uuid,
-    runId: Uuid,
-    error: string,
-  ) => Effect.Effect<void>;
-  readonly complete: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void>;
+  readonly fail: (vaultId: Uuid, runId: Uuid, error: string) => Effect.Effect<void>;
+  readonly complete: (vaultId: Uuid, runId: Uuid, stage?: PipelineStage) => Effect.Effect<void>;
   readonly runOfIntent: (
     vaultId: Uuid,
     intentId: Uuid,
@@ -122,7 +189,6 @@ export const progressStepper = (
       vaultId,
       runId,
       phase,
-      "progress",
       progressSteps(labels, active, { completed, counts }),
     );
   const start = (step: string, total?: number) =>
@@ -147,7 +213,6 @@ export const progressStepper = (
       vaultId,
       runId,
       phase,
-      "completed",
       progressSteps(labels, active, { completed: new Set(Object.keys(labels)), counts }),
     ),
   );
@@ -232,24 +297,6 @@ export const PipelineRunsServiceLive = Layer.effect(
           .where(target);
       });
 
-    const endActive = (
-      tx: TransactionClient,
-      where: SQL,
-      status: "cancelled" | "failed",
-      error: string,
-    ) =>
-      tx
-        .update(pipelineRuns)
-        .set({
-          status,
-          phaseStatus: "failed",
-          error,
-          completedAt: sql`now()`,
-          updatedAt: sql`now()`,
-        })
-        .where(and(where, isActiveRun))
-        .returning({ id: pipelineRuns.id });
-
     const endWithOutcome = (
       vaultId: Uuid,
       runId: Uuid,
@@ -259,33 +306,22 @@ export const PipelineRunsServiceLive = Layer.effect(
     ) =>
       vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
-          const ended = yield* endActive(tx, where, status, error);
+          const ended = yield* endActiveRuns(tx, where, status, error);
           if (ended.some((run) => run.id === runId)) yield* recordOutcome(tx, runId);
         }),
       );
 
-    const updateProgress: PipelineRunsServiceShape["updateProgress"] = (
-      vaultId,
-      runId,
-      phase,
-      phaseStatus,
-      steps,
-      error,
+    const writeActive = (
+      vaultId: Uuid,
+      runId: Uuid,
+      change: Parameters<ReturnType<DrizzleClient["update"]>["set"]>[0],
     ) =>
       vaultFiles
         .vault(vaultId)
         .write((d) =>
           d
             .update(pipelineRuns)
-            .set({
-              currentPhase: phase,
-              phaseStatus,
-              stages: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.stages}) where value ->> 'phase' <> ${phase} order by key)), '$[#]', json(${JSON.stringify({ phase, steps })}))`,
-              status: phaseStatus === "failed" ? "failed" : "running",
-              error,
-              completedAt: phaseStatus === "failed" ? sql`now()` : undefined,
-              updatedAt: sql`now()`,
-            })
+            .set({ ...change, updatedAt: sql`now()` })
             .where(and(runOrCompileGroup(runId), isActiveRun)),
         )
         .pipe(Effect.asVoid);
@@ -311,48 +347,37 @@ export const PipelineRunsServiceLive = Layer.effect(
       cancelCompileIntent: (vaultId, intentId) =>
         vaultFiles.vault(vaultId).transaction((tx) =>
           Effect.gen(function* () {
-            const ended = yield* endActive(
+            const ended = yield* endActiveRuns(
               tx,
               eq(pipelineRuns.compileIntentId, intentId),
               "cancelled",
               "Update cancelled",
             );
-            yield* tx
-              .update(compileIntents)
-              .set({
-                dispatchedAt: sql`coalesce(${compileIntents.dispatchedAt}, now())`,
-                satisfiedAt: sql`coalesce(${compileIntents.satisfiedAt}, now())`,
-              })
-              .where(eq(compileIntents.id, intentId));
+            yield* closeIntent(tx, intentId);
             yield* Effect.forEach(ended, (run) => recordOutcome(tx, run.id), { discard: true });
           }),
         ),
-      updateProgress,
+      updateProgress: (vaultId, runId, phase, steps) =>
+        writeActive(vaultId, runId, { ...stageWrite({ phase, steps }), status: "running" }),
+      failStage: (vaultId, runId, stage, error) =>
+        writeActive(vaultId, runId, {
+          ...stageWrite(stage),
+          status: "failed",
+          error,
+          completedAt: sql`now()`,
+        }),
       recordWarning: (vaultId, runId, warning) =>
-        vaultFiles
-          .vault(vaultId)
-          .write((d) =>
-            d
-              .update(pipelineRuns)
-              .set({
-                warnings: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.warnings}) where (value ->> 'phase', value ->> 'message') <> (${warning.phase}, ${warning.message}) order by key)), '$[#]', json(${JSON.stringify(warning)}))`,
-                updatedAt: sql`now()`,
-              })
-              .where(and(runOrCompileGroup(runId), isActiveRun)),
-          )
-          .pipe(Effect.asVoid),
-      failPreservingProgress: (vaultId, runId, error) =>
+        writeActive(vaultId, runId, {
+          warnings: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.warnings}) where (value ->> 'phase', value ->> 'message') <> (${warning.phase}, ${warning.message}) order by key)), '$[#]', json(${JSON.stringify(warning)}))`,
+        }),
+      fail: (vaultId, runId, error) =>
         endWithOutcome(vaultId, runId, runOrCompileGroup(runId), "failed", error),
-      complete: (vaultId, runId) =>
-        vaultFiles
-          .vault(vaultId)
-          .write((d) =>
-            d
-              .update(pipelineRuns)
-              .set({ status: "completed", completedAt: sql`now()`, updatedAt: sql`now()` })
-              .where(and(runOrCompileGroup(runId), isActiveRun)),
-          )
-          .pipe(Effect.asVoid),
+      complete: (vaultId, runId, stage) =>
+        writeActive(vaultId, runId, {
+          ...(stage === undefined ? {} : stageWrite(stage)),
+          status: "completed",
+          completedAt: sql`now()`,
+        }),
       runOfIntent: (vaultId, intentId) =>
         vaultFiles
           .vault(vaultId)

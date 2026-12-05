@@ -31,7 +31,6 @@ export const jobResponse = (
   source_id: sourceId,
   status: row.status,
   current_phase: row.currentPhase,
-  phase_status: row.phaseStatus,
   stages: row.stages,
   warnings: row.warnings,
   error: row.error,

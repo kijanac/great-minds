@@ -20,7 +20,7 @@ import {
   unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, lte, or } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
@@ -36,6 +36,14 @@ import {
 import { type GenerationMetadata, ReplyFailure } from "./conversation-history/schema.ts";
 import { ReplySettlement, type ReplySettlementResult } from "./conversation-history/settlement.ts";
 import type { LlmMessage } from "./llm.ts";
+import {
+  advanceGenerationCursor,
+  claimGenerationStep,
+  markReplyDispatched,
+  requestReplyStop,
+  runningUnstoppedReply,
+  saveReplyProgress,
+} from "./reply-state.ts";
 import { StructuredLogger } from "./logging.ts";
 import { ProgressChanges } from "./progress-changes.ts";
 import {
@@ -67,9 +75,6 @@ const encodeReplySnapshot = Schema.encodeSync(Schema.fromJsonString(ReplySnapsho
 type ReplyRow = typeof replies.$inferSelect;
 
 const replyNotFound = () => new NotFound({ detail: "Reply not found" });
-const runningUnstoppedReply = (replyId: Uuid) =>
-  and(eq(replies.id, replyId), eq(replies.status, "running"), eq(replies.stopRequested, false));
-
 const replySnapshot = (row: ReplyRow): ReplySnapshot => ({
   reply_id: row.id,
   session_id: row.sessionId,
@@ -262,17 +267,7 @@ const dispatchReply = (replyId: Uuid, db: AccountDatabase["Service"]) =>
     );
     if (rows[0]?.status !== "running") return;
     yield* ReplyWorkflow.execute({ replyId }, { discard: true });
-    yield* db.write((d) =>
-      d
-        .update(replies)
-        .set({
-          dispatchedAt: sql`coalesce(${replies.dispatchedAt}, now())`,
-          updatedAt: sql`now()`,
-        })
-        .where(
-          and(eq(replies.id, replyId), eq(replies.status, "running"), isNull(replies.dispatchedAt)),
-        ),
-    );
+    yield* db.write((d) => markReplyDispatched(d, replyId));
   });
 
 type RepliesServiceShape = {
@@ -360,14 +355,7 @@ export const RepliesServiceLive = Layer.effect(
       });
 
     const updateSnapshot = (replyId: Uuid, answer: string, sources: readonly ReplySource[]) =>
-      db
-        .write((d) =>
-          d
-            .update(replies)
-            .set({ answer, sources, version: sql`${replies.version} + 1`, updatedAt: sql`now()` })
-            .where(and(eq(replies.id, replyId), eq(replies.status, "running"))),
-        )
-        .pipe(Effect.asVoid);
+      db.write((d) => saveReplyProgress(d, replyId, { answer, sources })).pipe(Effect.asVoid);
 
     const untilStopped = <A, E>(replyId: Uuid, work: Effect.Effect<A, E>) =>
       Effect.raceFirst(
@@ -492,16 +480,7 @@ export const RepliesServiceLive = Layer.effect(
       );
 
     const advanceCursor = (row: ReplyRow, checkpoint: ReplyCheckpoint) =>
-      db.write((d) =>
-        d
-          .update(replies)
-          .set({
-            generationCursor: checkpoint.cursor,
-            activeGenerationStep: null,
-            updatedAt: sql`now()`,
-          })
-          .where(and(eq(replies.id, row.id), eq(replies.status, "running"))),
-      );
+      db.write((d) => advanceGenerationCursor(d, row.id, checkpoint.cursor));
 
     const recoverCompletedStep = (
       row: ReplyRow,
@@ -529,22 +508,7 @@ export const RepliesServiceLive = Layer.effect(
           );
         }
         if (row.activeGenerationStep !== null) return failedControl(expectedCursor, outcomeUnknown);
-        const claimed = yield* db.write((d) =>
-          d
-            .update(replies)
-            .set({
-              activeGenerationStep: expectedCursor,
-              updatedAt: sql`now()`,
-            })
-            .where(
-              and(
-                runningUnstoppedReply(row.id),
-                eq(replies.generationCursor, expectedCursor),
-                isNull(replies.activeGenerationStep),
-              ),
-            )
-            .returning({ id: replies.id }),
-        );
+        const claimed = yield* db.write((d) => claimGenerationStep(d, row.id, expectedCursor));
         if (claimed.length !== 1) {
           const current = yield* readReplyById(row.id);
           if (current === undefined || current.status !== "running")
@@ -849,14 +813,7 @@ export const RepliesServiceLive = Layer.effect(
           yield* access.requireMember(userId, vaultId);
           if ((yield* readReply(userId, vaultId, replyId)) === undefined)
             return yield* replyNotFound();
-          yield* db.write((d) =>
-            d
-              .update(replies)
-              .set({ stopRequested: true, updatedAt: sql`now()` })
-              .where(
-                and(eq(replies.id, replyId), inArray(replies.status, ["admitting", "running"])),
-              ),
-          );
+          yield* db.write((d) => requestReplyStop(d, replyId));
         }),
       stream: (userId, vaultId, replyId) =>
         Effect.gen(function* () {

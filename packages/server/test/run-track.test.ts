@@ -18,7 +18,6 @@ const run = (overrides: Partial<Row>): Row => ({
   trigger: "manual",
   status: "running",
   currentPhase: "",
-  phaseStatus: "",
   stages: [],
   warnings: [],
   outcome: null,
@@ -98,7 +97,6 @@ describe("run track", () => {
     const row = run({
       status: "failed",
       currentPhase: "extract",
-      phaseStatus: "failed",
       stages: [
         { phase: "ingest", steps: [step("index_sources", "completed")] },
         {

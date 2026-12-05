@@ -164,7 +164,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
           active_task_type: run.activeTaskType ?? "",
           error_message: failure,
         });
-        yield* pipeline.failPreservingProgress(vaultId, run.id, failure);
+        yield* pipeline.fail(vaultId, run.id, failure);
         settled.push(run.id);
         continue;
       }
@@ -174,7 +174,7 @@ const settleVaultRuns = (db: VaultDatabase) =>
         vault_id: vaultId,
         active_task_type: run.activeTaskType ?? "",
       });
-      yield* pipeline.failPreservingProgress(vaultId, run.id, LOST_RUN_ERROR);
+      yield* pipeline.fail(vaultId, run.id, LOST_RUN_ERROR);
       settled.push(run.id);
     }
     return settled;

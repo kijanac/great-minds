@@ -1889,7 +1889,6 @@ describe("auth HTTP integration", () => {
               trigger: "url",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             });
             yield* tx.insert(urlIngestRequests).values({
               id: runId,

@@ -6,14 +6,13 @@ import Fixture from "./job-sse-fixture.svelte";
 
 const jobId = Uuid.make("00000000-0000-4000-8000-000000000001");
 const vaultId = Uuid.make("00000000-0000-4000-8000-000000000002");
-const snapshot = (job_status: string, phase: string, phase_status: string) =>
+const snapshot = (job_status: string, phase: string) =>
   `data: ${JSON.stringify({
     id: jobId,
     vault_id: vaultId,
     trigger: "manual",
     job_status,
     phase,
-    phase_status,
     stages: [],
     warnings: [],
     track: [],
@@ -48,9 +47,9 @@ afterEach(() => {
 describe("job progress stream", () => {
   it("reports a lost stream apart from the run's own state and follows the run again on reconnect", async () => {
     responses.push(
-      () => events(snapshot("running", "extract", "running")),
+      () => events(snapshot("running", "extract")),
       () => new Response("Internal Server Error", { status: 500 }),
-      () => events(snapshot("completed", "publish", "completed")),
+      () => events(snapshot("completed", "publish")),
     );
     const component = mount(Fixture, { target, props: { jobId, vaultId } });
     const output = () => target.querySelector("output")!;

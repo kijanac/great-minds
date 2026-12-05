@@ -386,7 +386,6 @@ const RenderFailurePhasesLive = Layer.effect(
             id.vault,
             runId,
             "render",
-            "progress",
             progressSteps(THEMES_RENDER_STEP_LABELS, "link_articles", {
               completed: new Set(["write_articles"]),
               counts: { write_articles: [1, 1], link_articles: [0, 1] },
@@ -452,6 +451,7 @@ const acceptStaged = (payload: Parameters<typeof StagedFileIngestWorkflow.execut
             ...file,
             sourceIncarnationId: source.incarnationId,
             status: "processing",
+            uploadedAt: new Date(),
           });
         }
       }),
@@ -571,7 +571,6 @@ const seed = () =>
             trigger: "staged_files",
             status: "pending",
             currentPhase: "",
-            phaseStatus: "",
           }),
         )
         .pipe(Effect.orDie);
@@ -649,7 +648,6 @@ describe("M4.2 durable workers", () => {
               .set({
                 status: "running",
                 currentPhase: "source_ingest",
-                phaseStatus: "progress",
                 activeTaskId: id.ingestRun,
                 activeTaskType: "staged_file_ingest",
                 updatedAt: new Date(0),
@@ -683,6 +681,7 @@ describe("M4.2 durable workers", () => {
               mimetype: "text/markdown",
               needsCompile: true,
               status: "processing",
+              uploadedAt: new Date(),
             });
           }),
         );
@@ -746,7 +745,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);
@@ -858,7 +856,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);
@@ -916,13 +913,11 @@ describe("M4.2 durable workers", () => {
           id: id.ingestRun,
           status: "completed",
           currentPhase: "publish",
-          phaseStatus: "completed",
         }),
         expect.objectContaining({
           id: id.dedupeRun,
           status: "completed",
           currentPhase: "publish",
-          phaseStatus: "completed",
         }),
       ]),
     );
@@ -940,7 +935,6 @@ describe("M4.2 durable workers", () => {
               .set({
                 status: "running",
                 currentPhase: "source_ingest",
-                phaseStatus: "completed",
                 compileIntentId: id.queuedIntent,
               })
               .where(eq(pipelineRuns.id, id.ingestRun)),
@@ -954,7 +948,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
-              phaseStatus: "completed",
               compileIntentId: id.queuedIntent,
             }),
           )
@@ -1016,7 +1009,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
-              phaseStatus: "started",
               activeTaskId: id.cancelIngestRun,
               activeTaskType: "staged_file_ingest",
             }),
@@ -1073,7 +1065,7 @@ describe("M4.2 durable workers", () => {
     );
 
     expect(state.stoppedWhilePaused).toBe(true);
-    expect(state.run).toMatchObject({ status: "cancelled", phaseStatus: "failed" });
+    expect(state.run).toMatchObject({ status: "cancelled" });
     expect(state.documents).toHaveLength(0);
     expect(written.size).toBe(0);
   }, 30_000);
@@ -1106,7 +1098,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
-              phaseStatus: "started",
             }),
           )
           .pipe(Effect.orDie);
@@ -1117,7 +1108,7 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d
               .update(pipelineRuns)
-              .set({ status: "cancelled" })
+              .set({ status: "cancelled", error: "Update cancelled", completedAt: new Date() })
               .where(eq(pipelineRuns.id, id.cancelIngestRun)),
           )
           .pipe(Effect.orDie);
@@ -1199,7 +1190,6 @@ describe("M4.2 durable workers", () => {
     expect(rows.intents).toHaveLength(1);
     expect(rows.pipeline[0]).toMatchObject({
       currentPhase: "source_ingest",
-      phaseStatus: "completed",
       status: "running",
       error: null,
       compileIntentId: rows.intents[0]?.id,
@@ -1224,7 +1214,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);
@@ -1295,7 +1284,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);
@@ -1364,7 +1352,6 @@ describe("M4.2 durable workers", () => {
     expect(state.intents).toHaveLength(1);
     expect(state.run[0]).toMatchObject({
       status: "running",
-      phaseStatus: "completed",
       error: null,
       compileIntentId: state.intents[0]?.id,
     });
@@ -1394,7 +1381,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);
@@ -1441,7 +1427,6 @@ describe("M4.2 durable workers", () => {
     expect(state[0]).toMatchObject({
       status: "failed",
       currentPhase: "source_ingest",
-      phaseStatus: "failed",
       error: `S3WriteDefect: write rejected for ${path}`,
     });
     expect(state[0]?.error).not.toBe("undefined");
@@ -1460,7 +1445,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);
@@ -1567,7 +1551,6 @@ describe("M4.2 durable workers", () => {
     expect(rows.pipeline[0]).toMatchObject({
       status: "completed",
       currentPhase: "publish",
-      phaseStatus: "completed",
       error: null,
     });
     expect(rows.pipeline[0]?.stages.at(-1)?.steps).toEqual([
@@ -1594,7 +1577,6 @@ describe("M4.2 durable workers", () => {
               trigger: "manual",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);
@@ -1634,7 +1616,6 @@ describe("M4.2 durable workers", () => {
     expect(rows[0]).toMatchObject({
       status: "failed",
       currentPhase: "render",
-      phaseStatus: "failed",
       error: "Error: forced render seam",
     });
     expect(logEvents).toContainEqual({
@@ -1686,7 +1667,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "pending",
               currentPhase: "source_ingest",
-              phaseStatus: "completed",
               updatedAt: new Date(0),
             }),
           )
@@ -1726,7 +1706,6 @@ describe("M4.2 durable workers", () => {
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
-              phaseStatus: "started",
               activeTaskId: id.zombieRun,
               activeTaskType: "staged_file_ingest",
             }),
@@ -1759,7 +1738,6 @@ describe("M4.2 durable workers", () => {
               trigger: "url",
               status: "running",
               currentPhase: "source_ingest",
-              phaseStatus: "completed",
               compileIntentId: id.queuedUrlIntent,
               activeTaskId: id.queuedUrlIntent,
               activeTaskType: "compile",
@@ -1803,7 +1781,6 @@ describe("M4.2 durable workers", () => {
               trigger: "manual",
               status: "running",
               currentPhase: "ingest",
-              phaseStatus: "progress",
               compileIntentId: id.maskedCompileIntent,
               activeTaskId: id.maskedCompileIntent,
               activeTaskType: "compile",
@@ -1850,7 +1827,6 @@ describe("M4.2 durable workers", () => {
               trigger: "manual",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie),
@@ -1875,7 +1851,6 @@ describe("M4.2 durable workers", () => {
               .update(pipelineRuns)
               .set({
                 status: "running",
-                phaseStatus: "progress",
                 error: null,
                 completedAt: null,
                 activeTaskId: id.deadCompileIntent,
@@ -1912,7 +1887,7 @@ describe("M4.2 durable workers", () => {
               trigger: "manual",
               status: "failed",
               currentPhase: "source_ingest",
-              phaseStatus: "failed",
+              error: "source ingest failed",
               completedAt: new Date(),
             }),
           )
@@ -1946,7 +1921,7 @@ describe("M4.2 durable workers", () => {
               trigger: "manual",
               status: "cancelled",
               currentPhase: "source_ingest",
-              phaseStatus: "cancelled",
+              error: "Update cancelled",
               completedAt: new Date(),
             }),
           )
@@ -1975,7 +1950,6 @@ describe("M4.2 durable workers", () => {
     expect(rows[0]).toMatchObject({
       status: "cancelled",
       currentPhase: "source_ingest",
-      phaseStatus: "cancelled",
     });
     // The phase-boundary guard interrupts before any phase runs, so the
     // workflow writes nothing for a cancelled run.

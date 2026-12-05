@@ -71,7 +71,7 @@ export const followRun = (connection: Connection, vaultId: Uuid, jobId: Uuid, js
     if (json) yield* printJson(run);
     if (run.job_status === "cancelled")
       return yield* new RunStopped({ headline: stoppedHeadline("cancelled", null), error: null });
-    if (run.job_status === "failed" || run.phase_status === "failed") {
+    if (run.job_status === "failed") {
       const stopped = run.track.find((stage) => stage.status === "failed");
       return yield* new RunStopped({
         headline: stoppedHeadline("failed", stopped?.title ?? null),

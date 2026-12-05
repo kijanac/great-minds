@@ -1867,7 +1867,6 @@ Response: `201 Created` with a `JobResponse`:
 | `source_id` | `Uuid` or `null` | For `"url"` jobs, the vault source the URL becomes, assigned when the job is accepted; every import of the same canonical URL into the vault reports the same source. `null` for other jobs: a file ingest reports a `source_id` per file on its batch. |
 | `status` | `"pending"` \| `"running"` \| `"completed"` \| `"failed"` \| `"cancelled"` | Job lifecycle status. |
 | `current_phase` | string | Name of the current pipeline phase. |
-| `phase_status` | string | Status of the current phase. |
 | `stages` | array | Pipeline stages, each `phase` (string) and `steps`: per-step progress entries `key`, `label`, `status` (`"pending"` \| `"running"` \| `"completed"` \| `"failed"`), `done` (number or `null`), `total` (number or `null`), `detail` (string). |
 | `warnings` | array | Warnings, each `phase`, `message`, `count` (number) and `items` (array of strings). |
 | `error` | string or `null` | Error detail when failed. |
@@ -1960,7 +1959,6 @@ The `message` payload is a `JobProgressSnapshot`:
 | `trigger` | `"staged_files"` \| `"url"` \| `"manual"` | Job trigger. |
 | `job_status` | `"pending"` \| `"running"` \| `"completed"` \| `"failed"` \| `"cancelled"` | Job status. |
 | `phase` | string | Current phase name. |
-| `phase_status` | string | Current phase status. |
 | `steps` | array | `PipelineProgressStep` entries (same shape as `progress_steps` in `JobResponse`). |
 | `error` | string | Present only when the job failed. |
 | `updated_at` | ISO 8601 or `null` | Last update time. |
@@ -1972,7 +1970,7 @@ Raw wire format:
 event: connected
 data: {"id":"3fa85f64-5717-4562-b3fc-2c963f66afa6"}
 
-data: {"id":"3fa85f64-...","vault_id":"...","trigger":"url","job_status":"running","phase":"fetch","phase_status":"running","steps":[...],"updated_at":"...","completed_at":null}
+data: {"id":"3fa85f64-...","vault_id":"...","trigger":"url","job_status":"running","phase":"fetch","steps":[...],"updated_at":"...","completed_at":null}
 
 event: done
 data: {"id":"3fa85f64-5717-4562-b3fc-2c963f66afa6"}

@@ -454,9 +454,9 @@ const seedFixtures = async (): Promise<Fixture> => {
             trigger: "manual",
             status: "completed",
             currentPhase: "render",
-            phaseStatus: "completed",
             createdAt: new Date("2026-07-05T00:00:00.000Z"),
             updatedAt: new Date("2026-07-05T01:00:00.000Z"),
+            completedAt: new Date("2026-07-05T01:00:00.000Z"),
           }),
         )
         .pipe(Effect.orDie);
@@ -2128,6 +2128,7 @@ describe("read-only HTTP integration", () => {
               sessionId: inBeta,
               status: "failed",
               answer: "A partial answer.",
+              error: "Generation failed",
               request: {},
             },
           ]),
