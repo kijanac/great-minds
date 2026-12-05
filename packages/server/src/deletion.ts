@@ -16,7 +16,7 @@ import { deferOnFailure, reconcileVaults, reconcilerLoop } from "./platform/dura
 import { StructuredLogger } from "./platform/logging.ts";
 import { endActiveRuns } from "./runs/pipeline-runs.ts";
 import { discardProposalsBy } from "./sources/proposals.ts";
-import { requestVaultRepliesStop } from "./conversations/reply-state.ts";
+import { RepliesService } from "./conversations/replies.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./platform/storage.ts";
 import { discardUrlRequestsBy } from "./sources/url-ingest.ts";
 import { ownerOnly, vaultRow } from "./vaults/vault-access.ts";
@@ -44,10 +44,7 @@ export const VaultDeletionLive = Layer.effect(
     const stagedStorage = yield* StagedStorage;
     const logger = yield* StructuredLogger;
 
-    const stopLiveReplies = (vaultIds: readonly Uuid[]) =>
-      vaultIds.length === 0
-        ? Effect.void
-        : account.write((d) => requestVaultRepliesStop(d, vaultIds));
+    const replies = yield* RepliesService;
 
     const markDeleted = (tx: TransactionClient, vaultId: Uuid) =>
       Effect.gen(function* () {
@@ -97,7 +94,7 @@ export const VaultDeletionLive = Layer.effect(
         yield* Effect.forEach(owned, (db) => db.transaction((tx) => markDeleted(tx, db.vaultId)), {
           discard: true,
         });
-        yield* stopLiveReplies(owned.map((db) => db.vaultId));
+        yield* replies.stopForVaults(owned.map((db) => db.vaultId));
         return owned;
       });
 
@@ -119,7 +116,9 @@ export const VaultDeletionLive = Layer.effect(
         });
         yield* storage.clear(userOwner(userId));
         if ((yield* ownedVaults(userId)).length > 0) return;
+        const pending = yield* replies.pendingFor(userId);
         yield* account.write((d) => deleteMarkedUser(d, userId));
+        yield* replies.release(pending);
       });
 
     return {
@@ -138,7 +137,7 @@ export const VaultDeletionLive = Layer.effect(
               yield* markDeleted(tx, vaultId);
             }),
           );
-          yield* stopLiveReplies([vaultId]);
+          yield* replies.stopForVaults([vaultId]);
           yield* purgeVault(vaultId).pipe(
             deferOnFailure(
               logger,
@@ -172,7 +171,7 @@ export const VaultDeletionLive = Layer.effect(
                 row?.deletedAt !== null && row?.deletedAt !== undefined ? [db.vaultId] : [],
               ),
             handle: (_db, vaultId) =>
-              Effect.andThen(stopLiveReplies([vaultId]), purgeVault(vaultId)).pipe(
+              Effect.andThen(replies.stopForVaults([vaultId]), purgeVault(vaultId)).pipe(
                 deferOnFailure(
                   logger,
                   "vault_deletion.reconciliation_deferred",

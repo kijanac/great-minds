@@ -7,6 +7,7 @@ import {
   unlessInterrupted,
 } from "@great-minds/domain";
 import { Cause, type Duration, Effect, Layer, Option, type Schema } from "effect";
+import * as DurableDeferred from "effect/workflow/DurableDeferred";
 import type * as Workflow from "effect/workflow/Workflow";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
@@ -54,6 +55,16 @@ export const workflowHandle = <
       resume: (payload: Input) =>
         workflow.executionId(payload).pipe(
           Effect.flatMap((executionId) => workflow.resume(executionId)),
+          withEngine,
+        ),
+      signal: (deferred: DurableDeferred.DurableDeferred<Schema.Void>, payload: Input) =>
+        workflow.executionId(payload).pipe(
+          Effect.flatMap((executionId) =>
+            DurableDeferred.succeed(deferred, {
+              token: DurableDeferred.tokenFromExecutionId(deferred, { workflow, executionId }),
+              value: undefined,
+            }),
+          ),
           withEngine,
         ),
       interrupt: (payload: Input) =>

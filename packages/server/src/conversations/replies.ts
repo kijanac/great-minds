@@ -23,6 +23,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, lt, lte, or } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import * as Activity from "effect/workflow/Activity";
+import * as DurableDeferred from "effect/workflow/DurableDeferred";
 import * as Workflow from "effect/workflow/Workflow";
 
 import {
@@ -46,7 +47,7 @@ import {
   claimGenerationStep,
   markReplyDispatched,
   requestReplyStop,
-  runningUnstoppedReply,
+  requestVaultRepliesStop,
   saveReplyProgress,
 } from "./reply-state.ts";
 import { StructuredLogger } from "../platform/logging.ts";
@@ -64,7 +65,6 @@ import { ContentStorage, userOwner } from "../platform/storage.ts";
 import { isLiveMember, type MemberGrant } from "../vaults/vault-access.ts";
 import { RECONCILE_EVERY } from "../platform/policy.ts";
 
-const STOP_POLL = "100 millis";
 const SETTLED_READ_COOLDOWN = "100 millis";
 const SETTLED_BACKSTOP = "30 seconds";
 
@@ -264,6 +264,8 @@ const requestError = (error: ReplyAdmissionError): ReplyRequestError => {
   }
 };
 
+const ReplyStop = DurableDeferred.make("reply-stop");
+
 export const ReplyWorkflow = Workflow.make("ReplyGeneration", {
   payload: { replyId: Uuid },
   idempotencyKey: ({ replyId }) => replyId,
@@ -272,6 +274,9 @@ export const ReplyWorkflow = Workflow.make("ReplyGeneration", {
 
 type RepliesServiceShape = {
   readonly stop: (grant: MemberGrant, replyId: Uuid) => Effect.Effect<void, Forbidden | NotFound>;
+  readonly stopForVaults: (vaultIds: readonly Uuid[]) => Effect.Effect<void>;
+  readonly pendingFor: (userId: Uuid) => Effect.Effect<readonly Uuid[]>;
+  readonly release: (replyIds: readonly Uuid[]) => Effect.Effect<void>;
   readonly create: (
     grant: MemberGrant,
     input: CreateReplyRequest,
@@ -347,17 +352,12 @@ export const RepliesServiceLive = Layer.effect(
     const updateSnapshot = (replyId: Uuid, answer: string, sources: readonly ReplySource[]) =>
       db.write((d) => saveReplyProgress(d, replyId, { answer, sources })).pipe(Effect.asVoid);
 
-    const untilStopped = <A, E>(replyId: Uuid, work: Effect.Effect<A, E>) =>
-      Effect.raceFirst(
-        work.pipe(Effect.map(Option.some)),
-        Effect.gen(function* () {
-          const running = db.query((d) =>
-            d.select({ id: replies.id }).from(replies).where(runningUnstoppedReply(replyId)),
-          );
-          while ((yield* running).length > 0) yield* Effect.sleep(STOP_POLL);
-          return Option.none<A>();
-        }),
-      );
+    const signalStop = (replyId: Uuid) =>
+      workflow
+        .signal(ReplyStop, { replyId })
+        .pipe(
+          deferOnFailure(logger, "reply_stop_signal_deferred", { reply_id: replyId }, undefined),
+        );
 
     const readCheckpoint = (row: ReplyRow) =>
       storage.readText(userOwner(row.userId), checkpointPath(row.id)).pipe(
@@ -610,9 +610,8 @@ export const RepliesServiceLive = Layer.effect(
           if (claimed !== undefined) return yield* freezeControl(row, checkpoint, claimed);
           const accumulator = checkpoint.accumulator;
           let lastFlushAt = 0;
-          const attempt = yield* untilStopped(
-            replyId,
-            query.modelAttempt(checkpoint.query, (text) =>
+          const outcome = yield* query
+            .modelAttempt(checkpoint.query, (text) =>
               Effect.gen(function* () {
                 if (accumulator.clearOnNextToken) {
                   accumulator.answer = "";
@@ -624,14 +623,8 @@ export const RepliesServiceLive = Layer.effect(
                   lastFlushAt = Date.now();
                 }
               }),
-            ),
-          );
-          if (Option.isNone(attempt)) {
-            yield* flushAccumulator(replyId, accumulator);
-            yield* freezeOutcome(row, checkpoint, { outcome: "stopped" });
-            return stoppedControl(expectedCursor);
-          }
-          const outcome = attempt.value;
+            )
+            .pipe(Effect.onInterrupt(() => flushAccumulator(replyId, accumulator)));
           let control: ReplyStepControl;
           let pendingTools: readonly QueryPreparedToolCallType[] = [];
           if (outcome.kind === "tool_calls") {
@@ -692,12 +685,8 @@ export const RepliesServiceLive = Layer.effect(
           const claimed = yield* claimExternalStep(row, checkpoint, expectedCursor);
           if (claimed !== undefined) return yield* freezeControl(row, checkpoint, claimed);
           const accumulator = checkpoint.accumulator;
-          const attempt = yield* untilStopped(replyId, query.runTool(checkpoint.query, toolCall));
-          if (Option.isNone(attempt)) {
-            yield* freezeOutcome(row, checkpoint, { outcome: "stopped" });
-            return stoppedControl(expectedCursor);
-          }
-          resolveSource(accumulator, toolCall.id, attempt.value, checkpoint.query.trace.llmRounds);
+          const result = yield* query.runTool(checkpoint.query, toolCall);
+          resolveSource(accumulator, toolCall.id, result, checkpoint.query.trace.llmRounds);
           yield* flushAccumulator(replyId, accumulator);
           const nextToolIndex = checkpoint.nextToolIndex + 1;
           const remaining = checkpoint.pendingTools.length - nextToolIndex;
@@ -774,6 +763,7 @@ export const RepliesServiceLive = Layer.effect(
         } else if (row.dispatchedAt === null) {
           yield* dispatchBestEffort(row.id);
         } else {
+          if (row.stopRequested) yield* signalStop(row.id);
           yield* settleLost({
             status: workflow.status({ replyId: row.id }),
             onMissing: dispatchBestEffort(row.id),
@@ -817,7 +807,29 @@ export const RepliesServiceLive = Layer.effect(
           if ((yield* readReply(userId, vaultId, replyId)) === undefined)
             return yield* replyNotFound();
           yield* db.write((d) => requestReplyStop(d, replyId));
+          yield* signalStop(replyId);
         }),
+      stopForVaults: (vaultIds) =>
+        Effect.gen(function* () {
+          if (vaultIds.length === 0) return;
+          const stopped = yield* db.write((d) => requestVaultRepliesStop(d, vaultIds));
+          yield* Effect.forEach(stopped, ({ id }) => signalStop(id), { discard: true });
+        }),
+      pendingFor: (userId) =>
+        db
+          .query((d) =>
+            d
+              .select({ id: replies.id })
+              .from(replies)
+              .where(
+                and(
+                  eq(replies.userId, userId),
+                  inArray(replies.status, SessionActivity.fields.status.literals),
+                ),
+              ),
+          )
+          .pipe(Effect.map((rows) => rows.map((row) => row.id))),
+      release: (replyIds) => Effect.forEach(replyIds, signalStop, { discard: true }),
       stream: (member, replyId) =>
         Effect.gen(function* () {
           const read = readReply(member.userId, member.vaultId, replyId);
@@ -909,18 +921,24 @@ export const ReplyWorkflowLive = ReplyWorkflow.toLayer((payload) =>
     });
     while (!terminalControl(control)) {
       const cursor = control.cursor;
-      control =
+      const turn =
         control.outcome === "tool_calls"
-          ? yield* Activity.make({
+          ? Activity.make({
               name: `reply-tool-turn-${cursor}`,
               success: ReplyStepControl,
               execute: service.toolStep(payload.replyId, cursor),
             })
-          : yield* Activity.make({
+          : Activity.make({
               name: `reply-model-turn-${cursor}`,
               success: ReplyStepControl,
               execute: service.modelStep(payload.replyId, cursor),
             });
+      control = yield* DurableDeferred.raceAll({
+        name: `reply-turn-${cursor}`,
+        success: ReplyStepControl,
+        error: Schema.Never,
+        effects: [turn, Effect.as(DurableDeferred.await(ReplyStop), stoppedControl(cursor))],
+      });
     }
     yield* Activity.make({
       name: "reply-finalize",
