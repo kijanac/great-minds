@@ -13,26 +13,25 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   text,
   unique,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 import {
-  bigint,
   boolean,
+  boundedText,
   defineTable,
-  doublePrecision,
-  halfvec,
+  float16Vector,
+  instant,
+  json,
   jsonArray,
-  jsonb,
   NOW,
   RANDOM_UUID,
   references,
   textEnum,
-  timestamptz,
   uuidColumn,
-  varchar,
 } from "./columns.ts";
 
 export const memberRole = textEnum(["EDITOR", "VIEWER"]);
@@ -66,10 +65,10 @@ export const vaults = defineTable(
   "vaults",
   {
     id: uuidColumn("id").primaryKey(),
-    name: varchar("name", { length: 255 }).notNull(),
+    name: boundedText("name", { length: 255 }).notNull(),
     ownerId: uuidColumn("owner_id").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    deletedAt: timestamptz("deleted_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    deletedAt: instant("deleted_at"),
   },
   (table) => [
     index("ix_vaults_owner_id").on(table.ownerId),
@@ -85,8 +84,8 @@ export const compileCacheEntries = defineTable(
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     phase: text("phase").notNull(),
     cacheKey: text("cache_key").notNull(),
-    value: jsonb("value").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    value: json("value").notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [unique("compile_cache_entries_phase_cache_key_key").on(table.phase, table.cacheKey)],
 );
@@ -94,7 +93,7 @@ export const compileCacheEntries = defineTable(
 export const prompts = defineTable("prompts", {
   hash: text("hash").primaryKey(),
   content: text("content").notNull(),
-  firstSeen: timestamptz("first_seen").default(NOW).notNull(),
+  firstSeen: instant("first_seen").default(NOW).notNull(),
 });
 
 export const vaultMemberships = defineTable(
@@ -103,7 +102,7 @@ export const vaultMemberships = defineTable(
     id: uuidColumn("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
     role: memberRole("role").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [unique("vault_memberships_user_id_key").on(table.userId)],
 );
@@ -115,22 +114,22 @@ export const pipelineRuns = defineTable(
     trigger: runTrigger("trigger").notNull(),
     status: runStatus("status").notNull(),
     currentPhase: text("current_phase").notNull(),
-    stages: jsonb("stages")
+    stages: json("stages")
       .$type<readonly PipelineStage[]>()
       .default(sql`'[]'`)
       .notNull(),
-    warnings: jsonb("warnings")
+    warnings: json("warnings")
       .$type<readonly PipelineWarning[]>()
       .default(sql`'[]'`)
       .notNull(),
-    outcome: jsonb("outcome").$type<RunOutcome>(),
+    outcome: json("outcome").$type<RunOutcome>(),
     error: text("error"),
     compileIntentId: uuidColumn("compile_intent_id"),
     activeTaskId: uuidColumn("active_task_id"),
     activeTaskType: text("active_task_type"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
-    completedAt: timestamptz("completed_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
+    completedAt: instant("completed_at"),
   },
   (table) => [
     index("ix_pipeline_runs_compile_intent_id").on(table.compileIntentId),
@@ -148,11 +147,11 @@ export const fileIngestBatches = defineTable(
     createdBy: uuidColumn("created_by").notNull(),
     status: fileIngestBatchStatus("status").notNull(),
     error: text("error"),
-    expiresAt: timestamptz("expires_at").notNull(),
-    committedAt: timestamptz("committed_at"),
-    completedAt: timestamptz("completed_at"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    expiresAt: instant("expires_at").notNull(),
+    committedAt: instant("committed_at"),
+    completedAt: instant("completed_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.id, pipelineRuns.id, "file_ingest_batches_id_fkey", "cascade"),
@@ -168,19 +167,19 @@ export const fileIngestFiles = defineTable(
   "file_ingest_files",
   {
     batchId: uuidColumn("batch_id").notNull(),
-    hash: varchar("hash", { length: 64 }).notNull(),
+    hash: boundedText("hash", { length: 64 }).notNull(),
     position: integer("position").notNull(),
     name: text("name").notNull(),
-    size: bigint("size", { mode: "number" }).notNull(),
+    size: integer("size").notNull(),
     mimetype: text("mimetype").notNull(),
     needsCompile: boolean("needs_compile").notNull(),
     sourceIncarnationId: uuidColumn("source_incarnation_id"),
     status: fileIngestFileStatus("status").notNull(),
     error: text("error"),
-    uploadedAt: timestamptz("uploaded_at"),
-    completedAt: timestamptz("completed_at"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    uploadedAt: instant("uploaded_at"),
+    completedAt: instant("completed_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.batchId, fileIngestBatches.id, "file_ingest_files_batch_id_fkey", "cascade"),
@@ -214,9 +213,9 @@ export const urlIngestRequests = defineTable(
     canonicalUrl: text("canonical_url").notNull(),
     sourceIncarnationId: uuidColumn("source_incarnation_id"),
     origin: text("origin"),
-    dispatchedAt: timestamptz("dispatched_at"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    dispatchedAt: instant("dispatched_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.id, pipelineRuns.id, "url_ingest_requests_id_fkey", "cascade"),
@@ -237,9 +236,9 @@ export const compileIntents = defineTable(
   {
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     pipelineRunId: uuidColumn("pipeline_run_id"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    dispatchedAt: timestamptz("dispatched_at"),
-    satisfiedAt: timestamptz("satisfied_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    dispatchedAt: instant("dispatched_at"),
+    satisfiedAt: instant("satisfied_at"),
   },
   (table) => [
     references(
@@ -271,8 +270,8 @@ export const searchIndex = defineTable(
     heading: text("heading").notNull(),
     body: text("body").notNull(),
     contentHash: text("content_hash").notNull(),
-    embedding: halfvec("embedding", { dimensions: 1024 }),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    embedding: float16Vector("embedding", { dimensions: 1024 }),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [unique("search_index_path_chunk_index_key").on(table.path, table.chunkIndex)],
 );
@@ -283,12 +282,12 @@ export const sourceIncarnations = defineTable(
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     sourceId: uuidColumn("source_id").notNull(),
     filePath: text("file_path").notNull(),
-    deletedAt: timestamptz("deleted_at"),
+    deletedAt: instant("deleted_at"),
     attemptCount: integer("attempt_count").default(0).notNull(),
-    lastAttemptAt: timestamptz("last_attempt_at"),
-    completedAt: timestamptz("completed_at"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    lastAttemptAt: instant("last_attempt_at"),
+    completedAt: instant("completed_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     unique("source_incarnations_identity").on(table.id, table.sourceId),
@@ -339,12 +338,12 @@ export const sourceDocuments = defineTable(
       .$type<string[]>()
       .default(sql`'[]'`)
       .notNull(),
-    derivedExtras: jsonb("derived_extras")
+    derivedExtras: json("derived_extras")
       .$type<DerivedExtras>()
       .default(sql`'{}'`)
       .notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     foreignKey({
@@ -372,15 +371,15 @@ export const sourceProposals = defineTable(
     id: uuidColumn("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
     status: proposalStatus("status").notNull(),
-    contentType: varchar("content_type", { length: 50 }).notNull(),
+    contentType: boundedText("content_type", { length: 50 }).notNull(),
     title: text("title"),
     author: text("author"),
     destPath: text("dest_path").notNull(),
     sourceId: uuidColumn("source_id").notNull(),
     sourceIncarnationId: uuidColumn("source_incarnation_id"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    reviewedAt: timestamptz("reviewed_at"),
-    completedAt: timestamptz("completed_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    reviewedAt: instant("reviewed_at"),
+    completedAt: instant("completed_at"),
     outcome: proposalOutcome("outcome"),
   },
   (table) => [
@@ -412,9 +411,9 @@ export const ideas = defineTable(
     kind: text("kind").notNull(),
     label: text("label").notNull(),
     description: text("description").notNull(),
-    embedding: halfvec("embedding", { dimensions: 1024 }),
+    embedding: float16Vector("embedding", { dimensions: 1024 }),
     embeddingModel: text("embedding_model"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.documentId, sourceDocuments.id, "ideas_document_id_fkey", "cascade"),
@@ -433,9 +432,9 @@ export const topicProposals = defineTable(
     description: text("description").notNull(),
     inclusionTest: text("inclusion_test").notNull(),
     ideaIds: jsonArray("idea_ids").$type<Uuid[]>().notNull(),
-    embedding: halfvec("embedding", { dimensions: 1024 }).notNull(),
+    embedding: float16Vector("embedding", { dimensions: 1024 }).notNull(),
     paired: boolean("paired").default(false).notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.documentId, sourceDocuments.id, "topic_proposals_document_id_fkey", "cascade"),
@@ -452,7 +451,7 @@ export const topicCandidates = defineTable(
   {
     lowerId: uuidColumn("lower_id").notNull(),
     higherId: uuidColumn("higher_id").notNull(),
-    similarity: doublePrecision("similarity").notNull(),
+    similarity: real("similarity").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.lowerId, table.higherId] }),
@@ -490,8 +489,8 @@ export const topics = defineTable(
     renderedFromHash: text("rendered_from_hash"),
     supersedes: uuidColumn("supersedes"),
     supersededBy: uuidColumn("superseded_by"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     check(
@@ -534,7 +533,7 @@ export const topicRelated = defineTable(
     topicId: uuidColumn("topic_id").notNull(),
     relatedTopicId: uuidColumn("related_topic_id").notNull(),
     sharedDocuments: integer("shared_documents").notNull(),
-    jaccard: doublePrecision("jaccard").notNull(),
+    jaccard: real("jaccard").notNull(),
   },
   (table) => [
     references(table.topicId, topics.topicId, "topic_related_topic_id_fkey", "cascade"),
@@ -558,8 +557,8 @@ export const wikiArticles = defineTable(
     bodyHash: text("body_hash").notNull(),
     title: text("title").notNull(),
     precis: text("precis").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
     renderRunId: uuidColumn("render_run_id"),
     addedRunId: uuidColumn("added_run_id"),
     changedRunId: uuidColumn("changed_run_id"),

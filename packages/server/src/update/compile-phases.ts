@@ -14,7 +14,7 @@ import {
 } from "@great-minds/database";
 import { errorDetails, newUuid, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
+import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
 
 import { ClockService } from "../platform/clock.ts";
@@ -272,7 +272,7 @@ export const CompilePhasesLive = Layer.effect(
 
           type Indexed = (typeof documents)[number];
           type Piece = { readonly document: Indexed; readonly chunks: readonly SearchChunk[] };
-          const rows = new Map<Indexed, PgInsertValue<typeof searchIndex>[]>();
+          const rows = new Map<Indexed, SQLiteInsertValue<typeof searchIndex>[]>();
           const unindexed = new Set<Indexed>();
           const failureKey = (document: Indexed) =>
             contentHash(

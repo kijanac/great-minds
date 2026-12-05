@@ -9,7 +9,7 @@ import {
 import { insertCost, ownerOf } from "../platform/cost-ledger.ts";
 import { DerivedExtras, errorDetails, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
-import type { SQLiteInsertValue as PgInsertValue } from "drizzle-orm/sqlite-core";
+import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
 
 import type { ClockService } from "../platform/clock.ts";
@@ -457,7 +457,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           const embedding = embedded.success[index];
           return embedding === undefined || embedding.length === 0 ? [] : [{ input, embedding }];
         });
-        const byDocument = new Map<SourceRow, PgInsertValue<typeof ideas>[]>();
+        const byDocument = new Map<SourceRow, SQLiteInsertValue<typeof ideas>[]>();
         for (const {
           input: { document, idea },
           embedding,
