@@ -13,7 +13,7 @@ import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
+import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateSecret, sha256Hex } from "../platform/crypto.ts";
@@ -304,12 +304,8 @@ export const WebSessionServiceLive = Layer.effect(
   }),
 );
 
-export const WebSessionRetentionLoopLive = Layer.effectDiscard(
-  Effect.flatMap(WebSessionService, (sessions) =>
-    backgroundLoop({
-      failureEvent: "auth.web_session_retention_failed",
-      interval: RECONCILE_EVERY.retention,
-      tick: sessions.purgeOnce(),
-    }),
-  ),
-);
+export const WebSessionRetentionLoopLive = reconcilerLoop({
+  failureEvent: "auth.web_session_retention_failed",
+  interval: RECONCILE_EVERY.retention,
+  tick: Effect.flatMap(WebSessionService, (sessions) => sessions.purgeOnce()),
+});

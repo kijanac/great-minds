@@ -13,10 +13,10 @@ import {
 } from "@great-minds/domain";
 import { and, count, desc, eq, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
-import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 import { queueCompile } from "../runs/compile-intent-state.ts";
-import { cancelCompileWorkflow } from "./compile-intents.ts";
+import { makeCompileCanceller } from "./compile-intents.ts";
+import { workflowHandle } from "../platform/durable-operation.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../platform/config.ts";
 import { FileIngestBatches } from "../sources/file-ingest-batches.ts";
 import { jobResponse, selectJobs } from "../runs/job-response.ts";
@@ -86,7 +86,9 @@ export const JobsServiceLive = Layer.effect(
     const config = yield* AppConfig;
     const pipeline = yield* PipelineRunsService;
     const fileIngestBatches = yield* FileIngestBatches;
-    const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
+    const cancelCompileWorkflow = yield* makeCompileCanceller;
+    const stagedFileIngest = yield* workflowHandle(StagedFileIngestWorkflow);
+    const urlIngest = yield* workflowHandle(UrlIngestWorkflow);
     const changes = yield* ProgressChanges;
 
     const readRun = (userId: Uuid, vaultId: Uuid, jobId: Uuid) =>
@@ -161,29 +163,20 @@ export const JobsServiceLive = Layer.effect(
           const run = rows[0];
           if (run === undefined) return;
           if (run.compileIntentId !== null) {
-            yield* cancelCompileWorkflow(vaultId, run.compileIntentId).pipe(
-              Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine),
-              Effect.provideService(PipelineRunsService, pipeline),
-            );
+            yield* cancelCompileWorkflow(vaultId, run.compileIntentId);
             return;
           }
           yield* pipeline.cancel(vaultId, runId);
           if (run.activeTaskType === "staged_file_ingest" && run.activeTaskId !== null) {
-            yield* workflowEngine.interruptUnsafe(
-              StagedFileIngestWorkflow,
-              yield* StagedFileIngestWorkflow.executionId({
-                vaultId,
-                batchId: run.activeTaskId,
-                pipelineRunId: run.activeTaskId,
-                files: [],
-              }),
-            );
+            yield* stagedFileIngest.interrupt({
+              vaultId,
+              batchId: run.activeTaskId,
+              pipelineRunId: run.activeTaskId,
+              files: [],
+            });
           }
           if (run.activeTaskType === "url_ingest" && run.activeTaskId !== null) {
-            yield* workflowEngine.interruptUnsafe(
-              UrlIngestWorkflow,
-              yield* UrlIngestWorkflow.executionId({ vaultId, pipelineRunId: run.activeTaskId }),
-            );
+            yield* urlIngest.interrupt({ vaultId, pipelineRunId: run.activeTaskId });
           }
           if (run.trigger === "staged_files") {
             yield* fileIngestBatches.cancel(vaultId, runId);

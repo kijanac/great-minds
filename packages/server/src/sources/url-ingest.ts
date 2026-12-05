@@ -8,10 +8,14 @@ import {
 } from "@great-minds/database";
 import { BadRequest, Forbidden, type JobResponse, NotFound, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { Cause, Context, Effect, Layer } from "effect";
-import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
+import { Context, Effect, Layer } from "effect";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
+import {
+  dispatcher,
+  reconcileVaults,
+  reconcilerLoop,
+  workflowHandle,
+} from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import { jobResponse, selectJobs } from "../runs/job-response.ts";
 import { StructuredLogger } from "../platform/logging.ts";
@@ -69,17 +73,20 @@ export const UrlIngestServiceLive = Layer.effect(
   UrlIngestService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
+    const workflow = yield* workflowHandle(UrlIngestWorkflow);
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
 
-    const dispatch = (vaultId: Uuid, request: PersistedRequest) =>
-      Effect.gen(function* () {
-        yield* UrlIngestWorkflow.execute(
-          { vaultId, pipelineRunId: request.id },
-          { discard: true },
-        ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine));
-        yield* vaultFiles.vault(vaultId).write((d) =>
+    const { dispatchBestEffort } = dispatcher({
+      logger,
+      deferredEvent: "url_ingest_dispatch_deferred",
+      fields: (item: { readonly vaultId: Uuid; readonly request: PersistedRequest }) => ({
+        pipeline_run_id: item.request.id,
+        vault_id: item.vaultId,
+      }),
+      start: ({ vaultId, request }) => workflow.start({ vaultId, pipelineRunId: request.id }),
+      markDispatched: ({ vaultId, request }) =>
+        vaultFiles.vault(vaultId).write((d) =>
           d
             .update(urlIngestRequests)
             .set({
@@ -87,19 +94,8 @@ export const UrlIngestServiceLive = Layer.effect(
               updatedAt: sql`now()`,
             })
             .where(eq(urlIngestRequests.id, request.id)),
-        );
-      });
-
-    const dispatchBestEffort = (vaultId: Uuid, request: PersistedRequest) =>
-      dispatch(vaultId, request).pipe(
-        Effect.catchCause((cause) =>
-          logger.warn("url_ingest_dispatch_deferred", {
-            pipeline_run_id: request.id,
-            vault_id: vaultId,
-            error_message: Cause.pretty(cause),
-          }),
         ),
-      );
+    });
 
     const createOperation = (
       userId: Uuid,
@@ -173,7 +169,7 @@ export const UrlIngestServiceLive = Layer.effect(
           input.origin,
         );
         if (accepted.request.dispatchedAt === null) {
-          yield* dispatchBestEffort(vaultId, accepted.request);
+          yield* dispatchBestEffort({ vaultId, request: accepted.request });
         }
         return accepted.response;
       });
@@ -221,10 +217,9 @@ export const UrlIngestServiceLive = Layer.effect(
           });
         }),
       reconcileOnce: () =>
-        Effect.gen(function* () {
-          let dispatched = 0;
-          for (const db of yield* vaultFiles.all) {
-            const rows = yield* db.query((d) =>
+        reconcileVaults(vaultFiles, {
+          pending: (db) =>
+            db.query((d) =>
               d
                 .select(requestColumns)
                 .from(urlIngestRequests)
@@ -232,24 +227,16 @@ export const UrlIngestServiceLive = Layer.effect(
                 .where(and(isNull(urlIngestRequests.dispatchedAt), isActiveRun))
                 .orderBy(asc(urlIngestRequests.createdAt))
                 .limit(RECONCILER_PAGE),
-            );
-            yield* Effect.forEach(rows, (row) => dispatchBestEffort(db.vaultId, row), {
-              concurrency: config.pipelineConcurrency,
-            });
-            dispatched += rows.length;
-          }
-          return dispatched;
+            ),
+          handle: (db, request) => dispatchBestEffort({ vaultId: db.vaultId, request }),
+          concurrency: config.pipelineConcurrency,
         }),
     } satisfies UrlIngestServiceShape;
   }),
 );
 
-export const UrlIngestReconcilerLoopLive = Layer.effectDiscard(
-  Effect.flatMap(UrlIngestService, (service) =>
-    backgroundLoop({
-      failureEvent: "url_ingest_reconciler_tick_failed",
-      interval: RECONCILE_EVERY.dispatch,
-      tick: service.reconcileOnce(),
-    }),
-  ),
-);
+export const UrlIngestReconcilerLoopLive = reconcilerLoop({
+  failureEvent: "url_ingest_reconciler_tick_failed",
+  interval: RECONCILE_EVERY.dispatch,
+  tick: Effect.flatMap(UrlIngestService, (service) => service.reconcileOnce()),
+});

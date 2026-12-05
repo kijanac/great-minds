@@ -7,18 +7,11 @@ import {
   sourceDocuments,
   sourceIncarnations,
 } from "@great-minds/database";
-import {
-  causeFields,
-  Conflict,
-  type FileFingerprint,
-  SessionId,
-  unlessInterrupted,
-  type Uuid,
-} from "@great-minds/domain";
+import { Conflict, type FileFingerprint, SessionId, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, type SQL, sql } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
+import { deferOnFailure, reconcileVaults, reconcilerLoop } from "../platform/durable-operation.ts";
 import { bodyContentHash, fileContentHash } from "../platform/crypto.ts";
 import { parseFrontmatter, serializeFrontmatter } from "../platform/markdown.ts";
 import { StructuredLogger } from "../platform/logging.ts";
@@ -760,17 +753,11 @@ const makeSourceDocuments = Effect.gen(function* () {
     });
 
   const deferred = (event: string, vaultId: Uuid, deletion: SourceIncarnationRow) =>
-    Effect.catchCause(
-      unlessInterrupted((cause) =>
-        logger
-          .warn(event, {
-            source_id: deletion.sourceId,
-            incarnation_id: deletion.id,
-            vault_id: vaultId,
-            ...causeFields(cause),
-          })
-          .pipe(Effect.as(false)),
-      ),
+    deferOnFailure(
+      logger,
+      event,
+      { source_id: deletion.sourceId, incarnation_id: deletion.id, vault_id: vaultId },
+      false,
     );
 
   const cleanupDeletion = (vaultId: Uuid, deletion: SourceIncarnationRow) =>
@@ -865,10 +852,9 @@ const makeSourceDocuments = Effect.gen(function* () {
       }),
     cleanupDeletion,
     reconcileDeletionsOnce: () =>
-      Effect.gen(function* () {
-        let cleaned = 0;
-        for (const db of yield* vaultFiles.all) {
-          const rows = yield* db.query((tx) =>
+      reconcileVaults(vaultFiles, {
+        pending: (db) =>
+          db.query((tx) =>
             tx
               .select()
               .from(sourceIncarnations)
@@ -880,25 +866,17 @@ const makeSourceDocuments = Effect.gen(function* () {
               )
               .orderBy(asc(sourceIncarnations.deletedAt))
               .limit(RECONCILER_PAGE),
-          );
-          yield* Effect.forEach(rows, (row) => cleanupDeletion(db.vaultId, row), {
-            concurrency: SMALL_FAN_OUT,
-          });
-          cleaned += rows.length;
-        }
-        return cleaned;
+          ),
+        handle: (db, row) => cleanupDeletion(db.vaultId, row),
+        concurrency: SMALL_FAN_OUT,
       }),
   } satisfies SourceDocumentsServiceShape;
 });
 
 export const SourceDocumentsServiceLive = Layer.effect(SourceDocumentsService, makeSourceDocuments);
 
-export const SourceDeletionReconcilerLoopLive = Layer.effectDiscard(
-  Effect.flatMap(SourceDocumentsService, (service) =>
-    backgroundLoop({
-      failureEvent: "source_deletion.reconciler_tick_failed",
-      interval: RECONCILE_EVERY.cleanup,
-      tick: service.reconcileDeletionsOnce(),
-    }),
-  ),
-);
+export const SourceDeletionReconcilerLoopLive = reconcilerLoop({
+  failureEvent: "source_deletion.reconciler_tick_failed",
+  interval: RECONCILE_EVERY.cleanup,
+  tick: Effect.flatMap(SourceDocumentsService, (service) => service.reconcileDeletionsOnce()),
+});

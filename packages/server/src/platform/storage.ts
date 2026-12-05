@@ -4,7 +4,7 @@ import { posix, resolve } from "node:path";
 import type { FileFingerprint, FileIngestUploadTarget, Uuid } from "@great-minds/domain";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 
-import { backgroundLoop } from "./background-loop.ts";
+import { reconcilerLoop } from "./durable-operation.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
 import { StructuredLogger } from "./logging.ts";
@@ -351,12 +351,12 @@ export const StagedUploadGatewayLive = Layer.effect(
   }),
 );
 
-export const StorageMaintenanceLoopLive = Layer.effectDiscard(
+export const StorageMaintenanceLoopLive = Layer.unwrap(
   Effect.gen(function* () {
     const backend = yield* StorageBackend;
-    if (backend.kind === "s3") return;
+    if (backend.kind === "s3") return Layer.empty;
     const clock = yield* ClockService;
-    yield* backgroundLoop({
+    return reconcilerLoop({
       failureEvent: "local_storage.staging_reap_failed",
       interval: RECONCILE_EVERY.retention,
       tick: clock.now.pipe(
