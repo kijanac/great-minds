@@ -119,6 +119,21 @@ describe("library reads", () => {
     expect(unauthenticated.status).toBe(401);
   });
 
+  it("returns the whole contents list and the most-linked articles in one response", async () => {
+    const { aliceToken, malloryToken } = currentFixture();
+    const contents = await api("GET", `/vaults/${id.vaultAlpha}/wiki/contents`, aliceToken);
+    expect(contents.status).toBe(200);
+    const body = asRecord(contents.body);
+    const slugs = (value: unknown) => asArray(value).map((article) => asRecord(article).slug);
+    expect(slugs(body.articles)).toEqual(["alpha-practice", "beta-theory", "gamma-lines"]);
+    expect(slugs(body.start_here)).toEqual(["alpha-practice", "beta-theory", "gamma-lines"]);
+
+    expect((await api("GET", `/vaults/${id.vaultAlpha}/wiki/contents`, malloryToken)).status).toBe(
+      403,
+    );
+    expect((await api("GET", `/vaults/${id.vaultAlpha}/wiki/contents`)).status).toBe(401);
+  });
+
   it("lists recent wiki articles by updated time with pagination boundaries", async () => {
     const { aliceToken, malloryToken } = currentFixture();
     const recent = await api("GET", `/vaults/${id.vaultAlpha}/wiki/recent`, aliceToken);

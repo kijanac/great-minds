@@ -20,6 +20,12 @@ export type WikiArticleOverview = typeof WikiArticleOverview.Type;
 export const WikiArticlePage = pageOf(WikiArticleOverview);
 export type WikiArticlePage = typeof WikiArticlePage.Type;
 
+export const WikiContents = Schema.Struct({
+  articles: Schema.Array(WikiArticleOverview),
+  start_here: Schema.Array(WikiArticleOverview),
+});
+export type WikiContents = typeof WikiContents.Type;
+
 export const WikiListQuery = Schema.Struct({
   ...PageParamsQuery.fields,
   run: Schema.optionalKey(Uuid),
@@ -64,6 +70,11 @@ export const WikiApi = HttpApiGroup.make("wiki")
       query: WikiListQuery,
       success: WikiArticlePage,
       error: [Forbidden, Validation],
+    }).annotate(Requires, "read"),
+    HttpApiEndpoint.get("getWikiContents", "/vaults/:vault_id/wiki/contents", {
+      params: VaultIdParams,
+      success: WikiContents,
+      error: [Forbidden],
     }).annotate(Requires, "read"),
     HttpApiEndpoint.get("listRecentWikiArticles", "/vaults/:vault_id/wiki/recent", {
       params: VaultIdParams,
