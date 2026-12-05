@@ -5,7 +5,11 @@ import { ConfigProvider, Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { themeAttachFormat } from "../src/update/compile-articles.ts";
-import { articleMentionsFormat, linkCheckFormat, linkPickFormat } from "../src/update/compile-links.ts";
+import {
+  articleMentionsFormat,
+  linkCheckFormat,
+  linkPickFormat,
+} from "../src/update/compile-links.ts";
 import { successorPickFormat } from "../src/update/compile-successors.ts";
 import { documentTopicsFormat, topicRelationFormat } from "../src/update/compile-themes.ts";
 import { articleFormat } from "../src/update/compile-write.ts";
