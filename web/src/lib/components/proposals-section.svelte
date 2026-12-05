@@ -15,6 +15,7 @@
   import { nextPageOffset } from "@great-minds/client";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
+  import { usePendingChanges } from "#lib/hooks/use-pending-changes.svelte.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import * as Select from "#lib/components/ui/select/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
@@ -77,22 +78,31 @@
     },
   }));
 
-  const review = createMutation(() => ({
-    mutationFn: ({
-      proposalId,
-      nextStatus,
-    }: {
-      proposalId: Uuid;
-      nextStatus: "approved" | "rejected";
-    }) => reviewProposal(vaultId, proposalId, nextStatus),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["proposals", vaultId],
-      });
-    },
-  }));
+  type Review = {
+    readonly vaultId: Uuid;
+    readonly proposalId: Uuid;
+    readonly nextStatus: "approved" | "rejected";
+  };
+  const reviews = usePendingChanges<Review>({
+    name: "proposal-review",
+    save: (review) => reviewProposal(review.vaultId, review.proposalId, review.nextStatus),
+    refresh: (review) => queryClient.invalidateQueries({ queryKey: ["proposals", review.vaultId] }),
+    failure: () => "Something went wrong.",
+  });
 
-  const items = $derived(proposals.data?.pages.flatMap((page) => page.items) ?? []);
+  const items = $derived.by(() => {
+    const reviewed = new Map(
+      reviews.pending
+        .filter((review) => review.vaultId === vaultId)
+        .map((review) => [review.proposalId, review.nextStatus]),
+    );
+    return (proposals.data?.pages.flatMap((page) => page.items) ?? []).flatMap((proposal) => {
+      const next = reviewed.get(proposal.id);
+      if (next === undefined) return [proposal];
+      if (status !== "all" && status !== next) return [];
+      return [{ ...proposal, status: next, application: null }];
+    });
+  });
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -176,11 +186,8 @@
                     variant="ghost"
                     size="icon-xs"
                     onclick={() =>
-                      review.mutate({
-                        proposalId: proposal.id,
-                        nextStatus: "approved",
-                      })}
-                    disabled={review.isPending || !me.canUseModels}
+                      reviews.apply({ vaultId, proposalId: proposal.id, nextStatus: "approved" })}
+                    disabled={!me.canUseModels}
                     aria-label="approve"
                     class="text-warm-ghost hover:bg-transparent hover:text-gold disabled:opacity-45"
                   >
@@ -191,11 +198,7 @@
                   variant="ghost"
                   size="icon-xs"
                   onclick={() =>
-                    review.mutate({
-                      proposalId: proposal.id,
-                      nextStatus: "rejected",
-                    })}
-                  disabled={review.isPending}
+                    reviews.apply({ vaultId, proposalId: proposal.id, nextStatus: "rejected" })}
                   aria-label="reject"
                   class="text-warm-ghost hover:bg-transparent hover:text-red-400"
                 >
@@ -209,12 +212,12 @@
     </div>
   {/if}
 
-  {#if review.error}
+  {#if reviews.error}
     <p
       role="alert"
       class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-red-400/90"
     >
-      {errorMessage(review.error)}
+      {reviews.error}
     </p>
   {/if}
 
