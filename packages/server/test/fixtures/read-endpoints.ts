@@ -20,7 +20,7 @@ import { testDb } from "./test-db.ts";
 import { onlyVault } from "./test-db.ts";
 import { Email, SessionId, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
-import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Deferred, Effect, Layer, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { makeAppLayer, type AppLayerServices } from "../../src/app-layer.ts";
 import { makeReplyAdmission } from "../../src/conversations/history/admission.ts";
@@ -44,6 +44,7 @@ import { authHeaders, issueSession } from "./web-session.ts";
 import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { seedSources, type SeededSource } from "./source-documents.ts";
+import { testAppConfig } from "./app-config.ts";
 
 export const initialTime = new Date("2026-07-09T12:00:00.000Z");
 export const uuid = Schema.decodeUnknownSync(Uuid);
@@ -158,59 +159,11 @@ export const currentFixture = () => {
 
 export const databaseUrl = () => replyHistoryTestDatabaseUrl;
 
-export const testConfig = (url: string, dataDir: string): AppConfigShape => ({
-  databaseUrl: Redacted.make(url),
-  jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
-  dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: Option.none(),
-  openRouterApiUrl: "https://openrouter.ai/api/v1",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
-  parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
-  queryModel: "z-ai/glm-5.2",
-  queryFallbackModels: ["deepseek/deepseek-v3.2"],
-  extractModel: "deepseek/deepseek-v3.2",
-  mapModel: "deepseek/deepseek-v3.2",
-  reduceModel: "anthropic/claude-sonnet-4.6",
-  renderModel: "qwen/qwen3.6-plus",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
-  embeddingModel: "qwen/qwen3-embedding-8b",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
-  corsOrigins: ["http://localhost:5173"],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: false,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-});
+export const testConfig = (url: string, dataDir: string): AppConfigShape =>
+  testAppConfig({
+    databaseUrl: Redacted.make(url),
+    dataDir,
+  });
 
 export const buildTestState = async () => {
   const clock = makeTestClock(initialTime);
@@ -346,27 +299,25 @@ export const seedFixtures = async (): Promise<Fixture> => {
   await runDb(
     Effect.gen(function* () {
       const db = yield* testDb;
-      yield* db.account
-        .write((d) =>
-          d.insert(users).values([
-            {
-              id: id.alice,
-              email: Email.make("alice@example.com"),
-              createdAt: new Date("2026-07-01T00:00:00.000Z"),
-            },
-            {
-              id: id.bob,
-              email: Email.make("bob@example.com"),
-              createdAt: new Date("2026-07-01T00:01:00.000Z"),
-            },
-            {
-              id: id.mallory,
-              email: Email.make("mallory@example.com"),
-              createdAt: new Date("2026-07-01T00:02:00.000Z"),
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
+      yield* db.account.write((d) =>
+        d.insert(users).values([
+          {
+            id: id.alice,
+            email: Email.make("alice@example.com"),
+            createdAt: new Date("2026-07-01T00:00:00.000Z"),
+          },
+          {
+            id: id.bob,
+            email: Email.make("bob@example.com"),
+            createdAt: new Date("2026-07-01T00:01:00.000Z"),
+          },
+          {
+            id: id.mallory,
+            email: Email.make("mallory@example.com"),
+            createdAt: new Date("2026-07-01T00:02:00.000Z"),
+          },
+        ]),
+      );
       yield* Effect.forEach(
         [id.vaultAlpha, id.vaultBeta],
         (vaultId) =>
@@ -424,173 +375,162 @@ export const seedFixtures = async (): Promise<Fixture> => {
           ),
         { discard: true },
       );
-      yield* db.account
-        .write((d) =>
-          d.insert(apiKeys).values({
-            id: id.apiKeyAlice,
-            userId: id.alice,
-            keyHash: sha256Hex(aliceApiKey),
-            label: "read automation",
-            revoked: false,
-            createdAt: new Date("2026-07-04T00:00:00.000Z"),
-          }),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vaultAlpha)
-        .write((d) =>
-          d.insert(pipelineRuns).values({
-            id: id.runAlpha,
-            trigger: "manual",
-            status: "completed",
-            currentPhase: "render",
-            createdAt: new Date("2026-07-05T00:00:00.000Z"),
-            updatedAt: new Date("2026-07-05T01:00:00.000Z"),
-            completedAt: new Date("2026-07-05T01:00:00.000Z"),
-          }),
-        )
-        .pipe(Effect.orDie);
+      yield* db.account.write((d) =>
+        d.insert(apiKeys).values({
+          id: id.apiKeyAlice,
+          userId: id.alice,
+          keyHash: sha256Hex(aliceApiKey),
+          label: "read automation",
+          revoked: false,
+          createdAt: new Date("2026-07-04T00:00:00.000Z"),
+        }),
+      );
+      yield* db.vault(id.vaultAlpha).write((d) =>
+        d.insert(pipelineRuns).values({
+          id: id.runAlpha,
+          trigger: "manual",
+          status: "completed",
+          currentPhase: "render",
+          createdAt: new Date("2026-07-05T00:00:00.000Z"),
+          updatedAt: new Date("2026-07-05T01:00:00.000Z"),
+          completedAt: new Date("2026-07-05T01:00:00.000Z"),
+        }),
+      );
       yield* Effect.forEach(
         [id.vaultAlpha, id.vaultBeta],
         (vaultId) =>
-          db
-            .vault(vaultId)
-            .write((d) =>
-              d.insert(topics).values(
-                onlyVault(vaultId, {
-                  [id.vaultAlpha]: [
-                    {
-                      topicId: id.topicAlpha,
-                      slug: "alpha-practice",
-                      title: "alpha Practice",
-                      description: "Alpha",
-                    },
-                    {
-                      topicId: id.topicBeta,
-                      slug: "beta-theory",
-                      title: "Beta Theory",
-                      description: "Beta",
-                    },
-                    {
-                      topicId: id.topicGamma,
-                      slug: "gamma-lines",
-                      title: "gamma Lines",
-                      description: "Gamma",
-                    },
-                    {
-                      topicId: id.topicIndex,
-                      slug: "_index",
-                      title: "Index",
-                      description: "Index",
-                    },
-                    {
-                      topicId: id.topicArchived,
-                      slug: "archived-essay",
-                      title: "Archived Essay",
-                      description: "Archived",
-                      articleStatus: "archived",
-                      supersededBy: id.topicBeta,
-                    },
-                  ],
-                  [id.vaultBeta]: [
-                    {
-                      topicId: id.topicOtherVault,
-                      slug: "other-vault",
-                      title: "Other Vault",
-                      description: "Other",
-                    },
-                  ],
-                }),
-              ),
-            )
-            .pipe(Effect.orDie),
+          db.vault(vaultId).write((d) =>
+            d.insert(topics).values(
+              onlyVault(vaultId, {
+                [id.vaultAlpha]: [
+                  {
+                    topicId: id.topicAlpha,
+                    slug: "alpha-practice",
+                    title: "alpha Practice",
+                    description: "Alpha",
+                  },
+                  {
+                    topicId: id.topicBeta,
+                    slug: "beta-theory",
+                    title: "Beta Theory",
+                    description: "Beta",
+                  },
+                  {
+                    topicId: id.topicGamma,
+                    slug: "gamma-lines",
+                    title: "gamma Lines",
+                    description: "Gamma",
+                  },
+                  {
+                    topicId: id.topicIndex,
+                    slug: "_index",
+                    title: "Index",
+                    description: "Index",
+                  },
+                  {
+                    topicId: id.topicArchived,
+                    slug: "archived-essay",
+                    title: "Archived Essay",
+                    description: "Archived",
+                    articleStatus: "archived",
+                    supersededBy: id.topicBeta,
+                  },
+                ],
+                [id.vaultBeta]: [
+                  {
+                    topicId: id.topicOtherVault,
+                    slug: "other-vault",
+                    title: "Other Vault",
+                    description: "Other",
+                  },
+                ],
+              }),
+            ),
+          ),
         { discard: true },
       );
       yield* Effect.forEach(
         [id.vaultAlpha, id.vaultBeta],
         (vaultId) =>
-          db
-            .vault(vaultId)
-            .write((d) =>
-              d.insert(wikiArticles).values(
-                onlyVault(vaultId, {
-                  [id.vaultAlpha]: [
-                    {
-                      id: id.articleAlpha,
-                      topicId: id.topicAlpha,
-                      filePath: "wiki/alpha-practice.md",
-                      fileHash: "hash-alpha",
-                      bodyHash: "body-alpha",
-                      title: "alpha Practice",
-                      precis: "Alpha precis",
-                      updatedAt: new Date("2026-07-09T10:00:00.000Z"),
-                      renderRunId: id.runAlpha,
-                      tags: ["practice"],
-                    },
-                    {
-                      id: id.articleBeta,
-                      topicId: id.topicBeta,
-                      filePath: "wiki/beta-theory.md",
-                      fileHash: "hash-beta",
-                      bodyHash: "body-beta",
-                      title: "Beta Theory",
-                      precis: "Beta precis",
-                      updatedAt: new Date("2026-07-09T12:00:00.000Z"),
-                      tags: ["theory"],
-                    },
-                    {
-                      id: id.articleGamma,
-                      topicId: id.topicGamma,
-                      filePath: "wiki/gamma-lines.md",
-                      fileHash: "hash-gamma",
-                      bodyHash: "body-gamma",
-                      title: "gamma Lines",
-                      precis: "Gamma precis",
-                      updatedAt: new Date("2026-07-08T12:00:00.000Z"),
-                      renderRunId: id.runAlpha,
-                      tags: ["lines"],
-                    },
-                    {
-                      id: id.articleIndex,
-                      topicId: id.topicIndex,
-                      filePath: "wiki/_index.md",
-                      fileHash: "hash-index",
-                      bodyHash: "body-index",
-                      title: "Index",
-                      precis: "Index precis",
-                      updatedAt: new Date("2026-07-10T12:00:00.000Z"),
-                      tags: [],
-                    },
-                    {
-                      id: id.articleArchived,
-                      topicId: id.topicArchived,
-                      filePath: "archive/archived-essay.md",
-                      fileHash: "hash-archived",
-                      bodyHash: "body-archived",
-                      title: "Archived Essay",
-                      precis: "Archived precis",
-                      updatedAt: new Date("2026-07-11T12:00:00.000Z"),
-                      archived: true,
-                      tags: ["archive"],
-                    },
-                  ],
-                  [id.vaultBeta]: [
-                    {
-                      id: id.articleOtherVault,
-                      topicId: id.topicOtherVault,
-                      filePath: "wiki/other-vault.md",
-                      fileHash: "hash-other",
-                      bodyHash: "body-other",
-                      title: "Other Vault",
-                      precis: "Other precis",
-                      updatedAt: new Date("2026-07-09T13:00:00.000Z"),
-                      tags: [],
-                    },
-                  ],
-                }),
-              ),
-            )
-            .pipe(Effect.orDie),
+          db.vault(vaultId).write((d) =>
+            d.insert(wikiArticles).values(
+              onlyVault(vaultId, {
+                [id.vaultAlpha]: [
+                  {
+                    id: id.articleAlpha,
+                    topicId: id.topicAlpha,
+                    filePath: "wiki/alpha-practice.md",
+                    fileHash: "hash-alpha",
+                    bodyHash: "body-alpha",
+                    title: "alpha Practice",
+                    precis: "Alpha precis",
+                    updatedAt: new Date("2026-07-09T10:00:00.000Z"),
+                    renderRunId: id.runAlpha,
+                    tags: ["practice"],
+                  },
+                  {
+                    id: id.articleBeta,
+                    topicId: id.topicBeta,
+                    filePath: "wiki/beta-theory.md",
+                    fileHash: "hash-beta",
+                    bodyHash: "body-beta",
+                    title: "Beta Theory",
+                    precis: "Beta precis",
+                    updatedAt: new Date("2026-07-09T12:00:00.000Z"),
+                    tags: ["theory"],
+                  },
+                  {
+                    id: id.articleGamma,
+                    topicId: id.topicGamma,
+                    filePath: "wiki/gamma-lines.md",
+                    fileHash: "hash-gamma",
+                    bodyHash: "body-gamma",
+                    title: "gamma Lines",
+                    precis: "Gamma precis",
+                    updatedAt: new Date("2026-07-08T12:00:00.000Z"),
+                    renderRunId: id.runAlpha,
+                    tags: ["lines"],
+                  },
+                  {
+                    id: id.articleIndex,
+                    topicId: id.topicIndex,
+                    filePath: "wiki/_index.md",
+                    fileHash: "hash-index",
+                    bodyHash: "body-index",
+                    title: "Index",
+                    precis: "Index precis",
+                    updatedAt: new Date("2026-07-10T12:00:00.000Z"),
+                    tags: [],
+                  },
+                  {
+                    id: id.articleArchived,
+                    topicId: id.topicArchived,
+                    filePath: "archive/archived-essay.md",
+                    fileHash: "hash-archived",
+                    bodyHash: "body-archived",
+                    title: "Archived Essay",
+                    precis: "Archived precis",
+                    updatedAt: new Date("2026-07-11T12:00:00.000Z"),
+                    archived: true,
+                    tags: ["archive"],
+                  },
+                ],
+                [id.vaultBeta]: [
+                  {
+                    id: id.articleOtherVault,
+                    topicId: id.topicOtherVault,
+                    filePath: "wiki/other-vault.md",
+                    fileHash: "hash-other",
+                    bodyHash: "body-other",
+                    title: "Other Vault",
+                    precis: "Other precis",
+                    updatedAt: new Date("2026-07-09T13:00:00.000Z"),
+                    tags: [],
+                  },
+                ],
+              }),
+            ),
+          ),
         { discard: true },
       );
       yield* Effect.forEach(
@@ -678,180 +618,169 @@ export const seedFixtures = async (): Promise<Fixture> => {
             .pipe(Effect.orDie),
         { discard: true },
       );
-      yield* db
-        .vault(id.vaultAlpha)
-        .write((d) =>
-          d.insert(topicRelated).values([
-            {
-              topicId: id.topicAlpha,
-              relatedTopicId: id.topicBeta,
-              sharedDocuments: 3,
-              jaccard: 0.5,
-            },
-            {
-              topicId: id.topicAlpha,
-              relatedTopicId: id.topicGamma,
-              sharedDocuments: 1,
-              jaccard: 0.4,
-            },
-            {
-              topicId: id.topicAlpha,
-              relatedTopicId: id.topicArchived,
-              sharedDocuments: 4,
-              jaccard: 0.9,
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vaultAlpha)
-        .write((d) =>
-          d.insert(backlinks).values([
-            {
-              sourceArticleId: id.articleAlpha,
-              targetArticleId: id.articleBeta,
-            },
-            {
-              sourceArticleId: id.articleGamma,
-              targetArticleId: id.articleAlpha,
-            },
-            {
-              sourceArticleId: id.articleAlpha,
-              targetArticleId: id.articleArchived,
-            },
-            {
-              sourceArticleId: id.articleArchived,
-              targetArticleId: id.articleAlpha,
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vaultAlpha)
-        .write((d) =>
-          d.insert(searchIndex).values(
-            Array.from({ length: 106 }, (_, offset) => {
-              const index = offset - 1;
-              return {
-                path: "raw/books/capital.md",
-                chunkIndex: index,
-                heading: index === -1 ? "Metadata" : index < 2 ? "Opening" : "Later",
-                body: index === -1 ? "Synthetic metadata row" : `Capital chunk ${index}`,
-                contentHash: `chunk-hash-${index}`,
-              };
-            }),
-          ),
-        )
-        .pipe(Effect.orDie);
-      yield* db.account
-        .write((d) =>
-          d.insert(sessions).values([
-            {
-              id: id.sessionAliceOlder,
-              vaultId: id.vaultAlpha,
-              userId: id.alice,
-              query: "Earlier organizing question",
-              origin: null,
-              createdAt: new Date("2026-07-06T08:00:00.000Z"),
-              updatedAt: new Date("2026-07-06T08:05:00.000Z"),
-            },
-            {
-              id: id.sessionAliceMain,
-              vaultId: id.vaultAlpha,
-              userId: id.alice,
-              query: "How should study circles use source material?",
-              origin: {
-                kind: "document",
-                doc_path: "wiki/alpha-practice.md",
-                origin_scope: "vault",
-                passage: {
-                  quote: "alpha-anchor",
-                  context: "Alpha paragraph",
-                  section: null,
-                  occurrence: 1,
-                },
+      yield* db.vault(id.vaultAlpha).write((d) =>
+        d.insert(topicRelated).values([
+          {
+            topicId: id.topicAlpha,
+            relatedTopicId: id.topicBeta,
+            sharedDocuments: 3,
+            jaccard: 0.5,
+          },
+          {
+            topicId: id.topicAlpha,
+            relatedTopicId: id.topicGamma,
+            sharedDocuments: 1,
+            jaccard: 0.4,
+          },
+          {
+            topicId: id.topicAlpha,
+            relatedTopicId: id.topicArchived,
+            sharedDocuments: 4,
+            jaccard: 0.9,
+          },
+        ]),
+      );
+      yield* db.vault(id.vaultAlpha).write((d) =>
+        d.insert(backlinks).values([
+          {
+            sourceArticleId: id.articleAlpha,
+            targetArticleId: id.articleBeta,
+          },
+          {
+            sourceArticleId: id.articleGamma,
+            targetArticleId: id.articleAlpha,
+          },
+          {
+            sourceArticleId: id.articleAlpha,
+            targetArticleId: id.articleArchived,
+          },
+          {
+            sourceArticleId: id.articleArchived,
+            targetArticleId: id.articleAlpha,
+          },
+        ]),
+      );
+      yield* db.vault(id.vaultAlpha).write((d) =>
+        d.insert(searchIndex).values(
+          Array.from({ length: 106 }, (_, offset) => {
+            const index = offset - 1;
+            return {
+              path: "raw/books/capital.md",
+              chunkIndex: index,
+              heading: index === -1 ? "Metadata" : index < 2 ? "Opening" : "Later",
+              body: index === -1 ? "Synthetic metadata row" : `Capital chunk ${index}`,
+              contentHash: `chunk-hash-${index}`,
+            };
+          }),
+        ),
+      );
+      yield* db.account.write((d) =>
+        d.insert(sessions).values([
+          {
+            id: id.sessionAliceOlder,
+            vaultId: id.vaultAlpha,
+            userId: id.alice,
+            query: "Earlier organizing question",
+            origin: null,
+            createdAt: new Date("2026-07-06T08:00:00.000Z"),
+            updatedAt: new Date("2026-07-06T08:05:00.000Z"),
+          },
+          {
+            id: id.sessionAliceMain,
+            vaultId: id.vaultAlpha,
+            userId: id.alice,
+            query: "How should study circles use source material?",
+            origin: {
+              kind: "document",
+              doc_path: "wiki/alpha-practice.md",
+              origin_scope: "vault",
+              passage: {
+                quote: "alpha-anchor",
+                context: "Alpha paragraph",
+                section: null,
+                occurrence: 1,
               },
-              createdAt: new Date("2026-07-07T09:00:00.000Z"),
-              updatedAt: new Date("2026-07-07T09:45:00.000Z"),
-              idempotencyKey: "alice-main-key",
             },
-            {
-              id: id.sessionAliceBtw,
-              vaultId: id.vaultAlpha,
-              userId: id.alice,
-              query: "Why this passage?",
-              origin: {
-                kind: "answer",
-                session_id: id.sessionAliceMain,
-                exchange_id: uuid(EX_1),
-                passage: {
-                  quote: "concrete passage",
-                  context: "Start with a concrete passage",
-                  section: null,
-                  occurrence: 1,
-                },
+            createdAt: new Date("2026-07-07T09:00:00.000Z"),
+            updatedAt: new Date("2026-07-07T09:45:00.000Z"),
+            idempotencyKey: "alice-main-key",
+          },
+          {
+            id: id.sessionAliceBtw,
+            vaultId: id.vaultAlpha,
+            userId: id.alice,
+            query: "Why this passage?",
+            origin: {
+              kind: "answer",
+              session_id: id.sessionAliceMain,
+              exchange_id: uuid(EX_1),
+              passage: {
+                quote: "concrete passage",
+                context: "Start with a concrete passage",
+                section: null,
+                occurrence: 1,
               },
-              createdAt: new Date("2026-07-07T09:20:00.000Z"),
-              updatedAt: new Date("2026-07-07T09:21:00.000Z"),
             },
-            {
-              id: id.sessionBob,
-              vaultId: id.vaultAlpha,
-              userId: id.bob,
-              query: "What should editors review first?",
-              origin: {
-                kind: "document",
-                doc_path: "raw/books/capital.md",
-                origin_scope: "vault",
-                passage: null,
+            createdAt: new Date("2026-07-07T09:20:00.000Z"),
+            updatedAt: new Date("2026-07-07T09:21:00.000Z"),
+          },
+          {
+            id: id.sessionBob,
+            vaultId: id.vaultAlpha,
+            userId: id.bob,
+            query: "What should editors review first?",
+            origin: {
+              kind: "document",
+              doc_path: "raw/books/capital.md",
+              origin_scope: "vault",
+              passage: null,
+            },
+            createdAt: new Date("2026-07-08T10:00:00.000Z"),
+            updatedAt: new Date("2026-07-08T10:15:00.000Z"),
+            idempotencyKey: "bob-main-key",
+          },
+          {
+            id: id.sessionNoMarkdown,
+            vaultId: id.vaultAlpha,
+            userId: id.alice,
+            query: "Missing markdown sidecar",
+            origin: {
+              kind: "document",
+              doc_path: "refs/test-fixture.md",
+              origin_scope: "vault",
+              passage: {
+                quote: "missing-sidecar",
+                context: "",
+                section: null,
+                occurrence: 1,
               },
-              createdAt: new Date("2026-07-08T10:00:00.000Z"),
-              updatedAt: new Date("2026-07-08T10:15:00.000Z"),
-              idempotencyKey: "bob-main-key",
             },
-            {
-              id: id.sessionNoMarkdown,
-              vaultId: id.vaultAlpha,
-              userId: id.alice,
-              query: "Missing markdown sidecar",
-              origin: {
-                kind: "document",
-                doc_path: "refs/test-fixture.md",
-                origin_scope: "vault",
-                passage: {
-                  quote: "missing-sidecar",
-                  context: "",
-                  section: null,
-                  occurrence: 1,
-                },
+            createdAt: new Date("2026-07-09T10:00:00.000Z"),
+            updatedAt: new Date("2026-07-09T10:00:00.000Z"),
+            idempotencyKey: "missing-sidecar-key",
+          },
+          {
+            id: id.sessionMalformed,
+            vaultId: id.vaultAlpha,
+            userId: id.alice,
+            query: "Malformed event handling",
+            origin: {
+              kind: "document",
+              doc_path: "refs/test-fixture.md",
+              origin_scope: "vault",
+              passage: {
+                quote: "malformed-events",
+                context: "",
+                section: null,
+                occurrence: 1,
               },
-              createdAt: new Date("2026-07-09T10:00:00.000Z"),
-              updatedAt: new Date("2026-07-09T10:00:00.000Z"),
-              idempotencyKey: "missing-sidecar-key",
             },
-            {
-              id: id.sessionMalformed,
-              vaultId: id.vaultAlpha,
-              userId: id.alice,
-              query: "Malformed event handling",
-              origin: {
-                kind: "document",
-                doc_path: "refs/test-fixture.md",
-                origin_scope: "vault",
-                passage: {
-                  quote: "malformed-events",
-                  context: "",
-                  section: null,
-                  occurrence: 1,
-                },
-              },
-              createdAt: new Date("2026-07-09T11:00:00.000Z"),
-              updatedAt: new Date("2026-07-09T11:04:00.000Z"),
-              idempotencyKey: "malformed-events-key",
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
+            createdAt: new Date("2026-07-09T11:00:00.000Z"),
+            updatedAt: new Date("2026-07-09T11:04:00.000Z"),
+            idempotencyKey: "malformed-events-key",
+          },
+        ]),
+      );
     }),
   );
 

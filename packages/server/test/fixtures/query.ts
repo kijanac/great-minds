@@ -52,6 +52,7 @@ import {
   makeScriptedLanguageModel,
 } from "../query-stubs.ts";
 import { VaultAccessService } from "../../src/vaults/vault-access.ts";
+import { testAppConfig } from "./app-config.ts";
 
 export const initialTime = new Date("2026-07-10T12:00:00.000Z");
 export const uuid = Schema.decodeUnknownSync(Uuid);
@@ -125,59 +126,21 @@ export const testConfig = (
   overrides: Partial<
     Pick<AppConfigShape, "openRouterApiKey" | "queryModel" | "queryFallbackModels">
   > = {},
-): AppConfigShape => ({
-  databaseUrl: Redacted.make(url),
-  jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
-  dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: overrides.openRouterApiKey ?? Option.some(Redacted.make("test-openrouter-key")),
-  openRouterApiUrl: "https://openrouter.ai/api/v1",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.some(Redacted.make("test-parallel-key")),
-  parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
-  queryModel: overrides.queryModel ?? "primary/test-model",
-  queryFallbackModels: overrides.queryFallbackModels ?? ["fallback/test-model"],
-  extractModel: "extract/test-model",
-  mapModel: "map/test-model",
-  reduceModel: "reduce/test-model",
-  renderModel: "render/test-model",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
-  embeddingModel: "embedding/test-model",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
-  corsOrigins: ["http://localhost:5173"],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: false,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-});
+): AppConfigShape =>
+  testAppConfig({
+    databaseUrl: Redacted.make(url),
+    dataDir,
+    openRouterApiKey:
+      overrides.openRouterApiKey ?? Option.some(Redacted.make("test-openrouter-key")),
+    parallelApiKey: Option.some(Redacted.make("test-parallel-key")),
+    queryModel: overrides.queryModel ?? "primary/test-model",
+    queryFallbackModels: overrides.queryFallbackModels ?? ["fallback/test-model"],
+    extractModel: "extract/test-model",
+    mapModel: "map/test-model",
+    reduceModel: "reduce/test-model",
+    renderModel: "render/test-model",
+    embeddingModel: "embedding/test-model",
+  });
 
 export const memberGrant = (userId: Uuid, vaultId: Uuid) =>
   Effect.flatMap(VaultAccessService, (access) => access.requireMember(userId, vaultId));
@@ -219,16 +182,14 @@ export const insertUser = (userId: Uuid, email: string) =>
   runDb(
     Effect.gen(function* () {
       const db = yield* testDb;
-      yield* db.account
-        .write((d) =>
-          d.insert(users).values({
-            id: userId,
-            email: Email.make(email),
-            createdAt: initialTime,
-            sponsored: true,
-          }),
-        )
-        .pipe(Effect.orDie);
+      yield* db.account.write((d) =>
+        d.insert(users).values({
+          id: userId,
+          email: Email.make(email),
+          createdAt: initialTime,
+          sponsored: true,
+        }),
+      );
     }),
   );
 
@@ -306,16 +267,14 @@ export const seedFixtures = async (webSearch: boolean) => {
   await runDb(
     Effect.gen(function* () {
       const db = yield* testDb;
-      yield* db.account
-        .write((d) =>
-          d.insert(users).values({
-            id: id.alice,
-            email: Email.make("alice-query@example.com"),
-            createdAt: initialTime,
-            sponsored: true,
-          }),
-        )
-        .pipe(Effect.orDie);
+      yield* db.account.write((d) =>
+        d.insert(users).values({
+          id: id.alice,
+          email: Email.make("alice-query@example.com"),
+          createdAt: initialTime,
+          sponsored: true,
+        }),
+      );
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({
@@ -331,63 +290,54 @@ export const seedFixtures = async (webSearch: boolean) => {
           });
         }),
       );
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(topics).values([
-            {
-              topicId: id.topicAlpha,
-              slug: "alpha",
-              title: "Alpha",
-              description: "Alpha topic",
-              articleStatus: "rendered",
-            },
-            {
-              topicId: id.topicBeta,
-              slug: "beta",
-              title: "Beta",
-              description: "Beta topic",
-              articleStatus: "rendered",
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(wikiArticles).values([
-            {
-              id: id.articleAlpha,
-              topicId: id.topicAlpha,
-              filePath: "wiki/alpha.md",
-              fileHash: "wiki-alpha-file",
-              bodyHash: "wiki-alpha-body",
-              title: "Alpha",
-              precis: "Alpha precis about capital and value.",
-              tags: ["theory"],
-            },
-            {
-              id: id.articleBeta,
-              topicId: id.topicBeta,
-              filePath: "wiki/beta.md",
-              fileHash: "wiki-beta-file",
-              bodyHash: "wiki-beta-body",
-              title: "Beta",
-              precis: "Beta precis.",
-              tags: [],
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(backlinks).values([
-            { sourceArticleId: id.articleAlpha, targetArticleId: id.articleBeta },
-            { sourceArticleId: id.articleBeta, targetArticleId: id.articleAlpha },
-          ]),
-        )
-        .pipe(Effect.orDie);
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(topics).values([
+          {
+            topicId: id.topicAlpha,
+            slug: "alpha",
+            title: "Alpha",
+            description: "Alpha topic",
+            articleStatus: "rendered",
+          },
+          {
+            topicId: id.topicBeta,
+            slug: "beta",
+            title: "Beta",
+            description: "Beta topic",
+            articleStatus: "rendered",
+          },
+        ]),
+      );
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(wikiArticles).values([
+          {
+            id: id.articleAlpha,
+            topicId: id.topicAlpha,
+            filePath: "wiki/alpha.md",
+            fileHash: "wiki-alpha-file",
+            bodyHash: "wiki-alpha-body",
+            title: "Alpha",
+            precis: "Alpha precis about capital and value.",
+            tags: ["theory"],
+          },
+          {
+            id: id.articleBeta,
+            topicId: id.topicBeta,
+            filePath: "wiki/beta.md",
+            fileHash: "wiki-beta-file",
+            bodyHash: "wiki-beta-body",
+            title: "Beta",
+            precis: "Beta precis.",
+            tags: [],
+          },
+        ]),
+      );
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(backlinks).values([
+          { sourceArticleId: id.articleAlpha, targetArticleId: id.articleBeta },
+          { sourceArticleId: id.articleBeta, targetArticleId: id.articleAlpha },
+        ]),
+      );
       yield* db
         .vault(id.vault)
         .transaction((tx) =>
@@ -405,34 +355,31 @@ export const seedFixtures = async (webSearch: boolean) => {
           }),
         )
         .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(searchIndex).values([
-            {
-              path: "wiki/alpha.md",
-              chunkIndex: 0,
-              heading: "Alpha heading",
-              body: "Capital appears in the alpha article.",
-              contentHash: "alpha-0",
-            },
-            {
-              path: "raw/texts/source.md",
-              chunkIndex: 0,
-              heading: "Raw heading",
-              body: "Value appears in the raw source.",
-              contentHash: "raw-0",
-            },
-            {
-              path: "raw/texts/source.md",
-              chunkIndex: 1,
-              heading: "Raw heading",
-              body: "More value context appears here.",
-              contentHash: "raw-1",
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(searchIndex).values([
+          {
+            path: "wiki/alpha.md",
+            chunkIndex: 0,
+            heading: "Alpha heading",
+            body: "Capital appears in the alpha article.",
+            contentHash: "alpha-0",
+          },
+          {
+            path: "raw/texts/source.md",
+            chunkIndex: 0,
+            heading: "Raw heading",
+            body: "Value appears in the raw source.",
+            contentHash: "raw-0",
+          },
+          {
+            path: "raw/texts/source.md",
+            chunkIndex: 1,
+            heading: "Raw heading",
+            body: "More value context appears here.",
+            contentHash: "raw-1",
+          },
+        ]),
+      );
     }),
   );
   await writeVaultFile(

@@ -65,8 +65,7 @@ describe("file ingest writes", () => {
         const db = yield* testDb;
         return yield* db
           .vault(id.vault)
-          .query((d) => d.select().from(sourceDocuments).where(eq(sourceDocuments.id, rawId)))
-          .pipe(Effect.orDie);
+          .query((d) => d.select().from(sourceDocuments).where(eq(sourceDocuments.id, rawId)));
       }),
     );
     expect(rawRows).toHaveLength(1);
@@ -259,24 +258,18 @@ describe("file ingest writes", () => {
               d
                 .select({ id: sourceDocuments.id, clientHash: sourceDocuments.clientHash })
                 .from(sourceDocuments),
-            )
-            .pipe(Effect.orDie),
-          intents: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(compileIntents))
-            .pipe(Effect.orDie),
+            ),
+          intents: yield* db.vault(id.vault).query((d) => d.select().from(compileIntents)),
           batches: yield* db
             .vault(id.vault)
             .query((d) =>
               d.select().from(fileIngestBatches).where(eq(fileIngestBatches.id, id.m32StagedRun)),
-            )
-            .pipe(Effect.orDie),
+            ),
           batchFiles: yield* db
             .vault(id.vault)
             .query((d) =>
               d.select().from(fileIngestFiles).where(eq(fileIngestFiles.batchId, id.m32StagedRun)),
-            )
-            .pipe(Effect.orDie),
+            ),
         };
       }),
     );
@@ -559,10 +552,7 @@ describe("file ingest writes", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .write((d) => d.delete(sourceDocuments))
-          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).write((d) => d.delete(sourceDocuments));
       }),
     );
     const manifest = [{ name: "a.md", size: 10, hash: hashA, mimetype: "text/markdown" }];
@@ -622,20 +612,19 @@ describe("file ingest writes", () => {
         return {
           runs: yield* db
             .vault(id.vault)
-            .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.m32StagedRun)))
-            .pipe(Effect.orDie),
+            .query((d) =>
+              d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.m32StagedRun)),
+            ),
           batches: yield* db
             .vault(id.vault)
             .query((d) =>
               d.select().from(fileIngestBatches).where(eq(fileIngestBatches.id, id.m32StagedRun)),
-            )
-            .pipe(Effect.orDie),
+            ),
           files: yield* db
             .vault(id.vault)
             .query((d) =>
               d.select().from(fileIngestFiles).where(eq(fileIngestFiles.batchId, id.m32StagedRun)),
-            )
-            .pipe(Effect.orDie),
+            ),
         };
       }),
     );
@@ -713,10 +702,7 @@ describe("file ingest writes", () => {
     expect(state.run).toMatchObject({ status: "failed" });
     const admissions = await runDb(
       Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) => d.select().from(sourceIncarnations))
-          .pipe(Effect.orDie),
+        db.vault(id.vault).query((d) => d.select().from(sourceIncarnations)),
       ),
     );
     expect(

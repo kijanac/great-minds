@@ -31,16 +31,14 @@ describe("passkeys", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db.account
-          .write((d) =>
-            d.insert(webauthnChallenges).values({
-              challenge: "expired-challenge",
-              kind: "authentication",
-              userId: null,
-              expiresAt: new Date(initialTime.getTime() - 1),
-            }),
-          )
-          .pipe(Effect.orDie);
+        yield* db.account.write((d) =>
+          d.insert(webauthnChallenges).values({
+            challenge: "expired-challenge",
+            kind: "authentication",
+            userId: null,
+            expiresAt: new Date(initialTime.getTime() - 1),
+          }),
+        );
       }),
     );
 
@@ -79,9 +77,7 @@ describe("passkeys", () => {
     const challenges = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db.account
-          .query((d) => d.select().from(webauthnChallenges))
-          .pipe(Effect.orDie);
+        return yield* db.account.query((d) => d.select().from(webauthnChallenges));
       }),
     );
     expect(challenges).toHaveLength(2);
@@ -172,11 +168,9 @@ describe("passkeys", () => {
     const remaining = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db.account
-          .query((d) =>
-            d.select().from(webauthnChallenges).where(eq(webauthnChallenges.challenge, challenge)),
-          )
-          .pipe(Effect.orDie);
+        return yield* db.account.query((d) =>
+          d.select().from(webauthnChallenges).where(eq(webauthnChallenges.challenge, challenge)),
+        );
       }),
     );
     expect(remaining).toEqual([]);
@@ -207,34 +201,32 @@ describe("passkeys", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db.account
-          .write((d) =>
-            d.insert(webauthnCredentials).values([
-              {
-                id: ownerCredentialId,
-                userId: owner.id,
-                credentialId: "b3duZXItY3JlZGVudGlhbA",
-                publicKey: "AQID",
-                signCount: 3,
-                transports: ["internal", "hybrid"],
-                name: "Owner laptop",
-                createdAt: new Date("2026-07-01T09:00:00.000Z"),
-                lastUsedAt: new Date("2026-07-08T10:00:00.000Z"),
-              },
-              {
-                id: otherCredentialId,
-                userId: other.id,
-                credentialId: "b3RoZXItY3JlZGVudGlhbA",
-                publicKey: "BAUG",
-                signCount: 0,
-                transports: ["usb"],
-                name: "Other key",
-                createdAt: new Date("2026-07-02T09:00:00.000Z"),
-                lastUsedAt: null,
-              },
-            ]),
-          )
-          .pipe(Effect.orDie);
+        yield* db.account.write((d) =>
+          d.insert(webauthnCredentials).values([
+            {
+              id: ownerCredentialId,
+              userId: owner.id,
+              credentialId: "b3duZXItY3JlZGVudGlhbA",
+              publicKey: "AQID",
+              signCount: 3,
+              transports: ["internal", "hybrid"],
+              name: "Owner laptop",
+              createdAt: new Date("2026-07-01T09:00:00.000Z"),
+              lastUsedAt: new Date("2026-07-08T10:00:00.000Z"),
+            },
+            {
+              id: otherCredentialId,
+              userId: other.id,
+              credentialId: "b3RoZXItY3JlZGVudGlhbA",
+              publicKey: "BAUG",
+              signCount: 0,
+              transports: ["usb"],
+              name: "Other key",
+              createdAt: new Date("2026-07-02T09:00:00.000Z"),
+              lastUsedAt: null,
+            },
+          ]),
+        );
       }),
     );
 

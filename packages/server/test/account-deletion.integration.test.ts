@@ -67,16 +67,13 @@ describe("account deletion", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(survivorVault.id)
-          .write((d) =>
-            d.insert(vaultMemberships).values({
-              id: uuid(randomUUID()),
-              userId: deleteUser.id,
-              role: "VIEWER",
-            }),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(survivorVault.id).write((d) =>
+          d.insert(vaultMemberships).values({
+            id: uuid(randomUUID()),
+            userId: deleteUser.id,
+            role: "VIEWER",
+          }),
+        );
       }),
     );
 
@@ -90,23 +87,20 @@ describe("account deletion", () => {
     const remaining = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        const deletedUsers = yield* db.account
-          .query((d) => d.select().from(users).where(eq(users.id, deleteUser.id)))
-          .pipe(Effect.orDie);
+        const deletedUsers = yield* db.account.query((d) =>
+          d.select().from(users).where(eq(users.id, deleteUser.id)),
+        );
         const deletedVaults = yield* db
           .vault(deleteUserVault.id)
-          .query((d) => d.select().from(vaults).where(eq(vaults.id, deleteUserVault.id)))
-          .pipe(Effect.orDie);
+          .query((d) => d.select().from(vaults).where(eq(vaults.id, deleteUserVault.id)));
         const survivorVaults = yield* db
           .vault(survivorVault.id)
-          .query((d) => d.select().from(vaults).where(eq(vaults.id, survivorVault.id)))
-          .pipe(Effect.orDie);
+          .query((d) => d.select().from(vaults).where(eq(vaults.id, survivorVault.id)));
         const deletedMemberships = yield* db
           .vault(survivorVault.id)
           .query((d) =>
             d.select().from(vaultMemberships).where(eq(vaultMemberships.userId, deleteUser.id)),
-          )
-          .pipe(Effect.orDie);
+          );
         return {
           deletedUsers,
           deletedVaults,

@@ -51,39 +51,33 @@ describe("research tools in a reply", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .write((d) => d.delete(searchIndex))
-          .pipe(Effect.orDie);
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(searchIndex).values([
-              {
-                path: "raw/texts/semantic.md",
-                chunkIndex: 0,
-                heading: "Semantic",
-                body: "Assemblies coordinate strike committees through recallable delegates.",
-                contentHash: "semantic-0",
-                embedding: vector1024([1, 0, 0]),
-              },
-              {
-                path: "raw/texts/bm25-first.md",
-                chunkIndex: 0,
-                heading: "Lexical",
-                body: "dual power dual power dual power",
-                contentHash: "bm25-0",
-              },
-              {
-                path: "raw/texts/bm25-second.md",
-                chunkIndex: 0,
-                heading: "Lexical",
-                body: "dual power",
-                contentHash: "bm25-1",
-              },
-            ]),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).write((d) => d.delete(searchIndex));
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(searchIndex).values([
+            {
+              path: "raw/texts/semantic.md",
+              chunkIndex: 0,
+              heading: "Semantic",
+              body: "Assemblies coordinate strike committees through recallable delegates.",
+              contentHash: "semantic-0",
+              embedding: vector1024([1, 0, 0]),
+            },
+            {
+              path: "raw/texts/bm25-first.md",
+              chunkIndex: 0,
+              heading: "Lexical",
+              body: "dual power dual power dual power",
+              contentHash: "bm25-0",
+            },
+            {
+              path: "raw/texts/bm25-second.md",
+              chunkIndex: 0,
+              heading: "Lexical",
+              body: "dual power",
+              contentHash: "bm25-1",
+            },
+          ]),
+        );
         yield* db.vault(id.vault).quantizeSearchIndex;
       }),
     );
@@ -433,24 +427,18 @@ describe("research tools in a reply", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .write((d) => d.delete(searchIndex))
-          .pipe(Effect.orDie);
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(searchIndex).values(
-              Object.entries(bodies).map(([path, body]) => ({
-                path,
-                chunkIndex: 0,
-                heading: "",
-                body,
-                contentHash: path,
-              })),
-            ),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).write((d) => d.delete(searchIndex));
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(searchIndex).values(
+            Object.entries(bodies).map(([path, body]) => ({
+              path,
+              chunkIndex: 0,
+              heading: "",
+              body,
+              contentHash: path,
+            })),
+          ),
+        );
         yield* db.vault(id.vault).quantizeSearchIndex;
       }),
     );

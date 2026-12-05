@@ -117,64 +117,62 @@ describe("session reads", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db.account
-          .write((d) =>
-            d.insert(sessions).values([
-              {
-                id: sessionId("00000000-0000-4000-8000-00000000b007"),
-                vaultId: id.vaultAlpha,
-                userId: id.alice,
-                query: "What does the anchored claim mean?",
-                origin: {
-                  kind: "document",
-                  doc_path: docPath,
-                  origin_scope: "personal",
-                  passage: {
-                    quote: "anchored claim",
-                    context: "The anchored paragraph.",
-                    section: null,
-                    occurrence: 1,
-                  },
+        yield* db.account.write((d) =>
+          d.insert(sessions).values([
+            {
+              id: sessionId("00000000-0000-4000-8000-00000000b007"),
+              vaultId: id.vaultAlpha,
+              userId: id.alice,
+              query: "What does the anchored claim mean?",
+              origin: {
+                kind: "document",
+                doc_path: docPath,
+                origin_scope: "personal",
+                passage: {
+                  quote: "anchored claim",
+                  context: "The anchored paragraph.",
+                  section: null,
+                  occurrence: 1,
                 },
-                createdAt: new Date("2026-07-10T08:00:00.000Z"),
-                updatedAt: new Date("2026-07-10T08:10:00.000Z"),
               },
-              {
-                id: sessionId("00000000-0000-4000-8000-00000000b008"),
-                vaultId: id.vaultAlpha,
-                userId: id.alice,
-                query: "Doc-initiated conversation",
-                origin: {
-                  kind: "document",
-                  doc_path: docPath,
-                  origin_scope: "personal",
-                  passage: null,
+              createdAt: new Date("2026-07-10T08:00:00.000Z"),
+              updatedAt: new Date("2026-07-10T08:10:00.000Z"),
+            },
+            {
+              id: sessionId("00000000-0000-4000-8000-00000000b008"),
+              vaultId: id.vaultAlpha,
+              userId: id.alice,
+              query: "Doc-initiated conversation",
+              origin: {
+                kind: "document",
+                doc_path: docPath,
+                origin_scope: "personal",
+                passage: null,
+              },
+              createdAt: new Date("2026-07-10T09:00:00.000Z"),
+              updatedAt: new Date("2026-07-10T09:05:00.000Z"),
+            },
+            {
+              id: sessionId("00000000-0000-4000-8000-00000000b009"),
+              vaultId: id.vaultAlpha,
+              userId: id.bob,
+              query: "Bob's anchored thread",
+              origin: {
+                kind: "document",
+                doc_path: docPath,
+                origin_scope: "personal",
+                passage: {
+                  quote: "bob claim",
+                  context: "",
+                  section: null,
+                  occurrence: 1,
                 },
-                createdAt: new Date("2026-07-10T09:00:00.000Z"),
-                updatedAt: new Date("2026-07-10T09:05:00.000Z"),
               },
-              {
-                id: sessionId("00000000-0000-4000-8000-00000000b009"),
-                vaultId: id.vaultAlpha,
-                userId: id.bob,
-                query: "Bob's anchored thread",
-                origin: {
-                  kind: "document",
-                  doc_path: docPath,
-                  origin_scope: "personal",
-                  passage: {
-                    quote: "bob claim",
-                    context: "",
-                    section: null,
-                    occurrence: 1,
-                  },
-                },
-                createdAt: new Date("2026-07-10T10:00:00.000Z"),
-                updatedAt: new Date("2026-07-10T10:05:00.000Z"),
-              },
-            ]),
-          )
-          .pipe(Effect.orDie);
+              createdAt: new Date("2026-07-10T10:00:00.000Z"),
+              updatedAt: new Date("2026-07-10T10:05:00.000Z"),
+            },
+          ]),
+        );
       }),
     );
     await writeSessionFixture(

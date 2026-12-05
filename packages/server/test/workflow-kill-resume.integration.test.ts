@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
+import { waitForExit, waitForOutput } from "./fixtures/runner-process.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/workflow-kill-runner.ts", import.meta.url));
 
@@ -37,47 +38,6 @@ const startRunner = (runId: string, mode: "pause" | "complete", sideEffectDir: s
       JWT_SECRET: "workflow-kernel-test-secret",
     },
     stdio: ["ignore", "pipe", "pipe"],
-  });
-
-const waitForOutput = (child: ReturnType<typeof startRunner>, marker: string, timeoutMs = 20_000) =>
-  new Promise<string>((resolve, reject) => {
-    let output = "";
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Timed out waiting for ${marker}. Output:\n${output}`));
-    }, timeoutMs);
-    const onData = (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-      if (output.includes(marker)) {
-        clearTimeout(timeout);
-        resolve(output);
-      }
-    };
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.once("exit", (code, signal) => {
-      clearTimeout(timeout);
-      reject(new Error(`Runner exited (${String(code)}/${String(signal)}). Output:\n${output}`));
-    });
-  });
-
-const waitForExit = (child: ReturnType<typeof startRunner>, timeoutMs = 20_000) =>
-  new Promise<{ readonly output: string; readonly code: number | null }>((resolve, reject) => {
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Runner did not exit. Output:\n${output}`));
-    }, timeoutMs);
-    child.once("exit", (code) => {
-      clearTimeout(timeout);
-      resolve({ output, code });
-    });
   });
 
 describe("Effect workflow kernel", () => {

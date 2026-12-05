@@ -37,7 +37,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { makeAppLayer } from "../../src/app-layer.ts";
 import {
@@ -61,6 +61,7 @@ import { VaultDeletion } from "../../src/deletion.ts";
 import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { seedSources } from "./source-documents.ts";
+import { testAppConfig } from "./app-config.ts";
 
 export const initialTime = new Date("2026-07-10T12:00:00.000Z");
 export const decodeUuid = Schema.decodeUnknownSync(Uuid);
@@ -135,6 +136,7 @@ export type ApiResponse = {
   readonly status: number;
   readonly body: unknown;
   readonly text: string;
+  readonly headers: Headers;
 };
 
 let state: TestState | undefined;
@@ -156,59 +158,12 @@ export const currentFixture = () => {
 
 export const databaseUrl = () => replyHistoryTestDatabaseUrl;
 
-export const testConfig = (url: string, dataDir: string): AppConfigShape => ({
-  databaseUrl: Redacted.make(url),
-  jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
-  dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: Option.none(),
-  openRouterApiUrl: "https://openrouter.ai/api/v1",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
-  parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
-  queryModel: "z-ai/glm-5.2",
-  queryFallbackModels: ["deepseek/deepseek-v3.2"],
-  extractModel: "deepseek/deepseek-v3.2",
-  mapModel: "deepseek/deepseek-v3.2",
-  reduceModel: "anthropic/claude-sonnet-4.6",
-  renderModel: "qwen/qwen3.6-plus",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
-  embeddingModel: "qwen/qwen3-embedding-8b",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
-  corsOrigins: ["http://localhost:5173"],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: true,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-});
+export const testConfig = (url: string, dataDir: string): AppConfigShape =>
+  testAppConfig({
+    databaseUrl: Redacted.make(url),
+    dataDir,
+    allowPrivateUrlFetch: true,
+  });
 
 export const buildTestState = async () => {
   const clock = makeTestClock(initialTime);
@@ -407,36 +362,34 @@ export const seedBase = async (): Promise<Fixture> => {
   await runDb(
     Effect.gen(function* () {
       const db = yield* testDb;
-      yield* db.account
-        .write((d) =>
-          d.insert(users).values([
-            {
-              id: id.alice,
-              email: Email.make("alice@example.com"),
-              createdAt: initialTime,
-              sponsored: true,
-            },
-            {
-              id: id.bob,
-              email: Email.make("bob@example.com"),
-              createdAt: initialTime,
-              sponsored: true,
-            },
-            {
-              id: id.carol,
-              email: Email.make("carol@example.com"),
-              createdAt: initialTime,
-              sponsored: true,
-            },
-            {
-              id: id.mallory,
-              email: Email.make("mallory@example.com"),
-              createdAt: initialTime,
-              sponsored: true,
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
+      yield* db.account.write((d) =>
+        d.insert(users).values([
+          {
+            id: id.alice,
+            email: Email.make("alice@example.com"),
+            createdAt: initialTime,
+            sponsored: true,
+          },
+          {
+            id: id.bob,
+            email: Email.make("bob@example.com"),
+            createdAt: initialTime,
+            sponsored: true,
+          },
+          {
+            id: id.carol,
+            email: Email.make("carol@example.com"),
+            createdAt: initialTime,
+            sponsored: true,
+          },
+          {
+            id: id.mallory,
+            email: Email.make("mallory@example.com"),
+            createdAt: initialTime,
+            sponsored: true,
+          },
+        ]),
+      );
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx.insert(vaults).values({
@@ -498,59 +451,47 @@ export const seedSourceGraph = async () => {
           }),
         )
         .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(topics).values({
-            topicId: id.topic,
-            slug: "capital",
-            title: "Capital",
-            description: "Capital",
-          }),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(ideas).values([
-            {
-              ideaId: id.ideaOne,
-              documentId: id.source,
-              kind: "concept",
-              label: "value",
-              description: "Value",
-            },
-            {
-              ideaId: id.ideaTwo,
-              documentId: id.source,
-              kind: "concept",
-              label: "labor",
-              description: "Labor",
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(topicMembership).values([
-            { topicId: id.topic, ideaId: id.ideaOne },
-            { topicId: id.topic, ideaId: id.ideaTwo },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(searchIndex).values({
-            path: "raw/books/capital.md",
-            chunkIndex: 0,
-            heading: "Capital",
-            body: "Capital body",
-            contentHash: "chunk-hash",
-          }),
-        )
-        .pipe(Effect.orDie);
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(topics).values({
+          topicId: id.topic,
+          slug: "capital",
+          title: "Capital",
+          description: "Capital",
+        }),
+      );
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(ideas).values([
+          {
+            ideaId: id.ideaOne,
+            documentId: id.source,
+            kind: "concept",
+            label: "value",
+            description: "Value",
+          },
+          {
+            ideaId: id.ideaTwo,
+            documentId: id.source,
+            kind: "concept",
+            label: "labor",
+            description: "Labor",
+          },
+        ]),
+      );
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(topicMembership).values([
+          { topicId: id.topic, ideaId: id.ideaOne },
+          { topicId: id.topic, ideaId: id.ideaTwo },
+        ]),
+      );
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(searchIndex).values({
+          path: "raw/books/capital.md",
+          chunkIndex: 0,
+          heading: "Capital",
+          body: "Capital body",
+          contentHash: "chunk-hash",
+        }),
+      );
     }),
   );
 };
@@ -588,6 +529,7 @@ export const apiAt = async (
     status: response.status,
     body: text === "" ? undefined : (JSON.parse(text) as unknown),
     text,
+    headers: response.headers,
   };
 };
 
@@ -610,6 +552,7 @@ export const uploadApi = async (
     status: response.status,
     body: text === "" ? undefined : (JSON.parse(text) as unknown),
     text,
+    headers: response.headers,
   };
 };
 
@@ -691,8 +634,7 @@ export const waitForPipelineRun = async (
         const db = yield* testDb;
         return yield* db
           .vault(id.vault)
-          .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, runId)))
-          .pipe(Effect.orDie);
+          .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, runId)));
       }),
     );
     const row = rows[0];
@@ -720,18 +662,16 @@ export const costRows = () =>
   runDb(
     Effect.gen(function* () {
       const db = yield* testDb;
-      return yield* db.account
-        .query((d) =>
-          d
-            .select({
-              userId: llmCostEvents.userId,
-              vaultId: llmCostEvents.vaultId,
-              costUsd: llmCostEvents.costUsd,
-            })
-            .from(llmCostEvents)
-            .orderBy(llmCostEvents.costUsd),
-        )
-        .pipe(Effect.orDie);
+      return yield* db.account.query((d) =>
+        d
+          .select({
+            userId: llmCostEvents.userId,
+            vaultId: llmCostEvents.vaultId,
+            costUsd: llmCostEvents.costUsd,
+          })
+          .from(llmCostEvents)
+          .orderBy(llmCostEvents.costUsd),
+      );
     }),
   );
 

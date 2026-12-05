@@ -103,8 +103,7 @@ describe("URL ingest writes", () => {
                   .select()
                   .from(urlIngestRequests)
                   .where(eq(urlIngestRequests.id, id.m32UrlSlowRun)),
-              )
-              .pipe(Effect.orDie);
+              );
           }),
         );
         expect(acceptedRows[0]).toMatchObject({
@@ -120,15 +119,12 @@ describe("URL ingest writes", () => {
         await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            yield* db
-              .vault(id.vault)
-              .write((d) =>
-                d
-                  .update(compileIntents)
-                  .set({ dispatchedAt: sql`now()`, satisfiedAt: sql`now()` })
-                  .where(eq(compileIntents.pipelineRunId, id.m32UrlSlowRun)),
-              )
-              .pipe(Effect.orDie);
+            yield* db.vault(id.vault).write((d) =>
+              d
+                .update(compileIntents)
+                .set({ dispatchedAt: sql`now()`, satisfiedAt: sql`now()` })
+                .where(eq(compileIntents.pipelineRunId, id.m32UrlSlowRun)),
+            );
           }),
         );
 
@@ -174,8 +170,7 @@ describe("URL ingest writes", () => {
               .vault(id.vault)
               .query((d) =>
                 d.select().from(sourceDocuments).where(eq(sourceDocuments.id, sourceId)),
-              )
-              .pipe(Effect.orDie);
+              );
             const intentRows = yield* db
               .vault(id.vault)
               .query((d) =>
@@ -183,18 +178,15 @@ describe("URL ingest writes", () => {
                   .select()
                   .from(compileIntents)
                   .where(eq(compileIntents.pipelineRunId, id.m32UrlRun)),
-              )
-              .pipe(Effect.orDie);
+              );
             const runRows = yield* db
               .vault(id.vault)
-              .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.m32UrlRun)))
-              .pipe(Effect.orDie);
+              .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.m32UrlRun)));
             const requestRows = yield* db
               .vault(id.vault)
               .query((d) =>
                 d.select().from(urlIngestRequests).where(eq(urlIngestRequests.id, id.m32UrlRun)),
-              )
-              .pipe(Effect.orDie);
+              );
             return { sourceRows, intentRows, runRows, requestRows };
           }),
         );
@@ -258,10 +250,7 @@ describe("URL ingest writes", () => {
         const collisionRows = await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            return yield* db
-              .vault(id.vault)
-              .query((d) => d.select().from(sourceDocuments))
-              .pipe(Effect.orDie);
+            return yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments));
           }),
         );
         expect(collisionRows).toEqual(
@@ -285,8 +274,7 @@ describe("URL ingest writes", () => {
               .vault(id.vault)
               .query((d) =>
                 d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.m32UrlFailRun)),
-              )
-              .pipe(Effect.orDie);
+              );
           }),
         );
         expect(failedRuns).toHaveLength(1);
@@ -309,17 +297,13 @@ describe("URL ingest writes", () => {
               .vault(id.vault)
               .query((d) =>
                 d.select().from(pipelineRuns).where(eq(pipelineRuns.id, id.m32UrlPdfRun)),
-              )
-              .pipe(Effect.orDie);
-            const sourceRows = yield* db
-              .vault(id.vault)
-              .query((d) =>
-                d
-                  .select()
-                  .from(sourceDocuments)
-                  .where(eq(sourceDocuments.canonicalUrl, `${origin}/pdf`)),
-              )
-              .pipe(Effect.orDie);
+              );
+            const sourceRows = yield* db.vault(id.vault).query((d) =>
+              d
+                .select()
+                .from(sourceDocuments)
+                .where(eq(sourceDocuments.canonicalUrl, `${origin}/pdf`)),
+            );
             const intentRows = yield* db
               .vault(id.vault)
               .query((d) =>
@@ -327,8 +311,7 @@ describe("URL ingest writes", () => {
                   .select()
                   .from(compileIntents)
                   .where(eq(compileIntents.pipelineRunId, id.m32UrlPdfRun)),
-              )
-              .pipe(Effect.orDie);
+              );
             return { runRows, sourceRows, intentRows };
           }),
         );
@@ -371,19 +354,16 @@ describe("URL ingest writes", () => {
         await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            yield* db
-              .vault(id.vault)
-              .write((d) =>
-                d.insert(pipelineRuns).values({
-                  id: id.m32UrlReconcileRun,
-                  trigger: "url",
-                  status: "pending",
-                  currentPhase: "source_ingest",
-                  activeTaskId: id.m32UrlReconcileRun,
-                  activeTaskType: "url_ingest",
-                }),
-              )
-              .pipe(Effect.orDie);
+            yield* db.vault(id.vault).write((d) =>
+              d.insert(pipelineRuns).values({
+                id: id.m32UrlReconcileRun,
+                trigger: "url",
+                status: "pending",
+                currentPhase: "source_ingest",
+                activeTaskId: id.m32UrlReconcileRun,
+                activeTaskType: "url_ingest",
+              }),
+            );
             yield* db.vault(id.vault).transaction((tx) =>
               Effect.gen(function* () {
                 const sourceId = sourceIdForKey(id.vault, `url:${reconciledUrl}`);

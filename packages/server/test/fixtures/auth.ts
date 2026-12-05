@@ -14,7 +14,7 @@ import {
 import { testDb } from "./test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Layer, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import { AuthService } from "../../src/accounts/auth.ts";
 import { Oidc } from "../../src/accounts/oidc.ts";
@@ -29,6 +29,7 @@ import { WebSessionService } from "../../src/accounts/web-sessions.ts";
 import { authHeaders, sessionCredential } from "./web-session.ts";
 import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
+import { testAppConfig } from "./app-config.ts";
 
 export const initialTime = new Date("2026-07-09T12:00:00.000Z");
 
@@ -66,59 +67,11 @@ export const currentState = () => {
   return state;
 };
 
-export const testConfig = (url: string, dataDir: string): AppConfigShape => ({
-  databaseUrl: Redacted.make(url),
-  jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
-  dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: Option.none(),
-  openRouterApiUrl: "https://openrouter.ai/api/v1",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
-  parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
-  queryModel: "z-ai/glm-5.2",
-  queryFallbackModels: ["deepseek/deepseek-v3.2"],
-  extractModel: "deepseek/deepseek-v3.2",
-  mapModel: "deepseek/deepseek-v3.2",
-  reduceModel: "anthropic/claude-sonnet-4.6",
-  renderModel: "qwen/qwen3.6-plus",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
-  embeddingModel: "qwen/qwen3-embedding-8b",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
-  corsOrigins: ["http://localhost:5173"],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: false,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-});
+export const testConfig = (url: string, dataDir: string): AppConfigShape =>
+  testAppConfig({
+    databaseUrl: Redacted.make(url),
+    dataDir,
+  });
 
 export const buildTestState = async (
   adjust: (config: AppConfigShape) => AppConfigShape = (c) => c,
@@ -308,15 +261,13 @@ export const userByEmail = (email: string) =>
   runDb(
     Effect.gen(function* () {
       const db = yield* testDb;
-      const rows = yield* db.account
-        .query((d) =>
-          d
-            .select()
-            .from(users)
-            .where(eq(users.email, Email.make(email)))
-            .limit(1),
-        )
-        .pipe(Effect.orDie);
+      const rows = yield* db.account.query((d) =>
+        d
+          .select()
+          .from(users)
+          .where(eq(users.email, Email.make(email)))
+          .limit(1),
+      );
       return firstRow(rows, `user ${email}`);
     }),
   );

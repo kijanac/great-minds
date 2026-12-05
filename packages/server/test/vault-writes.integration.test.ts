@@ -178,8 +178,7 @@ describe("vault writes", () => {
               .select({ role: vaultMemberships.role })
               .from(vaultMemberships)
               .where(eq(vaultMemberships.userId, id.bob)),
-          )
-          .pipe(Effect.orDie);
+          );
       }),
     );
     expect(bobMemberships).toEqual([{ role: "EDITOR" }]);
@@ -268,8 +267,7 @@ describe("vault writes", () => {
           .vault(id.vault)
           .query((d) =>
             d.select({ ownerId: vaults.ownerId }).from(vaults).where(eq(vaults.id, id.vault)),
-          )
-          .pipe(Effect.orDie);
+          );
         const previousOwnerRows = yield* db
           .vault(id.vault)
           .query((d) =>
@@ -277,8 +275,7 @@ describe("vault writes", () => {
               .select({ role: vaultMemberships.role })
               .from(vaultMemberships)
               .where(eq(vaultMemberships.userId, id.alice)),
-          )
-          .pipe(Effect.orDie);
+          );
         return {
           ownerId: vaultRows[0]?.ownerId,
           previousOwnerRole: previousOwnerRows[0]?.role,
@@ -426,43 +423,36 @@ describe("vault writes", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(pipelineRuns).values({
+            id: id.run,
+            trigger: "manual",
+            status: "completed",
+            currentPhase: "render",
+            completedAt: new Date(),
+          }),
+        );
         yield* db
           .vault(id.vault)
-          .write((d) =>
-            d.insert(pipelineRuns).values({
-              id: id.run,
-              trigger: "manual",
+          .write((d) => d.insert(compileIntents).values({ pipelineRunId: id.run }));
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(pipelineRuns).values([
+            {
+              id: id.deleteUploadRun,
+              trigger: "staged_files",
               status: "completed",
-              currentPhase: "render",
+              currentPhase: "publish",
               completedAt: new Date(),
-            }),
-          )
-          .pipe(Effect.orDie);
-        yield* db
-          .vault(id.vault)
-          .write((d) => d.insert(compileIntents).values({ pipelineRunId: id.run }))
-          .pipe(Effect.orDie);
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(pipelineRuns).values([
-              {
-                id: id.deleteUploadRun,
-                trigger: "staged_files",
-                status: "completed",
-                currentPhase: "publish",
-                completedAt: new Date(),
-              },
-              {
-                id: id.deleteUrlRun,
-                trigger: "url",
-                status: "completed",
-                currentPhase: "publish",
-                completedAt: new Date(),
-              },
-            ]),
-          )
-          .pipe(Effect.orDie);
+            },
+            {
+              id: id.deleteUrlRun,
+              trigger: "url",
+              status: "completed",
+              currentPhase: "publish",
+              completedAt: new Date(),
+            },
+          ]),
+        );
         yield* db.vault(id.vault).transaction((tx) =>
           Effect.gen(function* () {
             const uploaded = yield* admitSource(
@@ -504,72 +494,61 @@ describe("vault writes", () => {
             });
           }),
         );
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(compileCacheEntries).values({
-              id: id.cache,
-              phase: "extract",
-              cacheKey: "k",
-              value: {},
-            }),
-          )
-          .pipe(Effect.orDie);
-        yield* db.account
-          .write((d) =>
-            d.insert(llmCostEvents).values({
-              id: id.cost,
-              userId: id.alice,
-              vaultId: id.vault,
-              eventType: "query.stream",
-              costUsd: "0.010000",
-            }),
-          )
-          .pipe(Effect.orDie);
-        yield* db.account
-          .write((d) =>
-            d.insert(sessions).values({
-              id: id.session,
-              vaultId: id.vault,
-              userId: id.alice,
-              query: "What is capital?",
-              createdAt: initialTime,
-              updatedAt: initialTime,
-            }),
-          )
-          .pipe(Effect.orDie);
-        yield* db.account
-          .write((d) =>
-            d.insert(userDocuments).values({
-              id: id.reference,
-              userId: id.alice,
-              filePath: "references/kept.md",
-              fileHash: "file-hash",
-              bodyHash: "body-hash",
-              title: "Kept reference",
-            }),
-          )
-          .pipe(Effect.orDie);
-        yield* db.account
-          .write((d) =>
-            d.insert(shares).values([
-              {
-                id: id.sessionShare,
-                token: "session-share-token",
-                subjectKind: "session",
-                subjectId: decodeUuid(id.session),
-                createdBy: id.alice,
-              },
-              {
-                id: id.referenceShare,
-                token: "reference-share-token",
-                subjectKind: "reference",
-                subjectId: id.reference,
-                createdBy: id.alice,
-              },
-            ]),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(compileCacheEntries).values({
+            id: id.cache,
+            phase: "extract",
+            cacheKey: "k",
+            value: {},
+          }),
+        );
+        yield* db.account.write((d) =>
+          d.insert(llmCostEvents).values({
+            id: id.cost,
+            userId: id.alice,
+            vaultId: id.vault,
+            eventType: "query.stream",
+            costUsd: "0.010000",
+          }),
+        );
+        yield* db.account.write((d) =>
+          d.insert(sessions).values({
+            id: id.session,
+            vaultId: id.vault,
+            userId: id.alice,
+            query: "What is capital?",
+            createdAt: initialTime,
+            updatedAt: initialTime,
+          }),
+        );
+        yield* db.account.write((d) =>
+          d.insert(userDocuments).values({
+            id: id.reference,
+            userId: id.alice,
+            filePath: "references/kept.md",
+            fileHash: "file-hash",
+            bodyHash: "body-hash",
+            title: "Kept reference",
+          }),
+        );
+        yield* db.account.write((d) =>
+          d.insert(shares).values([
+            {
+              id: id.sessionShare,
+              token: "session-share-token",
+              subjectKind: "session",
+              subjectId: decodeUuid(id.session),
+              createdBy: id.alice,
+            },
+            {
+              id: id.referenceShare,
+              token: "reference-share-token",
+              subjectKind: "reference",
+              subjectId: id.reference,
+              createdBy: id.alice,
+            },
+          ]),
+        );
       }),
     );
 
@@ -596,9 +575,7 @@ describe("vault writes", () => {
     const remainingShares = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db.account
-          .query((d) => d.select({ id: shares.id }).from(shares))
-          .pipe(Effect.orDie);
+        return yield* db.account.query((d) => d.select({ id: shares.id }).from(shares));
       }),
     );
     expect(remainingShares.map((row) => row.id)).toEqual([id.referenceShare]);
@@ -612,16 +589,14 @@ describe("vault writes", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db.account
-          .write((d) =>
-            d.insert(llmCostEvents).values({
-              userId: id.alice,
-              vaultId: id.vault,
-              eventType: "query.stream",
-              costUsd: "0.010000",
-            }),
-          )
-          .pipe(Effect.orDie);
+        yield* db.account.write((d) =>
+          d.insert(llmCostEvents).values({
+            userId: id.alice,
+            vaultId: id.vault,
+            eventType: "query.stream",
+            costUsd: "0.010000",
+          }),
+        );
       }),
     );
     const authDelete = await api("DELETE", "/auth/me", currentFixture().aliceToken, {

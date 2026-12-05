@@ -25,7 +25,7 @@ import {
 import { testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
-import { Cause, Effect, Exit, Layer, Option, Redacted, Schema, Stream } from "effect";
+import { Cause, Effect, Exit, Layer, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { type ValidatedTopic } from "../src/update/compile-contract.ts";
@@ -61,6 +61,7 @@ import {
   replyHistoryTestDatabaseUrl,
   runHistoryDatabase,
 } from "./fixtures/reply-history-database.ts";
+import { testAppConfig } from "./fixtures/app-config.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);
 
@@ -82,59 +83,18 @@ const id = {
 } as const;
 
 const dataDir = await mkdtemp(join(tmpdir(), "gm-compile-phases-"));
-const config: AppConfigShape = {
+const config: AppConfigShape = testAppConfig({
   databaseUrl: Redacted.make(replyHistoryTestDatabaseUrl),
   jwtSecret: Redacted.make("compile-phase-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
   dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://example.invalid",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
   parallelSearchUrl: "https://example.invalid",
   queryModel: "test",
   queryFallbackModels: ["test"],
-  extractModel: "deepseek/deepseek-v3.2",
-  mapModel: "deepseek/deepseek-v3.2",
-  reduceModel: "anthropic/claude-sonnet-4.6",
   renderModel: DEFAULT_RENDER_MODEL,
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
   compileEmbedConcurrency: 4,
-  pipelineConcurrency: 1,
-  embeddingModel: "qwen/qwen3-embedding-8b",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
   corsOrigins: [],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: false,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-};
+});
 
 const files = new Map<string, string>();
 const etags = new Map<string, string>();
@@ -248,11 +208,9 @@ const seedBase = () =>
       const db = yield* testDb;
       yield* db.account.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
       yield* db.reset;
-      yield* db.account
-        .write((d) =>
-          d.insert(users).values({ id: id.user, email: Email.make("phases@example.com") }),
-        )
-        .pipe(Effect.orDie);
+      yield* db.account.write((d) =>
+        d.insert(users).values({ id: id.user, email: Email.make("phases@example.com") }),
+      );
       yield* db.vault(id.vault).transaction((tx) =>
         Effect.gen(function* () {
           yield* tx
@@ -263,17 +221,14 @@ const seedBase = () =>
             .values({ id: id.membership, userId: id.user, role: "EDITOR" });
         }),
       );
-      yield* db
-        .vault(id.vault)
-        .write((d) =>
-          d.insert(pipelineRuns).values({
-            id: id.run,
-            trigger: "manual",
-            status: "pending",
-            currentPhase: "",
-          }),
-        )
-        .pipe(Effect.orDie);
+      yield* db.vault(id.vault).write((d) =>
+        d.insert(pipelineRuns).values({
+          id: id.run,
+          trigger: "manual",
+          status: "pending",
+          currentPhase: "",
+        }),
+      );
     }),
   );
 
@@ -412,12 +367,8 @@ describe("M4.3a deterministic compile phases", () => {
           events: yield* db.account.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie),
           prompts: yield* db
             .vault(id.vault)
-            .query((d) => d.select().from(prompts).where(eq(prompts.hash, promptHash)))
-            .pipe(Effect.orDie),
-          ideas: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(ideas))
-            .pipe(Effect.orDie),
+            .query((d) => d.select().from(prompts).where(eq(prompts.hash, promptHash))),
+          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
         };
       }),
     );
@@ -659,18 +610,9 @@ describe("M4.3a deterministic compile phases", () => {
       Effect.gen(function* () {
         const db = yield* testDb;
         return {
-          ideas: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(ideas))
-            .pipe(Effect.orDie),
-          anchors: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(anchors))
-            .pipe(Effect.orDie),
-          docs: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(sourceDocuments))
-            .pipe(Effect.orDie),
+          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
+          anchors: yield* db.vault(id.vault).query((d) => d.select().from(anchors)),
+          docs: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
         };
       }),
     );
@@ -795,12 +737,7 @@ describe("M4.3a deterministic compile phases", () => {
     await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
 
     const rows = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) => d.select().from(ideas))
-          .pipe(Effect.orDie),
-      ),
+      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
     );
     expect(rows).toEqual([]);
     expect(logEvents).toContainEqual({
@@ -819,8 +756,7 @@ describe("M4.3a deterministic compile phases", () => {
               .select({ warnings: pipelineRuns.warnings, stages: pipelineRuns.stages })
               .from(pipelineRuns)
               .where(eq(pipelineRuns.id, id.run)),
-          )
-          .pipe(Effect.orDie),
+          ),
       ),
     );
     expect(recorded?.warnings).toContainEqual(
@@ -868,12 +804,7 @@ describe("M4.3a deterministic compile phases", () => {
     await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
 
     const rows = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) => d.select().from(ideas))
-          .pipe(Effect.orDie),
-      ),
+      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
     );
     expect(rows).toEqual([]);
   });
@@ -968,21 +899,18 @@ describe("M4.3a deterministic compile phases", () => {
     const rows = await run(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({
-                path: searchIndex.path,
-                chunkIndex: searchIndex.chunkIndex,
-                heading: searchIndex.heading,
-                body: searchIndex.body,
-                contentHash: searchIndex.contentHash,
-              })
-              .from(searchIndex)
-              .orderBy(searchIndex.chunkIndex),
-          )
-          .pipe(Effect.orDie);
+        return yield* db.vault(id.vault).query((d) =>
+          d
+            .select({
+              path: searchIndex.path,
+              chunkIndex: searchIndex.chunkIndex,
+              heading: searchIndex.heading,
+              body: searchIndex.body,
+              contentHash: searchIndex.contentHash,
+            })
+            .from(searchIndex)
+            .orderBy(searchIndex.chunkIndex),
+        );
       }),
     );
     expect(rows).toEqual([
@@ -1118,8 +1046,7 @@ describe("M4.3a deterministic compile phases", () => {
                 .select({ etag: sourceDocuments.etag, updatedAt: sourceDocuments.updatedAt })
                 .from(sourceDocuments)
                 .where(eq(sourceDocuments.id, id.source)),
-            )
-            .pipe(Effect.orDie),
+            ),
         ),
       );
 
@@ -1150,8 +1077,7 @@ describe("M4.3a deterministic compile phases", () => {
               ],
               (statement) => d.run(statement),
             ),
-          )
-          .pipe(Effect.orDie),
+          ),
       ),
     );
     const anchorState = () =>
@@ -1196,8 +1122,7 @@ describe("M4.3a deterministic compile phases", () => {
               ],
               (statement) => d.run(statement),
             ),
-          )
-          .pipe(Effect.orDie),
+          ),
       ),
     );
   });
@@ -1238,8 +1163,7 @@ describe("M4.3a deterministic compile phases", () => {
                 .select({ chunkIndex: searchIndex.chunkIndex })
                 .from(searchIndex)
                 .orderBy(searchIndex.chunkIndex),
-            )
-            .pipe(Effect.orDie),
+            ),
         ),
       );
     const storedEtag = () =>
@@ -1252,8 +1176,7 @@ describe("M4.3a deterministic compile phases", () => {
                 .select({ etag: sourceDocuments.etag })
                 .from(sourceDocuments)
                 .where(eq(sourceDocuments.id, id.source)),
-            )
-            .pipe(Effect.orDie),
+            ),
         ),
       );
     expect(await indexed()).toEqual([]);
@@ -1276,8 +1199,7 @@ describe("M4.3a deterministic compile phases", () => {
               .select({ warnings: pipelineRuns.warnings })
               .from(pipelineRuns)
               .where(eq(pipelineRuns.id, id.run)),
-          )
-          .pipe(Effect.orDie),
+          ),
       ),
     );
     expect(warnings[0]?.warnings).toEqual([
@@ -1343,8 +1265,7 @@ describe("M4.3a deterministic compile phases", () => {
               .selectDistinct({ path: searchIndex.path })
               .from(searchIndex)
               .orderBy(searchIndex.path),
-          )
-          .pipe(Effect.orDie),
+          ),
       ),
     );
     expect(indexedPaths).toEqual([{ path: "raw/docs/fast.md" }]);
@@ -1357,8 +1278,7 @@ describe("M4.3a deterministic compile phases", () => {
               .select({ warnings: pipelineRuns.warnings })
               .from(pipelineRuns)
               .where(eq(pipelineRuns.id, id.run)),
-          )
-          .pipe(Effect.orDie),
+          ),
       ),
     );
     expect(warnings[0]?.warnings).toEqual([
@@ -1409,8 +1329,7 @@ describe("M4.3a deterministic compile phases", () => {
               .select({ warnings: pipelineRuns.warnings })
               .from(pipelineRuns)
               .where(eq(pipelineRuns.id, id.run)),
-          )
-          .pipe(Effect.orDie),
+          ),
       ),
     );
     expect(warnings[0]?.warnings).toContainEqual(
@@ -1491,46 +1410,31 @@ describe("M4.3a deterministic compile phases", () => {
             }),
           )
           .pipe(Effect.orDie);
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(ideas).values({
-              ideaId: id.ideaA,
-              documentId: id.source,
-              kind: "concept",
-              label: "Stable idea",
-              description: "Must retain the source ID relationship",
-            }),
-          )
-          .pipe(Effect.orDie);
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(searchIndex).values({
-              path: oldPath,
-              chunkIndex: 0,
-              heading: "Original",
-              body: "Old indexed body",
-              contentHash: "old-chunk-hash",
-            }),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(ideas).values({
+            ideaId: id.ideaA,
+            documentId: id.source,
+            kind: "concept",
+            label: "Stable idea",
+            description: "Must retain the source ID relationship",
+          }),
+        );
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(searchIndex).values({
+            path: oldPath,
+            chunkIndex: 0,
+            heading: "Original",
+            body: "Old indexed body",
+            contentHash: "old-chunk-hash",
+          }),
+        );
 
         const phases = yield* CompilePhases;
         yield* phases.ingest(id.vault, id.run);
         return {
-          sources: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(sourceDocuments))
-            .pipe(Effect.orDie),
-          ideas: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(ideas))
-            .pipe(Effect.orDie),
-          search: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(searchIndex))
-            .pipe(Effect.orDie),
+          sources: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
+          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
+          search: yield* db.vault(id.vault).query((d) => d.select().from(searchIndex)),
         };
       }),
     );
@@ -1583,10 +1487,7 @@ describe("M4.3a deterministic compile phases", () => {
       Effect.gen(function* () {
         const db = yield* testDb;
         return {
-          sources: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(sourceDocuments))
-            .pipe(Effect.orDie),
+          sources: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
           runs: yield* db
             .vault(id.vault)
             .query((d) =>
@@ -1594,8 +1495,7 @@ describe("M4.3a deterministic compile phases", () => {
                 .select({ warnings: pipelineRuns.warnings })
                 .from(pipelineRuns)
                 .where(eq(pipelineRuns.id, id.run)),
-            )
-            .pipe(Effect.orDie),
+            ),
         };
       }),
     );
@@ -1614,19 +1514,16 @@ describe("M4.3a deterministic compile phases", () => {
     await run(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(topics).values(
-              validated.map((topic) => ({
-                topicId: topic.topicId,
-                slug: topic.slug,
-                title: topic.title,
-                description: topic.description,
-              })),
-            ),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(topics).values(
+            validated.map((topic) => ({
+              topicId: topic.topicId,
+              slug: topic.slug,
+              title: topic.title,
+              description: topic.description,
+            })),
+          ),
+        );
         const phases = yield* CompilePhases;
         yield* phases.derive(id.vault, id.run, validated);
       }),
@@ -1635,18 +1532,9 @@ describe("M4.3a deterministic compile phases", () => {
       Effect.gen(function* () {
         const db = yield* testDb;
         return {
-          membership: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(topicMembership))
-            .pipe(Effect.orDie),
-          links: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(topicLinks))
-            .pipe(Effect.orDie),
-          related: yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(topicRelated))
-            .pipe(Effect.orDie),
+          membership: yield* db.vault(id.vault).query((d) => d.select().from(topicMembership)),
+          links: yield* db.vault(id.vault).query((d) => d.select().from(topicLinks)),
+          related: yield* db.vault(id.vault).query((d) => d.select().from(topicRelated)),
         };
       }),
     );
@@ -1675,73 +1563,59 @@ describe("M4.3a deterministic compile phases", () => {
     await run(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(topics).values([
-              {
-                topicId: id.topicA,
-                slug: "alpha",
-                title: "Alpha",
-                description: "A",
-                articleStatus: "rendered",
-              },
-              {
-                topicId: id.topicB,
-                slug: "beta",
-                title: "Beta",
-                description: "B",
-              },
-              {
-                topicId: id.topicC,
-                slug: "no-file",
-                title: "No File",
-                description: "C",
-              },
-            ]),
-          )
-          .pipe(Effect.orDie);
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(wikiArticles).values({
-              id: id.articleA,
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(topics).values([
+            {
               topicId: id.topicA,
-              filePath: "wiki/alpha.md",
-              fileHash: "file",
-              bodyHash: "body",
+              slug: "alpha",
               title: "Alpha",
-              precis: "A",
-            }),
-          )
-          .pipe(Effect.orDie);
+              description: "A",
+              articleStatus: "rendered",
+            },
+            {
+              topicId: id.topicB,
+              slug: "beta",
+              title: "Beta",
+              description: "B",
+            },
+            {
+              topicId: id.topicC,
+              slug: "no-file",
+              title: "No File",
+              description: "C",
+            },
+          ]),
+        );
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(wikiArticles).values({
+            id: id.articleA,
+            topicId: id.topicA,
+            filePath: "wiki/alpha.md",
+            fileHash: "file",
+            bodyHash: "body",
+            title: "Alpha",
+            precis: "A",
+          }),
+        );
         yield* db
           .vault(id.vault)
-          .write((d) => d.insert(topicMembership).values({ topicId: id.topicA, ideaId: id.ideaA }))
-          .pipe(Effect.orDie);
+          .write((d) => d.insert(topicMembership).values({ topicId: id.topicA, ideaId: id.ideaA }));
         yield* db
           .vault(id.vault)
           .write((d) =>
             d.insert(topicLinks).values({ sourceTopicId: id.topicB, targetTopicId: id.topicA }),
-          )
-          .pipe(Effect.orDie);
+          );
         const phases = yield* CompilePhases;
         yield* phases.archiveTransitions(id.vault, id.run, [
           { topicId: id.topicA, slug: "alpha", supersededBy: id.topicB },
           { topicId: id.topicC, slug: "no-file", supersededBy: null },
         ]);
-        expect(
-          yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(topicMembership))
-            .pipe(Effect.orDie),
-        ).toEqual([{ topicId: id.topicA, ideaId: id.ideaA }]);
-        expect(
-          yield* db
-            .vault(id.vault)
-            .query((d) => d.select().from(topicLinks))
-            .pipe(Effect.orDie),
-        ).toEqual([{ sourceTopicId: id.topicB, targetTopicId: id.topicA }]);
+        expect(yield* db.vault(id.vault).query((d) => d.select().from(topicMembership))).toEqual([
+          { topicId: id.topicA, ideaId: id.ideaA },
+        ]);
+        expect(yield* db.vault(id.vault).query((d) => d.select().from(topicLinks))).toEqual([
+          { sourceTopicId: id.topicB, targetTopicId: id.topicA },
+        ]);
       }),
     );
     expect(files.has("wiki/alpha.md")).toBe(false);
@@ -1749,19 +1623,16 @@ describe("M4.3a deterministic compile phases", () => {
     const archived = await run(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({
-                id: topics.topicId,
-                status: topics.articleStatus,
-                successor: topics.supersededBy,
-              })
-              .from(topics)
-              .where(eq(topics.articleStatus, "archived")),
-          )
-          .pipe(Effect.orDie);
+        return yield* db.vault(id.vault).query((d) =>
+          d
+            .select({
+              id: topics.topicId,
+              status: topics.articleStatus,
+              successor: topics.supersededBy,
+            })
+            .from(topics)
+            .where(eq(topics.articleStatus, "archived")),
+        );
       }),
     );
     expect(archived).toEqual(

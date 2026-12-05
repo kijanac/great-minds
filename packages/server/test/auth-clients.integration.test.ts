@@ -670,19 +670,17 @@ describe("API keys and signed-in clients", () => {
     const keyRows = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db.account
-          .query((d) =>
-            d
-              .select()
-              .from(apiKeys)
-              .where(
-                and(
-                  eq(apiKeys.id, firstKeyId),
-                  ne(apiKeys.keyHash, asString(firstKey.raw_key, "raw key")),
-                ),
+        return yield* db.account.query((d) =>
+          d
+            .select()
+            .from(apiKeys)
+            .where(
+              and(
+                eq(apiKeys.id, firstKeyId),
+                ne(apiKeys.keyHash, asString(firstKey.raw_key, "raw key")),
               ),
-          )
-          .pipe(Effect.orDie);
+            ),
+        );
       }),
     );
     expect(keyRows).toHaveLength(1);

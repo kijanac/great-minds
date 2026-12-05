@@ -26,6 +26,7 @@ import {
   replyHistoryTestDatabaseUrl,
   runHistoryDatabase,
 } from "./fixtures/reply-history-database.ts";
+import { killRunner, waitForExit, waitForOutput } from "./fixtures/runner-process.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/reply-resume-runner.ts", import.meta.url));
 const runSql = <A>(
@@ -55,54 +56,6 @@ const startRunner = (mode: Mode, replyId: string, markerPath: string, storageRoo
     stdio: ["ignore", "pipe", "pipe"],
   });
 type Runner = ReturnType<typeof startRunner>;
-
-const waitForOutput = (child: Runner, marker: string, timeoutMs = 20_000) =>
-  new Promise<string>((resolve, reject) => {
-    let output = "";
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Timed out waiting for ${marker}. Output:\n${output}`));
-    }, timeoutMs);
-    const onData = (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-      if (output.includes(marker)) {
-        clearTimeout(timeout);
-        resolve(output);
-      }
-    };
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.once("exit", (code, signal) => {
-      clearTimeout(timeout);
-      reject(new Error(`Runner exited (${String(code)}/${String(signal)}). Output:\n${output}`));
-    });
-  });
-
-const waitForExit = (child: Runner, timeoutMs = 20_000) =>
-  new Promise<{ readonly code: number | null; readonly output: string }>((resolve, reject) => {
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Runner did not exit. Output:\n${output}`));
-    }, timeoutMs);
-    child.once("exit", (code) => {
-      clearTimeout(timeout);
-      resolve({ code, output });
-    });
-  });
-
-const killRunner = (child: Runner) =>
-  new Promise<void>((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve();
-    child.once("exit", () => resolve());
-    child.kill("SIGKILL");
-  });
 
 const withReply = async (
   admit: boolean,

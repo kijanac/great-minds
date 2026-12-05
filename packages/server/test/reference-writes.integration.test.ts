@@ -108,11 +108,9 @@ describe("personal reference writes", () => {
         const storedRows = await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            return yield* db.account
-              .query((d) =>
-                d.select().from(userDocuments).where(eq(userDocuments.userId, id.alice)),
-              )
-              .pipe(Effect.orDie);
+            return yield* db.account.query((d) =>
+              d.select().from(userDocuments).where(eq(userDocuments.userId, id.alice)),
+            );
           }),
         );
         expect(storedRows).toHaveLength(1);
@@ -369,11 +367,9 @@ describe("personal reference writes", () => {
         const storedRows = await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            return yield* db.account
-              .query((d) =>
-                d.select().from(userDocuments).where(eq(userDocuments.userId, id.alice)),
-              )
-              .pipe(Effect.orDie);
+            return yield* db.account.query((d) =>
+              d.select().from(userDocuments).where(eq(userDocuments.userId, id.alice)),
+            );
           }),
         );
         expect(storedRows).toHaveLength(1);
@@ -439,31 +435,29 @@ describe("personal reference writes", () => {
         await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            yield* db.account
-              .write((d) =>
-                d.insert(sessions).values({
-                  id: decodeSessionId("00000000-0000-4000-8000-00000000d002"),
-                  vaultId: id.vault,
-                  userId: id.alice,
-                  query: "Anchored session on the reference",
-                  origin: {
-                    kind: "document",
-                    doc_path: referencePath,
-                    origin_scope: "personal",
-                    passage: {
-                      quote:
-                        "Origin title first paragraph with enough detail for article extraction.",
-                      context:
-                        "Origin title first paragraph with enough detail for article extraction.",
-                      section: null,
-                      occurrence: 1,
-                    },
+            yield* db.account.write((d) =>
+              d.insert(sessions).values({
+                id: decodeSessionId("00000000-0000-4000-8000-00000000d002"),
+                vaultId: id.vault,
+                userId: id.alice,
+                query: "Anchored session on the reference",
+                origin: {
+                  kind: "document",
+                  doc_path: referencePath,
+                  origin_scope: "personal",
+                  passage: {
+                    quote:
+                      "Origin title first paragraph with enough detail for article extraction.",
+                    context:
+                      "Origin title first paragraph with enough detail for article extraction.",
+                    section: null,
+                    occurrence: 1,
                   },
-                  createdAt: new Date("2026-07-11T09:00:00.000Z"),
-                  updatedAt: new Date("2026-07-11T09:05:00.000Z"),
-                }),
-              )
-              .pipe(Effect.orDie);
+                },
+                createdAt: new Date("2026-07-11T09:00:00.000Z"),
+                updatedAt: new Date("2026-07-11T09:05:00.000Z"),
+              }),
+            );
           }),
         );
         await runDb(
@@ -544,8 +538,7 @@ describe("personal reference writes", () => {
               .vault(id.vault)
               .query((d) =>
                 d.select().from(sourceDocuments).where(eq(sourceDocuments.id, sourceId)),
-              )
-              .pipe(Effect.orDie);
+              );
           }),
         );
         expect(rows).toHaveLength(1);

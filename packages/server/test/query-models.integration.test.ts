@@ -139,9 +139,7 @@ describe("model failures, fallback and cost", () => {
         runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            return yield* db.account
-              .query((d) => d.select().from(llmCostEvents))
-              .pipe(Effect.orDie);
+            return yield* db.account.query((d) => d.select().from(llmCostEvents));
           }),
         ),
       )

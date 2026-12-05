@@ -39,6 +39,7 @@ import {
   replyHistoryTestDatabaseUrl,
   runHistoryDatabase,
 } from "./fixtures/reply-history-database.ts";
+import { testAppConfig } from "./fixtures/app-config.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);
 const hex = (n: number) => n.toString(16).padStart(4, "0");
@@ -59,59 +60,22 @@ const subjects = [
 ];
 
 const dataDir = await mkdtemp(join(tmpdir(), "gm-themes-pipeline-"));
-const config: AppConfigShape = {
+const config: AppConfigShape = testAppConfig({
   databaseUrl: Redacted.make(replyHistoryTestDatabaseUrl),
   jwtSecret: Redacted.make("themes-pipeline-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
   dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: Option.none(),
   openRouterApiUrl: "https://example.invalid",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
   parallelSearchUrl: "https://example.invalid",
   queryModel: "test",
   queryFallbackModels: ["test"],
-  extractModel: "deepseek/deepseek-v3.2",
-  mapModel: "deepseek/deepseek-v3.2",
   reduceModel: "anthropic/claude-sonnet-5.5",
   renderModel: "z-ai/glm-5.3",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
   renderTemperature: Option.some(0.3),
   renderReasoningEffort: Option.some("high"),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
   compileEnrichConcurrency: 2,
   compileWriteConcurrency: 2,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
-  embeddingModel: "qwen/qwen3-embedding-8b",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
   corsOrigins: [],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: false,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-};
+});
 
 const files = new Map<string, string>();
 const sourceStorage = versionedSourceStorage(files);

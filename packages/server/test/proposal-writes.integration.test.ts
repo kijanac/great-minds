@@ -143,19 +143,16 @@ describe("proposal and source deletion writes", () => {
     const pendingIntents = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({
-                id: compileIntents.id,
-                pipelineRunId: compileIntents.pipelineRunId,
-                dispatchedAt: compileIntents.dispatchedAt,
-              })
-              .from(compileIntents)
-              .where(isNull(compileIntents.dispatchedAt)),
-          )
-          .pipe(Effect.orDie);
+        return yield* db.vault(id.vault).query((d) =>
+          d
+            .select({
+              id: compileIntents.id,
+              pipelineRunId: compileIntents.pipelineRunId,
+              dispatchedAt: compileIntents.dispatchedAt,
+            })
+            .from(compileIntents)
+            .where(isNull(compileIntents.dispatchedAt)),
+        );
       }),
     );
     expect(pendingIntents).toHaveLength(1);
@@ -370,21 +367,18 @@ describe("proposal and source deletion writes", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .write((d) =>
-            d.insert(sourceProposals).values({
-              id: id.conflictingProposal,
-              sourceIncarnationId: sql`(SELECT incarnation_id FROM source_documents WHERE id = ${id.source})`,
-              userId: id.bob,
-              status: "PENDING",
-              contentType: "user_suggestion",
-              title: "Conflicting proposal",
-              destPath: "raw/books/capital.md",
-              sourceId: id.source,
-            }),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(sourceProposals).values({
+            id: id.conflictingProposal,
+            sourceIncarnationId: sql`(SELECT incarnation_id FROM source_documents WHERE id = ${id.source})`,
+            userId: id.bob,
+            status: "PENDING",
+            contentType: "user_suggestion",
+            title: "Conflicting proposal",
+            destPath: "raw/books/capital.md",
+            sourceId: id.source,
+          }),
+        );
       }),
     );
     const conflict = await api(
@@ -403,8 +397,7 @@ describe("proposal and source deletion writes", () => {
           .vault(id.vault)
           .write((d) =>
             d.delete(sourceProposals).where(eq(sourceProposals.id, id.conflictingProposal)),
-          )
-          .pipe(Effect.orDie);
+          );
       }),
     );
 
@@ -567,8 +560,7 @@ describe("proposal and source deletion writes", () => {
           .vault(id.vault)
           .query((d) =>
             d.select().from(sourceProposals).where(eq(sourceProposals.destPath, editorPath)),
-          )
-          .pipe(Effect.orDie);
+          );
       }),
     );
     expect(proposalRows).toHaveLength(1);
@@ -660,8 +652,7 @@ describe("proposal and source deletion writes", () => {
           .vault(id.vault)
           .query((d) =>
             d.select().from(sourceDocuments).where(eq(sourceDocuments.id, ownerSourceId)),
-          )
-          .pipe(Effect.orDie);
+          );
       }),
     );
     expect(promotedRows).toHaveLength(1);
@@ -716,8 +707,7 @@ describe("proposal and source deletion writes", () => {
         const db = yield* testDb;
         return yield* db
           .vault(id.vault)
-          .query((d) => d.select().from(sourceProposals).where(eq(sourceProposals.id, proposalId)))
-          .pipe(Effect.orDie);
+          .query((d) => d.select().from(sourceProposals).where(eq(sourceProposals.id, proposalId)));
       }),
     );
     expect(proposalRows).toHaveLength(1);

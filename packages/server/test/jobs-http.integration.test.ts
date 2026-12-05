@@ -35,6 +35,7 @@ import { WebSessionService } from "../src/accounts/web-sessions.ts";
 import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import { resetWorkflowQueue } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
+import { testAppConfig } from "./fixtures/app-config.ts";
 
 const now = new Date("2026-07-12T12:00:00.000Z");
 const uuid = Schema.decodeUnknownSync(Uuid);
@@ -79,59 +80,20 @@ const databaseUrl = () => {
   return value;
 };
 
-const config = (dataDir: string): AppConfigShape => ({
-  databaseUrl: Redacted.make(databaseUrl()),
-  jwtSecret: Redacted.make("jobs-http-test-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
-  dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: Option.some(Redacted.make("test-openrouter-key")),
-  openRouterApiUrl: "https://openrouter.ai/api/v1",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
-  parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
-  queryModel: "query/test",
-  queryFallbackModels: ["query/fallback"],
-  extractModel: "extract/test",
-  mapModel: "map/test",
-  reduceModel: "reduce/test",
-  renderModel: "render/test",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
-  embeddingModel: "embedding/test",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
-  corsOrigins: ["http://localhost:5173"],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: false,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-});
+const config = (dataDir: string): AppConfigShape =>
+  testAppConfig({
+    databaseUrl: Redacted.make(databaseUrl()),
+    jwtSecret: Redacted.make("jobs-http-test-secret"),
+    dataDir,
+    openRouterApiKey: Option.some(Redacted.make("test-openrouter-key")),
+    queryModel: "query/test",
+    queryFallbackModels: ["query/fallback"],
+    extractModel: "extract/test",
+    mapModel: "map/test",
+    reduceModel: "reduce/test",
+    renderModel: "render/test",
+    embeddingModel: "embedding/test",
+  });
 
 const run = <A>(effect: Effect.Effect<A, unknown, Services>) =>
   current().started.runtime.runPromise(effect);
@@ -157,24 +119,22 @@ const seed = () =>
       yield* db.account.write((d) => d.delete(authCodes)).pipe(Effect.orDie);
       yield* db.account.write((d) => d.delete(llmCostEvents)).pipe(Effect.orDie);
       yield* db.reset;
-      yield* db.account
-        .write((d) =>
-          d.insert(users).values([
-            {
-              id: ids.alice,
-              email: Email.make("jobs-alice@example.test"),
-              createdAt: now,
-              sponsored: true,
-            },
-            {
-              id: ids.bob,
-              email: Email.make("jobs-bob@example.test"),
-              createdAt: now,
-              sponsored: true,
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
+      yield* db.account.write((d) =>
+        d.insert(users).values([
+          {
+            id: ids.alice,
+            email: Email.make("jobs-alice@example.test"),
+            createdAt: now,
+            sponsored: true,
+          },
+          {
+            id: ids.bob,
+            email: Email.make("jobs-bob@example.test"),
+            createdAt: now,
+            sponsored: true,
+          },
+        ]),
+      );
       yield* Effect.forEach(
         [ids.vault, ids.otherVault],
         (vaultId) =>
@@ -214,103 +174,93 @@ const seed = () =>
           ),
         { discard: true },
       );
-      yield* db
-        .vault(ids.vault)
-        .write((d) =>
-          d.insert(topics).values([
-            {
-              topicId: ids.topicAlpha,
-              slug: "alpha",
-              title: "Alpha",
-              description: "Alpha topic",
-              articleStatus: "rendered",
-              compiledFromHash: "new-alpha",
-              renderedFromHash: "old-alpha",
-            },
-            {
-              topicId: ids.topicBeta,
-              slug: "beta",
-              title: "Beta",
-              description: "Beta topic",
-              articleStatus: "rendered",
-              compiledFromHash: "same-beta",
-              renderedFromHash: "same-beta",
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db
-        .vault(ids.vault)
-        .write((d) =>
-          d.insert(wikiArticles).values([
-            {
-              id: ids.articleAlpha,
-              topicId: ids.topicAlpha,
-              filePath: "wiki/alpha.md",
-              fileHash: "file-alpha",
-              bodyHash: "body-alpha",
-              title: "Alpha",
-              precis: "Alpha precis",
-              createdAt: now,
-              updatedAt: now,
-            },
-            {
-              id: ids.articleBeta,
-              topicId: ids.topicBeta,
-              filePath: "wiki/beta.md",
-              fileHash: "file-beta",
-              bodyHash: "body-beta",
-              title: "Beta",
-              precis: "Beta precis",
-              createdAt: now,
-              updatedAt: now,
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
+      yield* db.vault(ids.vault).write((d) =>
+        d.insert(topics).values([
+          {
+            topicId: ids.topicAlpha,
+            slug: "alpha",
+            title: "Alpha",
+            description: "Alpha topic",
+            articleStatus: "rendered",
+            compiledFromHash: "new-alpha",
+            renderedFromHash: "old-alpha",
+          },
+          {
+            topicId: ids.topicBeta,
+            slug: "beta",
+            title: "Beta",
+            description: "Beta topic",
+            articleStatus: "rendered",
+            compiledFromHash: "same-beta",
+            renderedFromHash: "same-beta",
+          },
+        ]),
+      );
+      yield* db.vault(ids.vault).write((d) =>
+        d.insert(wikiArticles).values([
+          {
+            id: ids.articleAlpha,
+            topicId: ids.topicAlpha,
+            filePath: "wiki/alpha.md",
+            fileHash: "file-alpha",
+            bodyHash: "body-alpha",
+            title: "Alpha",
+            precis: "Alpha precis",
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: ids.articleBeta,
+            topicId: ids.topicBeta,
+            filePath: "wiki/beta.md",
+            fileHash: "file-beta",
+            bodyHash: "body-beta",
+            title: "Beta",
+            precis: "Beta precis",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]),
+      );
       yield* db
         .vault(ids.vault)
         .write((d) =>
           d
             .insert(backlinks)
             .values({ sourceArticleId: ids.articleAlpha, targetArticleId: ids.articleBeta }),
-        )
-        .pipe(Effect.orDie);
+        );
       yield* db
         .vault(ids.vault)
         .write((d) =>
           d
             .insert(topicLinks)
             .values({ sourceTopicId: ids.topicBeta, targetTopicId: ids.topicAlpha }),
-        )
-        .pipe(Effect.orDie);
-      yield* db.account
-        .write((d) =>
-          d.insert(llmCostEvents).values([
-            {
-              userId: ids.alice,
-              vaultId: ids.vault,
-              eventType: "compile",
-              costUsd: "1.000000",
-              createdAt: new Date("2026-07-10T12:00:00Z"),
-            },
-            {
-              userId: ids.alice,
-              vaultId: ids.otherVault,
-              eventType: "query",
-              costUsd: "2.000000",
-              createdAt: new Date("2026-07-11T12:00:00Z"),
-            },
-            {
-              userId: ids.bob,
-              vaultId: ids.vault,
-              eventType: "render",
-              costUsd: "3.000000",
-              createdAt: new Date("2026-07-12T12:00:00Z"),
-            },
-          ]),
-        )
-        .pipe(Effect.orDie);
+        );
+      yield* db.account.write((d) =>
+        d.insert(llmCostEvents).values([
+          {
+            userId: ids.alice,
+            vaultId: ids.vault,
+            eventType: "compile",
+            costUsd: "1.000000",
+            createdAt: new Date("2026-07-10T12:00:00Z"),
+          },
+          {
+            userId: ids.alice,
+            vaultId: ids.otherVault,
+            eventType: "query",
+            costUsd: "2.000000",
+            createdAt: new Date("2026-07-11T12:00:00Z"),
+          },
+          {
+            userId: ids.bob,
+            vaultId: ids.vault,
+            eventType: "render",
+            costUsd: "3.000000",
+            createdAt: new Date("2026-07-12T12:00:00Z"),
+          },
+        ]),
+      );
     }),
   );
 
@@ -400,14 +350,8 @@ describe("compile and job HTTP routes", () => {
       Effect.gen(function* () {
         const db = yield* testDb;
         return {
-          runs: yield* db
-            .vault(ids.vault)
-            .query((d) => d.select().from(pipelineRuns))
-            .pipe(Effect.orDie),
-          intents: yield* db
-            .vault(ids.vault)
-            .query((d) => d.select().from(compileIntents))
-            .pipe(Effect.orDie),
+          runs: yield* db.vault(ids.vault).query((d) => d.select().from(pipelineRuns)),
+          intents: yield* db.vault(ids.vault).query((d) => d.select().from(compileIntents)),
         };
       }),
     );
@@ -432,17 +376,14 @@ describe("compile and job HTTP routes", () => {
   it("cancels idempotently without clobbering terminal state or revealing foreign runs", async () => {
     await run(
       Effect.flatMap(testDb, (db) =>
-        db
-          .vault(ids.vault)
-          .write((d) =>
-            d.insert(pipelineRuns).values({
-              id: ids.run,
-              trigger: "manual",
-              status: "pending",
-              currentPhase: "",
-            }),
-          )
-          .pipe(Effect.orDie),
+        db.vault(ids.vault).write((d) =>
+          d.insert(pipelineRuns).values({
+            id: ids.run,
+            trigger: "manual",
+            status: "pending",
+            currentPhase: "",
+          }),
+        ),
       ),
     );
     const progress = await request(
@@ -480,8 +421,7 @@ describe("compile and job HTTP routes", () => {
       Effect.flatMap(testDb, (db) =>
         db
           .vault(ids.vault)
-          .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, ids.run)))
-          .pipe(Effect.orDie),
+          .query((d) => d.select().from(pipelineRuns).where(eq(pipelineRuns.id, ids.run))),
       ),
     );
     expect(row[0]?.status).toBe("cancelled");
@@ -585,19 +525,16 @@ describe("job progress SSE", () => {
   it("streams current-state transitions through terminal in exact protocol order", async () => {
     await run(
       Effect.flatMap(testDb, (db) =>
-        db
-          .vault(ids.vault)
-          .write((d) =>
-            d.insert(pipelineRuns).values({
-              id: ids.run,
-              trigger: "manual",
-              status: "pending",
-              currentPhase: "",
-              createdAt: now,
-              updatedAt: now,
-            }),
-          )
-          .pipe(Effect.orDie),
+        db.vault(ids.vault).write((d) =>
+          d.insert(pipelineRuns).values({
+            id: ids.run,
+            trigger: "manual",
+            status: "pending",
+            currentPhase: "",
+            createdAt: now,
+            updatedAt: now,
+          }),
+        ),
       ),
     );
     const response = await request(
@@ -611,40 +548,34 @@ describe("job progress SSE", () => {
     await wait(180);
     await run(
       Effect.flatMap(testDb, (db) =>
-        db
-          .vault(ids.vault)
-          .write((d) =>
-            d
-              .update(pipelineRuns)
-              .set({
-                status: "running",
-                currentPhase: "ingest",
-                stages: [ingestStage],
-                updatedAt: new Date("2026-07-12T12:00:01Z"),
-              })
-              .where(eq(pipelineRuns.id, ids.run)),
-          )
-          .pipe(Effect.orDie),
+        db.vault(ids.vault).write((d) =>
+          d
+            .update(pipelineRuns)
+            .set({
+              status: "running",
+              currentPhase: "ingest",
+              stages: [ingestStage],
+              updatedAt: new Date("2026-07-12T12:00:01Z"),
+            })
+            .where(eq(pipelineRuns.id, ids.run)),
+        ),
       ),
     );
     await wait(180);
     await run(
       Effect.flatMap(testDb, (db) =>
-        db
-          .vault(ids.vault)
-          .write((d) =>
-            d
-              .update(pipelineRuns)
-              .set({
-                status: "completed",
-                currentPhase: "publish",
-                stages: [ingestStage, publishStage],
-                updatedAt: new Date("2026-07-12T12:00:02Z"),
-                completedAt: new Date("2026-07-12T12:00:02Z"),
-              })
-              .where(eq(pipelineRuns.id, ids.run)),
-          )
-          .pipe(Effect.orDie),
+        db.vault(ids.vault).write((d) =>
+          d
+            .update(pipelineRuns)
+            .set({
+              status: "completed",
+              currentPhase: "publish",
+              stages: [ingestStage, publishStage],
+              updatedAt: new Date("2026-07-12T12:00:02Z"),
+              completedAt: new Date("2026-07-12T12:00:02Z"),
+            })
+            .where(eq(pipelineRuns.id, ids.run)),
+        ),
       ),
     );
     const events = parseSse(await body);
@@ -666,19 +597,16 @@ describe("job progress SSE", () => {
   it("reconnects to a terminal run with snapshot-first one-shot closure", async () => {
     await run(
       Effect.flatMap(testDb, (db) =>
-        db
-          .vault(ids.vault)
-          .write((d) =>
-            d.insert(pipelineRuns).values({
-              id: ids.run,
-              trigger: "manual",
-              status: "failed",
-              currentPhase: "extract",
-              error: "extract seam unavailable",
-              completedAt: now,
-            }),
-          )
-          .pipe(Effect.orDie),
+        db.vault(ids.vault).write((d) =>
+          d.insert(pipelineRuns).values({
+            id: ids.run,
+            trigger: "manual",
+            status: "failed",
+            currentPhase: "extract",
+            error: "extract seam unavailable",
+            completedAt: now,
+          }),
+        ),
       ),
     );
     const response = await request(
@@ -698,28 +626,22 @@ describe("job progress SSE", () => {
     await run(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(ids.vault)
-          .write((d) =>
-            d.insert(vaultMemberships).values({
-              id: bobMembership,
-              userId: ids.bob,
-              role: "VIEWER",
-              createdAt: now,
-            }),
-          )
-          .pipe(Effect.orDie);
-        yield* db
-          .vault(ids.vault)
-          .write((d) =>
-            d.insert(pipelineRuns).values({
-              id: ids.run,
-              trigger: "manual",
-              status: "pending",
-              currentPhase: "",
-            }),
-          )
-          .pipe(Effect.orDie);
+        yield* db.vault(ids.vault).write((d) =>
+          d.insert(vaultMemberships).values({
+            id: bobMembership,
+            userId: ids.bob,
+            role: "VIEWER",
+            createdAt: now,
+          }),
+        );
+        yield* db.vault(ids.vault).write((d) =>
+          d.insert(pipelineRuns).values({
+            id: ids.run,
+            trigger: "manual",
+            status: "pending",
+            currentPhase: "",
+          }),
+        );
       }),
     );
     const response = await request(

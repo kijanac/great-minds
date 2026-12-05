@@ -347,9 +347,9 @@ describe("what a reply is given and returns", () => {
         runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            return yield* db.account
-              .query((d) => d.select({ id: llmCostEvents.id }).from(llmCostEvents))
-              .pipe(Effect.orDie);
+            return yield* db.account.query((d) =>
+              d.select({ id: llmCostEvents.id }).from(llmCostEvents),
+            );
           }),
         ),
       )
@@ -361,16 +361,13 @@ describe("what a reply is given and returns", () => {
           events: yield* db.account.query((d) => d.select().from(llmCostEvents)).pipe(Effect.orDie),
           prompts: yield* db
             .vault(id.vault)
-            .query((d) => d.select().from(prompts).where(eq(prompts.hash, systemPromptHash)))
-            .pipe(Effect.orDie),
-          reply: yield* db.account
-            .query((d) =>
-              d
-                .select()
-                .from(replies)
-                .where(eq(replies.id, uuid(replyId))),
-            )
-            .pipe(Effect.orDie),
+            .query((d) => d.select().from(prompts).where(eq(prompts.hash, systemPromptHash))),
+          reply: yield* db.account.query((d) =>
+            d
+              .select()
+              .from(replies)
+              .where(eq(replies.id, uuid(replyId))),
+          ),
         };
       }),
     );

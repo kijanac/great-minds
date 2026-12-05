@@ -47,15 +47,13 @@ describe("email sign-in codes", () => {
     const rows = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db.account
-          .query((d) =>
-            d
-              .select()
-              .from(authCodes)
-              .where(eq(authCodes.email, Email.make("person@example.com")))
-              .orderBy(desc(authCodes.createdAt)),
-          )
-          .pipe(Effect.orDie);
+        return yield* db.account.query((d) =>
+          d
+            .select()
+            .from(authCodes)
+            .where(eq(authCodes.email, Email.make("person@example.com")))
+            .orderBy(desc(authCodes.createdAt)),
+        );
       }),
     );
     expect(rows).toHaveLength(2);
