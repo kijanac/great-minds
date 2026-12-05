@@ -12,10 +12,10 @@ For each document, read in this order before writing:
 
 1. Interaction state in `web/src/lib/session.svelte.ts`, the relevant `web/src/lib/hooks`, and the route and component that own the feature.
 2. The matching browser request or stream in `web/src/lib/api` and the relevant service, workflow, or route implementation in `packages/server/src`.
-3. Tests in `packages/server/test`. Start with `write-endpoints.integration.test.ts`, `read-endpoints.integration.test.ts`, `query.integration.test.ts`, `jobs-http.integration.test.ts`, `sessions.test.ts`, `shares.integration.test.ts`, and the workflow-resume tests; follow fixtures and focused unit tests where they define an edge case.
+3. Tests in `packages/server/test`. Start with the `*-writes.integration.test.ts` files, the `*-reads.integration.test.ts` files, the `query-*.integration.test.ts` files, `jobs-http.integration.test.ts`, `sessions.test.ts`, `shares.integration.test.ts`, and the workflow-resume tests; follow fixtures and focused unit tests where they define an edge case.
 4. Shared product shapes and limits in `packages/domain/src/` (one file per feature), then durable relationships in `packages/database/src/schema.ts` when persistence changes what the user observes.
 5. Visible behavior in `web/src/lib/components`, including loading, empty, error, narrow-viewport, disabled, popover, dialog, and panel states.
-6. Runtime defaults in `packages/server/src/config.ts`, `justfile`, `web/vite.config.ts`, and feature constants.
+6. Runtime defaults in `packages/server/src/platform/config.ts`, `justfile`, `web/vite.config.ts`, and feature constants.
 
 Do not describe code. Describe what the user sees and does. Technical detail goes only in `> Technical note:` block quotes and only when the mechanism changes what the user would expect.
 

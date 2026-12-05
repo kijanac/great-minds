@@ -4,19 +4,23 @@ import { readFile, readdir } from "node:fs/promises";
 import { ConfigProvider, Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { themeAttachFormat } from "../src/compile-articles.ts";
-import { articleMentionsFormat, linkCheckFormat, linkPickFormat } from "../src/compile-links.ts";
-import { successorPickFormat } from "../src/compile-successors.ts";
-import { documentTopicsFormat, topicRelationFormat } from "../src/compile-themes.ts";
-import { articleFormat } from "../src/compile-write.ts";
-import { AppConfig, AppConfigLive } from "../src/config.ts";
+import { themeAttachFormat } from "../src/update/compile-articles.ts";
+import {
+  articleMentionsFormat,
+  linkCheckFormat,
+  linkPickFormat,
+} from "../src/update/compile-links.ts";
+import { successorPickFormat } from "../src/update/compile-successors.ts";
+import { documentTopicsFormat, topicRelationFormat } from "../src/update/compile-themes.ts";
+import { articleFormat } from "../src/update/compile-write.ts";
+import { AppConfig, AppConfigLive } from "../src/platform/config.ts";
 import {
   draftHintSystem,
   retrievalCore,
   webFactExtractionPrompt,
   webSearchGuidance,
-} from "../src/query.ts";
-import { defaultVaultConfigText } from "../src/vaults.ts";
+} from "../src/conversations/query.ts";
+import { defaultVaultConfigText } from "../src/vaults/vaults.ts";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 

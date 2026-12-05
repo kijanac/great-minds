@@ -9,14 +9,15 @@ import {
 } from "@great-minds/domain";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 
-import { ClockLive } from "../src/clock.ts";
-import { AppConfigLive } from "../src/config.ts";
-import { DatabaseConnectionLive } from "../src/db.ts";
-import { StructuredLoggerLive } from "../src/logging.ts";
-import { RandomBytesLive } from "../src/random.ts";
-import { sourceIdForKey } from "../src/source-identity.ts";
-import { HistoryStoreLive, StorageBackendLive } from "../src/storage.ts";
-import { VaultAccessServiceLive } from "../src/vault-access.ts";
+import { ClockLive } from "../src/platform/clock.ts";
+import { AppConfigLive } from "../src/platform/config.ts";
+import { DatabaseConnectionLive } from "../src/platform/db.ts";
+import { StructuredLoggerLive } from "../src/platform/logging.ts";
+import { RandomBytesLive } from "../src/platform/random.ts";
+import { sourceIdForKey } from "../src/sources/source-identity.ts";
+import { HistoryStoreLive } from "../src/conversations/history/store.ts";
+import { StorageBackendLive } from "../src/platform/storage.ts";
+import { VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
 import { seedConversationReply } from "./lib/seed-conversation.ts";
 
 const SeedExchange = Schema.Struct({

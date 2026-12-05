@@ -4,9 +4,9 @@ import { SessionId, SessionOrigin, ThinkingSource, Uuid } from "@great-minds/dom
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
-import { HistoryStore } from "../../src/conversation-history/store.ts";
-import { HistoryTimestamp, type HistoryWrite } from "../../src/conversation-history/schema.ts";
-import { LlmMessageSchema } from "../../src/llm.ts";
+import { HistoryStore } from "../../src/conversations/history/store.ts";
+import { HistoryTimestamp, type HistoryWrite } from "../../src/conversations/history/schema.ts";
+import { LlmMessageSchema } from "../../src/platform/llm.ts";
 
 export const ConversationTurnFixture = Schema.Struct({
   replyId: Uuid,

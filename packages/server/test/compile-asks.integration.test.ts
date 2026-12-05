@@ -11,8 +11,8 @@ import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { makeAskRunner, type AskRequest } from "../src/compile-asks.ts";
-import type { CompleteInput, ModelCompletion } from "../src/llm.ts";
+import { makeAskRunner, type AskRequest } from "../src/update/compile-asks.ts";
+import type { CompleteInput, ModelCompletion } from "../src/platform/llm.ts";
 import { runHistoryDatabase } from "./fixtures/reply-history-database.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);

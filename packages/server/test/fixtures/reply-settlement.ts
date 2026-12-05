@@ -1,6 +1,6 @@
 import { Effect, type Scope } from "effect";
 
-import { makeReplySettlement } from "../../src/conversation-history/settlement.ts";
+import { makeReplySettlement } from "../../src/conversations/history/settlement.ts";
 import { completion } from "./conversation-history.ts";
 import { storedHistory } from "./history-storage.ts";
 import { command, type ReplyAdmissionFixture, withAdmission } from "./reply-admission.ts";

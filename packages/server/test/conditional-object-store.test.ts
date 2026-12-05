@@ -1,7 +1,7 @@
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeObjectStore } from "../src/storage/s3-object-store.ts";
+import { makeObjectStore } from "../src/platform/storage/s3-object-store.ts";
 import { makeFakeBucket } from "./fixtures/fake-s3-bucket.ts";
 import { backends, expectBytes, failure, withObjects } from "./fixtures/history-storage.ts";
 

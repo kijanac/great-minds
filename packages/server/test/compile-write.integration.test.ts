@@ -14,10 +14,14 @@ import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { Article } from "../src/compile-articles.ts";
-import { makeAskRunner } from "../src/compile-asks.ts";
-import { writeArticles } from "../src/compile-write.ts";
-import { type CompleteInput, type ModelCompletion, ModelProviderError } from "../src/llm.ts";
+import type { Article } from "../src/update/compile-articles.ts";
+import { makeAskRunner } from "../src/update/compile-asks.ts";
+import { writeArticles } from "../src/update/compile-write.ts";
+import {
+  type CompleteInput,
+  type ModelCompletion,
+  ModelProviderError,
+} from "../src/platform/llm.ts";
 import { seedSources } from "./fixtures/source-documents.ts";
 import { runHistoryDatabase } from "./fixtures/reply-history-database.ts";
 

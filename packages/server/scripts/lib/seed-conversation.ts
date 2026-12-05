@@ -8,17 +8,17 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { ClockService } from "../../src/clock.ts";
+import { ClockService } from "../../src/platform/clock.ts";
 import {
   acceptedRequestFor,
   makeReplyAdmission,
-} from "../../src/conversation-history/admission.ts";
-import { makeReplySettlement } from "../../src/conversation-history/settlement.ts";
-import { HistoryStore } from "../../src/conversation-history/store.ts";
-import { promptContentHash } from "../../src/crypto.ts";
-import type { LlmMessage } from "../../src/llm.ts";
-import { RandomBytesService } from "../../src/random.ts";
-import { VaultAccessService } from "../../src/vault-access.ts";
+} from "../../src/conversations/history/admission.ts";
+import { makeReplySettlement } from "../../src/conversations/history/settlement.ts";
+import { HistoryStore } from "../../src/conversations/history/store.ts";
+import { promptContentHash } from "../../src/platform/crypto.ts";
+import type { LlmMessage } from "../../src/platform/llm.ts";
+import { RandomBytesService } from "../../src/platform/random.ts";
+import { VaultAccessService } from "../../src/vaults/vault-access.ts";
 
 export const seedConversationReply = (
   userId: Uuid,
@@ -36,9 +36,9 @@ export const seedConversationReply = (
     const clock = yield* ClockService;
     const random = yield* RandomBytesService;
     const access = yield* VaultAccessService;
-    const admission = makeReplyAdmission(db, histories, clock, random, access, undefined);
+    const admission = makeReplyAdmission(db, histories, clock, random, undefined);
     const settlement = makeReplySettlement(db, histories, clock);
-    const response = yield* admission.accept(userId, vaultId, command);
+    const response = yield* admission.accept(yield* access.requireMember(userId, vaultId), command);
     const rows = yield* db.query((d) =>
       d.select().from(replies).where(eq(replies.id, response.reply_id)),
     );

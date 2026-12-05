@@ -14,15 +14,15 @@ import {
 import { NetAddress } from "effect/net";
 
 import { AppLayerLive, type AppLayerServices } from "./app-layer.ts";
-import { LocalConnection } from "./auth.ts";
-import { AppConfig } from "./config.ts";
+import { LocalConnection } from "./accounts/auth.ts";
+import { AppConfig } from "./platform/config.ts";
 import { ApiLive } from "./http/api.ts";
 import { handleHttpCause } from "./http/errors.ts";
 import { jsonResponse } from "./http/handler.ts";
-import { StructuredLogger } from "./logging.ts";
+import { StructuredLogger } from "./platform/logging.ts";
 import { McpRoutesLive } from "./mcp.ts";
-import { OAuth } from "./oauth.ts";
-import { Oidc } from "./oidc.ts";
+import { OAuth } from "./accounts/oauth.ts";
+import { Oidc } from "./accounts/oidc.ts";
 
 type RuntimeServices = AppLayerServices | HttpServer.HttpServer;
 

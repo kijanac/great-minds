@@ -1,8 +1,8 @@
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { parseHistory } from "../src/conversation-history/history.ts";
-import { isPublished, projectSession } from "../src/conversation-history/presentation.ts";
+import { parseHistory } from "../src/conversations/history/history.ts";
+import { isPublished, projectSession } from "../src/conversations/history/presentation.ts";
 import {
   attempt,
   header,

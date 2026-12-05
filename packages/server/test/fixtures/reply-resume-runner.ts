@@ -8,12 +8,13 @@ import { Effect, Layer, Schema, Stream } from "effect";
 
 import { makeAppLayer } from "../../src/app-layer.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
-import type { HistoryStoreShape } from "../../src/conversation-history/store.ts";
-import { LanguageModel, type StreamChatInput } from "../../src/llm.ts";
-import { ParallelSearchService } from "../../src/parallel.ts";
-import { RepliesService, ReplyWorkflow } from "../../src/replies.ts";
-import { storageBackendError } from "../../src/storage/object-store.ts";
+import type { HistoryStoreShape } from "../../src/conversations/history/store.ts";
+import { LanguageModel, type StreamChatInput } from "../../src/platform/llm.ts";
+import { ParallelSearchService } from "../../src/platform/parallel.ts";
+import { RepliesService, ReplyWorkflow } from "../../src/conversations/replies.ts";
+import { storageBackendError } from "../../src/platform/storage/object-store.ts";
 import { finishPart, tokenPart, toolCallPart } from "../query-stubs.ts";
+import { VaultAccessService } from "../../src/vaults/vault-access.ts";
 
 const mode = Schema.decodeUnknownSync(
   Schema.Literals([
@@ -122,7 +123,8 @@ const program = Effect.gen(function* () {
   if (mode === "save-admission") yield* service.prepareStep(replyId);
   if (mode === "resume-result") {
     const row = yield* pollReply(() => true);
-    yield* service.stop(row.userId, row.vaultId, replyId);
+    const access = yield* VaultAccessService;
+    yield* service.stop(yield* access.requireMember(row.userId, row.vaultId), replyId);
     yield* service.prepareStep(replyId);
     yield* service.modelStep(replyId, row.generationCursor);
     yield* service.toolStep(replyId, row.generationCursor);

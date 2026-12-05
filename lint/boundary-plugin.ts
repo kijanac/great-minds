@@ -1,6 +1,7 @@
 type AstNode = { readonly type: string } & Record<string, unknown>;
 
 type RuleContext = {
+  readonly filename: string;
   report(descriptor: { node: AstNode; message: string }): void;
 };
 
@@ -123,11 +124,74 @@ const noUnknownRecordCast: Rule = {
   },
 };
 
+const SERVER_SOURCE = "packages/server/src/";
+
+const SERVER_MODULE_IMPORTS: Record<string, readonly string[]> = {
+  platform: [],
+  accounts: ["platform"],
+  vaults: ["platform", "accounts"],
+  runs: ["platform"],
+  sources: ["platform", "vaults", "runs"],
+  library: ["platform", "vaults", "sources"],
+  update: ["platform", "vaults", "runs", "sources", "library"],
+  conversations: ["platform", "vaults", "sources", "library"],
+};
+
+const serverModule = (path: string) => {
+  const start = path.lastIndexOf(SERVER_SOURCE);
+  if (start === -1) return undefined;
+  const [first, ...rest] = path.slice(start + SERVER_SOURCE.length).split("/");
+  return rest.length > 0 && first !== undefined && first in SERVER_MODULE_IMPORTS
+    ? first
+    : "composition";
+};
+
+const resolveImport = (from: string, specifier: string) => {
+  const parts = from.split("/").slice(0, -1);
+  for (const part of specifier.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+};
+
+const serverModuleLayers: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "A server feature module imports only the modules below it; composition files (app-layer, deletion, http, mcp, server, main) are the only place modules meet.",
+    },
+  },
+  create(context) {
+    const filename = context.filename.replaceAll("\\", "/");
+    const from = serverModule(filename);
+    return {
+      ImportDeclaration(node) {
+        if (from === undefined || from === "composition") return;
+        const allowed = SERVER_MODULE_IMPORTS[from] ?? [];
+        const specifier = asNode(node.source)?.value;
+        if (typeof specifier !== "string" || !specifier.startsWith(".")) return;
+        const to = serverModule(resolveImport(filename, specifier));
+        if (to === undefined || to === from || allowed.includes(to)) return;
+        context.report({
+          node,
+          message:
+            to === "composition"
+              ? `The ${from} module imports a composition file; modules are composed, they do not reach up`
+              : `The ${from} module may not import ${to} (allowed: ${allowed.join(", ") || "nothing"})`,
+        });
+      },
+    };
+  },
+};
+
 const plugin: Plugin = {
   meta: { name: "boundary" },
   rules: {
     "no-alternate-key-probing": noAlternateKeyProbing,
     "no-unknown-record-cast": noUnknownRecordCast,
+    "server-module-layers": serverModuleLayers,
   },
 };
 

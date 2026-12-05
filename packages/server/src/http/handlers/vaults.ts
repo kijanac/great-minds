@@ -1,10 +1,13 @@
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { QueryService } from "../../query.ts";
-import { VaultDeletion } from "../../vault-deletion.ts";
-import { VaultMembers } from "../../vault-members.ts";
-import { VaultsService } from "../../vaults.ts";
-import { asUser, MountedGreatMindsApi } from "../handler.ts";
+import { QueryService } from "../../conversations/query.ts";
+import { VaultDeletion } from "../../deletion.ts";
+import { VaultMembers } from "../../vaults/vault-members.ts";
+import { VaultsService } from "../../vaults/vaults.ts";
+import { WikiService } from "../../library/wiki.ts";
+import { asMember, asOwner, asUser, MountedGreatMindsApi } from "../handler.ts";
+import { grantMember } from "../../vaults/vault-access.ts";
 
 export const VaultHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "vaults", (handlers) =>
   handlers
@@ -18,44 +21,46 @@ export const VaultHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "vau
       asUser(QueryService, (query, userId) => query.draftHint(userId, payload.description)),
     )
     .handle("getVault", ({ params }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.getVaultDetail(userId, params.vault_id),
-      ),
+      Effect.gen(function* () {
+        const grant = yield* grantMember(params.vault_id, "Not a member of this vault");
+        const vault = yield* (yield* VaultsService).getVaultDetail(grant);
+        return { ...vault, article_count: yield* (yield* WikiService).countArticles(grant) };
+      }),
     )
     .handle("renameVault", ({ params, payload }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.renameVault(userId, params.vault_id, payload),
+      asOwner(VaultsService, params.vault_id, (vaultsService, grant) =>
+        vaultsService.renameVault(grant, payload),
       ),
     )
     .handle("getVaultConfig", ({ params }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.getVaultConfig(userId, params.vault_id),
+      asMember(VaultsService, params.vault_id, (vaultsService, grant) =>
+        vaultsService.getVaultConfig(grant),
       ),
     )
     .handle("updateVaultConfig", ({ params, payload }) =>
-      asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.updateVaultConfig(userId, params.vault_id, payload),
+      asOwner(VaultsService, params.vault_id, (vaultsService, grant) =>
+        vaultsService.updateVaultConfig(grant, payload),
       ),
     )
     .handle("listVaultMembers", ({ params, query }) =>
-      asUser(VaultMembers, (members, userId) => members.list(userId, params.vault_id, query)),
+      asOwner(VaultMembers, params.vault_id, (members, grant) => members.list(grant, query)),
     )
     .handle("inviteVaultMember", ({ params, payload }) =>
-      asUser(VaultMembers, (members, userId) => members.invite(userId, params.vault_id, payload)),
+      asOwner(VaultMembers, params.vault_id, (members, grant) => members.invite(grant, payload)),
     )
     .handle("updateVaultMember", ({ params, payload }) =>
-      asUser(VaultMembers, (members, userId) =>
-        members.updateRole(userId, params.vault_id, params.member_user_id, payload.role),
+      asOwner(VaultMembers, params.vault_id, (members, grant) =>
+        members.updateRole(grant, params.member_user_id, payload.role),
       ),
     )
     .handle("removeVaultMember", ({ params }) =>
-      asUser(VaultMembers, (members, userId) =>
-        members.remove(userId, params.vault_id, params.member_user_id),
+      asOwner(VaultMembers, params.vault_id, (members, grant) =>
+        members.remove(grant, params.member_user_id),
       ),
     )
     .handle("transferVaultOwnership", ({ params, payload }) =>
-      asUser(VaultMembers, (members, userId) =>
-        members.transferOwnership(userId, params.vault_id, payload),
+      asOwner(VaultMembers, params.vault_id, (members, grant) =>
+        members.transferOwnership(grant, payload),
       ),
     )
     .handle("deleteVault", ({ params }) =>

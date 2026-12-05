@@ -1,289 +1,29 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { createServer, type RequestListener, type Server as NodeServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
-import {
-  sessions,
-  shares,
-  userDocuments,
-  users,
-  vaultMemberships,
-  vaults,
-  AccountDatabase,
-  VaultFiles,
-} from "@great-minds/database";
+import { sessions, shares, userDocuments } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { CreateReplyRequest, Email, SessionId, Uuid } from "@great-minds/domain";
-import {
-  seedConversationReply,
-  type ConversationSeedServices,
-} from "../scripts/lib/seed-conversation.ts";
+import { CreateReplyRequest } from "@great-minds/domain";
+import { seedConversationReply } from "../scripts/lib/seed-conversation.ts";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Effect, Schema } from "effect";
+import { describe, expect, it } from "vitest";
 
-import { makeAppLayer } from "../src/app-layer.ts";
-import { ClockService, makeTestClock } from "../src/clock.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
-import { makeTestMailer } from "../src/mailer.ts";
-import { makeTestRandomBytes } from "../src/random.ts";
-import { startServer } from "../src/server.ts";
-import { SessionsService } from "../src/sessions.ts";
-import { WebSessionService } from "../src/web-sessions.ts";
-import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
 import {
-  replyHistoryTestDatabaseUrl,
-  resetWorkflowQueue,
-} from "./fixtures/reply-history-database.ts";
-import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
-
-const initialTime = new Date("2026-07-10T12:00:00.000Z");
-const decodeUuid = Schema.decodeUnknownSync(Uuid);
-const decodeSessionId = Schema.decodeUnknownSync(SessionId);
-
-const id = {
-  alice: decodeUuid("00000000-0000-4000-8000-000000010001"),
-  bob: decodeUuid("00000000-0000-4000-8000-000000010002"),
-  vault: decodeUuid("00000000-0000-4000-8000-000000010101"),
-} as const;
+  id,
+  decodeUuid,
+  decodeSessionId,
+  currentFixture,
+  runDb,
+  api,
+  withLocalHttpServer,
+  asRecord,
+  useWriteEndpoints,
+  initialTime,
+} from "./fixtures/write-endpoints.ts";
 
 const EX_ANN_1 = decodeUuid("00000000-0000-4000-8000-000000000801");
 const EX_ANN_2 = decodeUuid("00000000-0000-4000-8000-000000000802");
-
-type TestServices =
-  | ConversationSeedServices
-  | AppConfig
-  | AccountDatabase
-  | VaultFiles
-  | ClockService
-  | SessionsService
-  | StructuredLogger
-  | WebSessionService;
-
-type TestState = {
-  readonly started: Awaited<ReturnType<typeof startServer>>;
-  readonly clock: ReturnType<typeof makeTestClock>;
-  readonly random: ReturnType<typeof makeTestRandomBytes>;
-  readonly mailer: ReturnType<typeof makeTestMailer>;
-  readonly storageRoot: string;
-};
-
-type Fixture = {
-  readonly aliceToken: string;
-  readonly bobToken: string;
-};
-
-type ApiResponse = {
-  readonly status: number;
-  readonly body: unknown;
-  readonly text: string;
-  readonly headers: Headers;
-};
-
-let state: TestState | undefined;
-let fixture: Fixture | undefined;
-
-const currentState = () => {
-  if (state === undefined) {
-    throw new Error("test state is not initialized");
-  }
-  return state;
-};
-
-const currentFixture = () => {
-  if (fixture === undefined) {
-    throw new Error("fixture is not initialized");
-  }
-  return fixture;
-};
-
-const databaseUrl = () => replyHistoryTestDatabaseUrl;
-
-const testConfig = (url: string, dataDir: string): AppConfigShape => ({
-  databaseUrl: Redacted.make(url),
-  jwtSecret: Redacted.make("integration-test-jwt-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
-  dataDir,
-  storage: { kind: "local" },
-  openRouterApiKey: Option.none(),
-  openRouterApiUrl: "https://openrouter.ai/api/v1",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
-  parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
-  queryModel: "z-ai/glm-5.2",
-  queryFallbackModels: ["deepseek/deepseek-v3.2"],
-  extractModel: "deepseek/deepseek-v3.2",
-  mapModel: "deepseek/deepseek-v3.2",
-  reduceModel: "anthropic/claude-sonnet-4.6",
-  renderModel: "qwen/qwen3.6-plus",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
-  embeddingModel: "qwen/qwen3-embedding-8b",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
-  corsOrigins: ["http://localhost:5173"],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: true,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-});
-
-const buildTestState = async () => {
-  const clock = makeTestClock(initialTime);
-  const random = makeTestRandomBytes();
-  const mailer = makeTestMailer();
-  const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-shares-storage-"));
-  const configLayer = Layer.succeed(AppConfig, testConfig(databaseUrl(), storageRoot));
-  const appLayer = makeAppLayer({
-    workflowEngine: TestWorkflowEngineLive,
-    config: configLayer,
-    clock: clock.layer,
-    mailer: mailer.layer,
-    logger: StructuredLoggerLive,
-    randomBytes: random.layer,
-  });
-  const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });
-  return { started, clock, random, mailer, storageRoot } satisfies TestState;
-};
-
-const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
-  currentState().started.runtime.runPromise(effect);
-
-const resetDatabase = () =>
-  runDb(
-    Effect.gen(function* () {
-      const db = yield* testDb;
-      yield* db.reset;
-    }),
-  );
-
-const issueToken = (userId: Uuid) => runDb(issueSession(userId));
-
-const seedBase = async (): Promise<Fixture> => {
-  await runDb(
-    Effect.gen(function* () {
-      const db = yield* testDb;
-      yield* db.account
-        .write((d) =>
-          d.insert(users).values([
-            { id: id.alice, email: Email.make("alice@example.com"), createdAt: initialTime },
-            { id: id.bob, email: Email.make("bob@example.com"), createdAt: initialTime },
-          ]),
-        )
-        .pipe(Effect.orDie);
-      yield* db.vault(id.vault).transaction((tx) =>
-        Effect.gen(function* () {
-          yield* tx.insert(vaults).values({
-            id: id.vault,
-            name: "Alpha Vault",
-            ownerId: id.alice,
-            createdAt: initialTime,
-          });
-          yield* tx.insert(vaultMemberships).values([
-            {
-              id: decodeUuid("00000000-0000-4000-8000-000000012001"),
-              userId: id.alice,
-              role: "EDITOR",
-            },
-            {
-              id: decodeUuid("00000000-0000-4000-8000-000000012002"),
-              userId: id.bob,
-              role: "EDITOR",
-            },
-          ]);
-        }),
-      );
-    }),
-  );
-  return {
-    aliceToken: await issueToken(id.alice),
-    bobToken: await issueToken(id.bob),
-  };
-};
-
-const api = async (
-  method: string,
-  path: string,
-  bearer?: string,
-  body?: unknown,
-): Promise<ApiResponse> => {
-  const headers = new Headers();
-  if (bearer !== undefined) {
-    for (const [name, value] of Object.entries(authHeaders(bearer))) headers.set(name, value);
-  }
-  if (body !== undefined) {
-    headers.set("content-type", "application/json");
-  }
-  const response = await fetch(`${currentState().started.url}/v1${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  return {
-    status: response.status,
-    body: text === "" ? undefined : (JSON.parse(text) as unknown),
-    text,
-    headers: response.headers,
-  };
-};
-
-const withLocalHttpServer = async <A>(
-  handler: RequestListener,
-  use: (baseUrl: string) => Promise<A>,
-) => {
-  const server: NodeServer = createServer(handler);
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  try {
-    const address = server.address();
-    if (address === null || typeof address === "string") {
-      throw new Error("local HTTP test server did not bind to a TCP port");
-    }
-    return await use(`http://127.0.0.1:${address.port}`);
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error === undefined ? resolve() : reject(error)));
-    });
-  }
-};
-
-const asRecord = (value: unknown): Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("expected object response");
-  }
-  return value as Record<string, unknown>;
-};
 
 const createSession = (idempotencyKey: string, query: string, answer: string) =>
   runDb(
@@ -304,33 +44,7 @@ const createSession = (idempotencyKey: string, query: string, answer: string) =>
   );
 
 describe("share links", () => {
-  beforeAll(async () => {
-    await resetWorkflowQueue();
-    state = await buildTestState();
-  });
-
-  beforeEach(async () => {
-    const current = currentState();
-    current.clock.set(initialTime);
-    current.random.reset();
-    current.mailer.sent.length = 0;
-    await resetDatabase();
-    for (const entry of await readdir(current.storageRoot)) {
-      if (entry !== ".conversation-history.lock")
-        await rm(join(current.storageRoot, entry), { recursive: true, force: true });
-    }
-    fixture = await seedBase();
-  });
-
-  afterAll(async () => {
-    const current = state;
-    state = undefined;
-    fixture = undefined;
-    if (current !== undefined) {
-      await current.started.close();
-      await rm(current.storageRoot, { recursive: true, force: true });
-    }
-  });
+  useWriteEndpoints();
 
   it("creates a session share and resolves it to the rendered session without auth", async () => {
     const { aliceToken } = currentFixture();
@@ -418,9 +132,9 @@ describe("share links", () => {
         const referenceRows = await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            return yield* db.account
-              .query((d) => d.select().from(userDocuments).where(eq(userDocuments.id, referenceId)))
-              .pipe(Effect.orDie);
+            return yield* db.account.query((d) =>
+              d.select().from(userDocuments).where(eq(userDocuments.id, referenceId)),
+            );
           }),
         );
         expect(referenceRows).toHaveLength(1);
@@ -531,31 +245,29 @@ describe("share links", () => {
         await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
-            yield* db.account
-              .write((d) =>
-                d.insert(sessions).values({
-                  id: decodeSessionId("00000000-0000-4000-8000-00000000d001"),
-                  vaultId: id.vault,
-                  userId: id.alice,
-                  query: "What does the quote mean?",
-                  origin: {
-                    kind: "document",
-                    doc_path: Schema.decodeUnknownSync(Schema.String)(
-                      asRecord(reference.body).file_path,
-                    ),
-                    origin_scope: "personal",
-                    passage: {
-                      quote: "Annotated first paragraph with enough words to extract.",
-                      context: "Annotated first paragraph with enough words to extract.",
-                      section: 0,
-                      occurrence: 1,
-                    },
+            yield* db.account.write((d) =>
+              d.insert(sessions).values({
+                id: decodeSessionId("00000000-0000-4000-8000-00000000d001"),
+                vaultId: id.vault,
+                userId: id.alice,
+                query: "What does the quote mean?",
+                origin: {
+                  kind: "document",
+                  doc_path: Schema.decodeUnknownSync(Schema.String)(
+                    asRecord(reference.body).file_path,
+                  ),
+                  origin_scope: "personal",
+                  passage: {
+                    quote: "Annotated first paragraph with enough words to extract.",
+                    context: "Annotated first paragraph with enough words to extract.",
+                    section: 0,
+                    occurrence: 1,
                   },
-                  createdAt: new Date("2026-07-11T09:00:00.000Z"),
-                  updatedAt: new Date("2026-07-11T09:05:00.000Z"),
-                }),
-              )
-              .pipe(Effect.orDie);
+                },
+                createdAt: new Date("2026-07-11T09:00:00.000Z"),
+                updatedAt: new Date("2026-07-11T09:05:00.000Z"),
+              }),
+            );
           }),
         );
         await runDb(
@@ -786,11 +498,9 @@ describe("share links", () => {
     const rows = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        return yield* db.account
-          .query((d) =>
-            d.select({ revokedAt: shares.revokedAt }).from(shares).where(eq(shares.id, shareId)),
-          )
-          .pipe(Effect.orDie);
+        return yield* db.account.query((d) =>
+          d.select({ revokedAt: shares.revokedAt }).from(shares).where(eq(shares.id, shareId)),
+        );
       }),
     );
     expect(rows[0]?.revokedAt).not.toBeNull();

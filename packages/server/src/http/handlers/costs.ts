@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { CostsService } from "../../costs.ts";
-import { asUser, MountedGreatMindsApi } from "../handler.ts";
+import { CostsService } from "../../vaults/costs.ts";
+import { asMember, asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const CostsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "costs", (handlers) =>
   handlers
@@ -9,6 +9,6 @@ export const CostsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "cos
       asUser(CostsService, (costs, userId) => costs.forUser(userId, query)),
     )
     .handle("getVaultCosts", ({ params, query }) =>
-      asUser(CostsService, (costs, userId) => costs.forVault(userId, params.vault_id, query)),
+      asMember(CostsService, params.vault_id, (costs, grant) => costs.forVault(grant, query)),
     ),
 );

@@ -6,14 +6,14 @@ import {
   acceptedRequestFor,
   type AcceptedReplyRequest,
   acceptedWrites,
-} from "../src/conversation-history/admission.ts";
+} from "../src/conversations/history/admission.ts";
 import {
   parseHistory,
   planHistoryAppend,
   verifyHistoryReceipt,
-} from "../src/conversation-history/history.ts";
-import { projectSession } from "../src/conversation-history/presentation.ts";
-import { promptContentHash, rawFileHash, sha256Hex } from "../src/crypto.ts";
+} from "../src/conversations/history/history.ts";
+import { projectSession } from "../src/conversations/history/presentation.ts";
+import { promptContentHash, rawFileHash, sha256Hex } from "../src/platform/crypto.ts";
 import {
   attempt,
   header,

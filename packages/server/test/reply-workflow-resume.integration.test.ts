@@ -17,15 +17,16 @@ import { Effect, Result, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 
-import { makeReplyAdmission } from "../src/conversation-history/admission.ts";
-import { parseHistory } from "../src/conversation-history/history.ts";
-import { makeHistoryStore } from "../src/conversation-history/store.ts";
-import { openLocalConditionalObjectStore } from "../src/storage/local-conditional-object-store.ts";
-import { VaultAccessService, VaultAccessServiceLive } from "../src/vault-access.ts";
+import { makeReplyAdmission } from "../src/conversations/history/admission.ts";
+import { parseHistory } from "../src/conversations/history/history.ts";
+import { makeHistoryStore } from "../src/conversations/history/store.ts";
+import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
 import {
   replyHistoryTestDatabaseUrl,
   runHistoryDatabase,
 } from "./fixtures/reply-history-database.ts";
+import { killRunner, waitForExit, waitForOutput } from "./fixtures/runner-process.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/reply-resume-runner.ts", import.meta.url));
 const runSql = <A>(
@@ -55,54 +56,6 @@ const startRunner = (mode: Mode, replyId: string, markerPath: string, storageRoo
     stdio: ["ignore", "pipe", "pipe"],
   });
 type Runner = ReturnType<typeof startRunner>;
-
-const waitForOutput = (child: Runner, marker: string, timeoutMs = 20_000) =>
-  new Promise<string>((resolve, reject) => {
-    let output = "";
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Timed out waiting for ${marker}. Output:\n${output}`));
-    }, timeoutMs);
-    const onData = (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-      if (output.includes(marker)) {
-        clearTimeout(timeout);
-        resolve(output);
-      }
-    };
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.once("exit", (code, signal) => {
-      clearTimeout(timeout);
-      reject(new Error(`Runner exited (${String(code)}/${String(signal)}). Output:\n${output}`));
-    });
-  });
-
-const waitForExit = (child: Runner, timeoutMs = 20_000) =>
-  new Promise<{ readonly code: number | null; readonly output: string }>((resolve, reject) => {
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Runner did not exit. Output:\n${output}`));
-    }, timeoutMs);
-    child.once("exit", (code) => {
-      clearTimeout(timeout);
-      resolve({ code, output });
-    });
-  });
-
-const killRunner = (child: Runner) =>
-  new Promise<void>((resolve) => {
-    if (child.exitCode !== null || child.signalCode !== null) return resolve();
-    child.once("exit", () => resolve());
-    child.kill("SIGKILL");
-  });
 
 const withReply = async (
   admit: boolean,
@@ -147,17 +100,17 @@ const withReply = async (
           histories,
           { now: Effect.sync(() => new Date()) },
           { bytes: (size) => Effect.sync(() => new Uint8Array(randomBytes(size))) },
-          access,
           undefined,
         );
+        const grant = yield* access.requireMember(userId, vaultId);
         const input = Schema.decodeUnknownSync(CreateReplyRequest)({
           reply_id: replyId,
           exchange_id: randomUUID(),
           question: "Will this provider call repeat?",
           session: { kind: "new", idempotency_key: randomUUID() },
         });
-        if (admit) return yield* admission.accept(userId, vaultId, input);
-        return yield* admission.reserve(userId, vaultId, input);
+        if (admit) return yield* admission.accept(grant, input);
+        return yield* admission.reserve(grant, input);
       }),
     );
     await use({

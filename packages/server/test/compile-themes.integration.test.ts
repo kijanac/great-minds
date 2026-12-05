@@ -17,7 +17,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { makeAskRunner } from "../src/compile-asks.ts";
+import { makeAskRunner } from "../src/update/compile-asks.ts";
 import {
   groupThemes,
   loadBlocks,
@@ -25,8 +25,8 @@ import {
   pairCandidates,
   pivotGroups,
   proposeTopics,
-} from "../src/compile-themes.ts";
-import type { CompleteInput, ModelCompletion } from "../src/llm.ts";
+} from "../src/update/compile-themes.ts";
+import type { CompleteInput, ModelCompletion } from "../src/platform/llm.ts";
 import { seedSources } from "./fixtures/source-documents.ts";
 import { runHistoryDatabase } from "./fixtures/reply-history-database.ts";
 

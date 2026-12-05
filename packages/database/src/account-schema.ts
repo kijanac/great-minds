@@ -18,32 +18,31 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 import {
-  bigint,
   boolean,
+  boundedText,
+  decimalText,
   defineTable,
+  instant,
+  json,
   jsonArray,
-  jsonb,
   NOW,
-  numeric,
   RANDOM_UUID,
   references,
   sessionIdColumn,
-  timestamptz,
   uuidColumn,
-  varchar,
 } from "./columns.ts";
 
 export const authCodes = defineTable(
   "auth_codes",
   {
     id: uuidColumn("id").primaryKey(),
-    email: varchar("email", { length: 320 }).$type<Email>().notNull(),
-    codeHash: varchar("code_hash", { length: 64 }).notNull(),
-    expiresAt: timestamptz("expires_at").notNull(),
+    email: boundedText("email", { length: 320 }).$type<Email>().notNull(),
+    codeHash: boundedText("code_hash", { length: 64 }).notNull(),
+    expiresAt: instant("expires_at").notNull(),
     used: boolean("used").notNull(),
     failedAttempts: integer("failed_attempts").default(0).notNull(),
     clientAddress: text("client_address"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [
     index("ix_auth_codes_email_created_at").on(table.email, table.createdAt),
@@ -58,10 +57,10 @@ export const users = defineTable(
   "users",
   {
     id: uuidColumn("id").primaryKey(),
-    email: varchar("email", { length: 320 }).$type<Email>(),
+    email: boundedText("email", { length: 320 }).$type<Email>(),
     sponsored: boolean("sponsored").notNull().default(false),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    deletedAt: timestamptz("deleted_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    deletedAt: instant("deleted_at"),
   },
   (table) => [
     uniqueIndex("ix_users_email").on(table.email),
@@ -76,7 +75,7 @@ export const localOwner = defineTable(
   {
     id: integer("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "local_owner_user_id_fkey", "cascade"),
@@ -89,15 +88,15 @@ export const apiKeys = defineTable(
   {
     id: uuidColumn("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
-    keyHash: varchar("key_hash", { length: 64 }).notNull(),
+    keyHash: boundedText("key_hash", { length: 64 }).notNull(),
     label: text("label").notNull(),
     revoked: boolean("revoked").notNull(),
     vaultIds: jsonArray("vault_ids").$type<Uuid[]>(),
     canAsk: boolean("can_ask").default(true).notNull(),
     canChange: boolean("can_change").default(true).notNull(),
-    expiresAt: timestamptz("expires_at"),
-    lastUsedAt: timestamptz("last_used_at"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    expiresAt: instant("expires_at"),
+    lastUsedAt: instant("last_used_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "api_keys_user_id_fkey", "cascade"),
@@ -110,12 +109,12 @@ export const webSessions = defineTable(
   {
     id: uuidColumn("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
-    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    tokenHash: boundedText("token_hash", { length: 64 }).notNull(),
     browser: text("browser").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    lastUsedAt: timestamptz("last_used_at").notNull(),
-    confirmedAt: timestamptz("confirmed_at").notNull(),
-    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    lastUsedAt: instant("last_used_at").notNull(),
+    confirmedAt: instant("confirmed_at").notNull(),
+    expiresAt: instant("expires_at").notNull(),
   },
   (table) => [
     references(table.userId, users.id, "web_sessions_user_id_fkey", "cascade"),
@@ -128,7 +127,7 @@ export const serverAdmins = defineTable(
   "server_admins",
   {
     userId: uuidColumn("user_id").primaryKey(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [references(table.userId, users.id, "server_admins_user_id_fkey", "cascade")],
 );
@@ -140,14 +139,14 @@ export const oidcIdentities = defineTable(
     issuer: text("issuer").notNull(),
     subject: text("subject").notNull(),
     userId: uuidColumn("user_id"),
-    email: varchar("email", { length: 320 }).$type<Email>(),
+    email: boundedText("email", { length: 320 }).$type<Email>(),
     name: text("name"),
     access: text("access").$type<"pending" | "granted" | "denied">().notNull(),
-    requestedAt: timestamptz("requested_at").notNull(),
-    decidedAt: timestamptz("decided_at"),
+    requestedAt: instant("requested_at").notNull(),
+    decidedAt: instant("decided_at"),
     decidedBy: uuidColumn("decided_by"),
     refreshToken: text("refresh_token"),
-    checkedAt: timestamptz("checked_at"),
+    checkedAt: instant("checked_at"),
   },
   (table) => [
     references(table.userId, users.id, "oidc_identities_user_id_fkey", "cascade"),
@@ -163,9 +162,9 @@ export const signInLinks = defineTable(
   {
     id: uuidColumn("id").primaryKey(),
     userId: uuidColumn("user_id").notNull(),
-    codeHash: varchar("code_hash", { length: 64 }).notNull(),
-    expiresAt: timestamptz("expires_at").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    codeHash: boundedText("code_hash", { length: 64 }).notNull(),
+    expiresAt: instant("expires_at").notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "sign_in_links_user_id_fkey", "cascade"),
@@ -182,7 +181,7 @@ export const oauthRecords = defineTable(
     grantId: text("grant_id"),
     userCode: text("user_code"),
     uid: text("uid"),
-    expiresAt: timestamptz("expires_at"),
+    expiresAt: instant("expires_at"),
   },
   (table) => [
     primaryKey({ columns: [table.model, table.id] }),
@@ -203,8 +202,8 @@ export const oauthConnections = defineTable(
     computer: text("computer"),
     canAsk: boolean("can_ask").notNull(),
     canChange: boolean("can_change").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    lastUsedAt: timestamptz("last_used_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    lastUsedAt: instant("last_used_at"),
   },
   (table) => [
     references(table.userId, users.id, "oauth_connections_user_id_fkey", "cascade"),
@@ -217,7 +216,7 @@ export const oauthSigningKeys = defineTable(
   {
     kid: text("kid").primaryKey(),
     sealedKey: text("sealed_key").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
   },
   () => [],
 );
@@ -229,14 +228,14 @@ export const webauthnCredentials = defineTable(
     userId: uuidColumn("user_id").notNull(),
     credentialId: text("credential_id").notNull(),
     publicKey: text("public_key").notNull(),
-    signCount: bigint("sign_count", { mode: "number" }).default(0).notNull(),
+    signCount: integer("sign_count").default(0).notNull(),
     transports: jsonArray("transports")
       .$type<string[]>()
       .default(sql`'[]'`)
       .notNull(),
     name: text("name").notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    lastUsedAt: timestamptz("last_used_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    lastUsedAt: instant("last_used_at"),
   },
   (table) => [
     references(table.userId, users.id, "webauthn_credentials_user_id_fkey", "cascade"),
@@ -250,7 +249,7 @@ export const webauthnChallenges = defineTable(
     challenge: text("challenge").primaryKey(),
     kind: text("kind").notNull(),
     userId: uuidColumn("user_id"),
-    expiresAt: timestamptz("expires_at").notNull(),
+    expiresAt: instant("expires_at").notNull(),
   },
   (table) => [
     references(table.userId, users.id, "webauthn_challenges_user_id_fkey", "cascade"),
@@ -262,11 +261,11 @@ export const llmCostEvents = defineTable(
   "llm_cost_events",
   {
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
     userId: uuidColumn("user_id"),
     vaultId: uuidColumn("vault_id"),
     eventType: text("event_type").notNull(),
-    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),
+    costUsd: decimalText("cost_usd", { precision: 12, scale: 6 }).notNull(),
     correlationId: text("correlation_id"),
     phase: text("phase"),
     model: text("model"),
@@ -292,11 +291,11 @@ export const sessions = defineTable(
     vaultId: uuidColumn("vault_id").notNull(),
     userId: uuidColumn("user_id").notNull(),
     query: text("query").notNull(),
-    origin: jsonb("origin").$type<SessionOrigin>(),
-    historySeq: bigint("history_seq", { mode: "number" }),
-    historySha256: varchar("history_sha256", { length: 64 }).$type<FileFingerprint>(),
-    createdAt: timestamptz("created_at").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
+    origin: json("origin").$type<SessionOrigin>(),
+    historySeq: integer("history_seq"),
+    historySha256: boundedText("history_sha256", { length: 64 }).$type<FileFingerprint>(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
     idempotencyKey: text("idempotency_key"),
   },
   (table) => [
@@ -328,19 +327,19 @@ export const replies = defineTable(
     status: text("status").$type<ReplySnapshot["status"]>().notNull(),
     stopRequested: boolean("stop_requested").default(false).notNull(),
     answer: text("answer").default("").notNull(),
-    sources: jsonb("sources")
+    sources: json("sources")
       .$type<ReplySnapshot["sources"]>()
       .default(sql`'[]'`)
       .notNull(),
     error: text("error"),
     version: integer("version").default(0).notNull(),
-    request: jsonb("request").notNull(),
-    settlement: jsonb("settlement"),
-    dispatchedAt: timestamptz("dispatched_at"),
+    request: json("request").notNull(),
+    settlement: json("settlement"),
+    dispatchedAt: instant("dispatched_at"),
     generationCursor: integer("generation_cursor").default(0).notNull(),
     activeGenerationStep: integer("active_generation_step"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "replies_user_id_fkey", "cascade"),
@@ -388,8 +387,8 @@ export const userDocuments = defineTable(
     origin: text("origin"),
     author: text("author"),
     published: text("published"),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    updatedAt: timestamptz("updated_at").default(NOW).notNull(),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
     references(table.userId, users.id, "user_documents_user_id_fkey", "cascade"),
@@ -407,8 +406,8 @@ export const shares = defineTable(
     subjectId: uuidColumn("subject_id").notNull(),
     createdBy: uuidColumn("created_by").notNull(),
     includeAnnotations: boolean("include_annotations").default(false).notNull(),
-    createdAt: timestamptz("created_at").default(NOW).notNull(),
-    revokedAt: timestamptz("revoked_at"),
+    createdAt: instant("created_at").default(NOW).notNull(),
+    revokedAt: instant("revoked_at"),
   },
   (table) => [
     references(table.createdBy, users.id, "shares_created_by_fkey", "cascade"),

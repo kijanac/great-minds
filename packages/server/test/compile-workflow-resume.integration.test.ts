@@ -22,6 +22,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
 import { testDb } from "./fixtures/test-db.ts";
+import { waitForExit, waitForOutput } from "./fixtures/runner-process.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/compile-resume-runner.ts", import.meta.url));
 const ids = {
@@ -91,43 +92,6 @@ const start = (
     },
   );
 
-const waitForOutput = (child: ReturnType<typeof start>, marker: string, timeoutMs = 20_000) =>
-  new Promise<string>((resolve, reject) => {
-    let output = "";
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Timed out waiting for ${marker}. Output:\n${output}`));
-    }, timeoutMs);
-    const onData = (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-      if (output.includes(marker)) {
-        clearTimeout(timeout);
-        resolve(output);
-      }
-    };
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.once("exit", (code, signal) => {
-      clearTimeout(timeout);
-      reject(new Error(`Runner exited (${String(code)}/${String(signal)}). Output:\n${output}`));
-    });
-  });
-
-const waitForExit = (child: ReturnType<typeof start>, timeoutMs = 30_000) =>
-  new Promise<{ output: string; code: number | null }>((resolve, reject) => {
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
-    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
-    const timeout = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Runner did not exit. Output:\n${output}`));
-    }, timeoutMs);
-    child.once("exit", (code) => {
-      clearTimeout(timeout);
-      resolve({ output, code });
-    });
-  });
-
 describe("M4.3a compile workflow durability", () => {
   beforeEach(async () => {
     await runSql(
@@ -166,7 +130,7 @@ describe("M4.3a compile workflow durability", () => {
       await new Promise<void>((resolve) => first.once("exit", () => resolve()));
 
       const second = start("resume", ids.resumeIntent, ids.resumeRun, markerDir);
-      const resumed = await waitForExit(second);
+      const resumed = await waitForExit(second, 30_000);
       expect(resumed.code).toBe(0);
       expect(resumed.output).not.toContain("COMPILE ingest executed");
       expect(resumed.output).toContain("COMPILE result=Failure");
@@ -194,7 +158,7 @@ describe("M4.3a compile workflow durability", () => {
     const markerDir = await mkdtemp(join(tmpdir(), "gm-compile-cancel-"));
     try {
       const runner = start("cancel", ids.cancelIntent, ids.cancelRun, markerDir);
-      const result = await waitForExit(runner);
+      const result = await waitForExit(runner, 30_000);
       expect(result.code).toBe(0);
       expect(result.output).toContain("COMPILE extract started");
       expect(result.output).toContain("COMPILE cancelled execution=");

@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { openLocalConditionalObjectStore } from "../src/storage/local-conditional-object-store.ts";
-import type { ConditionalObjectStore } from "../src/storage/object-store.ts";
+import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
+import type { ConditionalObjectStore } from "../src/platform/storage/object-store.ts";
 import {
   expectBytes,
   expectFailure,

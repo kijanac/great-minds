@@ -1,9 +1,9 @@
 import { Deferred, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeHistoryStore } from "../src/conversation-history/store.ts";
-import type { HistoryWrite } from "../src/conversation-history/schema.ts";
-import { makeObjectStore } from "../src/storage/s3-object-store.ts";
+import { makeHistoryStore } from "../src/conversations/history/store.ts";
+import type { HistoryWrite } from "../src/conversations/history/schema.ts";
+import { makeObjectStore } from "../src/platform/storage/s3-object-store.ts";
 import {
   attempt,
   header,

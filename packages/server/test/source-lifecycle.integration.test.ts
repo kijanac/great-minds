@@ -12,11 +12,14 @@ import { eq } from "drizzle-orm";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect";
 import { assert, beforeEach, expect, it } from "vitest";
 
-import { fileContentHash } from "../src/crypto.ts";
-import { StructuredLogger } from "../src/logging.ts";
-import { SourceDocumentsService, SourceDocumentsServiceLive } from "../src/source-documents.ts";
-import { encodeSourceControl, readSourceControl } from "../src/source-identity.ts";
-import { ContentStorage, vaultOwner } from "../src/storage.ts";
+import { fileContentHash } from "../src/platform/crypto.ts";
+import { StructuredLogger } from "../src/platform/logging.ts";
+import {
+  SourceDocumentsService,
+  SourceDocumentsServiceLive,
+} from "../src/sources/source-documents.ts";
+import { encodeSourceControl, readSourceControl } from "../src/platform/storage/source-control.ts";
+import { ContentStorage, vaultOwner } from "../src/platform/storage.ts";
 import { runHistoryDatabase } from "./fixtures/reply-history-database.ts";
 import { versionedSourceStorage } from "./fixtures/source-documents.ts";
 

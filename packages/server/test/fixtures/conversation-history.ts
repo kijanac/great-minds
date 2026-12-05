@@ -1,9 +1,9 @@
 import { FileFingerprint, SessionId, Uuid } from "@great-minds/domain";
 import { Schema } from "effect";
 
-import { HistoryTimestamp, type HistoryWrite } from "../../src/conversation-history/schema.ts";
-import type { ReplySettlementResult } from "../../src/conversation-history/settlement.ts";
-import { promptContentHash } from "../../src/crypto.ts";
+import { HistoryTimestamp, type HistoryWrite } from "../../src/conversations/history/schema.ts";
+import type { ReplySettlementResult } from "../../src/conversations/history/settlement.ts";
+import { promptContentHash } from "../../src/platform/crypto.ts";
 
 export const sessionId = Schema.decodeUnknownSync(SessionId)(
   "00000000-0000-4000-8000-00000000a001",

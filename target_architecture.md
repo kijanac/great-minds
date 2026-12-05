@@ -63,22 +63,22 @@ Articles are written to the vault's storage as `wiki/<slug>.md`, so the vault is
 
 ## Pipeline
 
-An Update runs six phases as a durable workflow (`compile-intents.ts`); each phase is a resumable activity and checks for cancellation before it starts. Phases are in `compile-phases.ts`; the theme work is in `compile-themes-pipeline.ts` and the files it calls.
+An Update runs six phases as a durable workflow (`update/compile-intents.ts`); each phase is a resumable activity and checks for cancellation before it starts. Phases are in `update/compile-phases.ts`; the theme work is in `update/compile-themes-pipeline.ts` and the files it calls.
 
 ### 1. Ingest: making sources searchable (`ingest`)
 
 Each source's markdown is split into passages and embedded into `search_index`. A source whose content hasn't changed (by ETag) is skipped. Documents whose embedding times out keep their old passages, are retried next Update, and are listed as a warning. No language-model calls.
 
-### 2. Extract: reading sources (`compile-extract.ts`)
+### 2. Extract: reading sources (`update/compile-extract.ts`)
 
 One question per changed document: read the whole document and return its title, précis, author, date, genre, tags and ideas with anchors (`extract` prompt, strict JSON schema built from the vault's kinds). Answers are cached by document content and prompt. New ideas are embedded. Documents that can't be read (for example, longer than the reading model's context) are listed as left out.
 
 ### 3. Abstract: finding topics, grouping themes, building articles
 
-- **Topics** (`compile-themes.ts`, `propose_topics`): for each document with ideas, the map model names the document's topics, each with the ideas it covers. Topics are embedded.
+- **Topics** (`update/compile-themes.ts`, `propose_topics`): for each document with ideas, the map model names the document's topics, each with the ideas it covers. Topics are embedded.
 - **Candidate pairs:** topic pairs whose embeddings are at least 0.75 similar become candidates.
 - **Themes** (`judge_same_topic`): for candidate pairs, the map model answers same / related / unrelated. Topics judged the same are grouped by a pivot rule: a topic joins the group of a pivot that called it the same, without chaining through intermediaries. Each group is a theme.
-- **Articles** (`compile-articles.ts`):
+- **Articles** (`update/compile-articles.ts`):
   - A theme covering at least 5 documents can be an article. Big themes within 0.35 embedding distance of each other, plus each big theme's 3 nearest, are asked whether they are the same entry (`judge_same_entry`); same entries merge into one article, again without chaining.
   - A smaller theme is asked whether it belongs in one of its nearest articles (`place_in_article`, up to 3 candidates within 0.4 distance); if yes it joins that article, otherwise it is left out.
 - **Registry:** an article keeps its topic id and slug when its leading topic is unchanged; new ones get a slug from their title. Articles that no longer exist are archived. Each archived article gets a pointer to its successor: the article its theme was merged into, or else the one the map model picks (`pick_successor`) from the three current articles holding most of its ideas, or none.
@@ -87,7 +87,7 @@ One question per changed document: read the whole document and return its title,
 
 `topic_membership` is rebuilt from the ideas each article covers, and `topic_related` from the source documents articles share.
 
-### 5. Render: writing and linking (`compile-write.ts`, `compile-links.ts`)
+### 5. Render: writing and linking (`update/compile-write.ts`, `update/compile-links.ts`)
 
 - **Writing** (`write_article`): one question per article whose content changed, with its ideas and numbered sources; the answer is the article body, and sources become footnotes.
 - **Linking:** for each article, the map model lists phrases that mention other subjects (`find_mentions`); each mention is matched to candidate articles by blended text and embedding search, the map model picks one (`pick_link_target`), and the reduce model checks it is the best place to read about that subject (`check_link`). Accepted links are written into the text and recorded in `topic_links`.

@@ -1,10 +1,10 @@
 import { sourceDocuments, sourceIncarnations, type TransactionClient } from "@great-minds/database";
 import { Effect } from "effect";
 
-import { fileContentHash } from "../../src/crypto.ts";
-import { StorageFileMissing, type ContentStorage } from "../../src/storage.ts";
-import { ObjectVersionConflict } from "../../src/storage/object-store.ts";
-import { readSourceControl } from "../../src/source-identity.ts";
+import { fileContentHash } from "../../src/platform/crypto.ts";
+import { StorageFileMissing, type ContentStorage } from "../../src/platform/storage.ts";
+import { ObjectVersionConflict } from "../../src/platform/storage/object-store.ts";
+import { readSourceControl } from "../../src/platform/storage/source-control.ts";
 
 export type SeededSource = Omit<typeof sourceDocuments.$inferInsert, "incarnationId">;
 

@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { SourcesService } from "../../sources.ts";
-import { asUser, MountedGreatMindsApi } from "../handler.ts";
+import { SourcesService } from "../../sources/sources.ts";
+import { asMember, asOwner, MountedGreatMindsApi } from "../handler.ts";
 
 export const SourcesHandlersLive = HttpApiBuilder.group(
   MountedGreatMindsApi,
@@ -9,23 +9,23 @@ export const SourcesHandlersLive = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("listSources", ({ params, query }) =>
-        asUser(SourcesService, (sources, userId) =>
-          sources.listSources(userId, params.vault_id, query),
+        asMember(SourcesService, params.vault_id, (sources, grant) =>
+          sources.listSources(grant, query),
         ),
       )
       .handle("querySources", ({ params, payload }) =>
-        asUser(SourcesService, (sources, userId) =>
-          sources.querySources(userId, params.vault_id, payload),
+        asMember(SourcesService, params.vault_id, (sources, grant) =>
+          sources.querySources(grant, payload),
         ),
       )
       .handle("deleteSource", ({ params }) =>
-        asUser(SourcesService, (sources, userId) =>
-          sources.deleteSource(userId, params.vault_id, params.source_id),
+        asOwner(SourcesService, params.vault_id, (sources, grant) =>
+          sources.deleteSource(grant, params.source_id),
         ),
       )
       .handle("requestSourceDeletion", ({ params }) =>
-        asUser(SourcesService, (sources, userId) =>
-          sources.requestSourceDeletion(userId, params.vault_id, params.source_id),
+        asMember(SourcesService, params.vault_id, (sources, grant) =>
+          sources.requestSourceDeletion(grant, params.source_id),
         ),
       ),
 );

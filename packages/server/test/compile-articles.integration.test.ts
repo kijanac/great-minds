@@ -6,11 +6,11 @@ import { Email, Uuid } from "@great-minds/domain";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { buildArticles } from "../src/compile-articles.ts";
-import { makeAskRunner } from "../src/compile-asks.ts";
-import { contentHash } from "../src/crypto.ts";
-import { loadBlocks, loadLibrary, type Theme } from "../src/compile-themes.ts";
-import type { CompleteInput, ModelCompletion } from "../src/llm.ts";
+import { buildArticles } from "../src/update/compile-articles.ts";
+import { makeAskRunner } from "../src/update/compile-asks.ts";
+import { contentHash } from "../src/platform/crypto.ts";
+import { loadBlocks, loadLibrary, type Theme } from "../src/update/compile-themes.ts";
+import type { CompleteInput, ModelCompletion } from "../src/platform/llm.ts";
 import { seedSources } from "./fixtures/source-documents.ts";
 import { runHistoryDatabase } from "./fixtures/reply-history-database.ts";
 

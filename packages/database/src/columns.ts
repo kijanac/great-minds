@@ -6,7 +6,6 @@ import {
   customType,
   foreignKey,
   integer,
-  real,
   sqliteTable,
   type SQLiteTableExtraConfigValue,
   text,
@@ -18,7 +17,7 @@ export const NOW = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
 export const RANDOM_UUID = sql`(lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2), substr('89ab', 1 + (abs(random()) % 4), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))))`;
 
-const instant = customType<{ data: Date; driverData: string }>({
+const isoInstant = customType<{ data: Date; driverData: string }>({
   dataType: () => "text",
   toDriver: (value) => value.toISOString(),
   fromDriver: (value) => new Date(value),
@@ -31,25 +30,23 @@ const withRule = <Builder extends object>(builder: Builder, rule: (name: string)
   return builder;
 };
 
-export const timestamptz = (name: string) => instant(name);
+export const instant = (name: string) => isoInstant(name);
 export const boolean = (name: string) => integer(name, { mode: "boolean" });
-export const bigint = (name: string, _config: { readonly mode: "number" }) => integer(name);
-export const doublePrecision = (name: string) => real(name);
-export const jsonb = (name: string) => text(name, { mode: "json" });
-const halfPrecision = customType<{ data: readonly number[]; driverData: Uint8Array }>({
+export const json = (name: string) => text(name, { mode: "json" });
+const float16Blob = customType<{ data: readonly number[]; driverData: Uint8Array }>({
   dataType: () => "blob",
   toDriver: (value) => new Uint8Array(new Float16Array(value).buffer),
   fromDriver: (bytes) =>
     Array.from(new Float16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)),
 });
 
-export const halfvec = (name: string, config: { readonly dimensions: number }) =>
-  withRule(halfPrecision(name), (column) => `length(${column}) = ${config.dimensions * 2}`);
+export const float16Vector = (name: string, config: { readonly dimensions: number }) =>
+  withRule(float16Blob(name), (column) => `length(${column}) = ${config.dimensions * 2}`);
 
-export const varchar = (name: string, config: { readonly length: number }) =>
+export const boundedText = (name: string, config: { readonly length: number }) =>
   withRule(text(name), (column) => `length(${column}) <= ${config.length}`);
 
-export const numeric = (
+export const decimalText = (
   name: string,
   config: { readonly precision: number; readonly scale: number },
 ) =>

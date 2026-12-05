@@ -12,8 +12,8 @@ import {
   compilePublication,
   prepareSessionPublication,
   sharedSessionPublication,
-} from "../src/publication/markdown.ts";
-import { makePdfRenderer } from "../src/publication/pdf.ts";
+} from "../src/conversations/publication/markdown.ts";
+import { makePdfRenderer } from "../src/conversations/publication/pdf.ts";
 import { sessionId, uuid, vaultId } from "./fixtures/conversation-history.ts";
 
 const links = { webUrl: new URL("https://research.example"), vaultId };

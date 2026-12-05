@@ -1,7 +1,7 @@
 import type { Uuid } from "@great-minds/domain";
 import { Effect } from "effect";
 
-import { WebSessionService } from "../../src/web-sessions.ts";
+import { WebSessionService } from "../../src/accounts/web-sessions.ts";
 
 const SESSION_PREFIX = "session:";
 

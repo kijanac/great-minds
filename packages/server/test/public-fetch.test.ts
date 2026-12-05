@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { Response } from "undici";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { fetchPublicUrl, responseBytesCapped } from "../src/public-fetch.ts";
+import { fetchPublicUrl, responseBytesCapped } from "../src/platform/public-fetch.ts";
 
 const listeningPort = (server: Server) => {
   const address = server.address();

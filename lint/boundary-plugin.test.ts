@@ -20,7 +20,7 @@ tester.run(
       'for (const key of ["a", "b"]) { console.log(key); }',
       'for (const key of ["a"]) { record[key]; }',
       "for (const key of keys) { record[key]; }",
-      'for (const item of [1, 2]) { record[item]; }',
+      "for (const item of [1, 2]) { record[item]; }",
       'const record = {}; for (const key of ["a", "b"]) { other["fixed"]; }',
     ],
     invalid: [
@@ -36,18 +36,75 @@ tester.run(
   },
 );
 
-tester.run("boundary/no-unknown-record-cast", asLibraryRule(plugin.rules["no-unknown-record-cast"]!), {
+tester.run(
+  "boundary/no-unknown-record-cast",
+  asLibraryRule(plugin.rules["no-unknown-record-cast"]!),
+  {
+    valid: [
+      "const a = value as Record<string, string>;",
+      "const a = value as Record<number, unknown>;",
+      "const a: Record<string, unknown> = {};",
+      "const a = value as SomethingElse<string, unknown>;",
+    ],
+    invalid: [
+      { code: "const a = value as Record<string, unknown>;", errors: 1 },
+      { code: "const a = {} as Record<string, unknown>;", errors: 1 },
+      { code: "const a = { ...value } as Record<string, unknown>;", errors: 1 },
+      { code: "const a = { seeded: value } as Record<string, unknown>;", errors: 1 },
+      { code: "const b = (json as Record<string, unknown>).field;", errors: 1 },
+    ],
+  },
+);
+
+const serverFile = (path: string) => `/repo/packages/server/src/${path}`;
+
+tester.run("boundary/server-module-layers", asLibraryRule(plugin.rules["server-module-layers"]!), {
   valid: [
-    "const a = value as Record<string, string>;",
-    "const a = value as Record<number, unknown>;",
-    "const a: Record<string, unknown> = {};",
-    "const a = value as SomethingElse<string, unknown>;",
+    { code: 'import { a } from "../platform/clock.ts";', filename: serverFile("vaults/vaults.ts") },
+    {
+      code: 'import { a } from "./history/store.ts";',
+      filename: serverFile("conversations/replies.ts"),
+    },
+    {
+      code: 'import { a } from "../../library/search.ts";',
+      filename: serverFile("conversations/research/tool.ts"),
+    },
+    { code: 'import { a } from "./update/jobs.ts";', filename: serverFile("mcp.ts") },
+    {
+      code: 'import { a } from "../../sources/ingest.ts";',
+      filename: serverFile("http/handlers/ingest.ts"),
+    },
+    { code: 'import { a } from "effect";', filename: serverFile("platform/clock.ts") },
+    {
+      code: 'import { a } from "../src/update/jobs.ts";',
+      filename: "/repo/packages/server/test/a.test.ts",
+    },
   ],
   invalid: [
-    { code: "const a = value as Record<string, unknown>;", errors: 1 },
-    { code: "const a = {} as Record<string, unknown>;", errors: 1 },
-    { code: "const a = { ...value } as Record<string, unknown>;", errors: 1 },
-    { code: "const a = { seeded: value } as Record<string, unknown>;", errors: 1 },
-    { code: "const b = (json as Record<string, unknown>).field;", errors: 1 },
+    {
+      code: 'import { a } from "../vaults/vaults.ts";',
+      filename: serverFile("platform/storage.ts"),
+      errors: 1,
+    },
+    {
+      code: 'import { a } from "../update/jobs.ts";',
+      filename: serverFile("sources/ingest.ts"),
+      errors: 1,
+    },
+    {
+      code: 'import type { a } from "../conversations/replies.ts";',
+      filename: serverFile("update/jobs.ts"),
+      errors: 1,
+    },
+    {
+      code: 'import { a } from "../deletion.ts";',
+      filename: serverFile("vaults/vaults.ts"),
+      errors: 1,
+    },
+    {
+      code: 'import { a } from "../../http/handler.ts";',
+      filename: serverFile("conversations/research/tool.ts"),
+      errors: 1,
+    },
   ],
 });

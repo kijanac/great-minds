@@ -4,7 +4,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeObjectStore } from "../src/storage/s3-object-store.ts";
+import { makeObjectStore } from "../src/platform/storage/s3-object-store.ts";
 import { makeFakeBucket } from "./fixtures/fake-s3-bucket.ts";
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);

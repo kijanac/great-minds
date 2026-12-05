@@ -13,15 +13,15 @@ import { CreateReplyRequest, Email, type SessionId, Uuid } from "@great-minds/do
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema, type Scope } from "effect";
 
-import type { ClockService } from "../../src/clock.ts";
-import { makeReplyAdmission } from "../../src/conversation-history/admission.ts";
+import type { ClockService } from "../../src/platform/clock.ts";
+import { makeReplyAdmission } from "../../src/conversations/history/admission.ts";
 import {
   makeReplySettlement,
   type ReplySettlementResult,
-} from "../../src/conversation-history/settlement.ts";
-import { makeHistoryStore, type HistoryStoreShape } from "../../src/conversation-history/store.ts";
-import { openLocalConditionalObjectStore } from "../../src/storage/local-conditional-object-store.ts";
-import { VaultAccessService, VaultAccessServiceLive } from "../../src/vault-access.ts";
+} from "../../src/conversations/history/settlement.ts";
+import { makeHistoryStore, type HistoryStoreShape } from "../../src/conversations/history/store.ts";
+import { openLocalConditionalObjectStore } from "../../src/platform/storage/local-conditional-object-store.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "../../src/vaults/vault-access.ts";
 import { completion, timestamp } from "./conversation-history.ts";
 import { temporaryDirectory } from "./history-storage.ts";
 import { runHistoryDatabase } from "./reply-history-database.ts";
@@ -84,15 +84,30 @@ const setup = Effect.gen(function* () {
   );
   const coordinator = (
     options: { db?: DatabaseHandle; histories?: HistoryStoreShape; configured?: boolean } = {},
-  ) =>
-    makeReplyAdmission(
+  ) => {
+    const admission = makeReplyAdmission(
       options.db ?? db,
       options.histories ?? histories,
       clock,
       random,
-      access,
       options.configured === false ? "OPENROUTER_API_KEY" : undefined,
     );
+    return {
+      admit: admission.admit,
+      reserve: (user: Uuid, vault: Uuid, input: CreateReplyRequest) =>
+        Effect.flatMap(access.requireMember(user, vault), (grant) =>
+          admission.reserve(grant, input),
+        ),
+      accept: (user: Uuid, vault: Uuid, input: CreateReplyRequest) =>
+        Effect.flatMap(access.requireMember(user, vault), (grant) =>
+          admission.accept(grant, input),
+        ),
+      retry: (user: Uuid, vault: Uuid, previousReplyId: Uuid, nextReplyId: Uuid) =>
+        Effect.flatMap(access.requireMember(user, vault), (grant) =>
+          admission.retry(grant, previousReplyId, nextReplyId),
+        ),
+    };
+  };
   const address = (sessionId: SessionId) => ({ user_id: userId, session_id: sessionId });
   const key = (sessionId: SessionId) => `users/${userId}/conversations/${sessionId}.jsonl`;
   const finalize = (replyId: Uuid, result: ReplySettlementResult = completion()) =>

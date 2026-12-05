@@ -2,9 +2,9 @@ import { Effect } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { SessionExportsService } from "../../publication/service.ts";
-import { SessionsService } from "../../sessions.ts";
-import { asUser, MountedGreatMindsApi } from "../handler.ts";
+import { SessionExportsService } from "../../conversations/publication/service.ts";
+import { SessionsService } from "../../conversations/sessions.ts";
+import { asEditor, asMember, asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const SessionsHandlersLive = HttpApiBuilder.group(
   MountedGreatMindsApi,
@@ -12,8 +12,8 @@ export const SessionsHandlersLive = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("promoteSessionExchange", ({ params }) =>
-        asUser(SessionsService, (sessions, userId) =>
-          sessions.promoteExchange(userId, params.vault_id, params.session_id, params.exchange_id),
+        asEditor(SessionsService, params.vault_id, (sessions, grant) =>
+          sessions.promoteExchange(grant, params.session_id, params.exchange_id),
         ),
       )
       .handle("listAccountConversations", ({ query }) =>
@@ -25,13 +25,13 @@ export const SessionsHandlersLive = HttpApiBuilder.group(
         ),
       )
       .handle("listSessions", ({ params, query }) =>
-        asUser(SessionsService, (sessions, userId) =>
-          sessions.listSessions(userId, params.vault_id, query),
+        asMember(SessionsService, params.vault_id, (sessions, grant) =>
+          sessions.listSessions(grant, query),
         ),
       )
       .handle("listSessionsByOrigin", ({ params, query }) =>
-        asUser(SessionsService, (sessions, userId) =>
-          sessions.listSessionsByOrigin(userId, params.vault_id, query.doc_path),
+        asMember(SessionsService, params.vault_id, (sessions, grant) =>
+          sessions.listSessionsByOrigin(grant, query.doc_path),
         ),
       )
       .handle("readSession", ({ params }) =>

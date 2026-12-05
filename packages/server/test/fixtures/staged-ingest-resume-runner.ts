@@ -1,23 +1,27 @@
 import { fileIngestFiles, VaultFiles } from "@great-minds/database";
 import { FileFingerprint, Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Layer, Redacted, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 
-import { AppConfig, type AppConfigShape } from "../../src/config.ts";
-import { DatabaseConnectionLive } from "../../src/db.ts";
-import { StructuredLogger } from "../../src/logging.ts";
-import { PipelineRunsServiceLive } from "../../src/pipeline-runs.ts";
-import { identifySourceMarkdown } from "../../src/source-identity.ts";
+import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
+import { DatabaseConnectionLive } from "../../src/platform/db.ts";
+import { StructuredLogger } from "../../src/platform/logging.ts";
+import { PipelineRunsServiceLive } from "../../src/runs/pipeline-runs.ts";
+import { identifySourceMarkdown } from "../../src/sources/source-identity.ts";
 import { versionedSourceStorage } from "./source-documents.ts";
-import { SourceDocumentsService, SourceDocumentsServiceLive } from "../../src/source-documents.ts";
+import {
+  SourceDocumentsService,
+  SourceDocumentsServiceLive,
+} from "../../src/sources/source-documents.ts";
 import {
   StagedFileIngestPersistResult,
   StagedFileIngestWorkflow,
   StagedFileIngestWorkflowLive,
-} from "../../src/staged-file-ingest-workflow.ts";
-import { ContentStorage, StagedStorage } from "../../src/storage.ts";
+} from "../../src/sources/staged-file-ingest-workflow.ts";
+import { ContentStorage, StagedStorage } from "../../src/platform/storage.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
+import { testAppConfig } from "./app-config.ts";
 
 const mode = process.argv[2];
 const vaultIdInput = process.argv[3];
@@ -41,17 +45,9 @@ if (databaseUrl === undefined || databaseUrl.length === 0) {
   throw new Error("DATABASE_URL is required");
 }
 
-const config: AppConfigShape = {
+const config: AppConfigShape = testAppConfig({
   databaseUrl: Redacted.make(databaseUrl),
   jwtSecret: Redacted.make("staged-resume-test-secret"),
-  authCodeExpiryMinutes: 10,
-  signInMethods: new Set(["passkey", "email"] as const),
-  oidc: Option.none(),
-  webauthnRpId: "localhost",
-  webauthnOrigins: ["http://localhost:5173"],
-  webauthnRpName: "Great Minds",
-  resendApiKey: Option.none(),
-  resendFromEmail: Option.none(),
   dataDir: "/tmp/gm-staged-resume-test",
   storage: {
     kind: "s3",
@@ -61,46 +57,15 @@ const config: AppConfigShape = {
     secretAccessKey: Redacted.make("test"),
     bucket: "test",
   },
-  openRouterApiKey: Option.none(),
-  openRouterApiUrl: "https://openrouter.ai/api/v1",
-  providers: new Map(),
-  modelPrices: new Map(),
-  parallelApiKey: Option.none(),
-  parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
   queryModel: "test",
   queryFallbackModels: ["test"],
   extractModel: "test",
   mapModel: "test",
   reduceModel: "test",
   renderModel: "test",
-  queryTemperature: Option.some(0.3),
-  extractTemperature: Option.some(0.2),
-  mapTemperature: Option.some(0),
-  reduceTemperature: Option.none(),
-  renderTemperature: Option.none(),
-  renderReasoningEffort: Option.none(),
-  queryReasoningEffort: Option.none(),
-  extractReasoningEffort: Option.none(),
-  mapReasoningEffort: Option.none(),
-  reduceReasoningEffort: Option.none(),
-  compileEnrichConcurrency: 1,
-  compileWriteConcurrency: 1,
-  compileDeriveRelatedLimit: 20,
-  compileEmbedConcurrency: 1,
-  pipelineConcurrency: 1,
   embeddingModel: "test",
-  embeddingProviders: [],
-  embeddingRequestChars: 40_000,
-  embeddingTimeoutSeconds: 300,
   corsOrigins: [],
-  publicWebUrl: new URL("http://localhost:5173"),
-  webDir: Option.none(),
-  typstBinary: "typst",
-  clientIpHeader: Option.none(),
-  allowPrivateUrlFetch: false,
-  serverHost: "127.0.0.1",
-  serverPort: 0,
-};
+});
 
 const ConfigLive = Layer.succeed(AppConfig, config);
 const LoggerLive = Layer.succeed(StructuredLogger, {
