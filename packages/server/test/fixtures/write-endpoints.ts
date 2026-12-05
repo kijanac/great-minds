@@ -58,6 +58,7 @@ import { authHeaders, issueSession } from "./web-session.ts";
 import { UrlIngestService } from "../../src/sources/url-ingest.ts";
 import { VaultDeletion } from "../../src/deletion.ts";
 import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history-database.ts";
+import { initialized } from "./initialized.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { seedSources } from "./source-documents.ts";
 import { testAppConfig } from "./app-config.ts";
@@ -141,19 +142,9 @@ export type ApiResponse = {
 let state: TestState | undefined;
 let fixture: Fixture | undefined;
 
-export const currentState = () => {
-  if (state === undefined) {
-    throw new Error("test state is not initialized");
-  }
-  return state;
-};
+export const currentState = () => initialized(state, "test state");
 
-export const currentFixture = () => {
-  if (fixture === undefined) {
-    throw new Error("fixture is not initialized");
-  }
-  return fixture;
-};
+export const currentFixture = () => initialized(fixture, "fixture");
 
 export const databaseUrl = () => replyHistoryTestDatabaseUrl;
 

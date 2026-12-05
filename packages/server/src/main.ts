@@ -1,5 +1,4 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -20,7 +19,7 @@ import {
 } from "@great-minds/domain";
 import { printJson, reportFailure, vaultMatches } from "@great-minds/domain/command-line";
 import { and, eq, isNull } from "drizzle-orm";
-import { Config, Console, Data, Effect, Layer, Option, type Redacted } from "effect";
+import { Config, Console, Data, Effect, Layer, Option, Path, type Redacted } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import manifest from "../package.json" with { type: "json" };
@@ -58,8 +57,9 @@ const serve = Effect.gen(function* () {
   yield* logInfo("storage_ready", { backend: config.storage.kind });
   const layers = makeAppLayers({ config: Layer.succeed(AppConfig, config) });
   const configDir = yield* Config.option(Config.NonEmptyString("GM_CONFIG_DIR"));
-  const localSocket = join(
-    Option.getOrElse(configDir, () => join(homedir(), ".config", "great-minds")),
+  const path = yield* Path.Path;
+  const localSocket = path.join(
+    Option.getOrElse(configDir, () => path.join(homedir(), ".config", "great-minds")),
     "server.sock",
   );
   const url = yield* openServer({

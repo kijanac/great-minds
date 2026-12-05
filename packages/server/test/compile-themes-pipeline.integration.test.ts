@@ -31,6 +31,7 @@ import { EmbeddingsService } from "../src/platform/embeddings.ts";
 import { LanguageModel, type CompleteInput, type ModelCompletion } from "../src/platform/llm.ts";
 import { loggerTo } from "../src/platform/logging.ts";
 import { PipelineRunsService, PipelineRunsServiceLive } from "../src/runs/pipeline-runs.ts";
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import { SourceDocumentsServiceLive } from "../src/sources/source-documents.ts";
 import { ContentStorage } from "../src/platform/storage.ts";
 import { seedSources, versionedSourceStorage } from "./fixtures/source-documents.ts";
@@ -168,6 +169,7 @@ const LoggerLive = loggerTo(() => undefined);
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(Layer.succeed(AppConfig, config))),
   ClockLive,
+  NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));
 const TestLive = CompilePhasesLive.pipe(

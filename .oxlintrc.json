@@ -12,6 +12,40 @@
       "rules": {
         "boundary/no-unknown-record-cast": "off"
       }
+    },
+    {
+      "files": ["packages/server/src/**", "packages/database/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "message": "Use FileSystem from effect; the Node layer is NodeFilesLive."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "Use FileSystem from effect; the Node layer is NodeFilesLive."
+              },
+              {
+                "name": "node:path",
+                "allowImportNames": ["posix"],
+                "message": "Use Path from effect for file paths; posix is for storage keys and URL paths."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/server/src/platform/storage/local-conditional-object-store.ts",
+        "packages/database/src/migrate.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
     }
   ]
 }

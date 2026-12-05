@@ -11,13 +11,12 @@ import {
   vaultMemberships,
   vaults,
 } from "@great-minds/database";
-import { testDb } from "./fixtures/test-db.ts";
+import { testAskRunner, testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { makeAskRunner } from "../src/update/compile-asks.ts";
 import {
   groupThemes,
   loadBlocks,
@@ -106,10 +105,7 @@ const build = (runId: Uuid) =>
   runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* testDb;
-      const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel },
-        { vaultId: id.vault, runId },
-      );
+      const runner = yield* testAskRunner(languageModel, { vaultId: id.vault, runId });
       const dependencies = { db: db.vault(id.vault), embeddings, runner };
       const library = yield* loadLibrary(db.vault(id.vault));
       const proposed = yield* proposeTopics(dependencies, library, settings);

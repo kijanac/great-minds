@@ -1,10 +1,9 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
-import { Context, Data, Effect, Layer, Semaphore } from "effect";
+import { Context, Data, Effect, FileSystem, Layer, Path, Semaphore } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -110,12 +109,13 @@ const withForeignKeysOff = <A, E, R>(writer: SqlClient.SqlClient, run: Effect.Ef
 export const migrateDatabase = (kinds: ReadonlyArray<FileKind>) =>
   Effect.gen(function* () {
     const writer = yield* SqlClient.SqlClient;
+    const path = yield* Path.Path;
     const before = yield* appliedMigrations(writer);
     const drizzle = yield* drizzleOn(writer);
     for (const kind of kinds) {
       yield* withForeignKeysOff(
         writer,
-        migrate(drizzle, { migrationsFolder: join(migrationsRoot, kind) }),
+        migrate(drizzle, { migrationsFolder: path.join(migrationsRoot, kind) }),
       );
     }
     const after = yield* appliedMigrations(writer);
@@ -158,7 +158,10 @@ export const openDatabaseFile = (options: {
   readonly lock: boolean;
 }) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => fs.promises.mkdir(dirname(options.file), { recursive: true }));
+    const path = yield* Path.Path;
+    yield* (yield* FileSystem.FileSystem)
+      .makeDirectory(path.dirname(options.file), { recursive: true })
+      .pipe(Effect.orDie);
     if (options.lock) yield* lockFile(options.file);
     const vault = options.kinds.includes("vault");
     const extensions = vault ? [getExtensionPath(), ...options.extensions] : options.extensions;

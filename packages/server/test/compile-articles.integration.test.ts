@@ -1,13 +1,13 @@
 import { readFile } from "node:fs/promises";
 
 import { ideas, topicProposals, users, vaultMemberships, vaults } from "@great-minds/database";
-import { testDb } from "./fixtures/test-db.ts";
+import { testAskRunner, testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildArticles } from "../src/update/compile-articles.ts";
-import { makeAskRunner } from "../src/update/compile-asks.ts";
+
 import { contentHash } from "../src/platform/crypto.ts";
 import { loadBlocks, loadLibrary, type Theme } from "../src/update/compile-themes.ts";
 import type { CompleteInput, ModelCompletion } from "../src/platform/llm.ts";
@@ -101,10 +101,7 @@ const build = (runId: Uuid, input: readonly Theme[] = themes) =>
   runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* testDb;
-      const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel },
-        { vaultId: id.vault, runId },
-      );
+      const runner = yield* testAskRunner(languageModel, { vaultId: id.vault, runId });
       const blocks = yield* loadBlocks(db.vault(id.vault), yield* loadLibrary(db.vault(id.vault)));
       return yield* buildArticles({ db: db.vault(id.vault), runner }, blocks, input, settings);
     }),

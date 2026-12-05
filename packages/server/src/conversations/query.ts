@@ -26,7 +26,7 @@ import {
   type RetryableModelError,
 } from "../platform/llm.ts";
 import { ParallelSearchService } from "../platform/parallel.ts";
-import { loadPrompt } from "../vaults/prompts.ts";
+import { makePromptLoader } from "../vaults/prompts.ts";
 import { recordGeneration, settleCosts } from "./research/costs.ts";
 import { makeSources } from "./research/sources.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
@@ -160,6 +160,7 @@ export const QueryServiceLive = Layer.effect(
     const vaultFiles = yield* VaultFiles;
     const account = yield* AccountDatabase;
     const storage = yield* ContentStorage;
+    const loadPrompt = yield* makePromptLoader;
     const languageModel = yield* LanguageModel;
     const search = yield* SearchService;
     const costs = yield* CostLookupService;
@@ -208,8 +209,8 @@ export const QueryServiceLive = Layer.effect(
         const [identity, queryPrompt, btwPrompt] = yield* Effect.all(
           [
             buildIdentity(vaultId, label, vaultConfig),
-            loadPrompt(storage, vaultId, "query"),
-            mode === "btw" ? loadPrompt(storage, vaultId, "query_btw") : Effect.succeed(null),
+            loadPrompt(vaultId, "query"),
+            mode === "btw" ? loadPrompt(vaultId, "query_btw") : Effect.succeed(null),
           ],
           { concurrency: "unbounded" },
         );
