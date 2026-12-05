@@ -226,7 +226,6 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           .from(compileCacheEntries)
           .where(
             and(
-              eq(compileCacheEntries.vaultId, vaultId),
               eq(compileCacheEntries.phase, "extract"),
               eq(compileCacheEntries.cacheKey, cacheKey),
             ),
@@ -248,11 +247,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
       yield* recordPrompt(db(vaultId), promptHash, renderedTemplate);
       const responseFormat = extractResponseFormat(vaultConfig);
       const documents = yield* db(vaultId).query((d) =>
-        d
-          .select()
-          .from(sourceDocuments)
-          .where(eq(sourceDocuments.vaultId, vaultId))
-          .orderBy(asc(sourceDocuments.filePath)),
+        d.select().from(sourceDocuments).orderBy(asc(sourceDocuments.filePath)),
       );
 
       const steps = progressStepper(pipeline, vaultId, runId, "extract", EXTRACT_STEP_LABELS);
@@ -320,7 +315,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
               yield* db(vaultId).write((d) =>
                 d
                   .insert(compileCacheEntries)
-                  .values({ vaultId, phase: "extract", cacheKey, value })
+                  .values({ phase: "extract", cacheKey, value })
                   .onConflictDoNothing(),
               );
               return sourceCard;
@@ -328,7 +323,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
             if (truncated || attempt === EXTRACT_ATTEMPTS) {
               yield* insertCost(account, owner, cost);
               yield* db(vaultId).transaction((tx) =>
-                recordFailure(tx, vaultId, "extract", cacheKey, {
+                recordFailure(tx, "extract", cacheKey, {
                   reason: "malformed",
                   message: answer.failure.message,
                 }),
@@ -369,13 +364,12 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
                 let cached = yield* getCache(vaultId, cacheKey);
                 if (cached === undefined) {
                   if (
-                    (yield* failedAttempts(db(vaultId), vaultId, "extract", cacheKey)) >=
-                    SET_ASIDE_AFTER
+                    (yield* failedAttempts(db(vaultId), "extract", cacheKey)) >= SET_ASIDE_AFTER
                   ) {
                     setAside.push(document.title ?? document.filePath);
                     return undefined;
                   }
-                  const source = yield* sourceRegistry.readCurrent(document);
+                  const source = yield* sourceRegistry.readCurrent(vaultId, document);
                   if (source === undefined) return;
                   cached = { sourceCard: yield* extractCard(document, source.body, cacheKey) };
                 }
@@ -428,11 +422,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
             .select({ id: ideas.ideaId })
             .from(ideas)
             .where(
-              and(
-                eq(ideas.vaultId, vaultId),
-                eq(ideas.embeddingModel, config.embeddingModel),
-                isNotNull(ideas.embedding),
-              ),
+              and(eq(ideas.embeddingModel, config.embeddingModel), isNotNull(ideas.embedding)),
             ),
         )).map((row) => row.id),
       );
@@ -478,7 +468,6 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
           const rows = byDocument.get(document) ?? [];
           rows.push({
             ideaId: idea.ideaId,
-            vaultId,
             documentId: idea.documentId,
             kind: idea.kind,
             label: idea.label,
@@ -490,7 +479,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         }
         if (byDocument.size === 0) continue;
         for (const [document, rows] of byDocument) {
-          yield* sourceRegistry.withCurrent(document, (tx) =>
+          yield* sourceRegistry.withCurrent(vaultId, document, (tx) =>
             tx
               .insert(ideas)
               .values(rows)
@@ -533,6 +522,7 @@ export const makeCompileExtract = (options: CompileExtractOptions) => {
         ready,
         ({ document, card }) =>
           sourceRegistry.rewrite(
+            vaultId,
             document,
             ({ body }) => {
               const frontmatter: Record<string, unknown> = {

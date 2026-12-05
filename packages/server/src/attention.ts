@@ -32,14 +32,16 @@ export const AttentionServiceLive = Layer.effect(
       report: (userId, vaultId) =>
         Effect.gen(function* () {
           yield* access.requireMember(userId, vaultId);
-          const [lastUpdate] = yield* vaultFiles.vault(vaultId).query((d) =>
-            d
-              .select({ completedAt: pipelineRuns.completedAt, warnings: pipelineRuns.warnings })
-              .from(pipelineRuns)
-              .where(and(eq(pipelineRuns.vaultId, vaultId), eq(pipelineRuns.status, "completed")))
-              .orderBy(desc(pipelineRuns.completedAt))
-              .limit(1),
-          );
+          const [lastUpdate] = yield* vaultFiles
+            .vault(vaultId)
+            .query((d) =>
+              d
+                .select({ completedAt: pipelineRuns.completedAt, warnings: pipelineRuns.warnings })
+                .from(pipelineRuns)
+                .where(eq(pipelineRuns.status, "completed"))
+                .orderBy(desc(pipelineRuns.completedAt))
+                .limit(1),
+            );
           const updatedAt = lastUpdate?.completedAt ?? null;
           const warned = (message: string) =>
             (lastUpdate?.warnings ?? [])
@@ -50,7 +52,7 @@ export const AttentionServiceLive = Layer.effect(
             d
               .select({ title: topics.title })
               .from(topics)
-              .where(and(eq(topics.vaultId, vaultId), eq(topics.articleStatus, "no_article")))
+              .where(eq(topics.articleStatus, "no_article"))
               .orderBy(asc(sql`lower(${topics.title})`)),
           );
 
@@ -58,12 +60,7 @@ export const AttentionServiceLive = Layer.effect(
             d
               .select({ total: count() })
               .from(sourceDocuments)
-              .where(
-                and(
-                  eq(sourceDocuments.vaultId, vaultId),
-                  updatedAt === null ? undefined : gt(sourceDocuments.createdAt, updatedAt),
-                ),
-              ),
+              .where(updatedAt === null ? undefined : gt(sourceDocuments.createdAt, updatedAt)),
           );
 
           const unread =
@@ -78,7 +75,6 @@ export const AttentionServiceLive = Layer.effect(
                     .from(sourceDocuments)
                     .where(
                       and(
-                        eq(sourceDocuments.vaultId, vaultId),
                         isNull(sourceDocuments.precis),
                         lte(sourceDocuments.createdAt, updatedAt),
                       ),
@@ -109,7 +105,6 @@ export const AttentionServiceLive = Layer.effect(
               .innerJoin(targetArticle, eq(targetArticle.topicId, targetTopic.topicId))
               .where(
                 and(
-                  eq(sourceTopic.vaultId, vaultId),
                   eq(sourceTopic.articleStatus, "rendered"),
                   eq(targetTopic.articleStatus, "rendered"),
                   ne(topicLinks.sourceTopicId, topicLinks.targetTopicId),

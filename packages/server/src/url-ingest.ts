@@ -44,7 +44,6 @@ export class UrlIngestService extends Context.Service<UrlIngestService, UrlInges
 
 type PersistedRequest = {
   readonly id: Uuid;
-  readonly vaultId: Uuid;
   readonly createdBy: Uuid;
   readonly canonicalUrl: string;
   readonly origin: string | null;
@@ -53,7 +52,6 @@ type PersistedRequest = {
 
 const requestColumns = {
   id: urlIngestRequests.id,
-  vaultId: pipelineRuns.vaultId,
   createdBy: urlIngestRequests.createdBy,
   canonicalUrl: urlIngestRequests.canonicalUrl,
   origin: urlIngestRequests.origin,
@@ -69,13 +67,13 @@ export const UrlIngestServiceLive = Layer.effect(
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
 
-    const dispatch = (request: PersistedRequest) =>
+    const dispatch = (vaultId: Uuid, request: PersistedRequest) =>
       Effect.gen(function* () {
         yield* UrlIngestWorkflow.execute(
-          { vaultId: request.vaultId, pipelineRunId: request.id },
+          { vaultId, pipelineRunId: request.id },
           { discard: true },
         ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine));
-        yield* vaultFiles.vault(request.vaultId).write((d) =>
+        yield* vaultFiles.vault(vaultId).write((d) =>
           d
             .update(urlIngestRequests)
             .set({
@@ -86,12 +84,12 @@ export const UrlIngestServiceLive = Layer.effect(
         );
       });
 
-    const dispatchBestEffort = (request: PersistedRequest) =>
-      dispatch(request).pipe(
+    const dispatchBestEffort = (vaultId: Uuid, request: PersistedRequest) =>
+      dispatch(vaultId, request).pipe(
         Effect.catchCause((cause) =>
           logger.warn("url_ingest_dispatch_deferred", {
             pipeline_run_id: request.id,
-            vault_id: request.vaultId,
+            vault_id: vaultId,
             error_message: Cause.pretty(cause),
           }),
         ),
@@ -110,7 +108,6 @@ export const UrlIngestServiceLive = Layer.effect(
             .insert(pipelineRuns)
             .values({
               id: jobId,
-              vaultId,
               trigger: "url",
               status: "pending",
               currentPhase: "source_ingest",
@@ -133,12 +130,7 @@ export const UrlIngestServiceLive = Layer.effect(
             const sourceId = sourceIdForKey(vaultId, `url:${canonicalUrl}`);
             const stem =
               slugify(posix.parse(new URL(canonicalUrl).pathname).name || "doc") || "doc";
-            const source = yield* admitSource(
-              tx,
-              vaultId,
-              sourceId,
-              `raw/docs/${stem}-${sourceId}.md`,
-            );
+            const source = yield* admitSource(tx, sourceId, `raw/docs/${stem}-${sourceId}.md`);
             yield* tx.insert(urlIngestRequests).values({
               sourceIncarnationId: source.incarnationId,
               id: jobId,
@@ -157,20 +149,17 @@ export const UrlIngestServiceLive = Layer.effect(
           const [request] = requestRows;
           if (
             request === undefined ||
-            request.vaultId !== vaultId ||
             request.createdBy !== userId ||
             request.canonicalUrl !== canonicalUrl ||
             request.origin !== (origin ?? null)
           ) {
             return yield* new BadRequest({ detail: "Job ID is already in use" });
           }
-          const jobRows = yield* selectJobs(tx)
-            .where(and(eq(pipelineRuns.id, jobId), eq(pipelineRuns.vaultId, vaultId)))
-            .limit(1);
+          const jobRows = yield* selectJobs(tx).where(eq(pipelineRuns.id, jobId)).limit(1);
           const job = jobRows[0];
           if (job === undefined)
             return yield* Effect.die(new Error(`URL pipeline run ${jobId} not found`));
-          return { request, response: jobResponse(job) };
+          return { request, response: jobResponse(vaultId, job) };
         }),
       );
 
@@ -189,7 +178,7 @@ export const UrlIngestServiceLive = Layer.effect(
           input.origin,
         );
         if (accepted.request.dispatchedAt === null) {
-          yield* dispatchBestEffort(accepted.request);
+          yield* dispatchBestEffort(vaultId, accepted.request);
         }
         return accepted.response;
       });
@@ -211,10 +200,7 @@ export const UrlIngestServiceLive = Layer.effect(
                   canonicalUrl: urlIngestRequests.canonicalUrl,
                   origin: urlIngestRequests.origin,
                 },
-                run: {
-                  vaultId: pipelineRuns.vaultId,
-                  status: pipelineRuns.status,
-                },
+                run: { status: pipelineRuns.status },
               })
               .from(urlIngestRequests)
               .innerJoin(pipelineRuns, eq(pipelineRuns.id, urlIngestRequests.id))
@@ -222,7 +208,7 @@ export const UrlIngestServiceLive = Layer.effect(
               .limit(1),
           );
           const previous = rows[0];
-          if (previous === undefined || previous.run.vaultId !== vaultId) {
+          if (previous === undefined) {
             return yield* new NotFound({ detail: "URL ingest job not found" });
           }
           if (previous.run.status !== "failed" && previous.run.status !== "cancelled") {
@@ -252,7 +238,7 @@ export const UrlIngestServiceLive = Layer.effect(
                 .orderBy(asc(urlIngestRequests.createdAt))
                 .limit(100),
             );
-            yield* Effect.forEach(rows, dispatchBestEffort, {
+            yield* Effect.forEach(rows, (row) => dispatchBestEffort(db.vaultId, row), {
               concurrency: config.pipelineConcurrency,
             });
             dispatched += rows.length;

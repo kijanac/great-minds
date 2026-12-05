@@ -49,7 +49,6 @@ const seedRun = (runId: Uuid, intentId: Uuid) =>
       yield* db.write((d) =>
         d.insert(pipelineRuns).values({
           id: runId,
-          vaultId: ids.vault,
           trigger: "manual",
           status: "pending",
           currentPhase: "",
@@ -58,7 +57,7 @@ const seedRun = (runId: Uuid, intentId: Uuid) =>
         }),
       );
       yield* db.write((d) =>
-        d.insert(compileIntents).values({ id: intentId, vaultId: ids.vault, pipelineRunId: runId }),
+        d.insert(compileIntents).values({ id: intentId, pipelineRunId: runId }),
       );
     }),
   );
@@ -148,7 +147,6 @@ describe("M4.3a compile workflow durability", () => {
               .values({ id: ids.vault, name: "Compile Resume", ownerId: ids.user });
             yield* tx.insert(vaultMemberships).values({
               id: Uuid.make(randomUUID()),
-              vaultId: ids.vault,
               userId: ids.user,
               role: "EDITOR",
             });

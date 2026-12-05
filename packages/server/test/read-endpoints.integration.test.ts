@@ -383,48 +383,52 @@ const seedFixtures = async (): Promise<Fixture> => {
           db.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
               yield* tx.insert(vaults).values(
-                onlyVault(vaultId, [
-                  {
-                    id: id.vaultAlpha,
-                    name: "Alpha Vault",
-                    ownerId: id.alice,
-                    createdAt: new Date("2026-07-02T00:00:00.000Z"),
-                  },
-                  {
-                    id: id.vaultBeta,
-                    name: "Beta Vault",
-                    ownerId: id.bob,
-                    createdAt: new Date("2026-07-03T00:00:00.000Z"),
-                  },
-                ]),
+                onlyVault(vaultId, {
+                  [id.vaultAlpha]: [
+                    {
+                      id: id.vaultAlpha,
+                      name: "Alpha Vault",
+                      ownerId: id.alice,
+                      createdAt: new Date("2026-07-02T00:00:00.000Z"),
+                    },
+                  ],
+                  [id.vaultBeta]: [
+                    {
+                      id: id.vaultBeta,
+                      name: "Beta Vault",
+                      ownerId: id.bob,
+                      createdAt: new Date("2026-07-03T00:00:00.000Z"),
+                    },
+                  ],
+                }),
               );
               yield* tx.insert(vaultMemberships).values(
-                onlyVault(vaultId, [
-                  {
-                    id: uuid("00000000-0000-4000-8000-000000000701"),
-                    vaultId: id.vaultAlpha,
-                    userId: id.alice,
-                    role: "EDITOR" as const,
-                  },
-                  {
-                    id: uuid("00000000-0000-4000-8000-000000000702"),
-                    vaultId: id.vaultAlpha,
-                    userId: id.bob,
-                    role: "EDITOR" as const,
-                  },
-                  {
-                    id: uuid("00000000-0000-4000-8000-000000000703"),
-                    vaultId: id.vaultBeta,
-                    userId: id.bob,
-                    role: "EDITOR" as const,
-                  },
-                  {
-                    id: uuid("00000000-0000-4000-8000-000000000704"),
-                    vaultId: id.vaultBeta,
-                    userId: id.alice,
-                    role: "VIEWER" as const,
-                  },
-                ]),
+                onlyVault(vaultId, {
+                  [id.vaultAlpha]: [
+                    {
+                      id: uuid("00000000-0000-4000-8000-000000000701"),
+                      userId: id.alice,
+                      role: "EDITOR" as const,
+                    },
+                    {
+                      id: uuid("00000000-0000-4000-8000-000000000702"),
+                      userId: id.bob,
+                      role: "EDITOR" as const,
+                    },
+                  ],
+                  [id.vaultBeta]: [
+                    {
+                      id: uuid("00000000-0000-4000-8000-000000000703"),
+                      userId: id.bob,
+                      role: "EDITOR" as const,
+                    },
+                    {
+                      id: uuid("00000000-0000-4000-8000-000000000704"),
+                      userId: id.alice,
+                      role: "VIEWER" as const,
+                    },
+                  ],
+                }),
               );
             }),
           ),
@@ -447,7 +451,6 @@ const seedFixtures = async (): Promise<Fixture> => {
         .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.runAlpha,
-            vaultId: id.vaultAlpha,
             trigger: "manual",
             status: "completed",
             currentPhase: "render",
@@ -464,52 +467,50 @@ const seedFixtures = async (): Promise<Fixture> => {
             .vault(vaultId)
             .write((d) =>
               d.insert(topics).values(
-                onlyVault(vaultId, [
-                  {
-                    topicId: id.topicAlpha,
-                    vaultId: id.vaultAlpha,
-                    slug: "alpha-practice",
-                    title: "alpha Practice",
-                    description: "Alpha",
-                  },
-                  {
-                    topicId: id.topicBeta,
-                    vaultId: id.vaultAlpha,
-                    slug: "beta-theory",
-                    title: "Beta Theory",
-                    description: "Beta",
-                  },
-                  {
-                    topicId: id.topicGamma,
-                    vaultId: id.vaultAlpha,
-                    slug: "gamma-lines",
-                    title: "gamma Lines",
-                    description: "Gamma",
-                  },
-                  {
-                    topicId: id.topicIndex,
-                    vaultId: id.vaultAlpha,
-                    slug: "_index",
-                    title: "Index",
-                    description: "Index",
-                  },
-                  {
-                    topicId: id.topicArchived,
-                    vaultId: id.vaultAlpha,
-                    slug: "archived-essay",
-                    title: "Archived Essay",
-                    description: "Archived",
-                    articleStatus: "archived",
-                    supersededBy: id.topicBeta,
-                  },
-                  {
-                    topicId: id.topicOtherVault,
-                    vaultId: id.vaultBeta,
-                    slug: "other-vault",
-                    title: "Other Vault",
-                    description: "Other",
-                  },
-                ]),
+                onlyVault(vaultId, {
+                  [id.vaultAlpha]: [
+                    {
+                      topicId: id.topicAlpha,
+                      slug: "alpha-practice",
+                      title: "alpha Practice",
+                      description: "Alpha",
+                    },
+                    {
+                      topicId: id.topicBeta,
+                      slug: "beta-theory",
+                      title: "Beta Theory",
+                      description: "Beta",
+                    },
+                    {
+                      topicId: id.topicGamma,
+                      slug: "gamma-lines",
+                      title: "gamma Lines",
+                      description: "Gamma",
+                    },
+                    {
+                      topicId: id.topicIndex,
+                      slug: "_index",
+                      title: "Index",
+                      description: "Index",
+                    },
+                    {
+                      topicId: id.topicArchived,
+                      slug: "archived-essay",
+                      title: "Archived Essay",
+                      description: "Archived",
+                      articleStatus: "archived",
+                      supersededBy: id.topicBeta,
+                    },
+                  ],
+                  [id.vaultBeta]: [
+                    {
+                      topicId: id.topicOtherVault,
+                      slug: "other-vault",
+                      title: "Other Vault",
+                      description: "Other",
+                    },
+                  ],
+                }),
               ),
             )
             .pipe(Effect.orDie),
@@ -522,83 +523,81 @@ const seedFixtures = async (): Promise<Fixture> => {
             .vault(vaultId)
             .write((d) =>
               d.insert(wikiArticles).values(
-                onlyVault(vaultId, [
-                  {
-                    id: id.articleAlpha,
-                    vaultId: id.vaultAlpha,
-                    topicId: id.topicAlpha,
-                    filePath: "wiki/alpha-practice.md",
-                    fileHash: "hash-alpha",
-                    bodyHash: "body-alpha",
-                    title: "alpha Practice",
-                    precis: "Alpha precis",
-                    updatedAt: new Date("2026-07-09T10:00:00.000Z"),
-                    renderRunId: id.runAlpha,
-                    tags: ["practice"],
-                  },
-                  {
-                    id: id.articleBeta,
-                    vaultId: id.vaultAlpha,
-                    topicId: id.topicBeta,
-                    filePath: "wiki/beta-theory.md",
-                    fileHash: "hash-beta",
-                    bodyHash: "body-beta",
-                    title: "Beta Theory",
-                    precis: "Beta precis",
-                    updatedAt: new Date("2026-07-09T12:00:00.000Z"),
-                    tags: ["theory"],
-                  },
-                  {
-                    id: id.articleGamma,
-                    vaultId: id.vaultAlpha,
-                    topicId: id.topicGamma,
-                    filePath: "wiki/gamma-lines.md",
-                    fileHash: "hash-gamma",
-                    bodyHash: "body-gamma",
-                    title: "gamma Lines",
-                    precis: "Gamma precis",
-                    updatedAt: new Date("2026-07-08T12:00:00.000Z"),
-                    renderRunId: id.runAlpha,
-                    tags: ["lines"],
-                  },
-                  {
-                    id: id.articleIndex,
-                    vaultId: id.vaultAlpha,
-                    topicId: id.topicIndex,
-                    filePath: "wiki/_index.md",
-                    fileHash: "hash-index",
-                    bodyHash: "body-index",
-                    title: "Index",
-                    precis: "Index precis",
-                    updatedAt: new Date("2026-07-10T12:00:00.000Z"),
-                    tags: [],
-                  },
-                  {
-                    id: id.articleArchived,
-                    vaultId: id.vaultAlpha,
-                    topicId: id.topicArchived,
-                    filePath: "archive/archived-essay.md",
-                    fileHash: "hash-archived",
-                    bodyHash: "body-archived",
-                    title: "Archived Essay",
-                    precis: "Archived precis",
-                    updatedAt: new Date("2026-07-11T12:00:00.000Z"),
-                    archived: true,
-                    tags: ["archive"],
-                  },
-                  {
-                    id: id.articleOtherVault,
-                    vaultId: id.vaultBeta,
-                    topicId: id.topicOtherVault,
-                    filePath: "wiki/other-vault.md",
-                    fileHash: "hash-other",
-                    bodyHash: "body-other",
-                    title: "Other Vault",
-                    precis: "Other precis",
-                    updatedAt: new Date("2026-07-09T13:00:00.000Z"),
-                    tags: [],
-                  },
-                ]),
+                onlyVault(vaultId, {
+                  [id.vaultAlpha]: [
+                    {
+                      id: id.articleAlpha,
+                      topicId: id.topicAlpha,
+                      filePath: "wiki/alpha-practice.md",
+                      fileHash: "hash-alpha",
+                      bodyHash: "body-alpha",
+                      title: "alpha Practice",
+                      precis: "Alpha precis",
+                      updatedAt: new Date("2026-07-09T10:00:00.000Z"),
+                      renderRunId: id.runAlpha,
+                      tags: ["practice"],
+                    },
+                    {
+                      id: id.articleBeta,
+                      topicId: id.topicBeta,
+                      filePath: "wiki/beta-theory.md",
+                      fileHash: "hash-beta",
+                      bodyHash: "body-beta",
+                      title: "Beta Theory",
+                      precis: "Beta precis",
+                      updatedAt: new Date("2026-07-09T12:00:00.000Z"),
+                      tags: ["theory"],
+                    },
+                    {
+                      id: id.articleGamma,
+                      topicId: id.topicGamma,
+                      filePath: "wiki/gamma-lines.md",
+                      fileHash: "hash-gamma",
+                      bodyHash: "body-gamma",
+                      title: "gamma Lines",
+                      precis: "Gamma precis",
+                      updatedAt: new Date("2026-07-08T12:00:00.000Z"),
+                      renderRunId: id.runAlpha,
+                      tags: ["lines"],
+                    },
+                    {
+                      id: id.articleIndex,
+                      topicId: id.topicIndex,
+                      filePath: "wiki/_index.md",
+                      fileHash: "hash-index",
+                      bodyHash: "body-index",
+                      title: "Index",
+                      precis: "Index precis",
+                      updatedAt: new Date("2026-07-10T12:00:00.000Z"),
+                      tags: [],
+                    },
+                    {
+                      id: id.articleArchived,
+                      topicId: id.topicArchived,
+                      filePath: "archive/archived-essay.md",
+                      fileHash: "hash-archived",
+                      bodyHash: "body-archived",
+                      title: "Archived Essay",
+                      precis: "Archived precis",
+                      updatedAt: new Date("2026-07-11T12:00:00.000Z"),
+                      archived: true,
+                      tags: ["archive"],
+                    },
+                  ],
+                  [id.vaultBeta]: [
+                    {
+                      id: id.articleOtherVault,
+                      topicId: id.topicOtherVault,
+                      filePath: "wiki/other-vault.md",
+                      fileHash: "hash-other",
+                      bodyHash: "body-other",
+                      title: "Other Vault",
+                      precis: "Other precis",
+                      updatedAt: new Date("2026-07-09T13:00:00.000Z"),
+                      tags: [],
+                    },
+                  ],
+                }),
               ),
             )
             .pipe(Effect.orDie),
@@ -612,79 +611,78 @@ const seedFixtures = async (): Promise<Fixture> => {
             .transaction((tx) =>
               seedSources(
                 tx,
-                onlyVault<SeededSource>(vaultId, [
-                  {
-                    id: id.sourceBook,
-                    vaultId: id.vaultAlpha,
-                    filePath: "raw/books/capital.md",
-                    fileHash: "source-hash-book",
-                    bodyHash: "source-body-book",
-                    sourceType: "book",
-                    title: "Capital Volume",
-                    author: "Karl Marx",
-                    publishedDate: "1867",
-                    url: "https://example.test/capital",
-                    origin: "Marx Archive",
-                    genre: "critique",
-                    precis: "A critique of political economy",
-                    tags: ["economics"],
-                    derivedExtras: { tradition: "marxist" },
-                    updatedAt: new Date("2026-07-09T11:00:00.000Z"),
-                  },
-                  {
-                    id: id.sourceArticle,
-                    vaultId: id.vaultAlpha,
-                    filePath: "raw/articles/organization.md",
-                    fileHash: "source-hash-article",
-                    bodyHash: "source-body-article",
-                    sourceType: "article",
-                    title: "On Organization",
-                    author: "V. I. Lenin",
-                    genre: "essay",
-                    tags: ["party"],
-                    derivedExtras: {},
-                    updatedAt: new Date("2026-07-09T09:00:00.000Z"),
-                  },
-                  {
-                    id: id.sourceSpeech,
-                    vaultId: id.vaultAlpha,
-                    filePath: "raw/speeches/mass-strike.md",
-                    fileHash: "source-hash-speech",
-                    bodyHash: "source-body-speech",
-                    sourceType: "speech",
-                    precis: "Mentions Marx only in precis, not searchable fields",
-                    author: "Rosa Luxemburg",
-                    tags: [],
-                    derivedExtras: {},
-                    updatedAt: new Date("2026-07-09T08:00:00.000Z"),
-                  },
-                  {
-                    id: id.sourceEncoded,
-                    vaultId: id.vaultAlpha,
-                    filePath: "raw/books/encoded title.md",
-                    fileHash: "source-hash-encoded",
-                    bodyHash: "source-body-encoded",
-                    sourceType: "book",
-                    title: "Encoded Title",
-                    author: "Path Writer",
-                    tags: [],
-                    derivedExtras: {},
-                    updatedAt: new Date("2026-07-09T06:00:00.000Z"),
-                  },
-                  {
-                    id: id.sourceOtherVault,
-                    vaultId: id.vaultBeta,
-                    filePath: "raw/books/beta.md",
-                    fileHash: "source-hash-beta",
-                    bodyHash: "source-body-beta",
-                    sourceType: "book",
-                    title: "Beta Source",
-                    author: "Other Author",
-                    tags: [],
-                    derivedExtras: {},
-                    updatedAt: new Date("2026-07-09T07:00:00.000Z"),
-                  },
-                ]),
+                onlyVault<SeededSource>(vaultId, {
+                  [id.vaultAlpha]: [
+                    {
+                      id: id.sourceBook,
+                      filePath: "raw/books/capital.md",
+                      fileHash: "source-hash-book",
+                      bodyHash: "source-body-book",
+                      sourceType: "book",
+                      title: "Capital Volume",
+                      author: "Karl Marx",
+                      publishedDate: "1867",
+                      url: "https://example.test/capital",
+                      origin: "Marx Archive",
+                      genre: "critique",
+                      precis: "A critique of political economy",
+                      tags: ["economics"],
+                      derivedExtras: { tradition: "marxist" },
+                      updatedAt: new Date("2026-07-09T11:00:00.000Z"),
+                    },
+                    {
+                      id: id.sourceArticle,
+                      filePath: "raw/articles/organization.md",
+                      fileHash: "source-hash-article",
+                      bodyHash: "source-body-article",
+                      sourceType: "article",
+                      title: "On Organization",
+                      author: "V. I. Lenin",
+                      genre: "essay",
+                      tags: ["party"],
+                      derivedExtras: {},
+                      updatedAt: new Date("2026-07-09T09:00:00.000Z"),
+                    },
+                    {
+                      id: id.sourceSpeech,
+                      filePath: "raw/speeches/mass-strike.md",
+                      fileHash: "source-hash-speech",
+                      bodyHash: "source-body-speech",
+                      sourceType: "speech",
+                      precis: "Mentions Marx only in precis, not searchable fields",
+                      author: "Rosa Luxemburg",
+                      tags: [],
+                      derivedExtras: {},
+                      updatedAt: new Date("2026-07-09T08:00:00.000Z"),
+                    },
+                    {
+                      id: id.sourceEncoded,
+                      filePath: "raw/books/encoded title.md",
+                      fileHash: "source-hash-encoded",
+                      bodyHash: "source-body-encoded",
+                      sourceType: "book",
+                      title: "Encoded Title",
+                      author: "Path Writer",
+                      tags: [],
+                      derivedExtras: {},
+                      updatedAt: new Date("2026-07-09T06:00:00.000Z"),
+                    },
+                  ],
+                  [id.vaultBeta]: [
+                    {
+                      id: id.sourceOtherVault,
+                      filePath: "raw/books/beta.md",
+                      fileHash: "source-hash-beta",
+                      bodyHash: "source-body-beta",
+                      sourceType: "book",
+                      title: "Beta Source",
+                      author: "Other Author",
+                      tags: [],
+                      derivedExtras: {},
+                      updatedAt: new Date("2026-07-09T07:00:00.000Z"),
+                    },
+                  ],
+                }),
               ),
             )
             .pipe(Effect.orDie),
@@ -745,7 +743,6 @@ const seedFixtures = async (): Promise<Fixture> => {
             Array.from({ length: 106 }, (_, offset) => {
               const index = offset - 1;
               return {
-                vaultId: id.vaultAlpha,
                 path: "raw/books/capital.md",
                 chunkIndex: index,
                 heading: index === -1 ? "Metadata" : index < 2 ? "Opening" : "Later",
@@ -1693,7 +1690,6 @@ describe("read-only HTTP integration", () => {
         db.vault(id.vaultAlpha).write((d) =>
           d.insert(searchIndex).values(
             ["Alpha grew[^1].", "Then it spread[^2][^1]."].map((body, chunkIndex) => ({
-              vaultId: id.vaultAlpha,
               path: "wiki/alpha-practice.md",
               chunkIndex,
               heading: "Alpha Practice",
@@ -3011,11 +3007,7 @@ describe("read-only HTTP integration", () => {
     await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vaultAlpha)
-          .write((d) =>
-            d.delete(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vaultAlpha)),
-          );
+        yield* db.vault(id.vaultAlpha).write((d) => d.delete(sourceDocuments));
         yield* db.vault(id.vaultAlpha).transaction((tx) => seedSources(tx, [...sources].reverse()));
       }),
     );

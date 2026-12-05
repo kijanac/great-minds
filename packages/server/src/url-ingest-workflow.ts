@@ -56,7 +56,6 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
       const rows = yield* vaultFiles.vault(vaultId).query((d) =>
         d
           .select({
-            vaultId: pipelineRuns.vaultId,
             canonicalUrl: urlIngestRequests.canonicalUrl,
             origin: urlIngestRequests.origin,
             sourceIncarnationId: urlIngestRequests.sourceIncarnationId,
@@ -76,7 +75,7 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
           message: "This URL import predates source ownership tracking. Retry it as a new import.",
         });
       }
-      const source = yield* sources.admission(request.vaultId, request.sourceIncarnationId);
+      const source = yield* sources.admission(vaultId, request.sourceIncarnationId);
 
       yield* pipeline.updateProgress(
         vaultId,
@@ -88,7 +87,7 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
         }),
       );
       const canonicalUrl = yield* parseCanonicalSourceUrl(request.canonicalUrl).pipe(Effect.orDie);
-      yield* ingest.ingestUrl(source, canonicalUrl, request.origin ?? undefined, runId);
+      yield* ingest.ingestUrl(vaultId, source, canonicalUrl, request.origin ?? undefined, runId);
       yield* pipeline.updateProgress(
         vaultId,
         runId,

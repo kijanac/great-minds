@@ -18,7 +18,6 @@ export const seedSources = (tx: TransactionClient, input: SeededSource | readonl
           .values({
             id: source.id,
             sourceId: source.id,
-            vaultId: source.vaultId,
             filePath: source.filePath,
           })
           .returning({ id: sourceIncarnations.id });

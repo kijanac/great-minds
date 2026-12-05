@@ -190,7 +190,7 @@ export const CompilePhasesLive = Layer.effect(
           mutate: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError>,
         ) =>
           document.kind === "source"
-            ? sourceRegistry.withCurrent(document.source, mutate)
+            ? sourceRegistry.withCurrent(vaultId, document.source, mutate)
             : vaultFiles.vault(vaultId).transaction((tx) => mutate(tx).pipe(Effect.as(true)));
         const reportProgress = (done: number) =>
           scope === "raw"
@@ -221,12 +221,9 @@ export const CompilePhasesLive = Layer.effect(
               })
               .from(searchIndex)
               .where(
-                and(
-                  eq(searchIndex.vaultId, vaultId),
-                  inArray(
-                    searchIndex.path,
-                    batch.map((file) => file.path),
-                  ),
+                inArray(
+                  searchIndex.path,
+                  batch.map((file) => file.path),
                 ),
               ),
           );
@@ -247,7 +244,7 @@ export const CompilePhasesLive = Layer.effect(
             stale,
             (file) =>
               file.kind === "source"
-                ? sourceRegistry.readCurrent(file.source)
+                ? sourceRegistry.readCurrent(vaultId, file.source)
                 : storage
                     .readText(vaultOwner(vaultId), file.path)
                     .pipe(Effect.map((content) => parseFrontmatter(content))),
@@ -289,7 +286,6 @@ export const CompilePhasesLive = Layer.effect(
               document.changed.length > 0 &&
               (yield* failedAttempts(
                 vaultFiles.vault(vaultId),
-                vaultId,
                 "embed:search",
                 failureKey(document),
               )) >= SET_ASIDE_AFTER
@@ -352,7 +348,7 @@ export const CompilePhasesLive = Layer.effect(
               if (!recordedFailures.has(piece.document)) {
                 recordedFailures.add(piece.document);
                 yield* vaultFiles.vault(vaultId).write((d) =>
-                  recordFailure(d, vaultId, "embed:search", failureKey(piece.document), {
+                  recordFailure(d, "embed:search", failureKey(piece.document), {
                     reason: "timeout",
                     message: details.message,
                   }),
@@ -371,7 +367,6 @@ export const CompilePhasesLive = Layer.effect(
                     new Error(`Embedding ${position - 1} missing from batch`),
                   );
                 documentRows.push({
-                  vaultId,
                   path: document.file.path,
                   chunkIndex: chunk.chunkIndex,
                   heading: chunk.heading,
@@ -411,7 +406,7 @@ export const CompilePhasesLive = Layer.effect(
                     .insert(searchIndex)
                     .values(upserts.slice(offset, offset + SEARCH_WRITE_BATCH))
                     .onConflictDoUpdate({
-                      target: [searchIndex.vaultId, searchIndex.path, searchIndex.chunkIndex],
+                      target: [searchIndex.path, searchIndex.chunkIndex],
                       set: {
                         heading: sql`excluded.heading`,
                         body: sql`excluded.body`,
@@ -426,7 +421,6 @@ export const CompilePhasesLive = Layer.effect(
                     .delete(searchIndex)
                     .where(
                       and(
-                        eq(searchIndex.vaultId, vaultId),
                         eq(searchIndex.path, file.path),
                         indexes.size === 0
                           ? undefined
@@ -452,7 +446,6 @@ export const CompilePhasesLive = Layer.effect(
                 .delete(searchIndex)
                 .where(
                   and(
-                    eq(searchIndex.vaultId, vaultId),
                     like(searchIndex.path, `${prefix}%`),
                     indexedPaths.length === 0
                       ? undefined
@@ -499,7 +492,7 @@ export const CompilePhasesLive = Layer.effect(
               archived: wikiArticles.archived,
             })
             .from(wikiArticles)
-            .where(and(eq(wikiArticles.vaultId, vaultId), eq(wikiArticles.topicId, topic.topicId))),
+            .where(eq(wikiArticles.topicId, topic.topicId)),
         );
         const previous = previousRows[0];
         const previousPath = previous?.filePath;
@@ -523,7 +516,6 @@ export const CompilePhasesLive = Layer.effect(
             .insert(wikiArticles)
             .values({
               id: newUuid(),
-              vaultId,
               topicId: topic.topicId,
               filePath: path,
               fileHash,
@@ -616,12 +608,7 @@ export const CompilePhasesLive = Layer.effect(
                 archivedRunId: runId,
                 updatedAt: sql`now()`,
               })
-              .where(
-                and(
-                  eq(wikiArticles.vaultId, vaultId),
-                  eq(wikiArticles.topicId, transition.topicId),
-                ),
-              ),
+              .where(eq(wikiArticles.topicId, transition.topicId)),
           );
         }
       });
@@ -710,15 +697,12 @@ export const CompilePhasesLive = Layer.effect(
                       .select({ id: sourceDocuments.id })
                       .from(sourceDocuments)
                       .where(
-                        and(
-                          eq(sourceDocuments.vaultId, vaultId),
-                          inArray(
-                            sourceDocuments.id,
-                            tx
-                              .select({ id: ideas.documentId })
-                              .from(ideas)
-                              .where(inUuidArray(ideas.ideaId, requested)),
-                          ),
+                        inArray(
+                          sourceDocuments.id,
+                          tx
+                            .select({ id: ideas.documentId })
+                            .from(ideas)
+                            .where(inUuidArray(ideas.ideaId, requested)),
                         ),
                       )
                       .orderBy(asc(sourceDocuments.id));

@@ -62,6 +62,7 @@ type ProposalContent = {
 
 type ProposalsServiceShape = {
   readonly createRendered: (
+    vaultId: Uuid,
     source: SourceAdmission,
     userId: Uuid,
     data: ProposalContent,
@@ -131,9 +132,12 @@ const application = (row: DbProposal): ProposalApplication | null => {
   return row.outcome === "SOURCE_ENDED" ? "not_applied" : "applied";
 };
 
-const proposalOverview = ({ proposal, sourceDeletedAt }: ProposalRecord): ProposalOverview => ({
+const proposalOverview = (
+  vaultId: Uuid,
+  { proposal, sourceDeletedAt }: ProposalRecord,
+): ProposalOverview => ({
   id: proposal.id,
-  vault_id: proposal.vaultId,
+  vault_id: vaultId,
   status: statusFromDb(proposal.status),
   application: application(proposal),
   source_deleted: sourceDeletedAt !== null,
@@ -142,8 +146,8 @@ const proposalOverview = ({ proposal, sourceDeletedAt }: ProposalRecord): Propos
   created_at: proposal.createdAt,
 });
 
-const proposalResponse = (record: ProposalRecord): Proposal => ({
-  ...proposalOverview(record),
+const proposalResponse = (vaultId: Uuid, record: ProposalRecord): Proposal => ({
+  ...proposalOverview(vaultId, record),
   user_id: record.proposal.userId,
   author: record.proposal.author,
   dest_path: record.proposal.destPath,
@@ -199,7 +203,6 @@ export const ProposalsServiceLive = Layer.effect(
           .insert(sourceProposals)
           .values({
             id: newUuid(),
-            vaultId: source.vaultId,
             userId,
             status: "PENDING",
             contentType: data.contentType,
@@ -216,41 +219,48 @@ export const ProposalsServiceLive = Layer.effect(
         return proposal;
       });
 
-    const stageProposal = (proposal: DbProposal, rendered: string) =>
+    const stageProposal = (vaultId: Uuid, proposal: DbProposal, rendered: string) =>
       Effect.gen(function* () {
         yield* proposalStorage.writeText(proposalStagingPath(proposal.id), rendered);
-        return proposalResponse(liveProposal(proposal));
+        return proposalResponse(vaultId, liveProposal(proposal));
       });
 
-    const createRendered = (source: SourceAdmission, userId: Uuid, data: ProposalContent) =>
+    const createRendered = (
+      vaultId: Uuid,
+      source: SourceAdmission,
+      userId: Uuid,
+      data: ProposalContent,
+    ) =>
       Effect.gen(function* () {
-        const proposal = yield* vaultFiles.vault(source.vaultId).transaction((tx) =>
+        const proposal = yield* vaultFiles.vault(vaultId).transaction((tx) =>
           Effect.gen(function* () {
-            const current = yield* retainSource(tx, source.vaultId, source.incarnationId);
+            const current = yield* retainSource(tx, source.incarnationId);
             return yield* insertProposal(tx, current, userId, data);
           }),
         );
-        return yield* stageProposal(proposal, data.rendered);
+        return yield* stageProposal(vaultId, proposal, data.rendered);
       });
 
     const getForVault = (vaultId: Uuid, proposalId: Uuid) =>
       Effect.gen(function* () {
-        const rows = yield* vaultFiles.vault(vaultId).query((d) =>
-          d
-            .select({ proposal: sourceProposals, sourceDeletedAt: sourceIncarnations.deletedAt })
-            .from(sourceProposals)
-            .leftJoin(
-              sourceIncarnations,
-              eq(sourceIncarnations.id, sourceProposals.sourceIncarnationId),
-            )
-            .where(and(eq(sourceProposals.vaultId, vaultId), eq(sourceProposals.id, proposalId)))
-            .limit(1),
-        );
+        const rows = yield* vaultFiles
+          .vault(vaultId)
+          .query((d) =>
+            d
+              .select({ proposal: sourceProposals, sourceDeletedAt: sourceIncarnations.deletedAt })
+              .from(sourceProposals)
+              .leftJoin(
+                sourceIncarnations,
+                eq(sourceIncarnations.id, sourceProposals.sourceIncarnationId),
+              )
+              .where(eq(sourceProposals.id, proposalId))
+              .limit(1),
+          );
         return rows[0];
       });
 
     const ensureCompileIntent = (vaultId: Uuid) =>
-      vaultFiles.vault(vaultId).transaction((tx) => queueCompile(tx, vaultId));
+      vaultFiles.vault(vaultId).transaction((tx) => queueCompile(tx));
 
     const claimDecision = (tx: TransactionClient, proposalId: Uuid, status: DbDecision) =>
       Effect.gen(function* () {
@@ -266,15 +276,15 @@ export const ProposalsServiceLive = Layer.effect(
         return accepted;
       });
 
-    const acceptApproval = (proposal: DbProposal, incarnationId: Uuid) =>
-      vaultFiles.vault(proposal.vaultId).transaction((tx) =>
+    const acceptApproval = (vaultId: Uuid, proposal: DbProposal, incarnationId: Uuid) =>
+      vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const accepted = yield* claimDecision(tx, proposal.id, "APPROVED");
-          const source = yield* retainSource(tx, proposal.vaultId, incarnationId);
+          const source = yield* retainSource(tx, incarnationId);
           if (proposal.contentType !== SOURCE_DELETION_CONTENT_TYPE) {
             return { accepted, retired: null };
           }
-          const retired = yield* retireSource(tx, source.vaultId, source.id, source.incarnationId);
+          const retired = yield* retireSource(tx, source.id, source.incarnationId);
           if (retired === null) {
             return yield* new Conflict({
               detail: "The source changed before this deletion was approved",
@@ -284,26 +294,24 @@ export const ProposalsServiceLive = Layer.effect(
         }),
       );
 
-    const acceptRejection = (proposal: DbProposal) =>
-      vaultFiles
-        .vault(proposal.vaultId)
-        .transaction((tx) => claimDecision(tx, proposal.id, "REJECTED"));
+    const acceptRejection = (vaultId: Uuid, proposal: DbProposal) =>
+      vaultFiles.vault(vaultId).transaction((tx) => claimDecision(tx, proposal.id, "REJECTED"));
 
-    const publishApproved = (proposal: DbProposal) =>
+    const publishApproved = (vaultId: Uuid, proposal: DbProposal) =>
       Effect.gen(function* () {
         if (proposal.sourceIncarnationId === null)
           return yield* Effect.die(
             new Error(`approved proposal ${proposal.id} has no saved source admission`),
           );
         const source = yield* sourceDocuments
-          .admission(proposal.vaultId, proposal.sourceIncarnationId)
+          .admission(vaultId, proposal.sourceIncarnationId)
           .pipe(Effect.catchTag("Conflict", () => Effect.succeed(undefined)));
         if (source === undefined) return "SOURCE_ENDED" satisfies DbOutcome;
         const rendered = yield* proposalStorage
           .readText(proposalStagingPath(proposal.id))
           .pipe(Effect.orDie);
-        yield* sourceDocuments.write(source, rendered, null);
-        yield* ensureCompileIntent(proposal.vaultId);
+        yield* sourceDocuments.write(vaultId, source, rendered, null);
+        yield* ensureCompileIntent(vaultId);
         return "APPLIED" satisfies DbOutcome;
       });
 
@@ -315,7 +323,7 @@ export const ProposalsServiceLive = Layer.effect(
           .where(and(eq(sourceProposals.id, proposalId), isNull(sourceProposals.completedAt))),
       );
 
-    const finishReview = (proposal: DbProposal) =>
+    const finishReview = (vaultId: Uuid, proposal: DbProposal) =>
       Effect.gen(function* () {
         if (proposal.status === "PENDING")
           return yield* Effect.die(
@@ -325,26 +333,26 @@ export const ProposalsServiceLive = Layer.effect(
           proposal.status === "APPROVED" &&
           proposal.contentType !== SOURCE_DELETION_CONTENT_TYPE
         ) {
-          const outcome = yield* publishApproved(proposal);
-          yield* markCompleted(proposal.vaultId, proposal.id, outcome);
+          const outcome = yield* publishApproved(vaultId, proposal);
+          yield* markCompleted(vaultId, proposal.id, outcome);
           return;
         }
         yield* proposalStorage.deletePath(proposalStagingPath(proposal.id));
         yield* markCompleted(
-          proposal.vaultId,
+          vaultId,
           proposal.id,
           proposal.status === "APPROVED" ? "APPLIED" : null,
         );
       });
 
-    const settleReview = (proposal: DbProposal) =>
-      finishReview(proposal).pipe(
+    const settleReview = (vaultId: Uuid, proposal: DbProposal) =>
+      finishReview(vaultId, proposal).pipe(
         Effect.asVoid,
         Effect.catchCause(
           unlessInterrupted((cause) =>
             logger.warn("proposal_review.completion_deferred", {
               proposal_id: proposal.id,
-              vault_id: proposal.vaultId,
+              vault_id: vaultId,
               ...causeFields(cause),
             }),
           ),
@@ -356,10 +364,10 @@ export const ProposalsServiceLive = Layer.effect(
         const record = yield* getForVault(vaultId, proposalId);
         if (record === undefined)
           return yield* Effect.die(new Error(`reviewed proposal ${proposalId} not found`));
-        return proposalResponse(record);
+        return proposalResponse(vaultId, record);
       });
 
-    const repeatedDecision = (record: ProposalRecord, decision: DbDecision) =>
+    const repeatedDecision = (vaultId: Uuid, record: ProposalRecord, decision: DbDecision) =>
       Effect.gen(function* () {
         const proposal = record.proposal;
         if (proposal.status !== decision) {
@@ -368,21 +376,25 @@ export const ProposalsServiceLive = Layer.effect(
           });
         }
         if (proposal.reviewedAt !== null && proposal.completedAt === null) {
-          yield* settleReview(proposal);
+          yield* settleReview(vaultId, proposal);
         }
-        return yield* reviewResponse(proposal.vaultId, proposal.id);
+        return yield* reviewResponse(vaultId, proposal.id);
       });
 
-    const acceptDecision = (proposal: DbProposal, decision: DbDecision) =>
+    const acceptDecision = (vaultId: Uuid, proposal: DbProposal, decision: DbDecision) =>
       Effect.gen(function* () {
-        if (decision === "REJECTED") return yield* acceptRejection(proposal);
+        if (decision === "REJECTED") return yield* acceptRejection(vaultId, proposal);
         if (proposal.sourceIncarnationId === null) {
           return yield* new Conflict({
             detail: "This proposal predates source ownership tracking. Submit a new proposal.",
           });
         }
-        const { accepted, retired } = yield* acceptApproval(proposal, proposal.sourceIncarnationId);
-        if (retired !== null) yield* sourceDocuments.cleanupDeletion(retired);
+        const { accepted, retired } = yield* acceptApproval(
+          vaultId,
+          proposal,
+          proposal.sourceIncarnationId,
+        );
+        if (retired !== null) yield* sourceDocuments.cleanupDeletion(vaultId, retired);
         return accepted;
       });
 
@@ -412,14 +424,13 @@ export const ProposalsServiceLive = Layer.effect(
             Effect.gen(function* () {
               const source = yield* admitSource(
                 tx,
-                vaultId,
                 sourceId,
                 `raw/${safeSegment(contentType)}/${sourceId}.md`,
               );
               return yield* insertProposal(tx, source, userId, data);
             }),
           );
-          return yield* stageProposal(proposal, data.rendered);
+          return yield* stageProposal(vaultId, proposal, data.rendered);
         }),
       findPendingForDest: (vaultId, destPath) =>
         Effect.gen(function* () {
@@ -433,7 +444,6 @@ export const ProposalsServiceLive = Layer.effect(
               )
               .where(
                 and(
-                  eq(sourceProposals.vaultId, vaultId),
                   eq(sourceProposals.destPath, destPath),
                   eq(sourceProposals.status, "PENDING"),
                   isNull(sourceIncarnations.deletedAt),
@@ -442,7 +452,9 @@ export const ProposalsServiceLive = Layer.effect(
               .limit(1),
           );
           const row = rows[0];
-          return row === undefined ? undefined : proposalResponse(liveProposal(row.proposal));
+          return row === undefined
+            ? undefined
+            : proposalResponse(vaultId, liveProposal(row.proposal));
         }),
       createSourceDeletionRequest: (vaultId, userId, source) =>
         Effect.gen(function* () {
@@ -452,7 +464,6 @@ export const ProposalsServiceLive = Layer.effect(
               .from(sourceProposals)
               .where(
                 and(
-                  eq(sourceProposals.vaultId, vaultId),
                   eq(sourceProposals.sourceId, source.id),
                   eq(sourceProposals.sourceIncarnationId, source.incarnationId),
                   eq(sourceProposals.status, "PENDING"),
@@ -463,14 +474,14 @@ export const ProposalsServiceLive = Layer.effect(
           const existing = existingRows[0];
           if (existing !== undefined) {
             if (existing.contentType === SOURCE_DELETION_CONTENT_TYPE) {
-              return proposalResponse(liveProposal(existing));
+              return proposalResponse(vaultId, liveProposal(existing));
             }
             return yield* new Conflict({
               detail: "A pending proposal already targets this source",
             });
           }
           const sourceLabel = source.title ?? source.filePath;
-          return yield* createRendered(source, userId, {
+          return yield* createRendered(vaultId, source, userId, {
             contentType: SOURCE_DELETION_CONTENT_TYPE,
             title: `Delete source: ${sourceLabel}`,
             author: null,
@@ -482,11 +493,8 @@ export const ProposalsServiceLive = Layer.effect(
           yield* access.requireMember(userId, vaultId);
           const where =
             query.status === undefined
-              ? eq(sourceProposals.vaultId, vaultId)
-              : and(
-                  eq(sourceProposals.vaultId, vaultId),
-                  eq(sourceProposals.status, statusToDb(query.status)),
-                );
+              ? undefined
+              : eq(sourceProposals.status, statusToDb(query.status));
           const countRows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ total: sql<number>`count(*)` })
@@ -509,7 +517,11 @@ export const ProposalsServiceLive = Layer.effect(
               .limit(query.limit)
               .offset(query.offset),
           );
-          return pageEnvelope(rows.map(proposalOverview), query, yield* oneTotal(countRows));
+          return pageEnvelope(
+            rows.map((row) => proposalOverview(vaultId, row)),
+            query,
+            yield* oneTotal(countRows),
+          );
         }),
       get: (userId, vaultId, proposalId) =>
         Effect.gen(function* () {
@@ -518,7 +530,7 @@ export const ProposalsServiceLive = Layer.effect(
           if (record === undefined) {
             return yield* new NotFound({ detail: "Proposal not found" });
           }
-          return proposalResponse(record);
+          return proposalResponse(vaultId, record);
         }),
       review: (userId, vaultId, proposalId, input) =>
         Effect.gen(function* () {
@@ -529,13 +541,13 @@ export const ProposalsServiceLive = Layer.effect(
           }
           const decision: DbDecision = input.status === "approved" ? "APPROVED" : "REJECTED";
           if (record.proposal.status !== "PENDING") {
-            return yield* repeatedDecision(record, decision);
+            return yield* repeatedDecision(vaultId, record, decision);
           }
-          const accepted = yield* Effect.result(acceptDecision(record.proposal, decision));
+          const accepted = yield* Effect.result(acceptDecision(vaultId, record.proposal, decision));
           if (Result.isFailure(accepted)) {
             const latest = yield* getForVault(vaultId, proposalId);
             if (latest !== undefined && latest.proposal.status !== "PENDING") {
-              return yield* repeatedDecision(latest, decision);
+              return yield* repeatedDecision(vaultId, latest, decision);
             }
             if (latest !== undefined && latest.sourceDeletedAt !== null) {
               return yield* new Conflict({
@@ -545,7 +557,7 @@ export const ProposalsServiceLive = Layer.effect(
             }
             return yield* accepted.failure;
           }
-          yield* settleReview(accepted.success);
+          yield* settleReview(vaultId, accepted.success);
           return yield* reviewResponse(vaultId, proposalId);
         }),
       reconcileReviewsOnce: () =>
@@ -562,7 +574,9 @@ export const ProposalsServiceLive = Layer.effect(
                 .orderBy(asc(sourceProposals.reviewedAt))
                 .limit(100),
             );
-            yield* Effect.forEach(rows, settleReview, { concurrency: 4 });
+            yield* Effect.forEach(rows, (row) => settleReview(db.vaultId, row), {
+              concurrency: 4,
+            });
             settled += rows.length;
           }
           return settled;

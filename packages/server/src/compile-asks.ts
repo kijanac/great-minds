@@ -109,12 +109,7 @@ export const makeAskRunner = (
           d
             .select({ cacheKey: compileCacheEntries.cacheKey, value: compileCacheEntries.value })
             .from(compileCacheEntries)
-            .where(
-              and(
-                eq(compileCacheEntries.vaultId, scope.vaultId),
-                eq(compileCacheEntries.phase, phase),
-              ),
-            ),
+            .where(eq(compileCacheEntries.phase, phase)),
         );
         for (const row of rows) loaded.set(`${phase}\u0000${row.cacheKey}`, row.value);
       });
@@ -128,13 +123,7 @@ export const makeAskRunner = (
           d
             .select({ value: compileCacheEntries.value })
             .from(compileCacheEntries)
-            .where(
-              and(
-                eq(compileCacheEntries.vaultId, scope.vaultId),
-                eq(compileCacheEntries.phase, phase),
-                eq(compileCacheEntries.cacheKey, key),
-              ),
-            )
+            .where(and(eq(compileCacheEntries.phase, phase), eq(compileCacheEntries.cacheKey, key)))
             .limit(1),
         );
         if (row === undefined) return undefined;
@@ -145,7 +134,6 @@ export const makeAskRunner = (
       Schema.encodeEffect(codec)(value).pipe(
         Effect.orDie,
         Effect.map((encoded) => ({
-          vaultId: scope.vaultId,
           phase: `ask:${kind}`,
           cacheKey: key,
           value: encoded,
@@ -164,7 +152,7 @@ export const makeAskRunner = (
         const key = askKey(request);
         const reused = yield* saved(phase, key, request.answer);
         if (reused !== undefined) return reused;
-        const attempts = yield* failedAttempts(db, scope.vaultId, phase, key);
+        const attempts = yield* failedAttempts(db, phase, key);
         if (attempts >= SET_ASIDE_AFTER)
           return yield* new AskFailed({
             kind: request.kind,
@@ -214,8 +202,7 @@ export const makeAskRunner = (
         );
         const saveOutcome =
           outcome._tag === "Failure"
-            ? (tx: TransactionClient) =>
-                recordFailure(tx, scope.vaultId, phase, key, outcome.failure)
+            ? (tx: TransactionClient) => recordFailure(tx, phase, key, outcome.failure)
             : yield* Effect.map(
                 answerRow(request.kind, key, request.answer, outcome.success),
                 (row) => (tx: TransactionClient) =>

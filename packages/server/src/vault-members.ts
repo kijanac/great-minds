@@ -20,7 +20,7 @@ import {
   type PageParams,
   type Uuid,
 } from "@great-minds/domain";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Cause, Context, Effect, Layer } from "effect";
 
 import { AppConfig } from "./config.ts";
@@ -93,7 +93,7 @@ const lockTransferTarget = (tx: TransactionClient, vaultId: Uuid, userId: Uuid) 
     const [target] = yield* tx
       .select({ id: vaultMemberships.id })
       .from(vaultMemberships)
-      .where(and(eq(vaultMemberships.vaultId, vaultId), eq(vaultMemberships.userId, userId)));
+      .where(eq(vaultMemberships.userId, userId));
     if (target === undefined) return yield* notAMember(vaultId, userId);
   });
 
@@ -151,8 +151,7 @@ export const VaultMembersLive = Layer.effect(
                 ownerId: vaults.ownerId,
               })
               .from(vaultMemberships)
-              .innerJoin(vaults, eq(vaults.id, vaultMemberships.vaultId))
-              .where(eq(vaultMemberships.vaultId, vaultId)),
+              .crossJoin(vaults),
           );
           const emails = yield* emailsOf(members.map((member) => member.userId));
           const known = members.flatMap((member) =>
@@ -193,12 +192,11 @@ export const VaultMembersLive = Layer.effect(
                   .insert(vaultMemberships)
                   .values({
                     id: newUuid(),
-                    vaultId,
                     userId: target.id,
                     role: roleToDb(role),
                   })
                   .onConflictDoNothing({
-                    target: [vaultMemberships.vaultId, vaultMemberships.userId],
+                    target: vaultMemberships.userId,
                   }),
               );
               return target;
@@ -248,12 +246,7 @@ export const VaultMembersLive = Layer.effect(
               const updated = yield* tx
                 .update(vaultMemberships)
                 .set({ role: roleToDb(role) })
-                .where(
-                  and(
-                    eq(vaultMemberships.vaultId, vaultId),
-                    eq(vaultMemberships.userId, memberUserId),
-                  ),
-                )
+                .where(eq(vaultMemberships.userId, memberUserId))
                 .returning({ role: vaultMemberships.role });
               const row = updated[0];
               if (row === undefined) {
@@ -279,12 +272,7 @@ export const VaultMembersLive = Layer.effect(
               }
               const deleted = yield* tx
                 .delete(vaultMemberships)
-                .where(
-                  and(
-                    eq(vaultMemberships.vaultId, vaultId),
-                    eq(vaultMemberships.userId, memberUserId),
-                  ),
-                )
+                .where(eq(vaultMemberships.userId, memberUserId))
                 .returning({ id: vaultMemberships.id });
               if (deleted[0] === undefined) {
                 return yield* new NotFound({ detail: "Membership not found" });
@@ -320,12 +308,7 @@ export const VaultMembersLive = Layer.effect(
                 yield* tx
                   .update(vaultMemberships)
                   .set({ role: "EDITOR" })
-                  .where(
-                    and(
-                      eq(vaultMemberships.vaultId, vaultId),
-                      eq(vaultMemberships.userId, vault.ownerId),
-                    ),
-                  );
+                  .where(eq(vaultMemberships.userId, vault.ownerId));
               }),
             ),
           ),

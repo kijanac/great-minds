@@ -15,15 +15,18 @@ export const selectJobs = (client: ReadClient | TransactionClient) =>
     .leftJoin(urlIngestRequests, eq(urlIngestRequests.id, pipelineRuns.id))
     .leftJoin(sourceIncarnations, eq(sourceIncarnations.id, urlIngestRequests.sourceIncarnationId));
 
-export const jobResponse = ({
-  run: row,
-  sourceId,
-}: {
-  readonly run: typeof pipelineRuns.$inferSelect;
-  readonly sourceId: Uuid | null;
-}): JobResponse => ({
+export const jobResponse = (
+  vaultId: Uuid,
+  {
+    run: row,
+    sourceId,
+  }: {
+    readonly run: typeof pipelineRuns.$inferSelect;
+    readonly sourceId: Uuid | null;
+  },
+): JobResponse => ({
   id: row.id,
-  vault_id: row.vaultId,
+  vault_id: vaultId,
   trigger: row.trigger,
   source_id: sourceId,
   status: row.status,

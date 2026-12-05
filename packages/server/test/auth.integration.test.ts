@@ -1808,7 +1808,6 @@ describe("auth HTTP integration", () => {
           .write((d) =>
             d.insert(vaultMemberships).values({
               id: uuid(randomUUID()),
-              vaultId: survivorVault.id,
               userId: deleteUser.id,
               role: "VIEWER",
             }),
@@ -1874,13 +1873,11 @@ describe("auth HTTP integration", () => {
           Effect.gen(function* () {
             yield* tx.insert(vaultMemberships).values({
               id: uuid(randomUUID()),
-              vaultId: stayingVault.id,
               userId: leaving.id,
               role: "EDITOR",
             });
             yield* tx.insert(sourceProposals).values({
               id: uuid(randomUUID()),
-              vaultId: stayingVault.id,
               userId: leaving.id,
               status: "PENDING",
               contentType: "user_suggestion",
@@ -1889,7 +1886,6 @@ describe("auth HTTP integration", () => {
             });
             yield* tx.insert(pipelineRuns).values({
               id: runId,
-              vaultId: stayingVault.id,
               trigger: "url",
               status: "pending",
               currentPhase: "",
@@ -1946,7 +1942,6 @@ describe("auth HTTP integration", () => {
         yield* db.vault(bystanderVault.id).write((d) =>
           d.insert(vaultMemberships).values({
             id: uuid(randomUUID()),
-            vaultId: bystanderVault.id,
             userId: interrupted.id,
             role: "VIEWER",
           }),

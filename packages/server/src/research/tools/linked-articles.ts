@@ -25,11 +25,7 @@ export const linkedArticlesTool = researchTool({
           message: `${path} is not a wiki article — the link graph only covers wiki articles. Use search_content to find related material.`,
         });
       }
-      const links = yield* articleLinks(
-        env.vaultFiles.vault(context.vaultId),
-        context.vaultId,
-        path,
-      );
+      const links = yield* articleLinks(env.vaultFiles.vault(context.vaultId), path);
       if (links === undefined) {
         return yield* new ToolMiss({ message: `Article not found: ${path}` });
       }

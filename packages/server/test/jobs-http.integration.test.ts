@@ -181,28 +181,34 @@ const seed = () =>
           db.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
               yield* tx.insert(vaults).values(
-                onlyVault(vaultId, [
-                  { id: ids.vault, ownerId: ids.alice, name: "Jobs Vault", createdAt: now },
-                  { id: ids.otherVault, ownerId: ids.bob, name: "Other Vault", createdAt: now },
-                ]),
+                onlyVault(vaultId, {
+                  [ids.vault]: [
+                    { id: ids.vault, ownerId: ids.alice, name: "Jobs Vault", createdAt: now },
+                  ],
+                  [ids.otherVault]: [
+                    { id: ids.otherVault, ownerId: ids.bob, name: "Other Vault", createdAt: now },
+                  ],
+                }),
               );
               yield* tx.insert(vaultMemberships).values(
-                onlyVault(vaultId, [
-                  {
-                    id: uuid("00000000-0000-4000-8000-000000060501"),
-                    vaultId: ids.vault,
-                    userId: ids.alice,
-                    role: "EDITOR" as const,
-                    createdAt: now,
-                  },
-                  {
-                    id: uuid("00000000-0000-4000-8000-000000060502"),
-                    vaultId: ids.otherVault,
-                    userId: ids.bob,
-                    role: "EDITOR" as const,
-                    createdAt: now,
-                  },
-                ]),
+                onlyVault(vaultId, {
+                  [ids.vault]: [
+                    {
+                      id: uuid("00000000-0000-4000-8000-000000060501"),
+                      userId: ids.alice,
+                      role: "EDITOR" as const,
+                      createdAt: now,
+                    },
+                  ],
+                  [ids.otherVault]: [
+                    {
+                      id: uuid("00000000-0000-4000-8000-000000060502"),
+                      userId: ids.bob,
+                      role: "EDITOR" as const,
+                      createdAt: now,
+                    },
+                  ],
+                }),
               );
             }),
           ),
@@ -214,7 +220,6 @@ const seed = () =>
           d.insert(topics).values([
             {
               topicId: ids.topicAlpha,
-              vaultId: ids.vault,
               slug: "alpha",
               title: "Alpha",
               description: "Alpha topic",
@@ -224,7 +229,6 @@ const seed = () =>
             },
             {
               topicId: ids.topicBeta,
-              vaultId: ids.vault,
               slug: "beta",
               title: "Beta",
               description: "Beta topic",
@@ -241,7 +245,6 @@ const seed = () =>
           d.insert(wikiArticles).values([
             {
               id: ids.articleAlpha,
-              vaultId: ids.vault,
               topicId: ids.topicAlpha,
               filePath: "wiki/alpha.md",
               fileHash: "file-alpha",
@@ -253,7 +256,6 @@ const seed = () =>
             },
             {
               id: ids.articleBeta,
-              vaultId: ids.vault,
               topicId: ids.topicBeta,
               filePath: "wiki/beta.md",
               fileHash: "file-beta",
@@ -436,7 +438,6 @@ describe("compile and job HTTP routes", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
-              vaultId: ids.vault,
               trigger: "manual",
               status: "pending",
               currentPhase: "",
@@ -592,7 +593,6 @@ describe("job progress SSE", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
-              vaultId: ids.vault,
               trigger: "manual",
               status: "pending",
               currentPhase: "",
@@ -677,7 +677,6 @@ describe("job progress SSE", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
-              vaultId: ids.vault,
               trigger: "manual",
               status: "failed",
               currentPhase: "extract",
@@ -711,7 +710,6 @@ describe("job progress SSE", () => {
           .write((d) =>
             d.insert(vaultMemberships).values({
               id: bobMembership,
-              vaultId: ids.vault,
               userId: ids.bob,
               role: "VIEWER",
               createdAt: now,
@@ -723,7 +721,6 @@ describe("job progress SSE", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: ids.run,
-              vaultId: ids.vault,
               trigger: "manual",
               status: "pending",
               currentPhase: "",

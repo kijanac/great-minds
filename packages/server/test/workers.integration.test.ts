@@ -445,12 +445,7 @@ const acceptStaged = (payload: Parameters<typeof StagedFileIngestWorkflow.execut
         if (created.length === 0) return;
         for (const [position, file] of payload.files.entries()) {
           const sourceId = sourceIdForKey(payload.vaultId, `upload:${file.hash}`);
-          const source = yield* admitSource(
-            tx,
-            payload.vaultId,
-            sourceId,
-            `raw/docs/${sourceId}.md`,
-          );
+          const source = yield* admitSource(tx, sourceId, `raw/docs/${sourceId}.md`);
           yield* tx.insert(fileIngestFiles).values({
             batchId: payload.batchId,
             position,
@@ -563,7 +558,6 @@ const seed = () =>
           });
           yield* tx.insert(vaultMemberships).values({
             id: uuid("10000000-0000-4000-8000-000000000017"),
-            vaultId: id.vault,
             userId: id.user,
             role: "EDITOR",
           });
@@ -574,7 +568,6 @@ const seed = () =>
         .write((d) =>
           d.insert(pipelineRuns).values({
             id: id.ingestRun,
-            vaultId: id.vault,
             trigger: "staged_files",
             status: "pending",
             currentPhase: "",
@@ -679,7 +672,7 @@ describe("M4.2 durable workers", () => {
         yield* db.vault(id.vault).transaction((tx) =>
           Effect.gen(function* () {
             const sourceId = sourceIdForKey(id.vault, `upload:${hash}`);
-            const source = yield* admitSource(tx, id.vault, sourceId, `raw/docs/${sourceId}.md`);
+            const source = yield* admitSource(tx, sourceId, `raw/docs/${sourceId}.md`);
             yield* tx.insert(fileIngestFiles).values({
               sourceIncarnationId: source.incarnationId,
               batchId: id.ingestRun,
@@ -750,7 +743,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.replayDecisionRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
@@ -806,11 +798,11 @@ describe("M4.2 durable workers", () => {
         const sources = yield* SourceDocumentsService;
         const db = yield* testDb;
         const original = yield* sources.admit(id.vault, sourceId, path);
-        yield* sources.write(original, bytes.toString(), hash);
+        yield* sources.write(id.vault, original, bytes.toString(), hash);
         yield* acceptStaged(payload);
         yield* sources.deleteSource(id.vault, sourceId);
         const replacement = yield* sources.admit(id.vault, sourceId, path);
-        yield* sources.write(replacement, "# Replacement body", null);
+        yield* sources.write(id.vault, replacement, "# Replacement body", null);
         const stored = written.get(path);
         readDefects.add(hash);
         const result = yield* executeStaged(payload);
@@ -863,7 +855,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
@@ -960,7 +951,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
@@ -974,7 +964,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.queuedIntent,
-              vaultId: id.vault,
               pipelineRunId: id.ingestRun,
             }),
           )
@@ -1024,7 +1013,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.cancelIngestRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
@@ -1078,9 +1066,7 @@ describe("M4.2 durable workers", () => {
             .pipe(Effect.orDie))[0],
           documents: yield* db
             .vault(id.vault)
-            .query((d) =>
-              d.select().from(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vault)),
-            )
+            .query((d) => d.select().from(sourceDocuments))
             .pipe(Effect.orDie),
         };
       }),
@@ -1117,7 +1103,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.cancelIngestRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
@@ -1236,7 +1221,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.dedupeRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
@@ -1308,7 +1292,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.isolationRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
@@ -1359,9 +1342,7 @@ describe("M4.2 durable workers", () => {
         return {
           documents: yield* db
             .vault(id.vault)
-            .query((d) =>
-              d.select().from(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vault)),
-            )
+            .query((d) => d.select().from(sourceDocuments))
             .pipe(Effect.orDie),
           intents: yield* db
             .vault(id.vault)
@@ -1410,7 +1391,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.stagedFailureRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
@@ -1477,7 +1457,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.resumeRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "pending",
               currentPhase: "",
@@ -1536,9 +1515,7 @@ describe("M4.2 durable workers", () => {
         return {
           documents: yield* db
             .vault(id.vault)
-            .query((d) =>
-              d.select().from(sourceDocuments).where(eq(sourceDocuments.vaultId, id.vault)),
-            )
+            .query((d) => d.select().from(sourceDocuments))
             .pipe(Effect.orDie),
           intents: yield* db
             .vault(id.vault)
@@ -1559,9 +1536,7 @@ describe("M4.2 durable workers", () => {
         const db = yield* testDb;
         yield* db
           .vault(id.vault)
-          .write((d) =>
-            d.insert(compileIntents).values({ id: id.compileIntent, vaultId: id.vault }),
-          )
+          .write((d) => d.insert(compileIntents).values({ id: id.compileIntent }))
           .pipe(Effect.orDie);
         const reconciler = yield* CompileIntentReconciler;
         expect((yield* reconciler.reconcileOnce()).dispatched).toBe(1);
@@ -1616,7 +1591,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.renderFailureRun,
-              vaultId: id.vault,
               trigger: "manual",
               status: "pending",
               currentPhase: "",
@@ -1709,7 +1683,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.queuedRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "pending",
               currentPhase: "source_ingest",
@@ -1721,9 +1694,7 @@ describe("M4.2 durable workers", () => {
         yield* db
           .vault(id.vault)
           .write((d) =>
-            d
-              .insert(compileIntents)
-              .values({ id: id.queuedIntent, vaultId: id.vault, pipelineRunId: id.queuedRun }),
+            d.insert(compileIntents).values({ id: id.queuedIntent, pipelineRunId: id.queuedRun }),
           )
           .pipe(Effect.orDie);
         return yield* settleRuns;
@@ -1752,7 +1723,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.zombieRun,
-              vaultId: id.vault,
               trigger: "staged_files",
               status: "running",
               currentPhase: "source_ingest",
@@ -1786,7 +1756,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.queuedUrlRun,
-              vaultId: id.vault,
               trigger: "url",
               status: "running",
               currentPhase: "source_ingest",
@@ -1803,7 +1772,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.queuedUrlIntent,
-              vaultId: id.vault,
               pipelineRunId: id.queuedUrlRun,
             }),
           )
@@ -1832,7 +1800,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.maskedCompileRun,
-              vaultId: id.vault,
               trigger: "manual",
               status: "running",
               currentPhase: "ingest",
@@ -1848,7 +1815,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.maskedCompileIntent,
-              vaultId: id.vault,
               pipelineRunId: id.maskedCompileRun,
               dispatchedAt: new Date(0),
             }),
@@ -1881,7 +1847,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.deadCompileRun,
-              vaultId: id.vault,
               trigger: "manual",
               status: "pending",
               currentPhase: "",
@@ -1944,7 +1909,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.terminalRun,
-              vaultId: id.vault,
               trigger: "manual",
               status: "failed",
               currentPhase: "source_ingest",
@@ -1958,7 +1922,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(compileIntents).values({
               id: id.terminalIntent,
-              vaultId: id.vault,
               pipelineRunId: id.terminalRun,
               dispatchedAt: new Date(),
             }),
@@ -1980,7 +1943,6 @@ describe("M4.2 durable workers", () => {
           .write((d) =>
             d.insert(pipelineRuns).values({
               id: id.terminalRun,
-              vaultId: id.vault,
               trigger: "manual",
               status: "cancelled",
               currentPhase: "source_ingest",

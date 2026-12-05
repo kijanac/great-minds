@@ -31,11 +31,8 @@ export class WikiService extends Context.Service<WikiService, WikiServiceShape>(
   "@great-minds/server/WikiService",
 ) {}
 
-export const listedArticleConditions = (
-  vaultId: Uuid,
-  query: Pick<WikiListQuery, "run" | "contains" | "tag">,
-) => {
-  const conditions = liveArticleConditions(vaultId);
+export const listedArticleConditions = (query: Pick<WikiListQuery, "run" | "contains" | "tag">) => {
+  const conditions = liveArticleConditions();
   if (query.run !== undefined) {
     conditions.push(eq(wikiArticles.renderRunId, query.run));
   }
@@ -102,7 +99,7 @@ export const WikiServiceLive = Layer.effect(
           return yield* listArticlePage(
             vaultFiles.vault(vaultId),
             query,
-            listedArticleConditions(vaultId, query),
+            listedArticleConditions(query),
             articleOrder[query.sort ?? "title"],
           );
         }),
@@ -112,7 +109,7 @@ export const WikiServiceLive = Layer.effect(
           return yield* listArticlePage(
             vaultFiles.vault(vaultId),
             params,
-            liveArticleConditions(vaultId),
+            liveArticleConditions(),
             articleOrder.recent,
           );
         }),

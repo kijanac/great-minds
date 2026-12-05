@@ -98,8 +98,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         .query((d) =>
           d
             .select({ path: sourceDocuments.filePath, hash: sourceDocuments.fileHash })
-            .from(sourceDocuments)
-            .where(eq(sourceDocuments.vaultId, vaultId)),
+            .from(sourceDocuments),
         );
       const existingHashes = new Map(existingRows.map((row) => [row.path, row.hash]));
       const admittedFiles = yield* vaultFiles.vault(vaultId).query((d) =>
@@ -216,7 +215,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         const { content, file, source } = result.success;
         yield* pipeline.requireActive(vaultId, runId);
         const written = yield* Effect.result(
-          sourceDocumentsService.write(source, content, file.hash),
+          sourceDocumentsService.write(vaultId, source, content, file.hash),
         );
         if (written._tag === "Failure") {
           failures.push({ name: file.name, hash: file.hash, error: written.failure.detail });
@@ -343,7 +342,7 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           if (ingested > 0)
             yield* vaultFiles.vault(vaultId).transaction((tx) =>
               Effect.gen(function* () {
-                const intent = yield* queueCompile(tx, vaultId, runId);
+                const intent = yield* queueCompile(tx, runId);
                 yield* linkRunToIntent(tx, runId, intent.id);
               }),
             );

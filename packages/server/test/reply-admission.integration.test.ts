@@ -342,7 +342,7 @@ describe("durable admission", () => {
               .values({ id: otherVault, ownerId: f.userId, name: "Second vault" });
             yield* tx
               .insert(vaultMemberships)
-              .values({ id: nextId(), vaultId: otherVault, userId: f.userId, role: "EDITOR" });
+              .values({ id: nextId(), userId: f.userId, role: "EDITOR" });
           }),
         );
         const first = command();

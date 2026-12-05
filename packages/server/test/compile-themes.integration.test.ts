@@ -112,16 +112,11 @@ const build = (runId: Uuid) =>
         { vaultId: id.vault, runId },
       );
       const dependencies = { db: db.vault(id.vault), embeddings, runner };
-      const library = yield* loadLibrary(db.vault(id.vault), id.vault);
-      const proposed = yield* proposeTopics(dependencies, id.vault, library, settings);
-      const paired = yield* pairCandidates(db.vault(id.vault), id.vault);
-      const blocks = yield* loadBlocks(db.vault(id.vault), id.vault, library);
-      const { themes, failedJudgments } = yield* groupThemes(
-        dependencies,
-        id.vault,
-        blocks,
-        settings,
-      );
+      const library = yield* loadLibrary(db.vault(id.vault));
+      const proposed = yield* proposeTopics(dependencies, library, settings);
+      const paired = yield* pairCandidates(db.vault(id.vault));
+      const blocks = yield* loadBlocks(db.vault(id.vault), library);
+      const { themes, failedJudgments } = yield* groupThemes(dependencies, blocks, settings);
       const candidates = yield* db.vault(id.vault).query((d) => d.select().from(topicCandidates));
       return { proposed, paired, themes, failedJudgments, candidates };
     }),
@@ -142,12 +137,11 @@ beforeEach(async () => {
           yield* tx.insert(vaults).values({ id: id.vault, name: "Themes", ownerId: id.user });
           yield* tx
             .insert(vaultMemberships)
-            .values({ id: id.membership, vaultId: id.vault, userId: id.user, role: "EDITOR" });
+            .values({ id: id.membership, userId: id.user, role: "EDITOR" });
           yield* seedSources(
             tx,
             documents.map((document) => ({
               id: document.id,
-              vaultId: id.vault,
               filePath: `raw/${document.title}.md`,
               fileHash: `file-${document.title}`,
               bodyHash: `body-${document.title}`,
@@ -158,7 +152,6 @@ beforeEach(async () => {
           yield* tx.insert(ideas).values(
             documents.map((document) => ({
               ideaId: document.idea,
-              vaultId: id.vault,
               documentId: document.id,
               kind: "concept",
               label: document.title,

@@ -1,11 +1,9 @@
 import { backlinks, wikiArticles } from "@great-minds/database";
-import type { Uuid } from "@great-minds/domain";
 import { eq, ne, sql } from "drizzle-orm";
 
 const WIKI_INDEX_PATH = "wiki/_index.md";
 
-export const liveArticleConditions = (vaultId: Uuid) => [
-  eq(wikiArticles.vaultId, vaultId),
+export const liveArticleConditions = () => [
   eq(wikiArticles.archived, false),
   ne(wikiArticles.filePath, WIKI_INDEX_PATH),
 ];

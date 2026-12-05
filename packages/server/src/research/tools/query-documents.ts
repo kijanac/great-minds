@@ -41,7 +41,6 @@ export const queryDocumentsTool = researchTool({
       const offset = Math.max(0, args.offset ?? 0);
       const page = yield* querySourceRows(
         env.vaultFiles.vault(context.vaultId),
-        context.vaultId,
         config,
         { ...args, limit, offset },
         20,

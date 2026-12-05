@@ -34,10 +34,7 @@ type SourceDocumentRow = typeof sourceDocuments.$inferSelect;
 export type SourceIncarnationRow = typeof sourceIncarnations.$inferSelect;
 type SourceMarkdown = ReturnType<typeof parseFrontmatter>;
 
-export type SourceAdmission = Pick<
-  SourceDocumentRow,
-  "id" | "vaultId" | "incarnationId" | "filePath"
->;
+export type SourceAdmission = Pick<SourceDocumentRow, "id" | "incarnationId" | "filePath">;
 export type SourceSnapshot = SourceAdmission & Pick<SourceDocumentRow, "bodyHash" | "fileHash">;
 
 class SourceRegistryConflict extends Data.TaggedError("SourceRegistryConflict")<{
@@ -55,6 +52,7 @@ type SourceDocumentsServiceShape = {
     incarnationId: Uuid,
   ) => Effect.Effect<SourceAdmission, Conflict>;
   readonly write: (
+    vaultId: Uuid,
     admission: SourceAdmission,
     content: string,
     clientHash: FileFingerprint | null,
@@ -64,14 +62,17 @@ type SourceDocumentsServiceShape = {
     readonly setAside: readonly string[];
   }>;
   readonly readCurrent: (
+    vaultId: Uuid,
     source: SourceSnapshot,
   ) => Effect.Effect<SourceMarkdown | undefined, StorageFileMissing>;
   readonly rewrite: <R>(
+    vaultId: Uuid,
     source: SourceDocumentRow,
     transform: (markdown: SourceMarkdown) => SourceMarkdown,
     project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
   ) => Effect.Effect<boolean, StorageFileMissing, R>;
   readonly withCurrent: <R>(
+    vaultId: Uuid,
     source: SourceSnapshot,
     project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
   ) => Effect.Effect<boolean, never, R>;
@@ -89,7 +90,10 @@ type SourceDocumentsServiceShape = {
     sourceId: Uuid,
     incarnationId?: Uuid,
   ) => Effect.Effect<boolean>;
-  readonly cleanupDeletion: (deletion: SourceIncarnationRow) => Effect.Effect<boolean>;
+  readonly cleanupDeletion: (
+    vaultId: Uuid,
+    deletion: SourceIncarnationRow,
+  ) => Effect.Effect<boolean>;
   readonly reconcileDeletionsOnce: () => Effect.Effect<number>;
 };
 
@@ -107,7 +111,6 @@ const documentTitle = (body: string) =>
   /^#\s+(.+?)(?:\s+\^p\d+)?\s*$/m.exec(body)?.[1]?.trim() ?? null;
 
 const sourceFromMarkdown = <Incarnation extends Uuid | null>(
-  vaultId: Uuid,
   filePath: string,
   content: string,
   parsed: SourceMarkdown,
@@ -120,7 +123,6 @@ const sourceFromMarkdown = <Incarnation extends Uuid | null>(
     (provenanceSessionId) => ({
       id: identity.sourceId,
       incarnationId: identity.incarnationId,
-      vaultId,
       filePath: posix.normalize(filePath),
       fileHash: fileContentHash(content),
       bodyHash: bodyContentHash(parsed.body),
@@ -143,14 +145,13 @@ const sourceFromMarkdown = <Incarnation extends Uuid | null>(
 };
 
 export const parseSourceDocument = (
-  vaultId: Uuid,
   filePath: string,
   content: string,
   clientHash: FileFingerprint | null = null,
 ) => {
   const parsed = parseFrontmatter(content);
   return Effect.flatMap(sourceIdentityFromFrontmatter(parsed.frontmatter), (identity) =>
-    sourceFromMarkdown(vaultId, filePath, content, parsed, identity, clientHash),
+    sourceFromMarkdown(filePath, content, parsed, identity, clientHash),
   );
 };
 
@@ -170,7 +171,6 @@ const ownedSource = (
     markdown.body,
   );
   return sourceFromMarkdown(
-    admission.vaultId,
     admission.filePath,
     content,
     markdown,
@@ -193,20 +193,14 @@ type DiscoveredSource = {
 const admissionFields = {
   id: sourceIncarnations.sourceId,
   incarnationId: sourceIncarnations.id,
-  vaultId: sourceIncarnations.vaultId,
   filePath: sourceIncarnations.filePath,
 };
 
-export const admitSource = (
-  tx: TransactionClient,
-  vaultId: Uuid,
-  sourceId: Uuid,
-  filePath: string,
-) =>
+export const admitSource = (tx: TransactionClient, sourceId: Uuid, filePath: string) =>
   Effect.gen(function* () {
     const rows = yield* tx
       .insert(sourceIncarnations)
-      .values({ sourceId, vaultId, filePath: posix.normalize(filePath) })
+      .values({ sourceId, filePath: posix.normalize(filePath) })
       .onConflictDoUpdate({
         target: sourceIncarnations.sourceId,
         targetWhere: sql`${sourceIncarnations.deletedAt} IS NULL`,
@@ -214,10 +208,10 @@ export const admitSource = (
       })
       .returning(admissionFields);
     const admission = rows[0];
-    if (admission === undefined || admission.vaultId !== vaultId) {
+    if (admission === undefined) {
       return yield* Effect.die(
         new SourceRegistryConflict({
-          message: "Source admission belongs to another vault or is missing",
+          message: "Source admission returned no incarnation",
         }),
       );
     }
@@ -233,22 +227,16 @@ const currentWhere = (source: SourceAdmission) =>
   and(
     eq(sourceIncarnations.id, source.incarnationId),
     eq(sourceIncarnations.sourceId, source.id),
-    eq(sourceIncarnations.vaultId, source.vaultId),
     eq(sourceIncarnations.filePath, source.filePath),
     isNull(sourceIncarnations.deletedAt),
   );
 
-export const retireSource = (
-  tx: TransactionClient,
-  vaultId: Uuid,
-  sourceId: Uuid,
-  incarnationId?: Uuid,
-) =>
+export const retireSource = (tx: TransactionClient, sourceId: Uuid, incarnationId?: Uuid) =>
   Effect.gen(function* () {
     const sourceRows = yield* tx
       .select()
       .from(sourceDocuments)
-      .where(and(eq(sourceDocuments.vaultId, vaultId), eq(sourceDocuments.id, sourceId)))
+      .where(eq(sourceDocuments.id, sourceId))
       .limit(1);
     const source = sourceRows[0];
     if (
@@ -269,27 +257,19 @@ export const retireSource = (
       return yield* Effect.die(
         new SourceRegistryConflict({ message: "Source deletion returned no incarnation" }),
       );
-    yield* tx
-      .delete(searchIndex)
-      .where(and(eq(searchIndex.vaultId, vaultId), eq(searchIndex.path, current.filePath)));
+    yield* tx.delete(searchIndex).where(eq(searchIndex.path, current.filePath));
     yield* tx
       .delete(sourceDocuments)
       .where(and(eq(sourceDocuments.id, sourceId), eq(sourceDocuments.incarnationId, current.id)));
     return retired;
   });
 
-export const retainSource = (tx: TransactionClient, vaultId: Uuid, incarnationId: Uuid) =>
+export const retainSource = (tx: TransactionClient, incarnationId: Uuid) =>
   Effect.gen(function* () {
     const rows = yield* tx
       .select(admissionFields)
       .from(sourceIncarnations)
-      .where(
-        and(
-          eq(sourceIncarnations.id, incarnationId),
-          eq(sourceIncarnations.vaultId, vaultId),
-          isNull(sourceIncarnations.deletedAt),
-        ),
-      );
+      .where(and(eq(sourceIncarnations.id, incarnationId), isNull(sourceIncarnations.deletedAt)));
     const source = rows[0];
     if (source === undefined) return yield* sourceChanged();
     return source;
@@ -323,20 +303,21 @@ const makeSourceDocuments = Effect.gen(function* () {
   const storage = yield* ContentStorage;
   const logger = yield* StructuredLogger;
 
-  const currentIncarnation = (source: SourceAdmission) =>
+  const currentIncarnation = (vaultId: Uuid, source: SourceAdmission) =>
     vaultFiles
-      .vault(source.vaultId)
+      .vault(vaultId)
       .query((tx) => tx.select().from(sourceIncarnations).where(currentWhere(source)).limit(1))
       .pipe(Effect.map((rows) => rows[0]));
 
   const admission = (vaultId: Uuid, incarnationId: Uuid) =>
-    vaultFiles.vault(vaultId).transaction((tx) => retainSource(tx, vaultId, incarnationId));
+    vaultFiles.vault(vaultId).transaction((tx) => retainSource(tx, incarnationId));
 
   const withCurrent = <R>(
+    vaultId: Uuid,
     source: SourceSnapshot,
     project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
   ) =>
-    vaultFiles.vault(source.vaultId).transaction((tx) =>
+    vaultFiles.vault(vaultId).transaction((tx) =>
       Effect.gen(function* () {
         const live = yield* tx
           .select({ id: sourceIncarnations.id })
@@ -366,10 +347,10 @@ const makeSourceDocuments = Effect.gen(function* () {
       .readVersionedText(vaultOwner(vaultId), filePath)
       .pipe(Effect.catchTag("StorageFileMissing", () => Effect.succeed(null)));
 
-  const writableFile = (source: SourceAdmission) =>
+  const writableFile = (vaultId: Uuid, source: SourceAdmission) =>
     Effect.gen(function* () {
-      if ((yield* currentIncarnation(source)) === undefined) return yield* sourceChanged();
-      let file = yield* readVersioned(source.vaultId, source.filePath);
+      if ((yield* currentIncarnation(vaultId, source)) === undefined) return yield* sourceChanged();
+      let file = yield* readVersioned(vaultId, source.filePath);
       if (file === null) {
         const reservation = encodeSourceControl({
           sourceId: source.id,
@@ -377,12 +358,12 @@ const makeSourceDocuments = Effect.gen(function* () {
           state: "reserved",
         });
         yield* storage
-          .writeTextIfVersion(vaultOwner(source.vaultId), source.filePath, null, reservation)
+          .writeTextIfVersion(vaultOwner(vaultId), source.filePath, null, reservation)
           .pipe(Effect.catchTag("ObjectVersionConflict", () => Effect.void));
-        file = yield* readVersioned(source.vaultId, source.filePath);
+        file = yield* readVersioned(vaultId, source.filePath);
       }
       if (file === null) return yield* sourceChanged();
-      const current = yield* currentIncarnation(source);
+      const current = yield* currentIncarnation(vaultId, source);
       if (current === undefined) return yield* sourceChanged();
       const control = yield* readSourceControl(file.content);
       const identity = control ?? (yield* identityOf(file.content));
@@ -395,7 +376,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       if (identity.incarnationId !== source.incarnationId) {
         const priorId = identity.incarnationId;
         if (priorId === null) return yield* sourceChanged();
-        const prior = yield* vaultFiles.vault(source.vaultId).query((tx) =>
+        const prior = yield* vaultFiles.vault(vaultId).query((tx) =>
           tx
             .select({ id: sourceIncarnations.id })
             .from(sourceIncarnations)
@@ -403,7 +384,6 @@ const makeSourceDocuments = Effect.gen(function* () {
               and(
                 eq(sourceIncarnations.id, priorId),
                 eq(sourceIncarnations.sourceId, source.id),
-                eq(sourceIncarnations.vaultId, source.vaultId),
                 isNotNull(sourceIncarnations.deletedAt),
               ),
             )
@@ -414,22 +394,22 @@ const makeSourceDocuments = Effect.gen(function* () {
       return file;
     });
 
-  const write = (source: SourceAdmission, content: string, clientHash: FileFingerprint | null) =>
+  const write = (
+    vaultId: Uuid,
+    source: SourceAdmission,
+    content: string,
+    clientHash: FileFingerprint | null,
+  ) =>
     Effect.gen(function* () {
       const owned = yield* ownedSource(source, parseFrontmatter(content), clientHash);
-      const before = yield* getById(source.vaultId, source.id);
-      const file = yield* writableFile(source);
+      const before = yield* getById(vaultId, source.id);
+      const file = yield* writableFile(vaultId, source);
       if (file.content !== owned.content) {
         yield* storage
-          .writeTextIfVersion(
-            vaultOwner(source.vaultId),
-            source.filePath,
-            file.version,
-            owned.content,
-          )
+          .writeTextIfVersion(vaultOwner(vaultId), source.filePath, file.version, owned.content)
           .pipe(Effect.mapError(sourceChanged));
       }
-      return yield* vaultFiles.vault(source.vaultId).transaction((tx) =>
+      return yield* vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const live = yield* tx
             .select({ id: sourceIncarnations.id })
@@ -463,10 +443,10 @@ const makeSourceDocuments = Effect.gen(function* () {
       );
     });
 
-  const readSnapshot = (source: SourceSnapshot) =>
+  const readSnapshot = (vaultId: Uuid, source: SourceSnapshot) =>
     Effect.gen(function* () {
-      const file = yield* readVersioned(source.vaultId, source.filePath);
-      const current = yield* currentIncarnation(source);
+      const file = yield* readVersioned(vaultId, source.filePath);
+      const current = yield* currentIncarnation(vaultId, source);
       if (current === undefined) return;
       if (file === null) return yield* new StorageFileMissing({ path: source.filePath });
       const control = yield* readSourceControl(file.content);
@@ -485,12 +465,13 @@ const makeSourceDocuments = Effect.gen(function* () {
     });
 
   const rewrite = <R>(
+    vaultId: Uuid,
     source: SourceDocumentRow,
     transform: (markdown: SourceMarkdown) => SourceMarkdown,
     project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
   ) =>
     Effect.gen(function* () {
-      const snapshot = yield* readSnapshot(source);
+      const snapshot = yield* readSnapshot(vaultId, source);
       if (snapshot === undefined) return false;
       const owned = yield* ownedSource(source, transform(snapshot.parsed), source.clientHash);
       const changed =
@@ -500,7 +481,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       if (owned.content !== snapshot.file.content) {
         const written = yield* storage
           .writeTextIfVersion(
-            vaultOwner(source.vaultId),
+            vaultOwner(vaultId),
             source.filePath,
             snapshot.file.version,
             owned.content,
@@ -508,7 +489,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           .pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
         if (!written) return false;
       }
-      return yield* withCurrent(source, (tx) =>
+      return yield* withCurrent(vaultId, source, (tx) =>
         Effect.gen(function* () {
           if (changed)
             yield* tx
@@ -525,18 +506,18 @@ const makeSourceDocuments = Effect.gen(function* () {
       );
     });
 
-  const refresh = (candidate: ParsedSourceDocument, expected: SourceDocumentRow | undefined) =>
-    vaultFiles.vault(candidate.vaultId).transaction((tx) =>
+  const refresh = (
+    vaultId: Uuid,
+    candidate: ParsedSourceDocument,
+    expected: SourceDocumentRow | undefined,
+  ) =>
+    vaultFiles.vault(vaultId).transaction((tx) =>
       Effect.gen(function* () {
         const history = yield* tx
           .select()
           .from(sourceIncarnations)
           .where(eq(sourceIncarnations.sourceId, candidate.id));
         const live = history.find((row) => row.deletedAt === null);
-        if (history.some((row) => row.vaultId !== candidate.vaultId))
-          return yield* new SourceRegistryConflict({
-            message: "its source belongs to another vault",
-          });
         if (live === undefined || candidate.incarnationId !== live.id) return;
         const existing = yield* tx
           .select()
@@ -552,22 +533,13 @@ const makeSourceDocuments = Effect.gen(function* () {
         const registered = yield* tx
           .select({ id: sourceDocuments.id })
           .from(sourceDocuments)
-          .where(
-            and(
-              eq(sourceDocuments.vaultId, candidate.vaultId),
-              eq(sourceDocuments.filePath, candidate.filePath),
-            ),
-          );
+          .where(eq(sourceDocuments.filePath, candidate.filePath));
         if (registered.some((row) => row.id !== candidate.id))
           return yield* new SourceRegistryConflict({
             message: "another source is registered at this path",
           });
         if (live.filePath !== candidate.filePath) {
-          yield* tx
-            .delete(searchIndex)
-            .where(
-              and(eq(searchIndex.vaultId, candidate.vaultId), eq(searchIndex.path, live.filePath)),
-            );
+          yield* tx.delete(searchIndex).where(eq(searchIndex.path, live.filePath));
         }
         if (live.filePath !== candidate.filePath)
           yield* tx
@@ -600,8 +572,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           tx
             .select({ incarnation: sourceIncarnations, source: sourceDocuments })
             .from(sourceIncarnations)
-            .leftJoin(sourceDocuments, eq(sourceDocuments.incarnationId, sourceIncarnations.id))
-            .where(eq(sourceIncarnations.vaultId, vaultId)),
+            .leftJoin(sourceDocuments, eq(sourceDocuments.incarnationId, sourceIncarnations.id)),
         );
       const history = new Map<Uuid, SourceIncarnationRow>();
       const registered = new Map<string, SourceDocumentRow>();
@@ -630,7 +601,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           cached(file) === undefined
             ? storage.readText(vaultOwner(vaultId), file.path).pipe(
                 Effect.flatMap((content) =>
-                  parseSourceDocument(vaultId, file.path, content).pipe(
+                  parseSourceDocument(file.path, content).pipe(
                     Effect.mapError(() => "its header has no valid source id"),
                   ),
                 ),
@@ -694,6 +665,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           discovered.push({ source: candidate.source, etag: candidate.etag });
         } else {
           const source = yield* refresh(
+            vaultId,
             candidate.source,
             registeredById.get(candidate.source.id),
           ).pipe(
@@ -709,11 +681,8 @@ const makeSourceDocuments = Effect.gen(function* () {
       }
       for (const source of registered.values()) {
         if (seen.get(source.id) === source.filePath || setAside.has(source.filePath)) continue;
-        yield* withCurrent(source, (tx) =>
-          tx
-            .delete(searchIndex)
-            .where(and(eq(searchIndex.vaultId, vaultId), eq(searchIndex.path, source.filePath)))
-            .pipe(Effect.asVoid),
+        yield* withCurrent(vaultId, source, (tx) =>
+          tx.delete(searchIndex).where(eq(searchIndex.path, source.filePath)).pipe(Effect.asVoid),
         );
       }
       return {
@@ -722,9 +691,9 @@ const makeSourceDocuments = Effect.gen(function* () {
       };
     });
 
-  const retireFile = (deletion: SourceIncarnationRow) =>
+  const retireFile = (vaultId: Uuid, deletion: SourceIncarnationRow) =>
     Effect.gen(function* () {
-      const file = yield* readVersioned(deletion.vaultId, deletion.filePath);
+      const file = yield* readVersioned(vaultId, deletion.filePath);
       if (file !== null) {
         const control = yield* readSourceControl(file.content);
         const identity = control ?? (yield* identityOf(file.content));
@@ -738,35 +707,30 @@ const makeSourceDocuments = Effect.gen(function* () {
         state: "deleted",
       });
       return yield* storage
-        .writeTextIfVersion(
-          vaultOwner(deletion.vaultId),
-          deletion.filePath,
-          file?.version ?? null,
-          marker,
-        )
+        .writeTextIfVersion(vaultOwner(vaultId), deletion.filePath, file?.version ?? null, marker)
         .pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
     });
 
-  const deferred = (event: string, deletion: SourceIncarnationRow) =>
+  const deferred = (event: string, vaultId: Uuid, deletion: SourceIncarnationRow) =>
     Effect.catchCause(
       unlessInterrupted((cause) =>
         logger
           .warn(event, {
             source_id: deletion.sourceId,
             incarnation_id: deletion.id,
-            vault_id: deletion.vaultId,
+            vault_id: vaultId,
             ...causeFields(cause),
           })
           .pipe(Effect.as(false)),
       ),
     );
 
-  const cleanupDeletion = (deletion: SourceIncarnationRow) =>
+  const cleanupDeletion = (vaultId: Uuid, deletion: SourceIncarnationRow) =>
     Effect.gen(function* () {
-      const completed = yield* retireFile(deletion).pipe(
-        deferred("source_deletion.storage_cleanup_deferred", deletion),
+      const completed = yield* retireFile(vaultId, deletion).pipe(
+        deferred("source_deletion.storage_cleanup_deferred", vaultId, deletion),
       );
-      yield* vaultFiles.vault(deletion.vaultId).write((tx) =>
+      yield* vaultFiles.vault(vaultId).write((tx) =>
         tx
           .update(sourceIncarnations)
           .set({
@@ -782,27 +746,24 @@ const makeSourceDocuments = Effect.gen(function* () {
           ),
       );
       return completed;
-    }).pipe(deferred("source_deletion.reconciliation_deferred", deletion));
+    }).pipe(deferred("source_deletion.reconciliation_deferred", vaultId, deletion));
 
   const getById = (vaultId: Uuid, sourceId: Uuid) =>
     vaultFiles
       .vault(vaultId)
       .query((tx) =>
-        tx
-          .select()
-          .from(sourceDocuments)
-          .where(and(eq(sourceDocuments.vaultId, vaultId), eq(sourceDocuments.id, sourceId)))
-          .limit(1),
+        tx.select().from(sourceDocuments).where(eq(sourceDocuments.id, sourceId)).limit(1),
       )
       .pipe(Effect.map((rows) => rows[0]));
 
   return {
     admit: (vaultId, sourceId, filePath) =>
-      vaultFiles.vault(vaultId).transaction((tx) => admitSource(tx, vaultId, sourceId, filePath)),
+      vaultFiles.vault(vaultId).transaction((tx) => admitSource(tx, sourceId, filePath)),
     admission,
     write,
     discover,
-    readCurrent: (source) => readSnapshot(source).pipe(Effect.map((snapshot) => snapshot?.parsed)),
+    readCurrent: (vaultId, source) =>
+      readSnapshot(vaultId, source).pipe(Effect.map((snapshot) => snapshot?.parsed)),
     rewrite,
     withCurrent,
     existingClientHashes: (vaultId, clientHashes) =>
@@ -812,12 +773,7 @@ const makeSourceDocuments = Effect.gen(function* () {
           tx
             .select({ clientHash: sourceDocuments.clientHash })
             .from(sourceDocuments)
-            .where(
-              and(
-                eq(sourceDocuments.vaultId, vaultId),
-                inArray(sourceDocuments.clientHash, [...clientHashes]),
-              ),
-            ),
+            .where(inArray(sourceDocuments.clientHash, [...clientHashes])),
         );
         return rows
           .map((row) => row.clientHash)
@@ -835,12 +791,9 @@ const makeSourceDocuments = Effect.gen(function* () {
                   .select({ path: sourceDocuments.filePath, title: sourceDocuments.title })
                   .from(sourceDocuments)
                   .where(
-                    and(
-                      eq(sourceDocuments.vaultId, vaultId),
-                      inArray(
-                        sourceDocuments.filePath,
-                        filePaths.map((path) => posix.normalize(path)),
-                      ),
+                    inArray(
+                      sourceDocuments.filePath,
+                      filePaths.map((path) => posix.normalize(path)),
                     ),
                   ),
               )
@@ -857,9 +810,9 @@ const makeSourceDocuments = Effect.gen(function* () {
       Effect.gen(function* () {
         const deletion = yield* vaultFiles
           .vault(vaultId)
-          .transaction((tx) => retireSource(tx, vaultId, sourceId, incarnationId));
+          .transaction((tx) => retireSource(tx, sourceId, incarnationId));
         if (deletion === null) return false;
-        yield* cleanupDeletion(deletion);
+        yield* cleanupDeletion(vaultId, deletion);
         return true;
       }),
     cleanupDeletion,
@@ -880,7 +833,9 @@ const makeSourceDocuments = Effect.gen(function* () {
               .orderBy(asc(sourceIncarnations.deletedAt))
               .limit(100),
           );
-          yield* Effect.forEach(rows, cleanupDeletion, { concurrency: 4 });
+          yield* Effect.forEach(rows, (row) => cleanupDeletion(db.vaultId, row), {
+            concurrency: 4,
+          });
           cleaned += rows.length;
         }
         return cleaned;

@@ -80,7 +80,7 @@ export const VaultDeletionLive = Layer.effect(
             completedAt: sql`now()`,
             updatedAt: sql`now()`,
           })
-          .where(and(eq(pipelineRuns.vaultId, vaultId), isActiveRun));
+          .where(isActiveRun);
       });
 
     // Session shares reference sessions polymorphically (subject_kind/subject_id),

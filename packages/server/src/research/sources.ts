@@ -18,12 +18,12 @@ export const makeSources = (vaultFiles: VaultFiles["Service"]) => {
           ? d
               .select({ id: wikiArticles.id, title: wikiArticles.title })
               .from(wikiArticles)
-              .where(and(eq(wikiArticles.vaultId, vaultId), eq(wikiArticles.filePath, path)))
+              .where(eq(wikiArticles.filePath, path))
               .limit(1)
           : d
               .select({ id: sourceDocuments.id, title: sourceDocuments.title })
               .from(sourceDocuments)
-              .where(and(eq(sourceDocuments.vaultId, vaultId), eq(sourceDocuments.filePath, path)))
+              .where(eq(sourceDocuments.filePath, path))
               .limit(1),
       )
       .pipe(Effect.map(([row]) => ({ document_id: row?.id ?? null, title: row?.title ?? null })));
@@ -65,13 +65,7 @@ export const makeSources = (vaultFiles: VaultFiles["Service"]) => {
         d
           .select({ count: sql<number>`count(*)` })
           .from(searchIndex)
-          .where(
-            and(
-              eq(searchIndex.vaultId, vaultId),
-              eq(searchIndex.path, path),
-              gte(searchIndex.chunkIndex, 0),
-            ),
-          ),
+          .where(and(eq(searchIndex.path, path), gte(searchIndex.chunkIndex, 0))),
       )
       .pipe(Effect.map((rows) => (rows[0]?.count ?? 0) || undefined));
 
@@ -102,7 +96,7 @@ export const makeSources = (vaultFiles: VaultFiles["Service"]) => {
             heading: searchIndex.heading,
           })
           .from(searchIndex)
-          .where(and(eq(searchIndex.vaultId, vaultId), eq(searchIndex.path, path)))
+          .where(eq(searchIndex.path, path))
           .orderBy(asc(searchIndex.chunkIndex)),
       );
       const sections: { start: number; end: number; heading: string }[] = [];

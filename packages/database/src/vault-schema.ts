@@ -80,21 +80,12 @@ export const compileCacheEntries = defineTable(
   "compile_cache_entries",
   {
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     phase: text("phase").notNull(),
     cacheKey: text("cache_key").notNull(),
     value: jsonb("value").notNull(),
     createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
-  (table) => [
-    references(table.vaultId, vaults.id, "compile_cache_entries_vault_id_fkey", "cascade"),
-    unique("compile_cache_entries_vault_id_phase_cache_key_key").on(
-      table.vaultId,
-      table.phase,
-      table.cacheKey,
-    ),
-    index("ix_compile_cache_entries_vault_id").on(table.vaultId),
-  ],
+  (table) => [unique("compile_cache_entries_phase_cache_key_key").on(table.phase, table.cacheKey)],
 );
 
 export const prompts = defineTable("prompts", {
@@ -107,22 +98,17 @@ export const vaultMemberships = defineTable(
   "vault_memberships",
   {
     id: uuidColumn("id").primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     userId: uuidColumn("user_id").notNull(),
     role: memberRole("role").notNull(),
     createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
-  (table) => [
-    references(table.vaultId, vaults.id, "vault_memberships_vault_id_fkey", "cascade"),
-    unique("vault_memberships_vault_id_user_id_key").on(table.vaultId, table.userId),
-  ],
+  (table) => [unique("vault_memberships_user_id_key").on(table.userId)],
 );
 
 export const pipelineRuns = defineTable(
   "pipeline_runs",
   {
     id: uuidColumn("id").primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     trigger: text("trigger").$type<JobResponse["trigger"]>().notNull(),
     status: text("status").$type<JobResponse["status"]>().notNull(),
     currentPhase: text("current_phase").notNull(),
@@ -144,11 +130,7 @@ export const pipelineRuns = defineTable(
     updatedAt: timestamptz("updated_at").default(NOW).notNull(),
     completedAt: timestamptz("completed_at"),
   },
-  (table) => [
-    references(table.vaultId, vaults.id, "pipeline_runs_vault_id_fkey", "cascade"),
-    index("ix_pipeline_runs_vault_id").on(table.vaultId),
-    index("ix_pipeline_runs_compile_intent_id").on(table.compileIntentId),
-  ],
+  (table) => [index("ix_pipeline_runs_compile_intent_id").on(table.compileIntentId)],
 );
 
 export const fileIngestBatches = defineTable(
@@ -238,14 +220,12 @@ export const compileIntents = defineTable(
   "compile_intents",
   {
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     pipelineRunId: uuidColumn("pipeline_run_id"),
     createdAt: timestamptz("created_at").default(NOW).notNull(),
     dispatchedAt: timestamptz("dispatched_at"),
     satisfiedAt: timestamptz("satisfied_at"),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "compile_intents_vault_id_fkey", "cascade"),
     references(
       table.pipelineRunId,
       pipelineRuns.id,
@@ -253,7 +233,7 @@ export const compileIntents = defineTable(
       "set null",
     ),
     uniqueIndex("ix_compile_intents_one_pending")
-      .on(table.vaultId)
+      .on(sql`(1)`)
       .where(sql`${table.dispatchedAt} IS NULL`),
     index("ix_compile_intents_pending")
       .on(table.createdAt)
@@ -266,7 +246,6 @@ export const searchIndex = defineTable(
   "search_index",
   {
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     path: text("path").notNull(),
     chunkIndex: integer("chunk_index").notNull(),
     heading: text("heading").notNull(),
@@ -275,15 +254,7 @@ export const searchIndex = defineTable(
     embedding: halfvec("embedding", { dimensions: 1024 }),
     updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
-  (table) => [
-    references(table.vaultId, vaults.id, "search_index_vault_id_fkey", "cascade"),
-    unique("search_index_vault_id_path_chunk_index_key").on(
-      table.vaultId,
-      table.path,
-      table.chunkIndex,
-    ),
-    index("ix_search_index_vault_id").on(table.vaultId),
-  ],
+  (table) => [unique("search_index_path_chunk_index_key").on(table.path, table.chunkIndex)],
 );
 
 export const sourceIncarnations = defineTable(
@@ -291,7 +262,6 @@ export const sourceIncarnations = defineTable(
   {
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
     sourceId: uuidColumn("source_id").notNull(),
-    vaultId: uuidColumn("vault_id").notNull(),
     filePath: text("file_path").notNull(),
     deletedAt: timestamptz("deleted_at"),
     attemptCount: integer("attempt_count").default(0).notNull(),
@@ -301,13 +271,12 @@ export const sourceIncarnations = defineTable(
     updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "source_incarnations_vault_id_fkey", "cascade"),
-    unique("source_incarnations_identity").on(table.id, table.sourceId, table.vaultId),
+    unique("source_incarnations_identity").on(table.id, table.sourceId),
     uniqueIndex("source_incarnations_active_source")
       .on(table.sourceId)
       .where(sql`${table.deletedAt} IS NULL`),
     uniqueIndex("source_incarnations_active_path")
-      .on(table.vaultId, table.filePath)
+      .on(table.filePath)
       .where(sql`${table.deletedAt} IS NULL`),
     index("source_incarnations_pending_cleanup")
       .on(table.deletedAt)
@@ -323,7 +292,6 @@ export const sourceDocuments = defineTable(
   "source_documents",
   {
     id: uuidColumn("id").primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     incarnationId: uuidColumn("incarnation_id").notNull(),
     filePath: text("file_path").notNull(),
     fileHash: text("file_hash").notNull(),
@@ -359,24 +327,18 @@ export const sourceDocuments = defineTable(
     updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "source_documents_vault_id_fkey", "cascade"),
     foreignKey({
-      columns: [table.incarnationId, table.id, table.vaultId],
-      foreignColumns: [
-        sourceIncarnations.id,
-        sourceIncarnations.sourceId,
-        sourceIncarnations.vaultId,
-      ],
+      columns: [table.incarnationId, table.id],
+      foreignColumns: [sourceIncarnations.id, sourceIncarnations.sourceId],
       name: "source_documents_incarnation_fkey",
     }),
-    unique("source_documents_vault_id_file_path_key").on(table.vaultId, table.filePath),
-    uniqueIndex("uq_source_documents_vault_canonical_url")
-      .on(table.vaultId, table.canonicalUrl)
+    unique("source_documents_file_path_key").on(table.filePath),
+    uniqueIndex("uq_source_documents_canonical_url")
+      .on(table.canonicalUrl)
       .where(sql`${table.canonicalUrl} IS NOT NULL`),
-    index("ix_source_documents_vault_client_hash")
-      .on(table.vaultId, table.clientHash)
+    index("ix_source_documents_client_hash")
+      .on(table.clientHash)
       .where(sql`${table.clientHash} IS NOT NULL`),
-    index("ix_source_documents_vault_id").on(table.vaultId),
     check(
       "ck_source_documents_derived_extras_object",
       sql`json_type(${table.derivedExtras}) = 'object'`,
@@ -388,7 +350,6 @@ export const sourceProposals = defineTable(
   "source_proposals",
   {
     id: uuidColumn("id").primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     userId: uuidColumn("user_id").notNull(),
     status: proposalStatus("status").notNull(),
     contentType: varchar("content_type", { length: 50 }).notNull(),
@@ -403,14 +364,12 @@ export const sourceProposals = defineTable(
     outcome: proposalOutcome("outcome"),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "source_proposals_vault_id_fkey", "cascade"),
     references(
       table.sourceIncarnationId,
       sourceIncarnations.id,
       "source_proposals_source_incarnation_id_fkey",
     ),
     index("ix_source_proposals_source_id").on(table.sourceId),
-    index("ix_source_proposals_vault_id").on(table.vaultId),
     index("source_proposals_unfinished_review")
       .on(table.reviewedAt)
       .where(sql`${table.reviewedAt} IS NOT NULL AND ${table.completedAt} IS NULL`),
@@ -429,7 +388,6 @@ export const ideas = defineTable(
   "ideas",
   {
     ideaId: uuidColumn("idea_id").primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     documentId: uuidColumn("document_id").notNull(),
     kind: text("kind").notNull(),
     label: text("label").notNull(),
@@ -439,9 +397,7 @@ export const ideas = defineTable(
     createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "ideas_vault_id_fkey", "cascade"),
     references(table.documentId, sourceDocuments.id, "ideas_document_id_fkey", "cascade"),
-    index("ix_ideas_vault_id").on(table.vaultId),
     index("ix_ideas_document_id").on(table.documentId),
   ],
 );
@@ -450,7 +406,6 @@ export const topicProposals = defineTable(
   "topic_proposals",
   {
     id: uuidColumn("id").default(RANDOM_UUID).primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     documentId: uuidColumn("document_id").notNull(),
     askKey: text("ask_key").notNull(),
     position: integer("position").notNull(),
@@ -463,21 +418,18 @@ export const topicProposals = defineTable(
     createdAt: timestamptz("created_at").default(NOW).notNull(),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "topic_proposals_vault_id_fkey", "cascade"),
     references(table.documentId, sourceDocuments.id, "topic_proposals_document_id_fkey", "cascade"),
     unique("topic_proposals_document_answer_position_key").on(
       table.documentId,
       table.askKey,
       table.position,
     ),
-    index("ix_topic_proposals_vault_id").on(table.vaultId),
   ],
 );
 
 export const topicCandidates = defineTable(
   "topic_candidates",
   {
-    vaultId: uuidColumn("vault_id").notNull(),
     lowerId: uuidColumn("lower_id").notNull(),
     higherId: uuidColumn("higher_id").notNull(),
     similarity: doublePrecision("similarity").notNull(),
@@ -487,7 +439,6 @@ export const topicCandidates = defineTable(
     references(table.lowerId, topicProposals.id, "topic_candidates_lower_id_fkey", "cascade"),
     references(table.higherId, topicProposals.id, "topic_candidates_higher_id_fkey", "cascade"),
     check("topic_candidates_ordered", sql`${table.lowerId} < ${table.higherId}`),
-    index("ix_topic_candidates_vault_id").on(table.vaultId),
     index("ix_topic_candidates_higher_id").on(table.higherId),
   ],
 );
@@ -511,7 +462,6 @@ export const topics = defineTable(
   "topics",
   {
     topicId: uuidColumn("topic_id").primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     slug: text("slug").notNull(),
     title: text("title").notNull(),
     description: text("description").notNull(),
@@ -524,13 +474,11 @@ export const topics = defineTable(
     updatedAt: timestamptz("updated_at").default(NOW).notNull(),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "topics_vault_id_fkey", "cascade"),
     check(
       "ck_topics_article_status",
       sql`${table.articleStatus} in ('no_article', 'rendered', 'needs_revision', 'archived')`,
     ),
-    index("ix_topics_vault_id").on(table.vaultId),
-    unique("topics_vault_id_slug_key").on(table.vaultId, table.slug),
+    unique("topics_slug_key").on(table.slug),
   ],
 );
 
@@ -584,7 +532,6 @@ export const wikiArticles = defineTable(
   "wiki_articles",
   {
     id: uuidColumn("id").primaryKey(),
-    vaultId: uuidColumn("vault_id").notNull(),
     topicId: uuidColumn("topic_id").notNull(),
     filePath: text("file_path").notNull(),
     fileHash: text("file_hash").notNull(),
@@ -604,7 +551,6 @@ export const wikiArticles = defineTable(
       .notNull(),
   },
   (table) => [
-    references(table.vaultId, vaults.id, "wiki_articles_vault_id_fkey", "cascade"),
     references(table.topicId, topics.topicId, "wiki_articles_topic_id_fkey", "cascade"),
     references(
       table.renderRunId,
@@ -613,7 +559,6 @@ export const wikiArticles = defineTable(
       "set null",
     ),
     unique("wiki_articles_topic_id_key").on(table.topicId),
-    index("ix_wiki_articles_vault_id").on(table.vaultId),
     index("ix_wiki_articles_render_run_id")
       .on(table.renderRunId)
       .where(sql`${table.renderRunId} IS NOT NULL`),

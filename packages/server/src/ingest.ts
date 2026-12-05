@@ -58,12 +58,14 @@ type IngestServiceShape = {
     input: UserSuggestion,
   ) => Effect.Effect<UserSuggestionResult, BadRequest | Forbidden | Conflict>;
   readonly ingestUrl: (
+    vaultId: Uuid,
     source: SourceAdmission,
     canonicalUrl: CanonicalSourceUrl,
     origin: string | undefined,
     pipelineRunId: Uuid,
   ) => Effect.Effect<IngestedDocument, BadRequest | Conflict | RunNotActive>;
   readonly ingestSessionExchange: (
+    vaultId: Uuid,
     source: SourceAdmission,
     sessionId: SessionId,
     exchange: SessionExchange,
@@ -179,12 +181,13 @@ export const IngestServiceLive = Layer.effect(
       vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
           const runId = pipelineRunId ?? undefined;
-          const intent = yield* queueCompile(tx, vaultId, runId);
+          const intent = yield* queueCompile(tx, runId);
           if (runId !== undefined) yield* linkRunToIntent(tx, runId, intent.id);
         }),
       );
 
     const publishSource = (
+      vaultId: Uuid,
       source: SourceAdmission,
       rendered: string,
       options: {
@@ -194,12 +197,13 @@ export const IngestServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         const content = identifySourceMarkdown(rendered, source.id, options.canonicalUrl ?? null);
-        const id = yield* sourceDocumentsWrite.write(source, content, null);
-        yield* ensureCompileIntent(source.vaultId, options.pipelineRunId);
+        const id = yield* sourceDocumentsWrite.write(vaultId, source, content, null);
+        yield* ensureCompileIntent(vaultId, options.pipelineRunId);
         return { id, file_path: source.filePath } satisfies IngestedDocument;
       });
 
     const ingestUrl = (
+      vaultId: Uuid,
       source: SourceAdmission,
       canonicalUrl: CanonicalSourceUrl,
       origin: string | undefined,
@@ -207,9 +211,10 @@ export const IngestServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         const fetched = yield* fetchUrlMarkdown(canonicalUrl, config.allowPrivateUrlFetch);
-        yield* pipeline.requireActive(source.vaultId, pipelineRunId);
+        yield* pipeline.requireActive(vaultId, pipelineRunId);
         const parsed = new URL(canonicalUrl);
         return yield* publishSource(
+          vaultId,
           source,
           buildDocument(markdownWithTitle(fetched.title, fetched.markdown), {
             sourceType: "document",
@@ -231,6 +236,7 @@ export const IngestServiceLive = Layer.effect(
             sourcePathWithId(input.dest, sourceId),
           );
           return yield* publishSource(
+            vaultId,
             source,
             buildDocument(input.content, {
               sourceType: "document",
@@ -254,7 +260,7 @@ export const IngestServiceLive = Layer.effect(
           const dest = `raw/docs/${parsed.name}-${sourceId}${parsed.ext}`;
           const source = yield* sourceDocumentsWrite.admit(vaultId, sourceId, dest);
           const content = yield* userDocumentsRead.loadText(reference);
-          const document = yield* publishSource(source, content);
+          const document = yield* publishSource(vaultId, source, content);
           return { document, created: true };
         }),
       ingestUserSuggestion: (userId, vaultId, input) =>
@@ -275,12 +281,16 @@ export const IngestServiceLive = Layer.effect(
           };
           if (scope.role === "owner") {
             const source = yield* sourceDocumentsWrite.admit(vaultId, sourceId, dest);
-            const document = yield* publishSource(source, buildDocument(content, frontmatter));
+            const document = yield* publishSource(
+              vaultId,
+              source,
+              buildDocument(content, frontmatter),
+            );
             return { ...document, mode: "ingested" } satisfies UserSuggestionResult;
           }
           const source = yield* sourceDocumentsWrite.admit(vaultId, sourceId, dest);
           const rendered = identifySourceMarkdown(buildDocument(content, frontmatter), sourceId);
-          yield* proposals.createRendered(source, userId, {
+          yield* proposals.createRendered(vaultId, source, userId, {
             contentType: "user_suggestion",
             title: null,
             author: null,
@@ -293,8 +303,9 @@ export const IngestServiceLive = Layer.effect(
           } satisfies UserSuggestionResult;
         }),
       ingestUrl,
-      ingestSessionExchange: (source, sessionId, exchange, sessionOrigin) =>
+      ingestSessionExchange: (vaultId, source, sessionId, exchange, sessionOrigin) =>
         publishSource(
+          vaultId,
           source,
           buildDocument(
             exchange.answer,

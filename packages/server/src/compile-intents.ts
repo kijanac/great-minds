@@ -25,19 +25,20 @@ import { CompilePhases } from "./compile-phases.ts";
 import { StructuredLogger } from "./logging.ts";
 import { isActiveRun, PipelineRunsService, RunNotActive, unlessRunEnded } from "./pipeline-runs.ts";
 
-export const queueCompile = (tx: TransactionClient, vaultId: Uuid, runId?: Uuid) =>
+export const queueCompile = (tx: TransactionClient, runId?: Uuid) =>
   Effect.gen(function* () {
-    const [intent] = yield* tx
-      .insert(compileIntents)
-      .values({ vaultId, pipelineRunId: runId })
-      .onConflictDoUpdate({
-        target: compileIntents.vaultId,
-        targetWhere: sql`${compileIntents.dispatchedAt} IS NULL`,
-        set: { vaultId: sql`compile_intents.vault_id` },
-      })
-      .returning({ id: compileIntents.id, pipelineRunId: compileIntents.pipelineRunId });
+    const columns = { id: compileIntents.id, pipelineRunId: compileIntents.pipelineRunId };
+    const pending = yield* tx
+      .select(columns)
+      .from(compileIntents)
+      .where(isNull(compileIntents.dispatchedAt))
+      .limit(1);
+    const [intent] =
+      pending.length > 0
+        ? pending
+        : yield* tx.insert(compileIntents).values({ pipelineRunId: runId }).returning(columns);
     if (intent === undefined)
-      return yield* Effect.die(new Error("compile intent upsert returned no row"));
+      return yield* Effect.die(new Error("compile intent insert returned no row"));
     if (runId !== undefined && intent.pipelineRunId === null)
       yield* tx
         .update(compileIntents)
@@ -137,7 +138,7 @@ export const cancelCompileWorkflow = (vaultId: Uuid, intentId: Uuid) =>
     if (run === undefined) return;
     yield* engine.interruptUnsafe(
       CompileWorkflow,
-      yield* CompileWorkflow.executionId({ intentId, vaultId: run.vaultId, pipelineRunId: run.id }),
+      yield* CompileWorkflow.executionId({ intentId, vaultId, pipelineRunId: run.id }),
     );
   });
 
@@ -172,7 +173,6 @@ export const CompileIntentReconcilerLive = Layer.effect(
           d
             .select({
               intentId: compileIntents.id,
-              vaultId: compileIntents.vaultId,
               pipelineRunId: pipelineRuns.id,
             })
             .from(compileIntents)
@@ -190,7 +190,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
         for (const row of terminal) {
           const executionId = yield* CompileWorkflow.executionId({
             intentId: row.intentId,
-            vaultId: row.vaultId,
+            vaultId: db.vaultId,
             pipelineRunId: row.pipelineRunId,
           });
           const result = yield* CompileWorkflow.poll(executionId);
@@ -214,7 +214,6 @@ export const CompileIntentReconcilerLive = Layer.effect(
           const pending = yield* tx
             .select({
               id: compileIntents.id,
-              vaultId: compileIntents.vaultId,
               pipelineRunId: compileIntents.pipelineRunId,
             })
             .from(compileIntents)
@@ -222,10 +221,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
               and(
                 isNull(compileIntents.dispatchedAt),
                 notExists(
-                  tx
-                    .select({ id: vaults.id })
-                    .from(vaults)
-                    .where(and(eq(vaults.id, compileIntents.vaultId), isNotNull(vaults.deletedAt))),
+                  tx.select({ id: vaults.id }).from(vaults).where(isNotNull(vaults.deletedAt)),
                 ),
               ),
             )
@@ -236,13 +232,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
             const active = yield* tx
               .select({ id: pipelineRuns.id })
               .from(pipelineRuns)
-              .where(
-                and(
-                  eq(pipelineRuns.vaultId, intent.vaultId),
-                  eq(pipelineRuns.activeTaskType, "compile"),
-                  isActiveRun,
-                ),
-              )
+              .where(and(eq(pipelineRuns.activeTaskType, "compile"), isActiveRun))
               .limit(1);
             if (active.length > 0) {
               continue;
@@ -253,7 +243,6 @@ export const CompileIntentReconcilerLive = Layer.effect(
                 .insert(pipelineRuns)
                 .values({
                   id: runId,
-                  vaultId: intent.vaultId,
                   trigger: "manual",
                   status: "pending",
                   currentPhase: "",
@@ -268,7 +257,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
             }
             dispatches.push({
               intentId: intent.id,
-              vaultId: intent.vaultId,
+              vaultId: db.vaultId,
               pipelineRunId: runId,
             });
           }

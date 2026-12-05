@@ -21,7 +21,6 @@ export type SearchScope = {
 };
 
 export type Passage = {
-  readonly vaultId: Uuid;
   readonly path: string;
   readonly chunkIndex: number;
   readonly heading: string;
@@ -66,14 +65,8 @@ export const SearchServiceLive = Layer.effect(
           .split(/\s+/)
           .map((term) => `"${term.replaceAll('"', '""')}"`)
           .join(" OR ");
-        const bm25Conditions: SQL[] = [
-          eq(searchIndex.vaultId, vaultId),
-          sql`${searchIndex}.rowid = matched.rowid`,
-        ];
-        const vectorConditions: SQL[] = [
-          eq(searchIndex.vaultId, vaultId),
-          sql`${searchIndex.embedding} is not null`,
-        ];
+        const bm25Conditions: SQL[] = [sql`${searchIndex}.rowid = matched.rowid`];
+        const vectorConditions: SQL[] = [sql`${searchIndex.embedding} is not null`];
         if (path !== undefined) {
           bm25Conditions.push(eq(searchIndex.path, path));
           vectorConditions.push(eq(searchIndex.path, path));
@@ -92,19 +85,18 @@ export const SearchServiceLive = Layer.effect(
         }
         const queryVector = new Uint8Array(new Float16Array(queryEmbedding).buffer);
         const limit = sql.raw(String(armLimit));
-        const documentKey = sql`(select id from search_documents where vault_id = ${vaultId} and path = ${path})`;
+        const documentKey = sql`(select id from search_documents where path = ${path})`;
         const match =
           path === undefined
             ? sql`${`body : (${ftsQuery})`}`
             : sql`'doc : d' || ${documentKey} || ${` AND body : (${ftsQuery})`}`;
-        const matched = sql`(select f.rowid as rowid, f.rank as rank from search_fts f cross join search_index v where f.search_fts match ${match} and v.rowid = f.rowid and v.vault_id = ${vaultId} order by f.rank limit ${limit}) as matched`;
+        const matched = sql`(select f.rowid as rowid, f.rank as rank from search_fts f where f.search_fts match ${match} order by f.rank limit ${limit}) as matched`;
         const nearest =
           path === undefined
             ? sql`vector_quantize_scan('search_index', 'embedding', ${queryVector}, ${limit}) as nearest`
-            : sql`(select rowid, distance_cosine_f16(embedding, ${queryVector}) as distance from search_index where vault_id = ${vaultId} and path = ${path} and embedding is not null order by distance limit ${limit}) as nearest`;
+            : sql`(select rowid, distance_cosine_f16(embedding, ${queryVector}) as distance from search_index where path = ${path} and embedding is not null order by distance limit ${limit}) as nearest`;
         const distance = sql<number>`nearest.distance`;
         const chunkColumns = {
-          vaultId: searchIndex.vaultId,
           path: searchIndex.path,
           chunkIndex: searchIndex.chunkIndex,
           heading: searchIndex.heading,
@@ -134,11 +126,10 @@ export const SearchServiceLive = Layer.effect(
           { concurrency: "unbounded" },
         );
         type SearchRow = (typeof bm25Rows)[number];
-        type SearchKey = `${string}:${string}:${number}`;
+        type SearchKey = `${string}:${number}`;
         const scores = new Map<SearchKey, number>();
         const metadata = new Map<SearchKey, SearchRow>();
-        const keyFor = (row: SearchRow): SearchKey =>
-          `${row.vaultId}:${row.path}:${row.chunkIndex}`;
+        const keyFor = (row: SearchRow): SearchKey => `${row.path}:${row.chunkIndex}`;
         const addRows = (rows: readonly SearchRow[]) => {
           rows.forEach((row, rankIndex) => {
             const key = keyFor(row);
