@@ -26,7 +26,6 @@ export type ToolEnv = {
 };
 
 export type VaultFacts = {
-  readonly tags: readonly string[];
   readonly fields: VaultConfigFile["enrichedFields"];
   readonly webSearch: boolean;
 };
