@@ -1,7 +1,7 @@
-import { Context, Effect, Layer, Option, Redacted } from "effect";
+import { Context, Effect, Layer, Option, type Redacted } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { AppConfig } from "./config.ts";
-import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 
 const SEND_TIMEOUT = "10 seconds";
 
@@ -19,38 +19,30 @@ type MailerShape = {
 export class Mailer extends Context.Service<Mailer, MailerShape>()("@great-minds/server/Mailer") {}
 
 const sendWithResend = (
+  client: HttpClient.HttpClient,
   apiKey: Redacted.Redacted<string>,
   fromEmail: string,
   message: EmailMessage,
 ) =>
-  Effect.gen(function* () {
-    const signal = yield* scopedAbortSignal;
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${Redacted.value(apiKey)}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            from: fromEmail,
-            to: [message.to],
-            subject: message.subject,
-            text: message.body,
-          }),
-          signal,
+  HttpClient.filterStatusOk(client)
+    .execute(
+      HttpClientRequest.post("https://api.resend.com/emails").pipe(
+        HttpClientRequest.bearerToken(apiKey),
+        HttpClientRequest.bodyJsonUnsafe({
+          from: fromEmail,
+          to: [message.to],
+          subject: message.subject,
+          text: message.body,
         }),
-      catch: (error) => error,
-    });
-    if (!response.ok) {
-      return yield* Effect.die(new Error(`Resend returned ${response.status}`));
-    }
-  }).pipe(Effect.scoped, Effect.timeout(SEND_TIMEOUT), Effect.orDie);
+      ),
+    )
+    .pipe(Effect.asVoid, Effect.timeout(SEND_TIMEOUT), Effect.orDie);
 
 export const MailerLive = Layer.effect(
   Mailer,
-  Effect.map(AppConfig, (config): MailerShape => {
+  Effect.gen(function* () {
+    const config = yield* AppConfig;
+    const client = yield* HttpClient.HttpClient;
     const resend = Option.all([config.resendApiKey, config.resendFromEmail]);
     return Option.match(resend, {
       onNone: () => ({
@@ -62,9 +54,9 @@ export const MailerLive = Layer.effect(
       }),
       onSome: ([apiKey, fromEmail]) => ({
         configured: true,
-        send: (message) => sendWithResend(apiKey, fromEmail, message),
+        send: (message) => sendWithResend(client, apiKey, fromEmail, message),
       }),
-    });
+    }) satisfies MailerShape;
   }),
 );
 
