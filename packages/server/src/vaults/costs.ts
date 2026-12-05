@@ -3,13 +3,12 @@ import { Forbidden, type CostAggregate, type CostQuery, type Uuid } from "@great
 import { and, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
-import { VaultAccessService } from "./vault-access.ts";
+import { type MemberGrant } from "./vault-access.ts";
 
 type CostsServiceShape = {
   readonly forUser: (userId: Uuid, query: CostQuery) => Effect.Effect<CostAggregate>;
   readonly forVault: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: CostQuery,
   ) => Effect.Effect<CostAggregate, Forbidden>;
 };
@@ -27,7 +26,6 @@ export const CostsServiceLive = Layer.effect(
   CostsService,
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
-    const access = yield* VaultAccessService;
 
     const aggregate = (scope: SQL, query: CostQuery) =>
       Effect.gen(function* () {
@@ -86,9 +84,8 @@ export const CostsServiceLive = Layer.effect(
 
     return {
       forUser: (userId, query) => aggregate(eq(llmCostEvents.userId, userId), query),
-      forVault: (userId, vaultId, query) =>
+      forVault: ({ vaultId }, query) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           return yield* aggregate(eq(llmCostEvents.vaultId, vaultId), query);
         }),
     } satisfies CostsServiceShape;

@@ -33,7 +33,7 @@ import { runTrack } from "./run-track.ts";
 import { snapshotSse } from "../platform/snapshot-sse.ts";
 import { StagedFileIngestWorkflow } from "../sources/staged-file-ingest-workflow.ts";
 import { UrlIngestWorkflow } from "../sources/url-ingest-workflow.ts";
-import { liveVaultMember, VaultAccessService } from "../vaults/vault-access.ts";
+import { liveVaultMember, type MemberGrant, type OwnerGrant } from "../vaults/vault-access.ts";
 
 const terminalStatuses = new Set(["completed", "failed", "cancelled"]);
 
@@ -60,28 +60,17 @@ const encodeProgressSnapshot = Schema.encodeSync(Schema.fromJsonString(JobProgre
 
 type JobsServiceShape = {
   readonly requestCompile: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     jobId: Uuid,
   ) => Effect.Effect<JobResponse, Forbidden | ServiceUnavailable>;
-  readonly cancelCompile: (
-    userId: Uuid,
-    vaultId: Uuid,
-    runId: Uuid,
-  ) => Effect.Effect<void, Forbidden>;
-  readonly list: (
-    userId: Uuid,
-    vaultId: Uuid,
-    query: JobListQuery,
-  ) => Effect.Effect<JobPage, Forbidden>;
+  readonly cancelCompile: (grant: OwnerGrant, runId: Uuid) => Effect.Effect<void, Forbidden>;
+  readonly list: (grant: MemberGrant, query: JobListQuery) => Effect.Effect<JobPage, Forbidden>;
   readonly get: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     jobId: Uuid,
   ) => Effect.Effect<JobResponse, Forbidden | NotFound>;
   readonly stream: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     jobId: Uuid,
   ) => Effect.Effect<Stream.Stream<JobSseEvent>, Forbidden | NotFound>;
 };
@@ -95,7 +84,6 @@ export const JobsServiceLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
-    const access = yield* VaultAccessService;
     const pipeline = yield* PipelineRunsService;
     const fileIngestBatches = yield* FileIngestBatches;
     const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
@@ -141,9 +129,8 @@ export const JobsServiceLive = Layer.effect(
       );
 
     return {
-      requestCompile: (userId, vaultId, jobId) =>
+      requestCompile: ({ vaultId }, jobId) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const missing = [
             config.extractModel,
             config.mapModel,
@@ -157,9 +144,8 @@ export const JobsServiceLive = Layer.effect(
             return yield* new ServiceUnavailable({ detail: notConfiguredDetail(missing) });
           return yield* requestCompile(vaultId, jobId);
         }),
-      cancelCompile: (userId, vaultId, runId) =>
+      cancelCompile: ({ vaultId }, runId) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const rows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({
@@ -203,9 +189,8 @@ export const JobsServiceLive = Layer.effect(
             yield* fileIngestBatches.cancel(vaultId, runId);
           }
         }),
-      list: (userId, vaultId, query) =>
+      list: ({ vaultId }, query) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const conditions: SQL[] = [];
           if (query.status === "active") {
             conditions.push(isActiveRun);
@@ -231,9 +216,8 @@ export const JobsServiceLive = Layer.effect(
             yield* oneTotal(totals),
           );
         }),
-      get: (userId, vaultId, jobId) =>
+      get: ({ vaultId }, jobId) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const rows = yield* vaultFiles
             .vault(vaultId)
             .query((d) => selectJobs(d).where(eq(pipelineRuns.id, jobId)).limit(1));
@@ -241,14 +225,13 @@ export const JobsServiceLive = Layer.effect(
           if (job === undefined) return yield* new NotFound({ detail: "Job not found" });
           return jobResponse(vaultId, job);
         }),
-      stream: (userId, vaultId, jobId) =>
+      stream: ({ userId, vaultId }, jobId) =>
         Effect.gen(function* () {
-          const member = yield* access.requireMember(userId, vaultId);
           const read = readRun(userId, vaultId, jobId);
           if ((yield* read) === undefined) return yield* new NotFound({ detail: "Job not found" });
           return snapshotSse(
             jobId,
-            changes.subscribe("pipeline_runs", member, jobId),
+            changes.subscribe("pipeline_runs", { userId, vaultId }, jobId),
             read,
             (row) => {
               const snapshot = progressSnapshot(vaultId, row);

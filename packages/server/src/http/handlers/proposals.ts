@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api";
 
 import { ProposalsService } from "../../sources/proposals.ts";
-import { asUser, MountedGreatMindsApi } from "../handler.ts";
+import { asEditor, asMember, asOwner, MountedGreatMindsApi } from "../handler.ts";
 
 export const ProposalsHandlersLive = HttpApiBuilder.group(
   MountedGreatMindsApi,
@@ -9,23 +9,23 @@ export const ProposalsHandlersLive = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("listProposals", ({ params, query }) =>
-        asUser(ProposalsService, (proposals, userId) =>
-          proposals.list(userId, params.vault_id, query),
+        asMember(ProposalsService, params.vault_id, (proposals, grant) =>
+          proposals.list(grant, query),
         ),
       )
       .handle("createProposal", ({ params, payload }) =>
-        asUser(ProposalsService, (proposals, userId) =>
-          proposals.create(userId, params.vault_id, payload),
+        asEditor(ProposalsService, params.vault_id, (proposals, grant) =>
+          proposals.create(grant, payload),
         ),
       )
       .handle("getProposal", ({ params }) =>
-        asUser(ProposalsService, (proposals, userId) =>
-          proposals.get(userId, params.vault_id, params.proposal_id),
+        asMember(ProposalsService, params.vault_id, (proposals, grant) =>
+          proposals.get(grant, params.proposal_id),
         ),
       )
       .handle("reviewProposal", ({ params, payload }) =>
-        asUser(ProposalsService, (proposals, userId) =>
-          proposals.review(userId, params.vault_id, params.proposal_id, payload),
+        asOwner(ProposalsService, params.vault_id, (proposals, grant) =>
+          proposals.review(grant, params.proposal_id, payload),
         ),
       ),
 );

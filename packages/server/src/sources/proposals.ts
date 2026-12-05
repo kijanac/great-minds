@@ -39,7 +39,7 @@ import {
   type SourceAdmission,
   SourceDocumentsService,
 } from "./source-documents.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type EditorGrant, type MemberGrant, type OwnerGrant } from "../vaults/vault-access.ts";
 
 const SOURCE_DELETION_CONTENT_TYPE = "source_deletion";
 
@@ -71,8 +71,7 @@ type ProposalsServiceShape = {
     data: ProposalContent,
   ) => Effect.Effect<Proposal, Conflict>;
   readonly create: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: EditorGrant,
     input: ProposalCreate,
   ) => Effect.Effect<Proposal, BadRequest | Forbidden>;
   readonly findPendingForDest: (
@@ -85,18 +84,15 @@ type ProposalsServiceShape = {
     source: SourceForDeletion,
   ) => Effect.Effect<Proposal, Conflict>;
   readonly list: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: PageParams & { readonly status?: ProposalStatus },
   ) => Effect.Effect<ProposalPage, Forbidden>;
   readonly get: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     proposalId: Uuid,
   ) => Effect.Effect<Proposal, Forbidden | NotFound>;
   readonly review: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     proposalId: Uuid,
     input: ProposalUpdate,
   ) => Effect.Effect<Proposal, Conflict | Forbidden | NotFound>;
@@ -190,7 +186,6 @@ export const ProposalsServiceLive = Layer.effect(
   ProposalsService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const proposalStorage = yield* ProposalStorage;
     const sourceDocuments = yield* SourceDocumentsService;
     const logger = yield* StructuredLogger;
@@ -403,9 +398,8 @@ export const ProposalsServiceLive = Layer.effect(
 
     return {
       createRendered,
-      create: (userId, vaultId, input) =>
+      create: ({ userId, vaultId }, input) =>
         Effect.gen(function* () {
-          yield* access.requireEditor(userId, vaultId);
           const content = input.content.trim();
           if (content.length === 0) {
             return yield* new BadRequest({ detail: "content required" });
@@ -491,9 +485,8 @@ export const ProposalsServiceLive = Layer.effect(
             rendered: sourceDeletionDocument(source),
           });
         }),
-      list: (userId, vaultId, query) =>
+      list: ({ vaultId }, query) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const where =
             query.status === undefined
               ? undefined
@@ -526,18 +519,16 @@ export const ProposalsServiceLive = Layer.effect(
             yield* oneTotal(countRows),
           );
         }),
-      get: (userId, vaultId, proposalId) =>
+      get: ({ vaultId }, proposalId) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const record = yield* getForVault(vaultId, proposalId);
           if (record === undefined) {
             return yield* new NotFound({ detail: "Proposal not found" });
           }
           return proposalResponse(vaultId, record);
         }),
-      review: (userId, vaultId, proposalId, input) =>
+      review: ({ vaultId }, proposalId, input) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const record = yield* getForVault(vaultId, proposalId);
           if (record === undefined) {
             return yield* new NotFound({ detail: "Proposal not found" });

@@ -23,9 +23,10 @@ import { ContentStorage, vaultOwner } from "../platform/storage.ts";
 import {
   credentialVaults,
   lockOwnedVault,
+  type MemberGrant,
   memberRole,
   ownedFile,
-  VaultAccessService,
+  type OwnerGrant,
   vaultRow,
 } from "./vault-access.ts";
 import { invalidConfig, readVaultConfig, VAULT_CONFIG_PATH } from "./vault-config.ts";
@@ -43,21 +44,14 @@ type VaultsServiceShape = {
   ) => Effect.Effect<Vault, Forbidden>;
   readonly listVaults: (userId: Uuid, params: PageParams) => Effect.Effect<VaultPage>;
   readonly getVaultDetail: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
   ) => Effect.Effect<Omit<VaultDetail, "article_count">, Forbidden>;
-  readonly renameVault: (
-    userId: Uuid,
-    vaultId: Uuid,
-    input: VaultRename,
-  ) => Effect.Effect<void, Forbidden>;
+  readonly renameVault: (grant: OwnerGrant, input: VaultRename) => Effect.Effect<void, Forbidden>;
   readonly getVaultConfig: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
   ) => Effect.Effect<VaultConfig, Forbidden | Validation>;
   readonly updateVaultConfig: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     input: VaultConfigUpdate,
   ) => Effect.Effect<VaultConfig, Forbidden | Validation>;
 };
@@ -160,7 +154,6 @@ export const VaultsServiceLive = Layer.effect(
   VaultsService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const storage = yield* ContentStorage;
     const logger = yield* StructuredLogger;
 
@@ -260,9 +253,8 @@ export const VaultsServiceLive = Layer.effect(
             ),
           };
         }),
-      getVaultDetail: (userId, vaultId) =>
+      getVaultDetail: ({ vaultId, role }) =>
         Effect.gen(function* () {
-          const scope = yield* access.requireMember(userId, vaultId, "Not a member of this vault");
           const db = yield* vaultFiles.get(vaultId);
           const vault = yield* vaultRow(db);
           if (vault === undefined) {
@@ -273,11 +265,11 @@ export const VaultsServiceLive = Layer.effect(
           );
           return {
             ...vaultResponse(vault),
-            role: scope.role,
+            role,
             member_count: yield* oneTotal(memberCounts),
           };
         }),
-      renameVault: (userId, vaultId, input) =>
+      renameVault: ({ userId, vaultId }, input) =>
         Effect.flatMap(ownedFile(vaultFiles, vaultId), (db) =>
           db.transaction((tx) =>
             Effect.gen(function* () {
@@ -286,14 +278,12 @@ export const VaultsServiceLive = Layer.effect(
             }),
           ),
         ),
-      getVaultConfig: (userId, vaultId) =>
+      getVaultConfig: ({ vaultId }) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           return yield* readConfig(vaultId);
         }),
-      updateVaultConfig: (userId, vaultId, input) =>
+      updateVaultConfig: ({ vaultId }, input) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           yield* readConfig(vaultId);
           yield* applyConfigUpdate(vaultId, input);
           return yield* readConfig(vaultId);

@@ -6,16 +6,16 @@ import {
   topics,
   wikiArticles,
 } from "@great-minds/database";
-import { type AttentionReport, Forbidden, type Uuid } from "@great-minds/domain";
+import { type AttentionReport, Forbidden } from "@great-minds/domain";
 import { and, asc, count, desc, eq, gt, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Context, Effect, Layer } from "effect";
 
 import { LEFT_OUT_MESSAGE, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type MemberGrant } from "../vaults/vault-access.ts";
 
 type AttentionServiceShape = {
-  readonly report: (userId: Uuid, vaultId: Uuid) => Effect.Effect<AttentionReport, Forbidden>;
+  readonly report: (grant: MemberGrant) => Effect.Effect<AttentionReport, Forbidden>;
 };
 
 export class AttentionService extends Context.Service<AttentionService, AttentionServiceShape>()(
@@ -26,12 +26,10 @@ export const AttentionServiceLive = Layer.effect(
   AttentionService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
 
     return {
-      report: (userId, vaultId) =>
+      report: ({ vaultId }) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const [lastUpdate] = yield* vaultFiles
             .vault(vaultId)
             .query((d) =>

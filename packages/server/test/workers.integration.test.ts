@@ -61,7 +61,7 @@ import {
 } from "../src/sources/staged-file-ingest-workflow.ts";
 import { ContentStorage, StagedStorage, StagedUploadGateway } from "../src/platform/storage.ts";
 import { LOST_RUN_ERROR, settleRuns } from "../src/update/run-settlement.ts";
-import { VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);
@@ -421,6 +421,7 @@ const run = <A>(
     | SourceDocumentsService
     | PipelineRunsService
     | StructuredLogger
+    | VaultAccessService
     | WorkflowEngine.WorkflowEngine
   >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(TestLive)));
@@ -963,7 +964,8 @@ describe("M4.2 durable workers", () => {
           .pipe(Effect.orDie);
 
         const jobs = yield* JobsService;
-        yield* jobs.cancelCompile(id.user, id.vault, id.dedupeRun);
+        const access = yield* VaultAccessService;
+        yield* jobs.cancelCompile(yield* access.requireOwner(id.user, id.vault), id.dedupeRun);
         const reconciler = yield* CompileIntentReconciler;
         const reconciled = yield* reconciler.reconcileOnce();
         return {
@@ -1033,7 +1035,11 @@ describe("M4.2 durable workers", () => {
         );
         yield* Effect.promise(() => pause.started);
         const jobs = yield* JobsService;
-        yield* jobs.cancelCompile(id.user, id.vault, id.cancelIngestRun);
+        const access = yield* VaultAccessService;
+        yield* jobs.cancelCompile(
+          yield* access.requireOwner(id.user, id.vault),
+          id.cancelIngestRun,
+        );
         const executionId = yield* StagedFileIngestWorkflow.executionId({
           vaultId: id.vault,
           batchId: id.cancelIngestRun,

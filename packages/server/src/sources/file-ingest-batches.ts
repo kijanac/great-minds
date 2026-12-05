@@ -53,7 +53,7 @@ import {
   StagedFileIngestWorkflow,
 } from "./staged-file-ingest-workflow.ts";
 import { StagedStorage, StagedUploadGateway } from "../platform/storage.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type MemberGrant, type OwnerGrant } from "../vaults/vault-access.ts";
 
 const STAGED_TASK_TYPE = "staged_file_ingest";
 const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
@@ -114,42 +114,35 @@ const collectDeclaredBytes = (
 
 type FileIngestBatchesShape = {
   readonly checkDupes: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     hashes: readonly FileFingerprint[],
   ) => Effect.Effect<readonly FileFingerprint[], Forbidden>;
   readonly create: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     batchId: Uuid,
     files: readonly FileIngestFileInput[],
   ) => Effect.Effect<FileIngestBatchResponse, BadRequest | Conflict | Forbidden>;
   readonly get: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     batchId: Uuid,
   ) => Effect.Effect<FileIngestBatchResponse, Forbidden | NotFound>;
   readonly resume: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     batchId: Uuid,
   ) => Effect.Effect<FileIngestBatchResponse, BadRequest | Forbidden | NotFound>;
   readonly upload: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     batchId: Uuid,
     hash: FileFingerprint,
     content: Stream.Stream<Uint8Array, BadRequest>,
   ) => Effect.Effect<void, BadRequest | Forbidden | NotFound>;
   readonly acknowledge: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     batchId: Uuid,
     hash: FileFingerprint,
   ) => Effect.Effect<void, BadRequest | Forbidden | NotFound>;
   readonly commit: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     batchId: Uuid,
   ) => Effect.Effect<JobResponse, BadRequest | Forbidden | NotFound>;
   readonly cancel: (vaultId: Uuid, batchId: Uuid) => Effect.Effect<void>;
@@ -203,7 +196,6 @@ export const FileIngestBatchesLive = Layer.effect(
   FileIngestBatches,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const sourceDocumentsService = yield* SourceDocumentsService;
     const stagedStorage = yield* StagedStorage;
     const uploads = yield* StagedUploadGateway;
@@ -265,9 +257,8 @@ export const FileIngestBatchesLive = Layer.effect(
           ),
         );
 
-    const requireMemberBatch = (userId: Uuid, vaultId: Uuid, batchId: Uuid) =>
+    const requireMemberBatch = ({ vaultId }: MemberGrant, batchId: Uuid) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
         const batch = yield* loadBatch(vaultId, batchId);
         if (batch === undefined) {
           return yield* new NotFound({ detail: "File ingest not found" });
@@ -275,9 +266,8 @@ export const FileIngestBatchesLive = Layer.effect(
         return batch;
       });
 
-    const requireCreatorBatch = (userId: Uuid, vaultId: Uuid, batchId: Uuid) =>
+    const requireCreatorBatch = ({ userId, vaultId }: OwnerGrant, batchId: Uuid) =>
       Effect.gen(function* () {
-        yield* access.requireOwner(userId, vaultId);
         const batch = yield* loadBatch(vaultId, batchId);
         if (batch === undefined) {
           return yield* new NotFound({ detail: "File ingest not found" });
@@ -390,9 +380,10 @@ export const FileIngestBatchesLive = Layer.effect(
         { discard: true },
       ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, workflowEngine));
 
-    const commit = (userId: Uuid, vaultId: Uuid, batchId: Uuid) =>
+    const commit = (grant: OwnerGrant, batchId: Uuid) =>
       Effect.gen(function* () {
-        let batch = yield* requireCreatorBatch(userId, vaultId, batchId);
+        const { vaultId } = grant;
+        let batch = yield* requireCreatorBatch(grant, batchId);
         let files: readonly FileRecord[] = yield* loadFiles(vaultId, batch.id);
         files = yield* refreshReceipts(batch, files);
         batch = (yield* loadBatch(vaultId, batch.id)) ?? batch;
@@ -586,10 +577,10 @@ export const FileIngestBatchesLive = Layer.effect(
         return rows.length;
       });
 
-    const pendingFile = (userId: Uuid, vaultId: Uuid, batchId: Uuid, hash: FileFingerprint) =>
+    const pendingFile = (grant: OwnerGrant, batchId: Uuid, hash: FileFingerprint) =>
       Effect.gen(function* () {
-        const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
-        const files = yield* loadFiles(vaultId, batch.id);
+        const batch = yield* requireCreatorBatch(grant, batchId);
+        const files = yield* loadFiles(batch.vaultId, batch.id);
         const file = files.find((candidate) => candidate.hash === hash);
         if (file === undefined) {
           return yield* new NotFound({ detail: "File is not in this ingest manifest" });
@@ -602,14 +593,12 @@ export const FileIngestBatchesLive = Layer.effect(
       });
 
     return {
-      checkDupes: (userId, vaultId, hashes) =>
+      checkDupes: ({ vaultId }, hashes) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           return yield* sourceDocumentsService.existingClientHashes(vaultId, hashes);
         }),
-      create: (userId, vaultId, batchId, inputFiles) =>
+      create: ({ userId, vaultId }, batchId, inputFiles) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const manifest = yield* parseFileIngestManifest(inputFiles);
           const now = yield* clock.now;
           const expiresAt = new Date(now.getTime() + UPLOAD_TTL_MS);
@@ -682,19 +671,19 @@ export const FileIngestBatchesLive = Layer.effect(
           if (!inserted) return yield* resumableResponse(batch);
           return batchResponse(batch, files, yield* prepareTargets(batch, files));
         }),
-      get: (userId, vaultId, batchId) =>
+      get: (grant, batchId) =>
         Effect.gen(function* () {
-          const batch = yield* requireMemberBatch(userId, vaultId, batchId);
-          return batchResponse(batch, yield* loadFiles(vaultId, batch.id));
+          const batch = yield* requireMemberBatch(grant, batchId);
+          return batchResponse(batch, yield* loadFiles(batch.vaultId, batch.id));
         }),
-      resume: (userId, vaultId, batchId) =>
+      resume: (grant, batchId) =>
         Effect.gen(function* () {
-          const batch = yield* requireCreatorBatch(userId, vaultId, batchId);
+          const batch = yield* requireCreatorBatch(grant, batchId);
           return yield* resumableResponse(batch);
         }),
-      upload: (userId, vaultId, batchId, hash, content) =>
+      upload: (grant, batchId, hash, content) =>
         Effect.gen(function* () {
-          const pending = yield* pendingFile(userId, vaultId, batchId, hash);
+          const pending = yield* pendingFile(grant, batchId, hash);
           if (pending === undefined) return;
           const { batch, file } = pending;
           if (uploads.kind !== "api") {
@@ -715,9 +704,9 @@ export const FileIngestBatchesLive = Layer.effect(
             );
           yield* markUploaded(batch, [hash]);
         }),
-      acknowledge: (userId, vaultId, batchId, hash) =>
+      acknowledge: (grant, batchId, hash) =>
         Effect.gen(function* () {
-          const pending = yield* pendingFile(userId, vaultId, batchId, hash);
+          const pending = yield* pendingFile(grant, batchId, hash);
           if (pending === undefined) return;
           const { batch } = pending;
           const exists = yield* stagedStorage

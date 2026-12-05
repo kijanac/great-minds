@@ -31,38 +31,30 @@ import {
   lockOwnedVault,
   memberRole,
   ownedFile,
+  type OwnerGrant,
   roleFromDb,
   roleToDb,
-  VaultAccessService,
 } from "./vault-access.ts";
 import { findOrCreateUser } from "../accounts/user-state.ts";
 import { addMember, removeMember, setMemberRole, transferVault } from "./vault-state.ts";
 
 type VaultMembersShape = {
-  readonly list: (
-    userId: Uuid,
-    vaultId: Uuid,
-    params: PageParams,
-  ) => Effect.Effect<MemberPage, Forbidden>;
+  readonly list: (grant: OwnerGrant, params: PageParams) => Effect.Effect<MemberPage, Forbidden>;
   readonly invite: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     input: { readonly email: Email; readonly role?: AssignableMemberRole },
   ) => Effect.Effect<MemberWithEmail, BadRequest | Forbidden>;
   readonly updateRole: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     memberUserId: Uuid,
     role: AssignableMemberRole,
   ) => Effect.Effect<MemberWithEmail, BadRequest | Forbidden | NotFound>;
   readonly remove: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     memberUserId: Uuid,
   ) => Effect.Effect<void, BadRequest | Forbidden | NotFound>;
   readonly transferOwnership: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     input: OwnershipTransfer,
   ) => Effect.Effect<void, BadRequest | Forbidden>;
 };
@@ -101,7 +93,6 @@ export const VaultMembersLive = Layer.effect(
   Effect.gen(function* () {
     const account = yield* AccountDatabase;
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const mailer = yield* Mailer;
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
@@ -123,9 +114,8 @@ export const VaultMembersLive = Layer.effect(
           );
 
     return {
-      list: (userId, vaultId, params) =>
+      list: ({ vaultId }, params) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const db = yield* vaultFiles.get(vaultId);
           const members = yield* db.query((d) =>
             d
@@ -158,9 +148,8 @@ export const VaultMembersLive = Layer.effect(
             known.length,
           );
         }),
-      invite: (userId, vaultId, input) =>
+      invite: ({ userId, vaultId }, input) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const vaultDb = yield* ownedFile(vaultFiles, vaultId);
           const inviter = (yield* emailsOf([userId])).get(userId) ?? "A Great Minds user";
           const invitee = normalizeEmail(input.email);
@@ -217,7 +206,7 @@ export const VaultMembersLive = Layer.effect(
             role: member.role,
           };
         }),
-      updateRole: (userId, vaultId, memberUserId, role) =>
+      updateRole: ({ userId, vaultId }, memberUserId, role) =>
         Effect.flatMap(ownedFile(vaultFiles, vaultId), (db) =>
           db.transaction((tx) =>
             Effect.gen(function* () {
@@ -244,7 +233,7 @@ export const VaultMembersLive = Layer.effect(
             }),
           ),
         ),
-      remove: (userId, vaultId, memberUserId) =>
+      remove: ({ userId, vaultId }, memberUserId) =>
         Effect.flatMap(ownedFile(vaultFiles, vaultId), (db) =>
           db.transaction((tx) =>
             Effect.gen(function* () {
@@ -261,7 +250,7 @@ export const VaultMembersLive = Layer.effect(
             }),
           ),
         ),
-      transferOwnership: (userId, vaultId, input) =>
+      transferOwnership: ({ userId, vaultId }, input) =>
         Effect.flatMap(ownedFile(vaultFiles, vaultId), (db) =>
           account.transaction(() =>
             db.transaction((tx) =>

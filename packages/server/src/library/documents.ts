@@ -29,29 +29,25 @@ import { ContentStorage, safeMarkdownPath, vaultOwner } from "../platform/storag
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
 import { sourceDocument } from "../sources/document-metadata.ts";
 import { wikiOverview, wikiSlug } from "./wiki-articles.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type MemberGrant } from "../vaults/vault-access.ts";
 
 const MAX_CHUNK_SPAN = 100;
 
 type DocumentsServiceShape = {
   readonly readDocument: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     path: string,
   ) => Effect.Effect<DocResponse, BadRequest | Forbidden | NotFound>;
   readonly readSource: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     sourceId: Uuid,
   ) => Effect.Effect<DocResponse, Forbidden | NotFound>;
   readonly readChunks: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: ChunkRangeQuery,
   ) => Effect.Effect<readonly Chunk[], Forbidden>;
   readonly readLinks: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: LinkQuery,
   ) => Effect.Effect<LinkedArticles, Forbidden | NotFound>;
 };
@@ -190,7 +186,6 @@ export const DocumentsServiceLive = Layer.effect(
   DocumentsService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const storage = yield* ContentStorage;
 
     const findWiki = (vaultId: Uuid, match: SQL) =>
@@ -264,9 +259,8 @@ export const DocumentsServiceLive = Layer.effect(
         } satisfies DocResponse;
       });
 
-    const readDocument = (userId: Uuid, vaultId: Uuid, path: string) =>
+    const readDocument = ({ vaultId }: MemberGrant, path: string) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
         const safePath = safeDocumentReadPath(path);
         if (safePath === undefined) {
           return yield* new BadRequest({ detail: `Invalid document path: ${path}` });
@@ -309,9 +303,8 @@ export const DocumentsServiceLive = Layer.effect(
         return yield* new NotFound({ detail: `Document not found: ${safePath}` });
       });
 
-    const readSource = (userId: Uuid, vaultId: Uuid, sourceId: Uuid) =>
+    const readSource = ({ vaultId }: MemberGrant, sourceId: Uuid) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
         const article = yield* findSource(vaultId, eq(sourceDocuments.id, sourceId));
         if (article === undefined) {
           return yield* new NotFound({ detail: "Source not found" });
@@ -330,9 +323,8 @@ export const DocumentsServiceLive = Layer.effect(
         } satisfies DocResponse;
       });
 
-    const readChunks = (userId: Uuid, vaultId: Uuid, query: ChunkRangeQuery) =>
+    const readChunks = ({ vaultId }: MemberGrant, query: ChunkRangeQuery) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
         const rows = yield* chunkRange(
           vaultFiles.vault(vaultId),
           storage,
@@ -350,9 +342,8 @@ export const DocumentsServiceLive = Layer.effect(
         }));
       });
 
-    const readLinks = (userId: Uuid, vaultId: Uuid, query: LinkQuery) =>
+    const readLinks = ({ vaultId }: MemberGrant, query: LinkQuery) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
         const links = yield* articleLinks(vaultFiles.vault(vaultId), query.path);
         if (links === undefined)
           return yield* new NotFound({ detail: `Not a wiki article: ${query.path}` });

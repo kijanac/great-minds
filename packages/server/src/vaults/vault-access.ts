@@ -15,31 +15,58 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 import { and, eq, exists, isNull, type SQL } from "drizzle-orm";
-import { Context, Effect, Layer, Option } from "effect";
+import { Brand, Context, Effect, Layer, Option } from "effect";
 
 export type DbMemberRole = typeof vaultMemberships.$inferSelect.role;
 
-type VaultScope = {
+export type MemberGrant = {
   readonly vaultId: Uuid;
   readonly userId: Uuid;
   readonly role: MemberRole;
-};
+} & Brand.Brand<"VaultGrant">;
+export type EditorGrant = MemberGrant & { readonly role: "editor" | "owner" };
+export type OwnerGrant = MemberGrant & { readonly role: "owner" };
+
+const memberGrant = Brand.nominal<MemberGrant>();
+const editorGrant = Brand.nominal<EditorGrant>();
+const ownerGrant = Brand.nominal<OwnerGrant>();
 
 type VaultAccessServiceShape = {
-  readonly membership: (userId: Uuid, vaultId: Uuid) => Effect.Effect<VaultScope | null, Forbidden>;
+  readonly membership: (
+    userId: Uuid,
+    vaultId: Uuid,
+  ) => Effect.Effect<MemberGrant | null, Forbidden>;
   readonly requireMember: (
     userId: Uuid,
     vaultId: Uuid,
     detail?: string,
-  ) => Effect.Effect<VaultScope, Forbidden>;
-  readonly requireEditor: (userId: Uuid, vaultId: Uuid) => Effect.Effect<VaultScope, Forbidden>;
-  readonly requireOwner: (userId: Uuid, vaultId: Uuid) => Effect.Effect<VaultScope, Forbidden>;
+  ) => Effect.Effect<MemberGrant, Forbidden>;
+  readonly requireEditor: (userId: Uuid, vaultId: Uuid) => Effect.Effect<EditorGrant, Forbidden>;
+  readonly requireOwner: (userId: Uuid, vaultId: Uuid) => Effect.Effect<OwnerGrant, Forbidden>;
 };
 
 export class VaultAccessService extends Context.Service<
   VaultAccessService,
   VaultAccessServiceShape
 >()("@great-minds/server/VaultAccessService") {}
+
+const currentUser = Effect.map(CurrentAuth, (current) => current.user_id);
+
+export const grantMember = (vaultId: Uuid, detail?: string) =>
+  Effect.gen(function* () {
+    const access = yield* VaultAccessService;
+    return yield* access.requireMember(yield* currentUser, vaultId, detail);
+  });
+export const grantEditor = (vaultId: Uuid) =>
+  Effect.gen(function* () {
+    const access = yield* VaultAccessService;
+    return yield* access.requireEditor(yield* currentUser, vaultId);
+  });
+export const grantOwner = (vaultId: Uuid) =>
+  Effect.gen(function* () {
+    const access = yield* VaultAccessService;
+    return yield* access.requireOwner(yield* currentUser, vaultId);
+  });
 
 export const roleFromDb = (role: DbMemberRole): AssignableMemberRole => {
   switch (role) {
@@ -146,7 +173,7 @@ export const VaultAccessServiceLive = Layer.effect(
       userId: Uuid,
       vaultId: Uuid,
       row: { readonly ownerId: Uuid; readonly role: DbMemberRole },
-    ): VaultScope => ({ vaultId, userId, role: memberRole(row.ownerId, userId, row.role) });
+    ) => memberGrant({ vaultId, userId, role: memberRole(row.ownerId, userId, row.role) });
 
     const membership = (userId: Uuid, vaultId: Uuid) =>
       reachable(userId, vaultId).pipe(
@@ -172,15 +199,15 @@ export const VaultAccessServiceLive = Layer.effect(
       requireMember,
       requireOwner: (userId, vaultId) =>
         Effect.gen(function* () {
-          const scope = yield* requireMember(userId, vaultId, ownerOnly().detail);
-          if (scope.role !== "owner") return yield* ownerOnly();
-          return scope;
+          const { role } = yield* requireMember(userId, vaultId, ownerOnly().detail);
+          if (role !== "owner") return yield* ownerOnly();
+          return ownerGrant({ vaultId, userId, role });
         }),
       requireEditor: (userId, vaultId) =>
         Effect.gen(function* () {
-          const scope = yield* requireMember(userId, vaultId, editorOnly().detail);
-          if (scope.role === "viewer") return yield* editorOnly();
-          return scope;
+          const { role } = yield* requireMember(userId, vaultId, editorOnly().detail);
+          if (role === "viewer") return yield* editorOnly();
+          return editorGrant({ vaultId, userId, role });
         }),
     } satisfies VaultAccessServiceShape;
   }),

@@ -2,7 +2,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { DocumentsService } from "../../library/documents.ts";
 import { SearchService } from "../../library/search.ts";
-import { asUser, MountedGreatMindsApi } from "../handler.ts";
+import { asMember, MountedGreatMindsApi } from "../handler.ts";
 
 export const DocumentsHandlersLive = HttpApiBuilder.group(
   MountedGreatMindsApi,
@@ -10,28 +10,28 @@ export const DocumentsHandlersLive = HttpApiBuilder.group(
   (handlers) =>
     handlers
       .handle("resolveDocument", ({ params, query }) =>
-        asUser(DocumentsService, (documents, userId) =>
-          documents.readDocument(userId, params.vault_id, query.path),
+        asMember(DocumentsService, params.vault_id, (documents, grant) =>
+          documents.readDocument(grant, query.path),
         ),
       )
       .handle("readSource", ({ params }) =>
-        asUser(DocumentsService, (documents, userId) =>
-          documents.readSource(userId, params.vault_id, params.source_id),
+        asMember(DocumentsService, params.vault_id, (documents, grant) =>
+          documents.readSource(grant, params.source_id),
         ),
       )
       .handle("searchVault", ({ params, query }) =>
-        asUser(SearchService, (search, userId) =>
-          search.search(userId, params.vault_id, query.q, query.path),
+        asMember(SearchService, params.vault_id, (search, grant) =>
+          search.search(grant, query.q, query.path),
         ),
       )
       .handle("readChunks", ({ params, query }) =>
-        asUser(DocumentsService, (documents, userId) =>
-          documents.readChunks(userId, params.vault_id, query),
+        asMember(DocumentsService, params.vault_id, (documents, grant) =>
+          documents.readChunks(grant, query),
         ),
       )
       .handle("readLinks", ({ params, query }) =>
-        asUser(DocumentsService, (documents, userId) =>
-          documents.readLinks(userId, params.vault_id, query),
+        asMember(DocumentsService, params.vault_id, (documents, grant) =>
+          documents.readLinks(grant, query),
         ),
       ),
 );

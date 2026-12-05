@@ -1,76 +1,65 @@
-import { BadRequest, CurrentAuth } from "@great-minds/domain";
+import { BadRequest } from "@great-minds/domain";
 import { Effect, Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import * as Multipart from "effect/http/Multipart";
 
 import { FileIngestBatches } from "../../sources/file-ingest-batches.ts";
 import { IngestService } from "../../sources/ingest.ts";
-import { asUser, jsonResponse, MountedGreatMindsApi } from "../handler.ts";
+import { asEditor, asMember, asOwner, jsonResponse, MountedGreatMindsApi } from "../handler.ts";
 
 export const IngestHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "ingest", (handlers) =>
   handlers
     .handle("ingestRaw", ({ params, payload }) =>
-      asUser(IngestService, (ingest, userId) => ingest.ingestRaw(userId, params.vault_id, payload)),
+      asOwner(IngestService, params.vault_id, (ingest, grant) => ingest.ingestRaw(grant, payload)),
     )
     .handle("promoteReference", ({ params, payload }) =>
-      Effect.gen(function* () {
-        const ingest = yield* IngestService;
-        const current = yield* CurrentAuth;
-        const result = yield* ingest.promoteReference(current.user_id, params.vault_id, payload);
-        return result.created ? result.document : yield* jsonResponse(200, result.document);
-      }),
+      asOwner(IngestService, params.vault_id, (ingest, grant) =>
+        Effect.gen(function* () {
+          const result = yield* ingest.promoteReference(grant, payload);
+          return result.created ? result.document : yield* jsonResponse(200, result.document);
+        }),
+      ),
     )
     .handle("ingestUserSuggestion", ({ params, payload }) =>
-      asUser(IngestService, (ingest, userId) =>
-        ingest.ingestUserSuggestion(userId, params.vault_id, payload),
+      asEditor(IngestService, params.vault_id, (ingest, grant) =>
+        ingest.ingestUserSuggestion(grant, payload),
       ),
     )
     .handle("checkFileIngestDupes", ({ params, payload }) =>
-      Effect.gen(function* () {
-        const batches = yield* FileIngestBatches;
-        const current = yield* CurrentAuth;
-        const existing = yield* batches.checkDupes(
-          current.user_id,
-          params.vault_id,
-          payload.client_hashes,
-        );
-        return { existing: [...existing] };
-      }),
+      asOwner(FileIngestBatches, params.vault_id, (batches, grant) =>
+        Effect.map(batches.checkDupes(grant, payload.client_hashes), (existing) => ({
+          existing: [...existing],
+        })),
+      ),
     )
     .handle("createFileIngest", ({ params, payload }) =>
-      asUser(FileIngestBatches, (batches, userId) =>
-        batches.create(userId, params.vault_id, payload.batch_id, payload.files),
+      asOwner(FileIngestBatches, params.vault_id, (batches, grant) =>
+        batches.create(grant, payload.batch_id, payload.files),
       ),
     )
     .handle("getFileIngest", ({ params }) =>
-      asUser(FileIngestBatches, (batches, userId) =>
-        batches.get(userId, params.vault_id, params.batch_id),
+      asMember(FileIngestBatches, params.vault_id, (batches, grant) =>
+        batches.get(grant, params.batch_id),
       ),
     )
     .handle("resumeFileIngest", ({ params }) =>
-      asUser(FileIngestBatches, (batches, userId) =>
-        batches.resume(userId, params.vault_id, params.batch_id),
+      asOwner(FileIngestBatches, params.vault_id, (batches, grant) =>
+        batches.resume(grant, params.batch_id),
       ),
     )
     .handle("uploadFileIngestFile", ({ params, payload }) =>
-      asUser(FileIngestBatches, (batches, userId) =>
-        batches.upload(
-          userId,
-          params.vault_id,
-          params.batch_id,
-          params.hash,
-          uploadedFileContent(payload),
-        ),
+      asOwner(FileIngestBatches, params.vault_id, (batches, grant) =>
+        batches.upload(grant, params.batch_id, params.hash, uploadedFileContent(payload)),
       ),
     )
     .handle("acknowledgeFileIngestUpload", ({ params }) =>
-      asUser(FileIngestBatches, (batches, userId) =>
-        batches.acknowledge(userId, params.vault_id, params.batch_id, params.hash),
+      asOwner(FileIngestBatches, params.vault_id, (batches, grant) =>
+        batches.acknowledge(grant, params.batch_id, params.hash),
       ),
     )
     .handle("commitFileIngest", ({ params }) =>
-      asUser(FileIngestBatches, (batches, userId) =>
-        batches.commit(userId, params.vault_id, params.batch_id),
+      asOwner(FileIngestBatches, params.vault_id, (batches, grant) =>
+        batches.commit(grant, params.batch_id),
       ),
     ),
 );

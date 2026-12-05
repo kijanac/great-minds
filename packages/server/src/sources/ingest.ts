@@ -33,26 +33,23 @@ import {
 import { type SourceAdmission, SourceDocumentsService } from "./source-documents.ts";
 import { fetchUrlMarkdown } from "./url-fetch.ts";
 import { UserDocumentsService } from "./user-documents.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type EditorGrant, type OwnerGrant } from "../vaults/vault-access.ts";
 import { ClockService } from "../platform/clock.ts";
 
 type IngestServiceShape = {
   readonly ingestRaw: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     input: RawSource,
   ) => Effect.Effect<IngestedDocument, Forbidden | Conflict>;
   readonly promoteReference: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     input: ReferencePromote,
   ) => Effect.Effect<
     { readonly document: IngestedDocument; readonly created: boolean },
     BadRequest | Forbidden | NotFound | Conflict
   >;
   readonly ingestUserSuggestion: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: EditorGrant,
     input: UserSuggestion,
   ) => Effect.Effect<UserSuggestionResult, BadRequest | Forbidden | Conflict>;
   readonly ingestUrl: (
@@ -106,7 +103,6 @@ export const IngestServiceLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
-    const access = yield* VaultAccessService;
     const sourceDocumentsWrite = yield* SourceDocumentsService;
     const userDocumentsRead = yield* UserDocumentsService;
     const proposals = yield* ProposalsService;
@@ -162,9 +158,8 @@ export const IngestServiceLive = Layer.effect(
       });
 
     return {
-      ingestRaw: (userId, vaultId, input) =>
+      ingestRaw: ({ vaultId }, input) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const sourceId = newUuid();
           const source = yield* sourceDocumentsWrite.admit(
             vaultId,
@@ -180,9 +175,8 @@ export const IngestServiceLive = Layer.effect(
             }),
           );
         }),
-      promoteReference: (userId, vaultId, input) =>
+      promoteReference: ({ userId, vaultId }, input) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const reference = yield* userDocumentsRead.locate(userId, input.path);
           const sourceId = sourceIdForKey(vaultId, `reference:${reference.id}`);
           const existing = yield* sourceDocumentsWrite.getById(vaultId, sourceId);
@@ -199,9 +193,8 @@ export const IngestServiceLive = Layer.effect(
           const document = yield* publishSource(vaultId, source, content);
           return { document, created: true };
         }),
-      ingestUserSuggestion: (userId, vaultId, input) =>
+      ingestUserSuggestion: ({ userId, vaultId, role }, input) =>
         Effect.gen(function* () {
-          const scope = yield* access.requireEditor(userId, vaultId);
           if (input.body.trim().length === 0) {
             return yield* new BadRequest({ detail: "body is empty" });
           }
@@ -215,7 +208,7 @@ export const IngestServiceLive = Layer.effect(
             anchoredTo: input.anchored_to,
             anchoredSection: input.anchored_section,
           };
-          if (scope.role === "owner") {
+          if (role === "owner") {
             const source = yield* sourceDocumentsWrite.admit(vaultId, sourceId, dest);
             const document = yield* publishSource(
               vaultId,

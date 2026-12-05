@@ -2,7 +2,6 @@ import { VaultFiles, wikiArticles, type VaultDatabase } from "@great-minds/datab
 import {
   Forbidden,
   type PageParams,
-  type Uuid,
   type WikiArticlePage,
   type WikiListQuery,
 } from "@great-minds/domain";
@@ -10,21 +9,19 @@ import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { pageEnvelope, oneTotal } from "../platform/pagination.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type MemberGrant } from "../vaults/vault-access.ts";
 import { liveArticleConditions, liveInboundLinks, wikiOverview } from "./wiki-articles.ts";
 
 type WikiServiceShape = {
   readonly listArticles: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: WikiListQuery,
   ) => Effect.Effect<WikiArticlePage, Forbidden>;
   readonly listRecent: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     params: PageParams,
   ) => Effect.Effect<WikiArticlePage, Forbidden>;
-  readonly countArticles: (userId: Uuid, vaultId: Uuid) => Effect.Effect<number, Forbidden>;
+  readonly countArticles: (grant: MemberGrant) => Effect.Effect<number, Forbidden>;
 };
 
 export class WikiService extends Context.Service<WikiService, WikiServiceShape>()(
@@ -90,12 +87,10 @@ export const WikiServiceLive = Layer.effect(
   WikiService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
 
     return {
-      listArticles: (userId, vaultId, query) =>
+      listArticles: ({ vaultId }, query) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           return yield* listArticlePage(
             vaultFiles.vault(vaultId),
             query,
@@ -103,9 +98,8 @@ export const WikiServiceLive = Layer.effect(
             articleOrder[query.sort ?? "title"],
           );
         }),
-      listRecent: (userId, vaultId, params) =>
+      listRecent: ({ vaultId }, params) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           return yield* listArticlePage(
             vaultFiles.vault(vaultId),
             params,
@@ -113,9 +107,8 @@ export const WikiServiceLive = Layer.effect(
             articleOrder.recent,
           );
         }),
-      countArticles: (userId, vaultId) =>
+      countArticles: ({ vaultId }) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId, "Not a member of this vault");
           const totals = yield* vaultFiles.vault(vaultId).query((d) =>
             d
               .select({ total: sql<number>`count(*)` })

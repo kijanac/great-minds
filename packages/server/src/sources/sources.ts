@@ -22,27 +22,23 @@ import { invalidConfig, readVaultConfig } from "../vaults/vault-config.ts";
 import { pageEnvelope, oneTotal } from "../platform/pagination.ts";
 import { ProposalsService } from "./proposals.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type MemberGrant, type OwnerGrant } from "../vaults/vault-access.ts";
 
 type SourcesServiceShape = {
   readonly listSources: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: SourceListQuery,
   ) => Effect.Effect<SourceDocumentPage, Forbidden>;
   readonly querySources: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: SourceQuery,
   ) => Effect.Effect<SourceQueryPage, BadRequest | Forbidden | Validation>;
   readonly deleteSource: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     sourceId: Uuid,
   ) => Effect.Effect<void, BadRequest | Forbidden | NotFound>;
   readonly requestSourceDeletion: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     sourceId: Uuid,
   ) => Effect.Effect<Proposal, BadRequest | Conflict | Forbidden | NotFound>;
 };
@@ -69,15 +65,13 @@ export const SourcesServiceLive = Layer.effect(
   SourcesService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const sourceDocumentsWrite = yield* SourceDocumentsService;
     const proposals = yield* ProposalsService;
     const storage = yield* ContentStorage;
 
     return {
-      listSources: (userId, vaultId, query) =>
+      listSources: ({ vaultId }, query) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const where = and(...sourceConditions(query));
           const countRows = yield* vaultFiles.vault(vaultId).query((d) =>
             d
@@ -98,9 +92,8 @@ export const SourcesServiceLive = Layer.effect(
             );
           return pageEnvelope(rows.map(sourceSummary), query, yield* oneTotal(countRows));
         }),
-      querySources: (userId, vaultId, query) =>
+      querySources: ({ vaultId }, query) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const config = yield* readVaultConfig(storage, vaultId).pipe(
             Effect.mapError(invalidConfig),
           );
@@ -111,24 +104,22 @@ export const SourcesServiceLive = Layer.effect(
             page.total,
           );
         }),
-      deleteSource: (userId, vaultId, sourceId) =>
+      deleteSource: ({ vaultId }, sourceId) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
           const deleted = yield* sourceDocumentsWrite.deleteSource(vaultId, sourceId);
           if (!deleted) {
             return yield* new NotFound({ detail: "Source not found" });
           }
         }),
-      requestSourceDeletion: (userId, vaultId, sourceId) =>
+      requestSourceDeletion: ({ userId, vaultId, role }, sourceId) =>
         Effect.gen(function* () {
-          const scope = yield* access.requireMember(userId, vaultId);
-          if (scope.role === "viewer") {
+          if (role === "viewer") {
             return yield* new Forbidden({ detail: "Viewers cannot request source deletion" });
           }
-          if (scope.role === "owner") {
+          if (role === "owner") {
             return yield* new BadRequest({ detail: "Owners should delete sources directly" });
           }
-          if (scope.role !== "editor") {
+          if (role !== "editor") {
             return yield* new Forbidden({ detail: "Only editors can request source deletion" });
           }
           const source = yield* sourceDocumentsWrite.getById(vaultId, sourceId);

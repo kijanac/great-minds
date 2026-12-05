@@ -1,65 +1,66 @@
 import {
-  Citation,
+  AccountConversationPage,
   Chunk,
   ChunkRangeQuery,
-  CurrentAuth,
-  CreateReplyResponse,
-  RetryReplyRequest,
-  PromoteExchangeResponse,
-  DocResponse,
-  IngestedDocument,
-  RawSource,
-  URLSource,
-  ReferenceCreate,
-  ReferenceOverview,
-  ReferenceDocumentResponse,
-  ReferencePage,
-  ReferencePromote,
-  ReferenceUpdate,
-  ReferenceIdParams,
-  LinkedArticles,
-  LinkQuery,
-  PageParamsQuery,
-  SearchablePageQuery,
-  SearchQuery,
-  AccountConversationPage,
-  SessionPage,
-  VaultPage,
-  WikiArticlePage,
-  WikiListQuery,
-  DocumentsApi,
-  IngestApi,
-  JobsApi,
-  ProposalsApi,
-  RefsApi,
-  RepliesApi,
-  SessionsApi,
-  SourcesApi,
-  VaultsApi,
-  WikiApi,
-  Requires,
-  UsesModels,
+  Citation,
   CompileRequest,
+  CreateReplyResponse,
+  CurrentAuth,
+  DocResponse,
+  DocumentsApi,
+  type Forbidden,
+  IngestApi,
+  IngestedDocument,
   JobListQuery,
   JobPage,
   JobResponse,
-  SearchHit,
+  JobsApi,
+  LinkedArticles,
+  LinkQuery,
+  newUuid,
+  PageParamsQuery,
+  PromoteExchangeResponse,
+  Proposal,
+  ProposalCreate,
+  ProposalListQuery,
+  ProposalPage,
+  ProposalsApi,
+  ProposalUpdate,
   PublicationPaper,
+  RawSource,
+  ReferenceCreate,
+  ReferenceDocumentResponse,
+  ReferenceIdParams,
+  ReferenceOverview,
+  ReferencePage,
+  ReferencePromote,
+  ReferenceUpdate,
+  RefsApi,
+  RepliesApi,
+  Requires,
+  RetryReplyRequest,
+  SearchablePageQuery,
+  SearchHit,
+  SearchQuery,
   SessionExportSelection,
-  SessionResponse,
   SessionId,
+  SessionPage,
+  SessionResponse,
+  SessionsApi,
+  SourceIdParams,
   SourceQuery,
   SourceQueryPage,
-  SourceIdParams,
-  Proposal,
-  ProposalPage,
-  ProposalCreate,
-  ProposalUpdate,
-  ProposalListQuery,
+  SourcesApi,
+  URLSource,
   UserSuggestion,
   UserSuggestionResult,
+  UsesModels,
   Uuid,
-  newUuid,
+  VaultPage,
+  VaultsApi,
+  WikiApi,
+  WikiArticlePage,
+  WikiListQuery,
 } from "@great-minds/domain";
 import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
@@ -83,6 +84,7 @@ import { SessionsService } from "./conversations/sessions.ts";
 import { SourcesService } from "./sources/sources.ts";
 import { VaultsService } from "./vaults/vaults.ts";
 import { WikiService } from "./library/wiki.ts";
+import { VaultAccessService } from "./vaults/vault-access.ts";
 
 class ToolFailed extends Schema.TaggedError<ToolFailed>()("ToolFailed", {
   message: Schema.String,
@@ -98,6 +100,21 @@ const failed = (error: { readonly detail: string }) => new ToolFailed({ message:
 const asUser = <A, E extends { readonly detail: string }, R>(
   run: (user: Uuid) => Effect.Effect<A, E, R>,
 ) => Effect.flatMap(CurrentAuth, (current) => run(current.user_id)).pipe(Effect.mapError(failed));
+
+const grantTools = (access: VaultAccessService["Service"]) => {
+  const withGrant =
+    <G>(require: (userId: Uuid, vaultId: Uuid) => Effect.Effect<G, Forbidden>) =>
+    <A, E extends { readonly detail: string }, R>(
+      vaultId: Uuid,
+      run: (grant: G) => Effect.Effect<A, E, R>,
+    ) =>
+      asUser((user) => Effect.flatMap(require(user, vaultId), run));
+  return {
+    asMember: withGrant((userId, vaultId) => access.requireMember(userId, vaultId)),
+    asEditor: withGrant(access.requireEditor),
+    asOwner: withGrant(access.requireOwner),
+  };
+};
 
 const tool = <
   const Name extends string,
@@ -444,33 +461,34 @@ const ToolHandlers = GreatMindsTools.toLayer(
     const ingest = yield* IngestService;
     const references = yield* UserDocumentsService;
     const proposals = yield* ProposalsService;
+    const { asMember, asEditor, asOwner } = grantTools(yield* VaultAccessService);
 
     return GreatMindsTools.of({
       list_vaults: (query) => asUser((user) => vaults.listVaults(user, page(query))),
       search_vault: ({ vault_id, query, path }) =>
-        asUser((user) =>
-          Effect.map(search.search(user, vault_id, query, path), (hits) => ({ hits })),
+        asMember(vault_id, (grant) =>
+          Effect.map(search.search(grant, query, path), (hits) => ({ hits })),
         ),
       read_document: ({ vault_id, path }) =>
-        asUser((user) => documents.readDocument(user, vault_id, path)),
+        asMember(vault_id, (grant) => documents.readDocument(grant, path)),
       read_chunks: ({ vault_id, ...query }) =>
-        asUser((user) =>
-          documents.readChunks(user, vault_id, query).pipe(Effect.map((chunks) => ({ chunks }))),
+        asMember(vault_id, (grant) =>
+          documents.readChunks(grant, query).pipe(Effect.map((chunks) => ({ chunks }))),
         ),
       read_links: ({ vault_id, ...query }) =>
-        asUser((user) => documents.readLinks(user, vault_id, query)),
+        asMember(vault_id, (grant) => documents.readLinks(grant, query)),
       list_articles: ({ vault_id, sort, ...query }) =>
-        asUser((user) =>
+        asMember(vault_id, (grant) =>
           sort === "recent"
-            ? wiki.listRecent(user, vault_id, page(query))
-            : wiki.listArticles(user, vault_id, {
+            ? wiki.listRecent(grant, page(query))
+            : wiki.listArticles(grant, {
                 ...query,
                 ...page(query),
                 sort: sort ?? "title",
               }),
         ),
       query_sources: ({ vault_id, ...query }) =>
-        asUser((user) => sources.querySources(user, vault_id, query)),
+        asMember(vault_id, (grant) => sources.querySources(grant, query)),
       list_sessions: ({ vault_id, ...query }) =>
         asUser((user) => sessions.listSessions(user, vault_id, page(query))),
       read_session: ({ vault_id, session_id, format = "json", paper = "a4", ...selection }) =>
@@ -503,26 +521,22 @@ const ToolHandlers = GreatMindsTools.toLayer(
       promote_answer: ({ vault_id, session_id, exchange_id }) =>
         asUser((user) => sessions.promoteExchange(user, vault_id, session_id, exchange_id)),
       list_jobs: ({ vault_id, ...query }) =>
-        asUser((user) => jobs.list(user, vault_id, { ...query, ...page(query) })),
-      read_job: ({ vault_id, job_id }) => asUser((user) => jobs.get(user, vault_id, job_id)),
+        asMember(vault_id, (grant) => jobs.list(grant, { ...query, ...page(query) })),
+      read_job: ({ vault_id, job_id }) => asMember(vault_id, (grant) => jobs.get(grant, job_id)),
       start_update: ({ vault_id }) =>
-        asUser((user) => jobs.requestCompile(user, vault_id, newUuid())),
+        asOwner(vault_id, (grant) => jobs.requestCompile(grant, newUuid())),
       cancel_job: ({ vault_id, job_id }) =>
-        asUser((user) => jobs.cancelCompile(user, vault_id, job_id).pipe(Effect.as({ job_id }))),
+        asOwner(vault_id, (grant) => jobs.cancelCompile(grant, job_id).pipe(Effect.as({ job_id }))),
       retry_url_job: ({ vault_id, job_id, next_job_id }) =>
-        asUser((user) => urlIngest.retry(user, vault_id, job_id, next_job_id)),
+        asOwner(vault_id, (grant) => urlIngest.retry(grant, job_id, next_job_id)),
       ingest_url: ({ vault_id, job_id, url, ...input }) =>
-        asUser((user) =>
-          Effect.gen(function* () {
-            return yield* urlIngest.start(user, vault_id, {
-              ...input,
-              jobId: job_id,
-              url: yield* parseCanonicalSourceUrl(url),
-            });
-          }),
+        Effect.flatMap(Effect.mapError(parseCanonicalSourceUrl(url), failed), (canonicalUrl) =>
+          asOwner(vault_id, (grant) =>
+            urlIngest.start(grant, { ...input, jobId: job_id, url: canonicalUrl }),
+          ),
         ),
       ingest_text: ({ vault_id, ...input }) =>
-        asUser((user) => ingest.ingestRaw(user, vault_id, input)),
+        asOwner(vault_id, (grant) => ingest.ingestRaw(grant, input)),
       list_references: ({ search, ...query }) =>
         asUser((user) =>
           references.list(user, { ...page(query), ...(search === undefined ? {} : { search }) }),
@@ -539,29 +553,27 @@ const ToolHandlers = GreatMindsTools.toLayer(
       delete_reference: ({ reference_id }) =>
         asUser((user) => references.delete(user, reference_id).pipe(Effect.as({ reference_id }))),
       promote_reference: ({ vault_id, ...input }) =>
-        asUser((user) =>
-          ingest
-            .promoteReference(user, vault_id, input)
-            .pipe(Effect.map((result) => result.document)),
+        asOwner(vault_id, (grant) =>
+          ingest.promoteReference(grant, input).pipe(Effect.map((result) => result.document)),
         ),
       read_source: ({ vault_id, source_id }) =>
-        asUser((user) => documents.readSource(user, vault_id, source_id)),
+        asMember(vault_id, (grant) => documents.readSource(grant, source_id)),
       delete_source: ({ vault_id, source_id }) =>
-        asUser((user) =>
-          sources.deleteSource(user, vault_id, source_id).pipe(Effect.as({ source_id })),
+        asOwner(vault_id, (grant) =>
+          sources.deleteSource(grant, source_id).pipe(Effect.as({ source_id })),
         ),
       request_source_deletion: ({ vault_id, source_id }) =>
-        asUser((user) => sources.requestSourceDeletion(user, vault_id, source_id)),
+        asMember(vault_id, (grant) => sources.requestSourceDeletion(grant, source_id)),
       list_proposals: ({ vault_id, ...query }) =>
-        asUser((user) => proposals.list(user, vault_id, { ...query, ...page(query) })),
+        asMember(vault_id, (grant) => proposals.list(grant, { ...query, ...page(query) })),
       read_proposal: ({ vault_id, proposal_id }) =>
-        asUser((user) => proposals.get(user, vault_id, proposal_id)),
+        asMember(vault_id, (grant) => proposals.get(grant, proposal_id)),
       create_proposal: ({ vault_id, ...input }) =>
-        asUser((user) => proposals.create(user, vault_id, input)),
+        asEditor(vault_id, (grant) => proposals.create(grant, input)),
       review_proposal: ({ vault_id, proposal_id, ...input }) =>
-        asUser((user) => proposals.review(user, vault_id, proposal_id, input)),
+        asOwner(vault_id, (grant) => proposals.review(grant, proposal_id, input)),
       submit_suggestion: ({ vault_id, ...input }) =>
-        asUser((user) => ingest.ingestUserSuggestion(user, vault_id, input)),
+        asEditor(vault_id, (grant) => ingest.ingestUserSuggestion(grant, input)),
       ask: ({ vault_id, question, session_id }) =>
         asUser((user) =>
           Effect.gen(function* () {

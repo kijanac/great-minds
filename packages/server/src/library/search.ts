@@ -11,7 +11,7 @@ import {
   searchQueryInput,
 } from "../platform/embeddings.ts";
 import { ContentStorage } from "../platform/storage.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type MemberGrant } from "../vaults/vault-access.ts";
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
 
 const rrfK = 60;
@@ -39,8 +39,7 @@ type SearchServiceShape = {
     path?: string,
   ) => Effect.Effect<readonly Passage[], EmbeddingBatchFailed>;
   readonly search: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     query: string,
     path: string | undefined,
   ) => Effect.Effect<readonly SearchHit[], Forbidden | ServiceUnavailable>;
@@ -56,7 +55,6 @@ export const SearchServiceLive = Layer.effect(
     const vaultFiles = yield* VaultFiles;
     const storage = yield* ContentStorage;
     const embeddings = yield* EmbeddingsService;
-    const access = yield* VaultAccessService;
 
     const ranked = ({ vaultId, ...scope }: SearchScope, query: string, path?: string) =>
       Effect.gen(function* () {
@@ -167,9 +165,8 @@ export const SearchServiceLive = Layer.effect(
 
     return {
       passages,
-      search: (userId, vaultId, query, path) =>
+      search: ({ userId, vaultId }, query, path) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           const rows = yield* passages(
             { vaultId, userId, correlationId: `search-${randomUUID()}` },
             query,

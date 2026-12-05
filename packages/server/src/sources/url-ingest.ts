@@ -24,19 +24,17 @@ import {
 } from "./source-identity.ts";
 import { admitSource } from "./source-documents.ts";
 import { UrlIngestWorkflow, URL_INGEST_STEP_LABELS } from "./url-ingest-workflow.ts";
-import { VaultAccessService } from "../vaults/vault-access.ts";
+import { type OwnerGrant } from "../vaults/vault-access.ts";
 
 export const URL_INGEST_TASK_TYPE = "url_ingest";
 
 type UrlIngestServiceShape = {
   readonly start: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     input: { readonly jobId: Uuid; readonly url: CanonicalSourceUrl; readonly origin?: string },
   ) => Effect.Effect<JobResponse, BadRequest | Forbidden>;
   readonly retry: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: OwnerGrant,
     previousRunId: Uuid,
     nextRunId: Uuid,
   ) => Effect.Effect<JobResponse, BadRequest | Forbidden | NotFound>;
@@ -70,7 +68,6 @@ export const UrlIngestServiceLive = Layer.effect(
   UrlIngestService,
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const workflowEngine = yield* WorkflowEngine.WorkflowEngine;
     const logger = yield* StructuredLogger;
     const config = yield* AppConfig;
@@ -163,12 +160,10 @@ export const UrlIngestServiceLive = Layer.effect(
       );
 
     const start = (
-      userId: Uuid,
-      vaultId: Uuid,
+      { userId, vaultId }: OwnerGrant,
       input: { readonly jobId: Uuid; readonly url: CanonicalSourceUrl; readonly origin?: string },
     ) =>
       Effect.gen(function* () {
-        yield* access.requireOwner(userId, vaultId);
         const accepted = yield* createOperation(
           userId,
           vaultId,
@@ -184,9 +179,9 @@ export const UrlIngestServiceLive = Layer.effect(
 
     return {
       start,
-      retry: (userId, vaultId, previousRunId, nextRunId) =>
+      retry: (grant, previousRunId, nextRunId) =>
         Effect.gen(function* () {
-          yield* access.requireOwner(userId, vaultId);
+          const { vaultId } = grant;
           if (previousRunId === nextRunId) {
             return yield* new BadRequest({ detail: "Retry requires a new job ID" });
           }
@@ -218,7 +213,7 @@ export const UrlIngestServiceLive = Layer.effect(
           const canonicalUrl = yield* parseCanonicalSourceUrl(previous.request.canonicalUrl).pipe(
             Effect.orDie,
           );
-          return yield* start(userId, vaultId, {
+          return yield* start(grant, {
             jobId: nextRunId,
             url: canonicalUrl,
             ...(previous.request.origin === null ? {} : { origin: previous.request.origin }),
