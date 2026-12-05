@@ -84,15 +84,30 @@ const setup = Effect.gen(function* () {
   );
   const coordinator = (
     options: { db?: DatabaseHandle; histories?: HistoryStoreShape; configured?: boolean } = {},
-  ) =>
-    makeReplyAdmission(
+  ) => {
+    const admission = makeReplyAdmission(
       options.db ?? db,
       options.histories ?? histories,
       clock,
       random,
-      access,
       options.configured === false ? "OPENROUTER_API_KEY" : undefined,
     );
+    return {
+      admit: admission.admit,
+      reserve: (user: Uuid, vault: Uuid, input: CreateReplyRequest) =>
+        Effect.flatMap(access.requireMember(user, vault), (grant) =>
+          admission.reserve(grant, input),
+        ),
+      accept: (user: Uuid, vault: Uuid, input: CreateReplyRequest) =>
+        Effect.flatMap(access.requireMember(user, vault), (grant) =>
+          admission.accept(grant, input),
+        ),
+      retry: (user: Uuid, vault: Uuid, previousReplyId: Uuid, nextReplyId: Uuid) =>
+        Effect.flatMap(access.requireMember(user, vault), (grant) =>
+          admission.retry(grant, previousReplyId, nextReplyId),
+        ),
+    };
+  };
   const address = (sessionId: SessionId) => ({ user_id: userId, session_id: sessionId });
   const key = (sessionId: SessionId) => `users/${userId}/conversations/${sessionId}.jsonl`;
   const finalize = (replyId: Uuid, result: ReplySettlementResult = completion()) =>

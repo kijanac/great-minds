@@ -490,7 +490,7 @@ const ToolHandlers = GreatMindsTools.toLayer(
       query_sources: ({ vault_id, ...query }) =>
         asMember(vault_id, (grant) => sources.querySources(grant, query)),
       list_sessions: ({ vault_id, ...query }) =>
-        asUser((user) => sessions.listSessions(user, vault_id, page(query))),
+        asMember(vault_id, (grant) => sessions.listSessions(grant, page(query))),
       read_session: ({ vault_id, session_id, format = "json", paper = "a4", ...selection }) =>
         asUser((user) =>
           Effect.gen(function* () {
@@ -515,11 +515,11 @@ const ToolHandlers = GreatMindsTools.toLayer(
           sessions.deleteConversation(user, session_id).pipe(Effect.as({ session_id })),
         ),
       stop_reply: ({ vault_id, reply_id }) =>
-        asUser((user) => replies.stop(user, vault_id, reply_id).pipe(Effect.as({ reply_id }))),
+        asMember(vault_id, (grant) => replies.stop(grant, reply_id).pipe(Effect.as({ reply_id }))),
       retry_reply: ({ vault_id, reply_id, next_reply_id }) =>
-        asUser((user) => replies.retry(user, vault_id, reply_id, next_reply_id)),
+        asMember(vault_id, (grant) => replies.retry(grant, reply_id, next_reply_id)),
       promote_answer: ({ vault_id, session_id, exchange_id }) =>
-        asUser((user) => sessions.promoteExchange(user, vault_id, session_id, exchange_id)),
+        asEditor(vault_id, (grant) => sessions.promoteExchange(grant, session_id, exchange_id)),
       list_jobs: ({ vault_id, ...query }) =>
         asMember(vault_id, (grant) => jobs.list(grant, { ...query, ...page(query) })),
       read_job: ({ vault_id, job_id }) => asMember(vault_id, (grant) => jobs.get(grant, job_id)),
@@ -575,9 +575,9 @@ const ToolHandlers = GreatMindsTools.toLayer(
       submit_suggestion: ({ vault_id, ...input }) =>
         asEditor(vault_id, (grant) => ingest.ingestUserSuggestion(grant, input)),
       ask: ({ vault_id, question, session_id }) =>
-        asUser((user) =>
+        asMember(vault_id, (grant) =>
           Effect.gen(function* () {
-            const created = yield* replies.create(user, vault_id, {
+            const created = yield* replies.create(grant, {
               question,
               reply_id: newUuid(),
               exchange_id: newUuid(),
@@ -587,7 +587,7 @@ const ToolHandlers = GreatMindsTools.toLayer(
                   ? { kind: "new", idempotency_key: newUuid() }
                   : { kind: "existing", id: session_id },
             });
-            return yield* replies.settled(user, vault_id, created.reply_id);
+            return yield* replies.settled(grant, created.reply_id);
           }),
         ).pipe(
           Effect.filterOrFail(

@@ -77,6 +77,7 @@ import {
   tokenPart,
   toolCallPart,
 } from "./query-stubs.ts";
+import { VaultAccessService } from "../src/vaults/vault-access.ts";
 
 const initialTime = new Date("2026-07-10T12:00:00.000Z");
 const uuid = Schema.decodeUnknownSync(Uuid);
@@ -110,6 +111,7 @@ type TestServices =
   | ReplySettlement
   | SessionsService
   | StructuredLogger
+  | VaultAccessService
   | WebSessionService
   | WorkflowEngine.WorkflowEngine;
 
@@ -202,6 +204,15 @@ const testConfig = (
   serverHost: "127.0.0.1",
   serverPort: 0,
 });
+
+const memberGrant = (userId: Uuid, vaultId: Uuid) =>
+  Effect.flatMap(VaultAccessService, (access) => access.requireMember(userId, vaultId));
+
+const acceptReply = (userId: Uuid, vaultId: Uuid, input: CreateReplyRequest) =>
+  Effect.gen(function* () {
+    const admission = yield* ReplyAdmission;
+    return yield* admission.accept(yield* memberGrant(userId, vaultId), input);
+  });
 
 const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
   currentState().started.runtime.runPromise(effect);
@@ -661,8 +672,7 @@ describe("query stream", () => {
     const exchangeId = uuid(crypto.randomUUID());
     const sessionId = await runDb(
       Effect.gen(function* () {
-        const admission = yield* ReplyAdmission;
-        const response = yield* admission.accept(
+        const response = yield* acceptReply(
           id.alice,
           id.vault,
           Schema.decodeUnknownSync(CreateReplyRequest)({
@@ -1078,7 +1088,6 @@ describe("query stream", () => {
     await insertUser(id.bob, "revoked-bob@example.com");
     const events = await runDb(
       Effect.gen(function* () {
-        const admission = yield* ReplyAdmission;
         const service = yield* RepliesService;
         const db = yield* testDb;
         yield* db.vault(id.vault).write((d) =>
@@ -1088,7 +1097,7 @@ describe("query stream", () => {
             role: "EDITOR",
           }),
         );
-        const accepted = yield* admission.accept(
+        const accepted = yield* acceptReply(
           id.bob,
           id.vault,
           Schema.decodeUnknownSync(CreateReplyRequest)({
@@ -1104,7 +1113,10 @@ describe("query stream", () => {
             .set({ answer: "Progress must stay private" })
             .where(eq(replies.id, accepted.reply_id)),
         );
-        const stream = yield* service.stream(id.bob, id.vault, accepted.reply_id);
+        const stream = yield* service.stream(
+          yield* memberGrant(id.bob, id.vault),
+          accepted.reply_id,
+        );
         return yield* Stream.runCollect(
           stream.pipe(
             Stream.tap((event) =>
@@ -1155,9 +1167,7 @@ describe("query stream", () => {
         },
       },
     });
-    const accepted = await runDb(
-      Effect.flatMap(ReplyAdmission, (service) => service.accept(id.alice, id.vault, input)),
-    );
+    const accepted = await runDb(acceptReply(id.alice, id.vault, input));
     expect(language.streamCalls).toHaveLength(0);
     expect((await api(repliesPath, input)).response.status).toBe(202);
     expect(replySnapshots((await tailReply(accepted.reply_id)).text).at(-1)?.status).toBe(
@@ -1202,9 +1212,8 @@ describe("query stream", () => {
     });
     const accepted = await runDb(
       Effect.gen(function* () {
-        const admission = yield* ReplyAdmission;
         const db = yield* testDb;
-        const result = yield* admission.accept(id.alice, id.vault, input);
+        const result = yield* acceptReply(id.alice, id.vault, input);
         yield* db.account.write((d) =>
           d
             .update(replies)
@@ -1242,17 +1251,15 @@ describe("query stream", () => {
     });
     const accept = (suffix: string) =>
       runDb(
-        Effect.flatMap(ReplyAdmission, (service) =>
-          service.accept(
-            id.alice,
-            id.vault,
-            Schema.decodeUnknownSync(CreateReplyRequest)({
-              reply_id: `00000000-0000-4000-8000-00000000900${suffix}`,
-              exchange_id: crypto.randomUUID(),
-              question: "Still owed",
-              session: { kind: "new", idempotency_key: `fair-scan-${suffix}` },
-            }),
-          ),
+        acceptReply(
+          id.alice,
+          id.vault,
+          Schema.decodeUnknownSync(CreateReplyRequest)({
+            reply_id: `00000000-0000-4000-8000-00000000900${suffix}`,
+            exchange_id: crypto.randomUUID(),
+            question: "Still owed",
+            session: { kind: "new", idempotency_key: `fair-scan-${suffix}` },
+          }),
         ),
       );
     const first = await accept("1");
@@ -1294,9 +1301,7 @@ describe("query stream", () => {
       question: "Wait for history",
       session: { kind: "new", idempotency_key: "suspended-preparation" },
     });
-    const accepted = await runDb(
-      Effect.flatMap(ReplyAdmission, (service) => service.accept(id.alice, id.vault, input)),
-    );
+    const accepted = await runDb(acceptReply(id.alice, id.vault, input));
     unavailable = true;
     expect((await api(repliesPath, input)).response.status).toBe(202);
     await vi.waitFor(

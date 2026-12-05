@@ -36,9 +36,9 @@ export const seedConversationReply = (
     const clock = yield* ClockService;
     const random = yield* RandomBytesService;
     const access = yield* VaultAccessService;
-    const admission = makeReplyAdmission(db, histories, clock, random, access, undefined);
+    const admission = makeReplyAdmission(db, histories, clock, random, undefined);
     const settlement = makeReplySettlement(db, histories, clock);
-    const response = yield* admission.accept(userId, vaultId, command);
+    const response = yield* admission.accept(yield* access.requireMember(userId, vaultId), command);
     const rows = yield* db.query((d) =>
       d.select().from(replies).where(eq(replies.id, response.reply_id)),
     );

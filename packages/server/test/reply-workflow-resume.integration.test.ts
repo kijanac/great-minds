@@ -147,17 +147,17 @@ const withReply = async (
           histories,
           { now: Effect.sync(() => new Date()) },
           { bytes: (size) => Effect.sync(() => new Uint8Array(randomBytes(size))) },
-          access,
           undefined,
         );
+        const grant = yield* access.requireMember(userId, vaultId);
         const input = Schema.decodeUnknownSync(CreateReplyRequest)({
           reply_id: replyId,
           exchange_id: randomUUID(),
           question: "Will this provider call repeat?",
           session: { kind: "new", idempotency_key: randomUUID() },
         });
-        if (admit) return yield* admission.accept(userId, vaultId, input);
-        return yield* admission.reserve(userId, vaultId, input);
+        if (admit) return yield* admission.accept(grant, input);
+        return yield* admission.reserve(grant, input);
       }),
     );
     await use({

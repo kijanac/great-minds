@@ -56,7 +56,7 @@ import {
 import { SessionsService } from "./sessions.ts";
 import { snapshotSse } from "../platform/snapshot-sse.ts";
 import { ContentStorage, userOwner } from "../platform/storage.ts";
-import { isLiveMember, VaultAccessService } from "../vaults/vault-access.ts";
+import { isLiveMember, type MemberGrant } from "../vaults/vault-access.ts";
 
 const generationFailed = (message: string = sanitizedStreamError): ReplyFailure => ({
   code: "generation_failed",
@@ -271,30 +271,22 @@ const dispatchReply = (replyId: Uuid, db: AccountDatabase["Service"]) =>
   });
 
 type RepliesServiceShape = {
-  readonly stop: (
-    userId: Uuid,
-    vaultId: Uuid,
-    replyId: Uuid,
-  ) => Effect.Effect<void, Forbidden | NotFound>;
+  readonly stop: (grant: MemberGrant, replyId: Uuid) => Effect.Effect<void, Forbidden | NotFound>;
   readonly create: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     input: CreateReplyRequest,
   ) => Effect.Effect<CreateReplyResponse, ReplyRequestError>;
   readonly retry: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     replyId: Uuid,
     nextReplyId: Uuid,
   ) => Effect.Effect<CreateReplyResponse, ReplyRequestError>;
   readonly stream: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     replyId: Uuid,
   ) => Effect.Effect<Stream.Stream<ReplySseEvent>, Forbidden | NotFound>;
   readonly settled: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     replyId: Uuid,
   ) => Effect.Effect<ReplySnapshot, Forbidden | NotFound>;
   readonly prepareStep: (replyId: Uuid) => Effect.Effect<ReplyStepControl>;
@@ -313,7 +305,6 @@ export const RepliesServiceLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
     const vaultFiles = yield* VaultFiles;
-    const access = yield* VaultAccessService;
     const config = yield* AppConfig;
     const logger = yield* StructuredLogger;
     const query = yield* QueryService;
@@ -804,21 +795,18 @@ export const RepliesServiceLive = Layer.effect(
     } | null = null;
 
     return {
-      create: (userId, vaultId, input) =>
-        acceptAndDispatch(admission.accept(userId, vaultId, input)),
-      retry: (userId, vaultId, replyId, nextReplyId) =>
-        acceptAndDispatch(admission.retry(userId, vaultId, replyId, nextReplyId)),
-      stop: (userId, vaultId, replyId) =>
+      create: (grant, input) => acceptAndDispatch(admission.accept(grant, input)),
+      retry: (grant, replyId, nextReplyId) =>
+        acceptAndDispatch(admission.retry(grant, replyId, nextReplyId)),
+      stop: ({ userId, vaultId }, replyId) =>
         Effect.gen(function* () {
-          yield* access.requireMember(userId, vaultId);
           if ((yield* readReply(userId, vaultId, replyId)) === undefined)
             return yield* replyNotFound();
           yield* db.write((d) => requestReplyStop(d, replyId));
         }),
-      stream: (userId, vaultId, replyId) =>
+      stream: (member, replyId) =>
         Effect.gen(function* () {
-          const member = yield* access.requireMember(userId, vaultId);
-          const read = readReply(userId, vaultId, replyId);
+          const read = readReply(member.userId, member.vaultId, replyId);
           if ((yield* read) === undefined) return yield* replyNotFound();
           return snapshotSse(
             replyId,
@@ -831,11 +819,10 @@ export const RepliesServiceLive = Layer.effect(
             }),
           );
         }),
-      settled: (userId, vaultId, replyId) =>
+      settled: (member, replyId) =>
         Effect.gen(function* () {
-          const member = yield* access.requireMember(userId, vaultId);
           const wakes = yield* changes.subscribe("replies", member, replyId);
-          const read = readReply(userId, vaultId, replyId);
+          const read = readReply(member.userId, member.vaultId, replyId);
           const waitForChange = Queue.take(wakes).pipe(
             Effect.delay("100 millis"),
             Effect.timeoutOption("30 seconds"),

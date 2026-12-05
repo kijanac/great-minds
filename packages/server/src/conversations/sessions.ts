@@ -59,6 +59,8 @@ import { ContentStorage, userOwner } from "../platform/storage.ts";
 import {
   credentialVaultIds,
   credentialVaults,
+  type EditorGrant,
+  type MemberGrant,
   VaultAccessService,
 } from "../vaults/vault-access.ts";
 import { deleteSessions } from "./session-state.ts";
@@ -87,14 +89,12 @@ type SessionsServiceShape = {
     replyId: Uuid,
   ) => Effect.Effect<string, SessionReadError>;
   readonly promoteExchange: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: EditorGrant,
     sessionId: SessionId,
     exchangeId: Uuid,
   ) => Effect.Effect<PromoteExchangeResponse, BadRequest | Conflict | SessionReadError>;
   readonly listSessions: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     params: PageParams,
   ) => Effect.Effect<SessionPage, Forbidden>;
   readonly listAccountSessions: (
@@ -106,8 +106,7 @@ type SessionsServiceShape = {
     sessionId: SessionId,
   ) => Effect.Effect<void, Conflict | Forbidden | NotFound>;
   readonly listSessionsByOrigin: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     docPath: string,
   ) => Effect.Effect<readonly SessionDetail[], SessionReadError>;
   readonly readSession: (
@@ -484,13 +483,12 @@ const makeSessions = Effect.gen(function* () {
             ),
         };
       }),
-    promoteExchange: (userId, vaultId, sessionId, exchangeId) =>
+    promoteExchange: ({ userId, vaultId, role }, sessionId, exchangeId) =>
       Effect.gen(function* () {
-        const scope = yield* access.requireEditor(userId, vaultId);
         const row = yield* requireSessionOwner(userId, vaultId, sessionId);
         const sourceId = sourceIdForKey(vaultId, `session:${sessionId}:${exchangeId}`);
         const dest = sessionExchangePath(exchangeId, sourceId);
-        if (scope.role === "owner") {
+        if (role === "owner") {
           const existing = yield* sourceDocuments.getById(vaultId, sourceId);
           if (existing !== undefined)
             return {
@@ -525,7 +523,7 @@ const makeSessions = Effect.gen(function* () {
         if (exchange.answer.trim().length === 0)
           return yield* new BadRequest({ detail: "Exchange has no answer yet" });
         const source = yield* sourceDocuments.admit(vaultId, sourceId, dest);
-        if (scope.role === "owner") {
+        if (role === "owner") {
           const result = yield* ingest.ingestSessionExchange(
             vaultId,
             source,
@@ -558,9 +556,8 @@ const makeSessions = Effect.gen(function* () {
           proposal_id: proposal.id,
         };
       }),
-    listSessions: (userId, vaultId, params) =>
+    listSessions: ({ userId, vaultId }, params) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
         const where = and(eq(sessions.vaultId, vaultId), eq(sessions.userId, userId));
         const counts = yield* db.query((d) =>
           d
@@ -727,9 +724,8 @@ const makeSessions = Effect.gen(function* () {
           { concurrency: 4, discard: true },
         );
       }),
-    listSessionsByOrigin: (userId, vaultId, docPath) =>
+    listSessionsByOrigin: ({ userId, vaultId }, docPath) =>
       Effect.gen(function* () {
-        yield* access.requireMember(userId, vaultId);
         const rows = yield* db.query((d) =>
           d
             .select()

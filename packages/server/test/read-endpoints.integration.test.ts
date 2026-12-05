@@ -263,13 +263,13 @@ const acceptReadReply = (confirm = true) =>
         yield* HistoryStore,
         yield* ClockService,
         yield* RandomBytesService,
-        yield* VaultAccessService,
         undefined,
       );
+      const grant = yield* (yield* VaultAccessService).requireMember(id.alice, id.vaultAlpha);
       const input = command({ session: { kind: "existing", id: id.sessionAliceMain } });
       const accepted = yield* confirm
-        ? admission.accept(id.alice, id.vaultAlpha, input)
-        : admission.reserve(id.alice, id.vaultAlpha, input);
+        ? admission.accept(grant, input)
+        : admission.reserve(grant, input);
       return { input, accepted, admission };
     }),
   );

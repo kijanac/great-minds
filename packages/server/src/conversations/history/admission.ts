@@ -23,7 +23,7 @@ import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 import { ClockService } from "../../platform/clock.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../../platform/config.ts";
 import { RandomBytesService, uuid7 } from "../../platform/random.ts";
-import { VaultAccessService } from "../../vaults/vault-access.ts";
+import type { MemberGrant } from "../../vaults/vault-access.ts";
 import {
   type ConversationHistory,
   hasUsableAnswer,
@@ -77,13 +77,11 @@ export interface ReplyAdmissionShape {
     replyId: Uuid,
   ) => Effect.Effect<boolean, ReplyAdmissionInvalid | HistoryCommitError>;
   readonly accept: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     input: CreateReplyRequest,
   ) => Effect.Effect<CreateReplyResponse, ReplyAdmissionError>;
   readonly retry: (
-    userId: Uuid,
-    vaultId: Uuid,
+    grant: MemberGrant,
     previousReplyId: Uuid,
     nextReplyId: Uuid,
   ) => Effect.Effect<CreateReplyResponse, ReplyAdmissionError>;
@@ -100,14 +98,12 @@ export const ReplyAdmissionLive = Layer.effect(
     const histories = yield* HistoryStore;
     const clock = yield* ClockService;
     const random = yield* RandomBytesService;
-    const access = yield* VaultAccessService;
     const config = yield* AppConfig;
     return makeReplyAdmission(
       db,
       histories,
       clock,
       random,
-      access,
       missingModelKey(config, config.queryModel),
     );
   }),
@@ -184,7 +180,6 @@ export const makeReplyAdmission = (
   histories: HistoryStoreShape,
   clock: ClockService["Service"],
   random: RandomBytesService["Service"],
-  access: VaultAccessService["Service"],
   missingKey: string | undefined,
 ) => {
   const readReply = (replyId: Uuid) =>
@@ -258,13 +253,11 @@ export const makeReplyAdmission = (
     });
 
   const reserve = (
-    userId: Uuid,
-    vaultId: Uuid,
+    { userId, vaultId }: MemberGrant,
     command: CreateReplyRequest,
     previousReplyId: Uuid | null = null,
   ) =>
     Effect.gen(function* () {
-      yield* access.requireMember(userId, vaultId);
       const existingReply = yield* readReply(command.reply_id);
       if (existingReply !== undefined)
         return yield* replay(existingReply, userId, vaultId, command, previousReplyId);
@@ -506,14 +499,14 @@ export const makeReplyAdmission = (
       return reserved;
     });
 
-  const accept = (userId: Uuid, vaultId: Uuid, input: CreateReplyRequest) =>
-    Effect.gen(function* () {
-      return yield* confirm(userId, vaultId, yield* reserve(userId, vaultId, input));
-    });
+  const accept = (grant: MemberGrant, input: CreateReplyRequest) =>
+    Effect.flatMap(reserve(grant, input), (reserved) =>
+      confirm(grant.userId, grant.vaultId, reserved),
+    );
 
-  const retry = (userId: Uuid, vaultId: Uuid, previousReplyId: Uuid, nextReplyId: Uuid) =>
+  const retry = (grant: MemberGrant, previousReplyId: Uuid, nextReplyId: Uuid) =>
     Effect.gen(function* () {
-      yield* access.requireMember(userId, vaultId);
+      const { userId, vaultId } = grant;
       const previous = yield* readReply(previousReplyId);
       if (previous === undefined || previous.userId !== userId || previous.vaultId !== vaultId)
         return yield* new NotFound({ detail: "Reply not found" });
@@ -523,8 +516,7 @@ export const makeReplyAdmission = (
         return yield* new BadRequest({ detail: "Retry requires a new reply id" });
       const saved = yield* acceptedRequestFor(previous);
       const reserved = yield* reserve(
-        userId,
-        vaultId,
+        grant,
         {
           ...saved.command,
           reply_id: nextReplyId,
