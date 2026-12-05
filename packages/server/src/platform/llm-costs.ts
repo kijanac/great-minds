@@ -40,12 +40,11 @@ export const CostLookupLive = Layer.effect(
         if (apiKey === undefined || generationId.length === 0) {
           return Effect.succeed(null);
         }
-        const url = `${config.openRouterApiUrl.replace(/\/$/, "")}/generation?id=${encodeURIComponent(
-          generationId,
-        )}`;
         return Effect.gen(function* () {
           const response = yield* client.execute(
-            HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(apiKey)),
+            HttpClientRequest.get(`${config.openRouterApiUrl.replace(/\/$/, "")}/generation`, {
+              urlParams: { id: generationId },
+            }).pipe(HttpClientRequest.bearerToken(apiKey)),
           );
           if (response.status >= 200 && response.status < 300) {
             const body = yield* decodeGenerationCost(yield* response.json);
@@ -61,10 +60,7 @@ export const CostLookupLive = Layer.effect(
             times: COST_LOOKUP_RETRIES,
             while: (error) => error instanceof RetryableGenerationStatus,
           }),
-          Effect.catchIf(
-            (error) => error instanceof RetryableGenerationStatus,
-            () => Effect.succeed(null),
-          ),
+          Effect.catchTag("RetryableGenerationStatus", () => Effect.succeed(null)),
         );
       },
     } satisfies CostLookupShape;

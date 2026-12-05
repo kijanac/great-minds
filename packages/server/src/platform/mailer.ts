@@ -24,8 +24,8 @@ const sendWithResend = (
   fromEmail: string,
   message: EmailMessage,
 ) =>
-  Effect.gen(function* () {
-    const response = yield* client.execute(
+  HttpClient.filterStatusOk(client)
+    .execute(
       HttpClientRequest.post("https://api.resend.com/emails").pipe(
         HttpClientRequest.bearerToken(apiKey),
         HttpClientRequest.bodyJsonUnsafe({
@@ -35,11 +35,8 @@ const sendWithResend = (
           text: message.body,
         }),
       ),
-    );
-    if (response.status < 200 || response.status > 299) {
-      return yield* Effect.die(new Error(`Resend returned ${response.status}`));
-    }
-  }).pipe(Effect.timeout(SEND_TIMEOUT), Effect.orDie);
+    )
+    .pipe(Effect.asVoid, Effect.timeout(SEND_TIMEOUT), Effect.orDie);
 
 export const MailerLive = Layer.effect(
   Mailer,

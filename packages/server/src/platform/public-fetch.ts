@@ -64,7 +64,10 @@ export const makeUrlClient = (anyAddress: boolean) =>
       anyAddress ? anyAddressAgent : publicInternetAgent,
     ),
     Effect.map((client) =>
-      withoutTracePropagation(client).pipe(HttpClient.followRedirects(MAX_REDIRECTS)),
+      client.pipe(
+        HttpClient.transformResponse(withoutTracePropagation),
+        HttpClient.followRedirects(MAX_REDIRECTS),
+      ),
     ),
   );
 

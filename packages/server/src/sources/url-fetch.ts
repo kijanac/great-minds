@@ -12,7 +12,7 @@ const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-const urlResponseContentType = (contentTypeHeader: string | null) =>
+const urlResponseContentType = (contentTypeHeader: string | undefined) =>
   contentTypeHeader?.split(";", 1)[0]?.trim().toLowerCase() ?? "text/html";
 
 const isSupportedUrlContentType = (contentType: string) =>
@@ -39,7 +39,7 @@ export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: 
             `Failed to fetch URL: HTTP ${response.status} ${STATUS_CODES[response.status] ?? ""}`.trimEnd(),
         });
       }
-      const contentType = urlResponseContentType(response.headers["content-type"] ?? null);
+      const contentType = urlResponseContentType(response.headers["content-type"]);
       if (!isSupportedUrlContentType(contentType)) {
         return yield* new BadRequest({
           detail: `Unsupported URL content-type: ${contentType}`,
