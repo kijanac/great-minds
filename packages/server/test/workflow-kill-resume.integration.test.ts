@@ -8,18 +8,13 @@ import { Effect } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
+import {
+  replyHistoryTestDatabaseUrl,
+  TestDatabaseLive,
+} from "./fixtures/reply-history-database.ts";
 import { waitForExit, waitForOutput } from "./fixtures/runner-process.ts";
 
 const runnerPath = fileURLToPath(new URL("./fixtures/workflow-kill-runner.ts", import.meta.url));
-
-const databaseUrl = () => {
-  const value = process.env.DATABASE_URL;
-  if (value === undefined || value.length === 0) {
-    throw new Error("DATABASE_URL is required for integration tests");
-  }
-  return value;
-};
 
 const runSql = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
   Effect.runPromise(effect.pipe(Effect.provide(TestDatabaseLive)));
@@ -34,7 +29,7 @@ const startRunner = (runId: string, mode: "pause" | "complete", sideEffectDir: s
     cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     env: {
       ...process.env,
-      DATABASE_URL: databaseUrl(),
+      DATABASE_URL: replyHistoryTestDatabaseUrl,
       JWT_SECRET: "workflow-kernel-test-secret",
     },
     stdio: ["ignore", "pipe", "pipe"],

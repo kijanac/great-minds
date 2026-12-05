@@ -643,7 +643,7 @@ describe("proposal and source deletion writes", () => {
       parseFrontmatter(promotedMarkdown).frontmatter.source_incarnation,
     );
     expect(promotedMarkdown).toBe(
-      `---\nsource_id: ${ownerSourceId}\nsource_type: session\norigin: session-exchange\nsession_id: 019f4be6-1e00-7607-8809-0a0b0c0d0e0f\nexchange_id: ${EX_PROMOTE}\nsession_query: What should be promoted?\nsource_doc_path: raw/books/capital.md\nsource_anchor: anchor quote\nsource_incarnation: ${incarnationId}\n---\nPromoted answer body. ^p0\n`,
+      `---\nsource_id: ${ownerSourceId}\nsource_type: session\norigin: session-exchange\nsession_id: ${sessionId}\nexchange_id: ${EX_PROMOTE}\nsession_query: What should be promoted?\nsource_doc_path: raw/books/capital.md\nsource_anchor: anchor quote\nsource_incarnation: ${incarnationId}\n---\nPromoted answer body. ^p0\n`,
     );
     const promotedRows = await runDb(
       Effect.gen(function* () {

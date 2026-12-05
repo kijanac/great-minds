@@ -2,10 +2,9 @@ import { mkdir } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
 import type { FileFingerprint, FileIngestUploadTarget, Uuid } from "@great-minds/domain";
-import { Cause, Context, Effect, Layer, Schema } from "effect";
+import { Cause, Clock, Context, Effect, Layer, Schema } from "effect";
 
 import { reconcilerLoop } from "./durable-operation.ts";
-import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
 import { openLocalConditionalObjectStore } from "./storage/local-conditional-object-store.ts";
 import { makeLocalObjectStore, pruneLocalStaging } from "./storage/local-object-store.ts";
@@ -348,19 +347,19 @@ export const StagedUploadGatewayLive = Layer.effect(
   }),
 );
 
+const pruneStagingAt = (directory: string) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    pruneLocalStaging(directory, now - STAGED_UPLOAD_LIFETIME_MS),
+  );
+
 export const StorageMaintenanceLoopLive = Layer.unwrap(
   Effect.gen(function* () {
     const backend = yield* StorageBackend;
     if (backend.kind === "s3") return Layer.empty;
-    const clock = yield* ClockService;
     return reconcilerLoop({
       failureEvent: "local_storage.staging_reap_failed",
       interval: RECONCILE_EVERY.retention,
-      tick: clock.now.pipe(
-        Effect.flatMap((now) =>
-          pruneLocalStaging(backend.directory, now.getTime() - STAGED_UPLOAD_LIFETIME_MS),
-        ),
-      ),
+      tick: pruneStagingAt(backend.directory),
     });
   }),
 );
@@ -382,4 +381,4 @@ export const ProposalStorageLive = Layer.effect(
 export const ensureStorageReady = (config: AppConfig["Service"]) =>
   config.storage.kind === "s3"
     ? ensureS3Bucket(config.storage, config.corsOrigins)
-    : pruneLocalStaging(config.dataDir, Date.now() - STAGED_UPLOAD_LIFETIME_MS).pipe(Effect.orDie);
+    : pruneStagingAt(config.dataDir).pipe(Effect.orDie);

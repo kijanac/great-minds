@@ -108,3 +108,16 @@ tester.run("boundary/server-module-layers", asLibraryRule(plugin.rules["server-m
     },
   ],
 });
+
+tester.run("boundary/no-ambient-time", asLibraryRule(plugin.rules["no-ambient-time"]!), {
+  valid: [
+    { code: "const now = yield* clock.now;", filename: serverFile("accounts/auth.ts") },
+    { code: "new Date(row.createdAt);", filename: serverFile("accounts/auth.ts") },
+    { code: "Date.now();", filename: serverFile("platform/clock.ts") },
+    { code: "Date.now();", filename: "/repo/packages/server/test/a.test.ts" },
+  ],
+  invalid: [
+    { code: "Date.now();", filename: serverFile("conversations/replies.ts"), errors: 1 },
+    { code: "new Date();", filename: serverFile("conversations/replies.ts"), errors: 1 },
+  ],
+});

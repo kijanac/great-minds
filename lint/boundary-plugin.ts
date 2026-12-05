@@ -186,12 +186,57 @@ const serverModuleLayers: Rule = {
   },
 };
 
+const isDateNow = (node: AstNode) => {
+  const callee = asNode(node.callee);
+  if (callee?.type !== "MemberExpression") return false;
+  const object = asNode(callee.object);
+  const property = asNode(callee.property);
+  return object?.type === "Identifier" && object.name === "Date" && property?.name === "now";
+};
+
+const noAmbientTime: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Server code reads business time from ClockService and runtime time from Effect's Clock, so one source answers what time it is.",
+    },
+  },
+  create(context): Record<string, (node: AstNode) => void> {
+    const filename = context.filename.replaceAll("\\", "/");
+    const start = filename.lastIndexOf(SERVER_SOURCE);
+    if (start === -1 || filename.endsWith(`${SERVER_SOURCE}platform/clock.ts`)) return {};
+    return {
+      CallExpression(node) {
+        if (isDateNow(node))
+          context.report({
+            node,
+            message: "Date.now() reads ambient time; use ClockService or Effect's Clock",
+          });
+      },
+      NewExpression(node) {
+        const callee = asNode(node.callee);
+        if (
+          callee?.type === "Identifier" &&
+          callee.name === "Date" &&
+          nodeList(node.arguments).length === 0
+        )
+          context.report({
+            node,
+            message: "new Date() reads ambient time; use ClockService or Effect's Clock",
+          });
+      },
+    };
+  },
+};
+
 const plugin: Plugin = {
   meta: { name: "boundary" },
   rules: {
     "no-alternate-key-probing": noAlternateKeyProbing,
     "no-unknown-record-cast": noUnknownRecordCast,
     "server-module-layers": serverModuleLayers,
+    "no-ambient-time": noAmbientTime,
   },
 };
 
