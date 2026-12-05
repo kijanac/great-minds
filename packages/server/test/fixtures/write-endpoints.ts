@@ -62,6 +62,8 @@ import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { seedSources } from "./source-documents.ts";
 import { testAppConfig } from "./app-config.ts";
+import { asRecord } from "./responses.ts";
+export { asRecord } from "./responses.ts";
 
 export const initialTime = new Date("2026-07-10T12:00:00.000Z");
 export const decodeUuid = Schema.decodeUnknownSync(Uuid);
@@ -641,13 +643,6 @@ export const waitForPipelineRun = async (
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(`Timed out waiting for pipeline run ${runId}`);
-};
-
-export const asRecord = (value: unknown): Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("expected object response");
-  }
-  return value as Record<string, unknown>;
 };
 
 export const asArray = (value: unknown): Array<Record<string, unknown>> => {

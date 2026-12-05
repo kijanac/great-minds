@@ -33,7 +33,10 @@ import { snapshotSse } from "../src/platform/snapshot-sse.ts";
 import { startServer } from "../src/server.ts";
 import { WebSessionService } from "../src/accounts/web-sessions.ts";
 import { authHeaders, issueSession } from "./fixtures/web-session.ts";
-import { resetWorkflowQueue } from "./fixtures/reply-history-database.ts";
+import {
+  replyHistoryTestDatabaseUrl,
+  resetWorkflowQueue,
+} from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 import { testAppConfig } from "./fixtures/app-config.ts";
 
@@ -68,15 +71,9 @@ const current = () => {
   return state;
 };
 
-const databaseUrl = () => {
-  const value = process.env.DATABASE_URL;
-  if (value === undefined || value.length === 0) throw new Error("DATABASE_URL is required");
-  return value;
-};
-
 const config = (dataDir: string): AppConfigShape =>
   testAppConfig({
-    databaseUrl: Redacted.make(databaseUrl()),
+    databaseUrl: Redacted.make(replyHistoryTestDatabaseUrl),
     jwtSecret: Redacted.make("jobs-http-test-secret"),
     dataDir,
     openRouterApiKey: Option.some(Redacted.make("test-openrouter-key")),
