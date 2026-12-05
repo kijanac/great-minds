@@ -233,6 +233,16 @@ const completion = yield* callProvider(request).pipe(Effect.retry(providerRetry)
 
 Deliberately unhandled errors and cooperative-interruption guards are proven by a test named for the fact, not explained inline.
 
+Time has three sources, each with one job:
+
+- The database stamps when something happened: column defaults for inserts, `` sql`now()` `` for updates (`created_at`, `updated_at`, `revoked_at`, `decided_at`).
+- `ClockService` supplies every time the code computes with or compares against: expiries, idle and confirmation windows (a session's `last_used_at`), rate-limit windows (a sign-in code's `created_at`), token claims, uuid7 ids, and a stamp that must equal a time already written elsewhere (a history entry's `accepted_at`).
+- Effect's `Clock` drives runtime timing: sleeps, throttles, log timestamps, file-mtime cutoffs.
+
+A column that only records when something happened takes the database stamp, even when a `now` is in scope.
+
+Every random value the server stores, returns or logs comes from `RandomBytesService`. The `boundary/no-ambient-time-or-randomness` lint rule enforces both.
+
 ## Naming
 
 - Effects: verb phrase or outcome noun — `loadVault`, `vaultDetail`. Never suffixed `Effect`.
