@@ -8,6 +8,7 @@ import {
   BadRequest,
   Conflict,
   Forbidden,
+  newUuid,
   NotFound,
   type PageParams,
   type Proposal,
@@ -37,7 +38,6 @@ import {
 } from "./source-documents.ts";
 import { type EditorGrant, type MemberGrant, type OwnerGrant } from "../vaults/vault-access.ts";
 import { RECONCILER_PAGE, RECONCILE_EVERY, SMALL_FAN_OUT } from "../platform/policy.ts";
-import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 const SOURCE_DELETION_CONTENT_TYPE = "source_deletion";
 
@@ -186,7 +186,6 @@ export const ProposalsServiceLive = Layer.effect(
     const vaultFiles = yield* VaultFiles;
     const proposalStorage = yield* ProposalStorage;
     const sourceDocuments = yield* SourceDocumentsService;
-    const random = yield* RandomBytesService;
 
     const insertProposal = (
       tx: TransactionClient,
@@ -198,7 +197,7 @@ export const ProposalsServiceLive = Layer.effect(
         const rows = yield* tx
           .insert(sourceProposals)
           .values({
-            id: yield* uuid4(random),
+            id: newUuid(),
             userId,
             status: "PENDING",
             contentType: data.contentType,
@@ -404,7 +403,7 @@ export const ProposalsServiceLive = Layer.effect(
               detail: "Use the source deletion action to request a deletion",
             });
           }
-          const sourceId = yield* uuid4(random);
+          const sourceId = newUuid();
           const data = {
             contentType,
             title: input.title?.trim() || null,

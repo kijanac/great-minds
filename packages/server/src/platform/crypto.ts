@@ -1,7 +1,14 @@
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  hkdfSync,
+  randomBytes,
+  randomInt,
+} from "node:crypto";
 
 import { FileFingerprint } from "@great-minds/domain";
-import { Option, Redacted } from "effect";
+import { Effect, Option, Redacted } from "effect";
 
 export const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -25,6 +32,14 @@ export const fileContentHash = (content: string) => contentHash("file", content)
 export const bodyContentHash = (body: string) => contentHash("body", body);
 
 export const promptContentHash = (template: string) => contentHash("prompt", template);
+
+export const generateAuthCode = Effect.sync(() =>
+  randomInt(0, 1_000_000).toString().padStart(6, "0"),
+);
+
+export const generateSecret = Effect.sync(() => randomBytes(32).toString("base64url"));
+
+export const generateApiKey = Effect.sync(() => `gm_${randomBytes(32).toString("base64url")}`);
 
 export const derive = (secret: Redacted.Redacted<string>, purpose: string) =>
   Buffer.from(hkdfSync("sha256", Redacted.value(secret), Buffer.alloc(0), purpose, 32));

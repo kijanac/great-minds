@@ -13,7 +13,6 @@ import { JsonLoggerLive } from "./logging.ts";
 import { type Mailer, MailerLive } from "./mailer.ts";
 import { ParallelSearchLive, type ParallelSearchService } from "./parallel.ts";
 import { ProgressChangesLive } from "./progress-changes.ts";
-import { RandomBytesLive, type RandomBytesService } from "./random.ts";
 import {
   ContentStorageLive,
   ProposalStorageLive,
@@ -30,7 +29,6 @@ export type PlatformOverrides = {
   readonly clock?: Layer.Layer<ClockService>;
   readonly mailer?: Layer.Layer<Mailer>;
   readonly logger?: Layer.Layer<never>;
-  readonly randomBytes?: Layer.Layer<RandomBytesService>;
   readonly languageModel?: Layer.Layer<LanguageModel>;
   readonly embeddings?: Layer.Layer<EmbeddingsService>;
   readonly costLookup?: Layer.Layer<CostLookupService>;
@@ -43,7 +41,6 @@ export const makePlatformLive = (overrides: PlatformOverrides = {}) => {
       Layer.provideMerge(DatabaseFilesLive),
     ),
     overrides.clock ?? ClockLive,
-    overrides.randomBytes ?? RandomBytesLive,
   ).pipe(
     Layer.provideMerge(overrides.logger ?? JsonLoggerLive),
     Layer.provideMerge(overrides.config ?? AppConfigLive),

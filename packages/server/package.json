@@ -33,6 +33,7 @@
     "undici": "8.12.4",
     "unified": "11.0.5",
     "unist-util-visit": "5.2.0",
+    "uuid": "14.0.3",
     "yaml": "2.9.1"
   },
   "devDependencies": {
