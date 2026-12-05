@@ -30,6 +30,8 @@ import { authHeaders, sessionCredential } from "./web-session.ts";
 import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { testAppConfig } from "./app-config.ts";
+import { asRecord } from "./responses.ts";
+export { asArray, asRecord } from "./responses.ts";
 
 export const initialTime = new Date("2026-07-09T12:00:00.000Z");
 
@@ -155,13 +157,6 @@ export const rawApi = async (
   return { status: response.status, body: parsed, text, cookies: response.headers.getSetCookie() };
 };
 
-export const asRecord = (value: unknown): Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("expected object response");
-  }
-  return value as Record<string, unknown>;
-};
-
 export const asString = (value: unknown, label: string) => {
   if (typeof value !== "string") {
     throw new Error(`expected ${label} to be a string`);
@@ -169,13 +164,6 @@ export const asString = (value: unknown, label: string) => {
   return value;
 };
 export const uuid = Schema.decodeUnknownSync(Uuid);
-
-export const asArray = (value: unknown) => {
-  if (!Array.isArray(value)) {
-    throw new Error("expected array response");
-  }
-  return value;
-};
 
 export const sessionFrom = (response: ApiResponse) => {
   const cookie = response.cookies.find((line) => line.startsWith("gm_session="));

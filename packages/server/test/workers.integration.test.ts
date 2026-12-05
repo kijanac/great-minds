@@ -21,7 +21,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
+import {
+  replyHistoryTestDatabaseUrl,
+  TestDatabaseLive,
+} from "./fixtures/reply-history-database.ts";
 
 import {
   CompileIntentReconciler,
@@ -104,14 +107,6 @@ const resumeRunnerPath = fileURLToPath(
 const docxBase64 =
   "UEsDBBQAAAAIAJdr7FzMVIwQ4AAAAJwBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2Qy07DMBBFf8XyFsUTukAIJekCyhJYlA+w7Eli4Zc8bil/z6QtXaDC0r6PM7rd+hC82GMhl2Ivb1UrBUaTrItTL9+3z829XA/d9isjCbZG6uVca34AIDNj0KRSxsjKmErQlZ9lgqzNh54QVm17BybFirE2demQQ/eEo975KjYH/j5hC3qS4vFkXFi91Dl7Z3RlHfbR/qI0Z4Li5NFDs8t0wwYJVwmL8jfgnHvlHYqzKN50qS86sAs+U7Fgk9kFTqr/a67cmcbRGbzkl7ZckkEiHjh4dVGCdvHnfjjOPXwDUEsDBBQAAAAIAJdr7Fw2V97cogAAABgBAAALAAAAX3JlbHMvLnJlbHONzzsOwjAMBuCrRN6pCwNCqGkXhNQVlQNEiZtGNA8l4XV7MjBQxMBo+/dnuekedmY3isl4x2Fd1cDISa+M0xzOw3G1g65tTjSLXBJpMiGxsuIShynnsEdMciIrUuUDuTIZfbQilzJqDEJehCbc1PUW46cBS5P1ikPs1RrY8Az0j+3H0Ug6eHm15PKPE1+JIouoKXO4+6hQvdtVYQHbBhcvti9QSwMEFAAAAAgAl2vsXFw+jciZAAAAzwAAABEAAAB3b3JkL2RvY3VtZW50LnhtbEWOSQ7CMAxFrxJlT1NYIFR12CBOAAfIRBupsSMnpfT2JEWIzbOsbz3/dnj7mb0sRYfQ8WNVc2ZBo3Ewdvxxvx0ufOjbtTGoF28hsXwPsVk7PqUUGiGinqyXscJgIWdPJC9TXmkUK5IJhNrGmHV+Fqe6PgsvHfCiVGi2MkMBFaT+upBUs2XKgaSN/b62ooSFtDPs/ArEv1z/AVBLAQIUAxQAAAAIAJdr7FzMVIwQ4AAAAJwBAAATAAAAAAAAAAAAAACAAQAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQDFAAAAAgAl2vsXDZX3tyiAAAAGAEAAAsAAAAAAAAAAAAAAIABEQEAAF9yZWxzLy5yZWxzUEsBAhQDFAAAAAgAl2vsXFw+jciZAAAAzwAAABEAAAAAAAAAAAAAAIAB3AEAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAADAAMAuQAAAKQCAAAAAA==";
 
-const databaseUrl = () => {
-  const value = process.env.DATABASE_URL;
-  if (value === undefined || value.length === 0) {
-    throw new Error("DATABASE_URL is required for integration tests");
-  }
-  return value;
-};
-
 const resetJournal = () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -123,7 +118,7 @@ const resetJournal = () =>
   );
 
 const config: AppConfigShape = testAppConfig({
-  databaseUrl: Redacted.make(databaseUrl()),
+  databaseUrl: Redacted.make(replyHistoryTestDatabaseUrl),
   jwtSecret: Redacted.make("worker-test-secret"),
   dataDir: "/tmp/gm-worker-test",
   storage: {
@@ -447,7 +442,7 @@ const startResumeRunner = (mode: "pause" | "resume", runId: Uuid, hash: FileFing
     ["--experimental-strip-types", resumeRunnerPath, mode, id.vault, runId, hash],
     {
       cwd: fileURLToPath(new URL("../../..", import.meta.url)),
-      env: { ...process.env, DATABASE_URL: databaseUrl() },
+      env: { ...process.env, DATABASE_URL: replyHistoryTestDatabaseUrl },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );

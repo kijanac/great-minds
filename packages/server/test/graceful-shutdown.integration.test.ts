@@ -12,17 +12,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
 import { failure } from "./fixtures/history-storage.ts";
-import { resetWorkflowQueue } from "./fixtures/reply-history-database.ts";
+import {
+  replyHistoryTestDatabaseUrl,
+  resetWorkflowQueue,
+} from "./fixtures/reply-history-database.ts";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
-
-const databaseUrl = () => {
-  const value = process.env.DATABASE_URL;
-  if (value === undefined || value.length === 0) {
-    throw new Error("DATABASE_URL is required for integration tests");
-  }
-  return value;
-};
 
 const availablePort = () =>
   new Promise<number>((resolve, reject) => {
@@ -46,7 +41,7 @@ const decodeServerListening = Schema.decodeUnknownOption(ServerListening);
 
 const mainEnv = (dataDir: string, port: number) => ({
   ...process.env,
-  DATABASE_URL: databaseUrl(),
+  DATABASE_URL: replyHistoryTestDatabaseUrl,
   JWT_SECRET: "graceful-shutdown-test-secret",
   STORAGE_BACKEND: "local",
   DATA_DIR: dataDir,
