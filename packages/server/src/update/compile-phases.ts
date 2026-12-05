@@ -11,12 +11,7 @@ import type { Uuid } from "@great-minds/domain";
 import { and, asc, inArray } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
-import {
-  DERIVE_STEP_LABELS,
-  INGEST_STEP_LABELS,
-  PUBLISH_STEP_LABELS,
-  type ValidatedTopic,
-} from "./compile-contract.ts";
+import { COMPILE_STEP_LABELS, type ValidatedTopic } from "./compile-contract.ts";
 import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import type { VaultConfigMalformed } from "../vaults/vault-config.ts";
@@ -70,15 +65,15 @@ const makeCompilePhases = Effect.gen(function* () {
           vaultId,
           runId,
           "ingest",
-          progressSteps(INGEST_STEP_LABELS, "index_sources"),
+          progressSteps(COMPILE_STEP_LABELS.ingest, "index_sources"),
         );
         yield* rebuildSearchScope(vaultId, runId, "raw");
         yield* pipeline.updateProgress(
           vaultId,
           runId,
           "ingest",
-          progressSteps(INGEST_STEP_LABELS, "index_sources", {
-            completed: new Set(Object.keys(INGEST_STEP_LABELS)),
+          progressSteps(COMPILE_STEP_LABELS.ingest, "index_sources", {
+            completed: new Set(Object.keys(COMPILE_STEP_LABELS.ingest)),
           }),
         );
       }),
@@ -91,8 +86,8 @@ const makeCompilePhases = Effect.gen(function* () {
             vaultId,
             runId,
             "derive",
-            progressSteps(DERIVE_STEP_LABELS, "find_related", {
-              completed: new Set(Object.keys(DERIVE_STEP_LABELS)),
+            progressSteps(COMPILE_STEP_LABELS.derive, "find_related", {
+              completed: new Set(Object.keys(COMPILE_STEP_LABELS.derive)),
             }),
           );
           return;
@@ -101,7 +96,7 @@ const makeCompilePhases = Effect.gen(function* () {
           vaultId,
           runId,
           "derive",
-          progressSteps(DERIVE_STEP_LABELS, "find_related", {
+          progressSteps(COMPILE_STEP_LABELS.derive, "find_related", {
             counts: { find_related: [0, validated.length] },
           }),
         );
@@ -208,8 +203,8 @@ const makeCompilePhases = Effect.gen(function* () {
           vaultId,
           runId,
           "derive",
-          progressSteps(DERIVE_STEP_LABELS, "find_related", {
-            completed: new Set(Object.keys(DERIVE_STEP_LABELS)),
+          progressSteps(COMPILE_STEP_LABELS.derive, "find_related", {
+            completed: new Set(Object.keys(COMPILE_STEP_LABELS.derive)),
             counts: { find_related: [validated.length, validated.length] },
           }),
         );
@@ -221,13 +216,13 @@ const makeCompilePhases = Effect.gen(function* () {
           vaultId,
           runId,
           "publish",
-          progressSteps(PUBLISH_STEP_LABELS, "finalize_compile"),
+          progressSteps(COMPILE_STEP_LABELS.publish, "finalize_compile"),
         );
         yield* pipeline.recordOutcome(vaultId, runId);
         yield* pipeline.complete(vaultId, runId, {
           phase: "publish",
-          steps: progressSteps(PUBLISH_STEP_LABELS, "finalize_compile", {
-            completed: new Set(Object.keys(PUBLISH_STEP_LABELS)),
+          steps: progressSteps(COMPILE_STEP_LABELS.publish, "finalize_compile", {
+            completed: new Set(Object.keys(COMPILE_STEP_LABELS.publish)),
           }),
         });
       }),

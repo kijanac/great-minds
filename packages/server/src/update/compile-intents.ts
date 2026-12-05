@@ -15,6 +15,8 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { backgroundLoop } from "../platform/background-loop.ts";
 import { AppConfig } from "../platform/config.ts";
 import {
+  COMPILE_PHASE_ORDER,
+  COMPILE_PHASES,
   CompilePhaseFailed,
   phaseFailure,
   ValidatedTopic,
@@ -95,18 +97,17 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
     const service = yield* CompilePhases;
     const vaultId = payload.vaultId;
     const runId = payload.pipelineRunId;
-    yield* runPhase("ingest", Schema.Void, service.ingest(vaultId, runId));
-    yield* runPhase("extract", Schema.Void, service.extract(vaultId, runId));
-    const validated = yield* runPhase(
-      "abstract",
-      Schema.Array(ValidatedTopic),
-      service.abstract(vaultId, runId),
-    );
-    if (validated.length > 0) {
-      yield* runPhase("derive", Schema.Void, service.derive(vaultId, runId, validated));
-      yield* runPhase("render", Schema.Void, service.render(vaultId, runId, validated));
+    let topics: readonly ValidatedTopic[] = [];
+    for (const phase of COMPILE_PHASE_ORDER) {
+      if (COMPILE_PHASES[phase].needsTopics && topics.length === 0) continue;
+      if (phase === "abstract")
+        topics = yield* runPhase(
+          phase,
+          Schema.Array(ValidatedTopic),
+          service.abstract(vaultId, runId),
+        );
+      else yield* runPhase(phase, Schema.Void, service[phase](vaultId, runId, topics));
     }
-    yield* runPhase("publish", Schema.Void, service.publish(vaultId, runId));
   });
   return phases;
 });

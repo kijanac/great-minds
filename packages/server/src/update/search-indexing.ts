@@ -10,7 +10,7 @@ import { inArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
-import { INGEST_STEP_LABELS, LEFT_OUT_MESSAGE, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
+import { COMPILE_STEP_LABELS, LEFT_OUT_MESSAGE, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
 import { EmbeddingsService } from "../platform/embeddings.ts";
@@ -132,7 +132,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
               vaultId,
               runId,
               "ingest",
-              progressSteps(INGEST_STEP_LABELS, "index_sources", {
+              progressSteps(COMPILE_STEP_LABELS.ingest, "index_sources", {
                 counts: { index_sources: [done, files.length] },
               }),
             )

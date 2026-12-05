@@ -1,6 +1,9 @@
 import type { pipelineRuns } from "@great-minds/database";
 import type { PipelineProgressStep, PipelineWarning, RunStage } from "@great-minds/domain";
 
+import { Struct } from "effect";
+
+import { COMPILE_PHASE_ORDER, COMPILE_PHASES, COMPILE_STAGES } from "./compile-contract.ts";
 import { STAGED_FILE_INGEST_STEP_LABELS } from "../sources/staged-file-ingest-workflow.ts";
 import { URL_INGEST_STEP_LABELS } from "../sources/url-ingest-workflow.ts";
 
@@ -28,55 +31,15 @@ const FETCH: StageDefinition = {
   steps: fromLabels(URL_INGEST_STEP_LABELS),
 };
 
-const COMPILE: readonly StageDefinition[] = [
-  {
-    key: "search",
-    label: "Search",
-    title: "Making sources searchable",
-    steps: [["ingest", "index_sources", "Making sources searchable"]],
-  },
-  {
-    key: "reading",
-    label: "Reading",
-    title: "Reading your sources",
-    steps: [
-      ["extract", "extract_cards", "Reading sources"],
-      ["extract", "embed_ideas", "Embedding new ideas"],
-    ],
-  },
-  {
-    key: "topics",
-    label: "Finding topics",
-    title: "Finding topics",
-    steps: [["abstract", "propose_topics", "Finding each source's topics"]],
-  },
-  {
-    key: "articles",
-    label: "Building articles",
-    title: "Building articles",
-    steps: [
-      ["abstract", "group_topics", "Grouping topics into themes"],
-      ["abstract", "build_articles", "Building articles from themes"],
-      ["derive", "find_related", "Relating articles"],
-    ],
-  },
-  {
-    key: "writing",
-    label: "Writing",
-    title: "Writing articles",
-    steps: [["render", "write_articles", "Writing articles"]],
-  },
-  {
-    key: "linking",
-    label: "Linking",
-    title: "Linking articles",
-    steps: [
-      ["render", "link_articles", "Linking articles"],
-      ["render", "index_articles", "Indexing articles for search"],
-      ["publish", "finalize_compile", "Finishing"],
-    ],
-  },
-];
+const COMPILE: readonly StageDefinition[] = Struct.keys(COMPILE_STAGES).map((key) => ({
+  key,
+  ...COMPILE_STAGES[key],
+  steps: COMPILE_PHASE_ORDER.flatMap((phase) =>
+    Object.entries(COMPILE_PHASES[phase].steps)
+      .filter(([, step]) => step.stage === key)
+      .map(([step, { label }]) => [phase, step, label] as const),
+  ),
+}));
 
 const definitionsFor = (trigger: (typeof pipelineRuns.$inferSelect)["trigger"]) =>
   trigger === "staged_files"

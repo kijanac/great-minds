@@ -29,7 +29,7 @@ import {
   CompileWorkflow,
   CompileWorkflowLive,
 } from "../src/update/compile-intents.ts";
-import { phaseFailure, THEMES_RENDER_STEP_LABELS } from "../src/update/compile-contract.ts";
+import { COMPILE_STEP_LABELS, phaseFailure } from "../src/update/compile-contract.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/update/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
 import { ClockLive } from "../src/platform/clock.ts";
@@ -348,7 +348,7 @@ const RenderFailurePhasesLive = Layer.effect(
             id.vault,
             runId,
             "render",
-            progressSteps(THEMES_RENDER_STEP_LABELS, "link_articles", {
+            progressSteps(COMPILE_STEP_LABELS.render, "link_articles", {
               completed: new Set(["write_articles"]),
               counts: { write_articles: [1, 1], link_articles: [0, 1] },
             }),
@@ -1391,7 +1391,7 @@ describe("M4.2 durable workers", () => {
     expect(rows.pipeline[0]?.stages.at(-1)?.steps).toEqual([
       {
         key: "finalize_compile",
-        label: "Finalizing",
+        label: "Finishing",
         status: "completed",
         done: null,
         total: null,
@@ -1477,7 +1477,7 @@ describe("M4.2 durable workers", () => {
       },
       {
         key: "index_articles",
-        label: "Indexing articles",
+        label: "Indexing articles for search",
         status: "pending",
         done: null,
         total: null,
