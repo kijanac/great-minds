@@ -25,9 +25,14 @@ import { Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "eff
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
+import {
+  deferOnFailure,
+  dispatcher,
+  reconcilerLoop,
+  settleLost,
+  workflowHandle,
+} from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
-import { workflowHandle } from "../platform/durable-operation.ts";
 import {
   acceptedRequestFor,
   ReplyAdmission,
@@ -712,15 +717,13 @@ export const RepliesServiceLive = Layer.effect(
         }),
       );
 
-    const deferFailure = (event: string, replyId: Uuid) =>
-      unlessInterrupted((cause) =>
-        logger.warn(event, { reply_id: replyId, ...causeFields(cause) }),
-      );
-
     const publishBestEffort = (replyId: Uuid) =>
       settlement
         .publish(replyId)
-        .pipe(Effect.asVoid, Effect.catchCause(deferFailure("reply_settlement_deferred", replyId)));
+        .pipe(
+          Effect.asVoid,
+          deferOnFailure(logger, "reply_settlement_deferred", { reply_id: replyId }, undefined),
+        );
 
     const finalizeStep = (replyId: Uuid, end: ReplyEnd) =>
       Effect.gen(function* () {
@@ -734,17 +737,23 @@ export const RepliesServiceLive = Layer.effect(
         const settled = yield* readReplyById(replyId);
         if (settled !== undefined && !isReplyPending(settled.status))
           yield* storage.deletePath(userOwner(row.userId), checkpointPath(replyId));
-      }).pipe(Effect.catchCause(deferFailure("reply_finalization_deferred", replyId)));
+      }).pipe(
+        deferOnFailure(logger, "reply_finalization_deferred", { reply_id: replyId }, undefined),
+      );
 
-    const dispatchBestEffort = (replyId: Uuid) =>
-      Effect.gen(function* () {
-        const rows = yield* db.query((d) =>
-          d.select({ status: replies.status }).from(replies).where(eq(replies.id, replyId)),
-        );
-        if (rows[0]?.status !== "running") return;
-        yield* workflow.start({ replyId });
-        yield* db.write((d) => markReplyDispatched(d, replyId));
-      }).pipe(Effect.catchCause(deferFailure("reply_dispatch_deferred", replyId)));
+    const { dispatchBestEffort } = dispatcher({
+      logger,
+      deferredEvent: "reply_dispatch_deferred",
+      fields: (replyId: Uuid) => ({ reply_id: replyId }),
+      start: (replyId) =>
+        Effect.gen(function* () {
+          const rows = yield* db.query((d) =>
+            d.select({ status: replies.status }).from(replies).where(eq(replies.id, replyId)),
+          );
+          if (rows[0]?.status === "running") yield* workflow.start({ replyId });
+        }),
+      markDispatched: (replyId) => db.write((d) => markReplyDispatched(d, replyId)),
+    });
 
     const acceptAndDispatch = (accept: Effect.Effect<CreateReplyResponse, ReplyAdmissionError>) =>
       Effect.gen(function* () {
@@ -765,25 +774,33 @@ export const RepliesServiceLive = Layer.effect(
         } else if (row.dispatchedAt === null) {
           yield* dispatchBestEffort(row.id);
         } else {
-          const state = yield* workflow.poll({ replyId: row.id });
-          if (Option.isNone(state)) {
-            yield* dispatchBestEffort(row.id);
-          } else if (state.value._tag === "Suspended") {
-            yield* workflow.resume({ replyId: row.id });
-          } else {
-            const checkpoint = yield* recoverCheckpoint(row);
-            const control = checkpoint?.lastControl;
-            yield* freezeOutcome(
-              row,
-              checkpoint,
-              control !== undefined && terminalControl(control)
-                ? control
-                : { outcome: "failed", failure: interruptedFailure(row) },
-            );
-            yield* publishBestEffort(row.id);
-          }
+          yield* settleLost({
+            status: workflow.status({ replyId: row.id }),
+            onMissing: dispatchBestEffort(row.id),
+            onSuspended: workflow.resume({ replyId: row.id }),
+            onEnded: () =>
+              Effect.gen(function* () {
+                const checkpoint = yield* recoverCheckpoint(row);
+                const control = checkpoint?.lastControl;
+                yield* freezeOutcome(
+                  row,
+                  checkpoint,
+                  control !== undefined && terminalControl(control)
+                    ? control
+                    : { outcome: "failed", failure: interruptedFailure(row) },
+                );
+                yield* publishBestEffort(row.id);
+              }),
+          });
         }
-      }).pipe(Effect.catchCause(deferFailure("reply_reconciliation_deferred", initial.id)));
+      }).pipe(
+        deferOnFailure(
+          logger,
+          "reply_reconciliation_deferred",
+          { reply_id: initial.id },
+          undefined,
+        ),
+      );
 
     type ReconciliationPosition = { readonly createdAt: Date; readonly id: Uuid };
     let reconciliationScan: {
@@ -913,12 +930,8 @@ export const ReplyWorkflowLive = ReplyWorkflow.toLayer((payload) =>
   }),
 );
 
-export const ReplyReconcilerLoopLive = Layer.effectDiscard(
-  Effect.flatMap(RepliesService, (service) =>
-    backgroundLoop({
-      failureEvent: "reply_reconciler_tick_failed",
-      interval: RECONCILE_EVERY.dispatch,
-      tick: service.reconcileOnce(),
-    }),
-  ),
-);
+export const ReplyReconcilerLoopLive = reconcilerLoop({
+  failureEvent: "reply_reconciler_tick_failed",
+  interval: RECONCILE_EVERY.dispatch,
+  tick: Effect.flatMap(RepliesService, (service) => service.reconcileOnce()),
+});

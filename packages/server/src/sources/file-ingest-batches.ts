@@ -20,10 +20,15 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, count, eq, inArray, lt, ne, notExists } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
-import { workflowHandle } from "../platform/durable-operation.ts";
+import {
+  deferOnFailure,
+  dispatcher,
+  reconcileVaults,
+  reconcilerLoop,
+  workflowHandle,
+} from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { rawFileHash } from "../platform/crypto.ts";
 import {
@@ -368,19 +373,28 @@ export const FileIngestBatchesLive = Layer.effect(
         return batchResponse(batch, refreshed, targets);
       });
 
-    const dispatch = (batch: BatchRecord, files: readonly FileRecord[]) =>
-      workflow.start({
-        vaultId: batch.vaultId,
-        batchId: batch.id,
-        pipelineRunId: batch.id,
-        files: files.map((file) => ({
-          name: file.name,
-          size: file.size,
-          hash: file.hash,
-          mimetype: file.mimetype,
-          needsCompile: file.needsCompile,
-        })),
-      });
+    const { dispatch, dispatchBestEffort } = dispatcher({
+      logger,
+      deferredEvent: "file_ingest_dispatch_deferred",
+      fields: (item: { readonly batch: BatchRecord; readonly files: readonly FileRecord[] }) => ({
+        batch_id: item.batch.id,
+        vault_id: item.batch.vaultId,
+      }),
+      start: ({ batch, files }) =>
+        workflow.start({
+          vaultId: batch.vaultId,
+          batchId: batch.id,
+          pipelineRunId: batch.id,
+          files: files.map((file) => ({
+            name: file.name,
+            size: file.size,
+            hash: file.hash,
+            mimetype: file.mimetype,
+            needsCompile: file.needsCompile,
+          })),
+        }),
+      markDispatched: () => Effect.void,
+    });
 
     const commit = (grant: OwnerGrant, batchId: Uuid) =>
       Effect.gen(function* () {
@@ -424,7 +438,7 @@ export const FileIngestBatchesLive = Layer.effect(
           return yield* new BadRequest({ detail: `File ingest is ${batch.status}` });
         }
         if (batch.status === "processing") {
-          yield* dispatch(batch, files);
+          yield* dispatch({ batch, files });
         }
         const rows = yield* vaultFiles
           .vault(vaultId)
@@ -488,16 +502,16 @@ export const FileIngestBatchesLive = Layer.effect(
               "Update cancelled",
             ),
           );
-        yield* stagedStorage.clearStagedBatch(batch.vaultId, batchId).pipe(
-          Effect.catchCause((cause) =>
-            logger.warn("file_ingest.cancel_cleanup_failed", {
-              vault_id: batch.vaultId,
-              batch_id: batchId,
-              error: "Cause",
-              error_message: Cause.pretty(cause),
-            }),
-          ),
-        );
+        yield* stagedStorage
+          .clearStagedBatch(batch.vaultId, batchId)
+          .pipe(
+            deferOnFailure(
+              logger,
+              "file_ingest.cancel_cleanup_failed",
+              { vault_id: batch.vaultId, batch_id: batchId },
+              undefined,
+            ),
+          );
       });
 
     const expireUploads = (db: VaultDatabase) =>
@@ -539,44 +553,36 @@ export const FileIngestBatchesLive = Layer.effect(
             },
             UPLOAD_EXPIRED_ERROR,
           );
-          yield* stagedStorage.clearStagedBatch(vaultId, row.id).pipe(
-            Effect.catchCause((cause) =>
-              logger.warn("file_ingest.expiry_cleanup_failed", {
-                vault_id: vaultId,
-                batch_id: row.id,
-                error: "Cause",
-                error_message: Cause.pretty(cause),
-              }),
-            ),
-          );
+          yield* stagedStorage
+            .clearStagedBatch(vaultId, row.id)
+            .pipe(
+              deferOnFailure(
+                logger,
+                "file_ingest.expiry_cleanup_failed",
+                { vault_id: vaultId, batch_id: row.id },
+                undefined,
+              ),
+            );
         }
         return countExpired;
       });
 
-    const dispatchProcessing = (db: VaultDatabase) =>
+    const processingBatches = (db: VaultDatabase) =>
+      db.query((d) =>
+        d
+          .select({ id: fileIngestBatches.id })
+          .from(fileIngestBatches)
+          .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
+          .where(and(eq(fileIngestBatches.status, "processing"), isActiveRun))
+          .orderBy(asc(fileIngestBatches.createdAt))
+          .limit(RECONCILER_PAGE),
+      );
+
+    const redispatch = (vaultId: Uuid, batchId: Uuid) =>
       Effect.gen(function* () {
-        const vaultId = db.vaultId;
-        const rows = yield* db.query((d) =>
-          d
-            .select({ id: fileIngestBatches.id })
-            .from(fileIngestBatches)
-            .innerJoin(pipelineRuns, eq(pipelineRuns.id, fileIngestBatches.id))
-            .where(and(eq(fileIngestBatches.status, "processing"), isActiveRun))
-            .orderBy(asc(fileIngestBatches.createdAt))
-            .limit(RECONCILER_PAGE),
-        );
-        yield* Effect.forEach(
-          rows,
-          (row) =>
-            Effect.gen(function* () {
-              const batch = yield* loadBatch(vaultId, row.id);
-              if (batch === undefined || batch.status !== "processing") return;
-              const files = yield* loadFiles(vaultId, batch.id);
-              yield* dispatch(batch, files);
-            }),
-          { concurrency: SMALL_FAN_OUT },
-        );
-        return rows.length;
+        const batch = yield* loadBatch(vaultId, batchId);
+        if (batch === undefined || batch.status !== "processing") return;
+        yield* dispatchBestEffort({ batch, files: yield* loadFiles(vaultId, batch.id) });
       });
 
     const pendingFile = (grant: OwnerGrant, batchId: Uuid, hash: FileFingerprint) =>
@@ -728,23 +734,23 @@ export const FileIngestBatchesLive = Layer.effect(
       reconcileOnce: () =>
         Effect.gen(function* () {
           let expired = 0;
-          let dispatched = 0;
-          for (const db of yield* vaultFiles.all) {
-            expired += yield* expireUploads(db);
-            dispatched += yield* dispatchProcessing(db);
-          }
+          const dispatched = yield* reconcileVaults(vaultFiles, {
+            pending: (db) =>
+              Effect.gen(function* () {
+                expired += yield* expireUploads(db);
+                return yield* processingBatches(db);
+              }),
+            handle: (db, row) => redispatch(db.vaultId, row.id),
+            concurrency: SMALL_FAN_OUT,
+          });
           return { dispatched, expired };
         }),
     } satisfies FileIngestBatchesShape;
   }),
 );
 
-export const FileIngestBatchReconcilerLoopLive = Layer.effectDiscard(
-  Effect.flatMap(FileIngestBatches, (batches) =>
-    backgroundLoop({
-      failureEvent: "file_ingest_reconciler_tick_failed",
-      interval: RECONCILE_EVERY.dispatch,
-      tick: batches.reconcileOnce(),
-    }),
-  ),
-);
+export const FileIngestBatchReconcilerLoopLive = reconcilerLoop({
+  failureEvent: "file_ingest_reconciler_tick_failed",
+  interval: RECONCILE_EVERY.dispatch,
+  tick: Effect.flatMap(FileIngestBatches, (batches) => batches.reconcileOnce()),
+});

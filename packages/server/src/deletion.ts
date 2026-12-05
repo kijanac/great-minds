@@ -7,18 +7,12 @@ import {
   VaultFiles,
   vaults,
 } from "@great-minds/database";
-import {
-  causeFields,
-  type Forbidden,
-  NotFound,
-  unlessInterrupted,
-  type Uuid,
-} from "@great-minds/domain";
+import { type Forbidden, NotFound, type Uuid } from "@great-minds/domain";
 import { asc, eq, isNotNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 
-import { backgroundLoop } from "./platform/background-loop.ts";
 import { discardBatchesBy } from "./sources/file-ingest-state.ts";
+import { deferOnFailure, reconcileVaults, reconcilerLoop } from "./platform/durable-operation.ts";
 import { StructuredLogger } from "./platform/logging.ts";
 import { endActiveRuns } from "./runs/pipeline-runs.ts";
 import { discardProposalsBy } from "./sources/proposals.ts";
@@ -128,9 +122,6 @@ export const VaultDeletionLive = Layer.effect(
         yield* account.write((d) => deleteMarkedUser(d, userId));
       });
 
-    const deferCleanup = (event: string, fields: Record<string, string>) =>
-      unlessInterrupted((cause) => logger.warn(event, { ...fields, ...causeFields(cause) }));
-
     return {
       deleteVault: (userId, vaultId) =>
         Effect.gen(function* () {
@@ -149,8 +140,11 @@ export const VaultDeletionLive = Layer.effect(
           );
           yield* stopLiveReplies([vaultId]);
           yield* purgeVault(vaultId).pipe(
-            Effect.catchCause(
-              deferCleanup("vault_deletion.cleanup_deferred", { vault_id: vaultId }),
+            deferOnFailure(
+              logger,
+              "vault_deletion.cleanup_deferred",
+              { vault_id: vaultId },
+              undefined,
             ),
           );
         }),
@@ -162,29 +156,32 @@ export const VaultDeletionLive = Layer.effect(
           }
           const owned = yield* retireOwnedVaults(userId);
           yield* purgeAccount(userId, owned).pipe(
-            Effect.catchCause(
-              deferCleanup("account_deletion.cleanup_deferred", { user_id: userId }),
+            deferOnFailure(
+              logger,
+              "account_deletion.cleanup_deferred",
+              { user_id: userId },
+              undefined,
             ),
           );
         }),
       reconcileOnce: () =>
         Effect.gen(function* () {
-          const deletedVaults: Uuid[] = [];
-          for (const db of yield* vaultFiles.all) {
-            const row = yield* vaultRow(db);
-            if (row?.deletedAt !== null && row?.deletedAt !== undefined)
-              deletedVaults.push(db.vaultId);
-          }
-          yield* Effect.forEach(
-            deletedVaults,
-            (vaultId) =>
+          const deletedVaults = yield* reconcileVaults(vaultFiles, {
+            pending: (db) =>
+              Effect.map(vaultRow(db), (row) =>
+                row?.deletedAt !== null && row?.deletedAt !== undefined ? [db.vaultId] : [],
+              ),
+            handle: (_db, vaultId) =>
               Effect.andThen(stopLiveReplies([vaultId]), purgeVault(vaultId)).pipe(
-                Effect.catchCause(
-                  deferCleanup("vault_deletion.reconciliation_deferred", { vault_id: vaultId }),
+                deferOnFailure(
+                  logger,
+                  "vault_deletion.reconciliation_deferred",
+                  { vault_id: vaultId },
+                  undefined,
                 ),
               ),
-            { discard: true },
-          );
+            concurrency: 1,
+          });
           const deletedUsers = yield* account.query((d) =>
             d
               .select({ id: users.id })
@@ -199,24 +196,23 @@ export const VaultDeletionLive = Layer.effect(
               Effect.flatMap(retireOwnedVaults(user.id), (owned) =>
                 purgeAccount(user.id, owned),
               ).pipe(
-                Effect.catchCause(
-                  deferCleanup("account_deletion.reconciliation_deferred", { user_id: user.id }),
+                deferOnFailure(
+                  logger,
+                  "account_deletion.reconciliation_deferred",
+                  { user_id: user.id },
+                  undefined,
                 ),
               ),
             { discard: true },
           );
-          return deletedVaults.length + deletedUsers.length;
+          return deletedVaults + deletedUsers.length;
         }),
     } satisfies VaultDeletionShape;
   }),
 );
 
-export const DeletionReconcilerLoopLive = Layer.effectDiscard(
-  Effect.flatMap(VaultDeletion, (service) =>
-    backgroundLoop({
-      failureEvent: "deletion.reconciler_tick_failed",
-      interval: RECONCILE_EVERY.cleanup,
-      tick: service.reconcileOnce(),
-    }),
-  ),
-);
+export const DeletionReconcilerLoopLive = reconcilerLoop({
+  failureEvent: "deletion.reconciler_tick_failed",
+  interval: RECONCILE_EVERY.cleanup,
+  tick: Effect.flatMap(VaultDeletion, (service) => service.reconcileOnce()),
+});

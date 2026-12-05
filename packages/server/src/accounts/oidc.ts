@@ -17,7 +17,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as client from "openid-client";
 
 import { AuthService } from "./auth.ts";
-import { backgroundLoop } from "../platform/background-loop.ts";
+import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig, type OidcProvider } from "../platform/config.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
@@ -509,15 +509,15 @@ export const OidcLive = Layer.effect(
   }),
 );
 
-export const OidcRecheckLoopLive = Layer.effectDiscard(
+export const OidcRecheckLoopLive = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* AppConfig;
     const oidc = yield* Oidc;
     const seconds = Option.flatMap(config.oidc, (provider) => provider.recheck).pipe(
       Option.map((check) => check.seconds),
     );
-    if (Option.isNone(seconds) || !config.signInMethods.has("oidc")) return;
-    yield* backgroundLoop({
+    if (Option.isNone(seconds) || !config.signInMethods.has("oidc")) return Layer.empty;
+    return reconcilerLoop({
       failureEvent: "auth.oidc_recheck_failed",
       interval: `${seconds.value} seconds`,
       tick: oidc.recheckAll,

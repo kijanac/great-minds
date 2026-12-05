@@ -30,7 +30,7 @@ import type {
 import { and, asc, desc, eq, gt, isNull, lt, ne, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Result } from "effect";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
+import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateApiKey, generateAuthCode, generateSecret, sha256Hex } from "../platform/crypto.ts";
@@ -699,15 +699,11 @@ export const AuthServiceLive = Layer.effect(
   }),
 );
 
-export const SignInCodeRetentionLoopLive = Layer.effectDiscard(
-  Effect.flatMap(AuthService, (auth) =>
-    backgroundLoop({
-      failureEvent: "auth.sign_in_code_retention_failed",
-      interval: RECONCILE_EVERY.retention,
-      tick: auth.purgeSignInCodesOnce(),
-    }),
-  ),
-);
+export const SignInCodeRetentionLoopLive = reconcilerLoop({
+  failureEvent: "auth.sign_in_code_retention_failed",
+  interval: RECONCILE_EVERY.retention,
+  tick: Effect.flatMap(AuthService, (auth) => auth.purgeSignInCodesOnce()),
+});
 
 export const keyRefusal = (current: AuthContext, permission: Permission) => {
   const scope = current.scope;

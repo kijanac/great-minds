@@ -7,12 +7,16 @@ import {
 } from "@great-minds/database";
 import { formatError, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, or } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
-import { workflowHandle } from "../platform/durable-operation.ts";
+import {
+  dispatcher,
+  reconcileVaults,
+  reconcilerLoop,
+  workflowHandle,
+} from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import {
   COMPILE_PHASE_ORDER,
@@ -147,6 +151,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
+    const logger = yield* StructuredLogger;
     const workflow = yield* workflowHandle(CompileWorkflow);
 
     const markSatisfied = (db: VaultDatabase) =>
@@ -170,13 +175,12 @@ export const CompileIntentReconcilerLive = Layer.effect(
         );
         const finished: Uuid[] = [];
         for (const row of terminal) {
-          const result = yield* workflow.poll({
+          const status = yield* workflow.status({
             intentId: row.intentId,
             vaultId: db.vaultId,
             pipelineRunId: row.pipelineRunId,
           });
-          if (Option.isSome(result) && result.value._tag === "Complete")
-            finished.push(row.intentId);
+          if (status._tag === "Ended") finished.push(row.intentId);
         }
         if (finished.length > 0) {
           yield* db.write((d) => markIntentsSatisfied(d, finished));
@@ -233,53 +237,49 @@ export const CompileIntentReconcilerLive = Layer.effect(
         }),
       );
 
-    const dispatch = (item: Dispatch) =>
-      Effect.gen(function* () {
-        yield* workflow.start({
-          intentId: item.intentId,
-          vaultId: item.vaultId,
-          pipelineRunId: item.pipelineRunId,
-        });
-        const db = vaultFiles.vault(item.vaultId);
-        yield* db.write((d) => markIntentDispatched(d, item.intentId));
-        yield* db.write((d) =>
-          assignRunTask(
-            d,
-            or(
-              eq(pipelineRuns.id, item.pipelineRunId),
-              eq(pipelineRuns.compileIntentId, item.intentId),
+    const { dispatchBestEffort } = dispatcher({
+      logger,
+      deferredEvent: "compile_dispatch_deferred",
+      fields: (item: Dispatch) => ({ intent_id: item.intentId, vault_id: item.vaultId }),
+      start: (item) => workflow.start(item),
+      markDispatched: (item) =>
+        Effect.gen(function* () {
+          const db = vaultFiles.vault(item.vaultId);
+          yield* db.write((d) => markIntentDispatched(d, item.intentId));
+          yield* db.write((d) =>
+            assignRunTask(
+              d,
+              or(
+                eq(pipelineRuns.id, item.pipelineRunId),
+                eq(pipelineRuns.compileIntentId, item.intentId),
+              ),
+              { id: item.intentId, type: "compile" },
             ),
-            { id: item.intentId, type: "compile" },
-          ),
-        );
-      });
+          );
+        }),
+    });
 
     return {
       reconcileOnce: () =>
         Effect.gen(function* () {
-          const files = yield* vaultFiles.all;
           let satisfied = 0;
-          let dispatched = 0;
-          for (const db of files) {
-            satisfied += yield* markSatisfied(db);
-            const dispatches = yield* pendingDispatches(db);
-            yield* Effect.forEach(dispatches, dispatch, {
-              concurrency: config.pipelineConcurrency,
-            });
-            dispatched += dispatches.length;
-          }
+          const dispatched = yield* reconcileVaults(vaultFiles, {
+            pending: (db) =>
+              Effect.gen(function* () {
+                satisfied += yield* markSatisfied(db);
+                return yield* pendingDispatches(db);
+              }),
+            handle: (_db, item) => dispatchBestEffort(item),
+            concurrency: config.pipelineConcurrency,
+          });
           return { satisfied, dispatched };
         }),
     } satisfies CompileIntentReconcilerShape;
   }),
 );
 
-export const CompileIntentReconcilerLoopLive = Layer.effectDiscard(
-  Effect.flatMap(CompileIntentReconciler, (reconciler) =>
-    backgroundLoop({
-      failureEvent: "intent_reconciler_tick_failed",
-      interval: RECONCILE_EVERY.dispatch,
-      tick: reconciler.reconcileOnce(),
-    }),
-  ),
-);
+export const CompileIntentReconcilerLoopLive = reconcilerLoop({
+  failureEvent: "intent_reconciler_tick_failed",
+  interval: RECONCILE_EVERY.dispatch,
+  tick: Effect.flatMap(CompileIntentReconciler, (reconciler) => reconciler.reconcileOnce()),
+});

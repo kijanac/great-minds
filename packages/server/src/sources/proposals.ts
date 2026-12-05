@@ -6,7 +6,6 @@ import {
 } from "@great-minds/database";
 import {
   BadRequest,
-  causeFields,
   Conflict,
   Forbidden,
   newUuid,
@@ -19,15 +18,14 @@ import {
   type ProposalPage,
   type ProposalStatus,
   type ProposalUpdate,
-  unlessInterrupted,
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 import { stringify as stringifyYaml } from "yaml";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
 import { queueCompile } from "../runs/compile-intent-state.ts";
+import { deferOnFailure, reconcileVaults, reconcilerLoop } from "../platform/durable-operation.ts";
 import { StructuredLogger } from "../platform/logging.ts";
 import { pageEnvelope, oneTotal } from "../platform/pagination.ts";
 import { identifySourceMarkdown } from "./source-identity.ts";
@@ -347,14 +345,11 @@ export const ProposalsServiceLive = Layer.effect(
     const settleReview = (vaultId: Uuid, proposal: DbProposal) =>
       finishReview(vaultId, proposal).pipe(
         Effect.asVoid,
-        Effect.catchCause(
-          unlessInterrupted((cause) =>
-            logger.warn("proposal_review.completion_deferred", {
-              proposal_id: proposal.id,
-              vault_id: vaultId,
-              ...causeFields(cause),
-            }),
-          ),
+        deferOnFailure(
+          logger,
+          "proposal_review.completion_deferred",
+          { proposal_id: proposal.id, vault_id: vaultId },
+          undefined,
         ),
       );
 
@@ -556,10 +551,9 @@ export const ProposalsServiceLive = Layer.effect(
           return yield* reviewResponse(vaultId, proposalId);
         }),
       reconcileReviewsOnce: () =>
-        Effect.gen(function* () {
-          let settled = 0;
-          for (const db of yield* vaultFiles.all) {
-            const rows = yield* db.query((d) =>
+        reconcileVaults(vaultFiles, {
+          pending: (db) =>
+            db.query((d) =>
               d
                 .select()
                 .from(sourceProposals)
@@ -568,24 +562,16 @@ export const ProposalsServiceLive = Layer.effect(
                 )
                 .orderBy(asc(sourceProposals.reviewedAt))
                 .limit(RECONCILER_PAGE),
-            );
-            yield* Effect.forEach(rows, (row) => settleReview(db.vaultId, row), {
-              concurrency: SMALL_FAN_OUT,
-            });
-            settled += rows.length;
-          }
-          return settled;
+            ),
+          handle: (db, row) => settleReview(db.vaultId, row),
+          concurrency: SMALL_FAN_OUT,
         }),
     } satisfies ProposalsServiceShape;
   }),
 );
 
-export const ProposalReviewReconcilerLoopLive = Layer.effectDiscard(
-  Effect.flatMap(ProposalsService, (service) =>
-    backgroundLoop({
-      failureEvent: "proposal_review.reconciler_tick_failed",
-      interval: RECONCILE_EVERY.cleanup,
-      tick: service.reconcileReviewsOnce(),
-    }),
-  ),
-);
+export const ProposalReviewReconcilerLoopLive = reconcilerLoop({
+  failureEvent: "proposal_review.reconciler_tick_failed",
+  interval: RECONCILE_EVERY.cleanup,
+  tick: Effect.flatMap(ProposalsService, (service) => service.reconcileReviewsOnce()),
+});

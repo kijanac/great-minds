@@ -27,7 +27,7 @@ import Provider, {
   type KoaContextWithOIDC,
 } from "oidc-provider";
 
-import { backgroundLoop } from "../platform/background-loop.ts";
+import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { clientAddress } from "../platform/client-address.ts";
 import { ClockService } from "../platform/clock.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
@@ -684,12 +684,8 @@ export const OAuthLive = Layer.effect(
   }),
 );
 
-export const OAuthRetentionLoopLive = Layer.effectDiscard(
-  Effect.flatMap(OAuth, (oauth) =>
-    backgroundLoop({
-      failureEvent: "oauth.retention_failed",
-      interval: RECONCILE_EVERY.retention,
-      tick: oauth.purgeOnce,
-    }),
-  ),
-);
+export const OAuthRetentionLoopLive = reconcilerLoop({
+  failureEvent: "oauth.retention_failed",
+  interval: RECONCILE_EVERY.retention,
+  tick: Effect.flatMap(OAuth, (oauth) => oauth.purgeOnce),
+});
