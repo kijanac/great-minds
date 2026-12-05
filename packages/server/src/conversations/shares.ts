@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { AccountDatabase, sessions, shares, userDocuments } from "@great-minds/database";
 import {
   NotFound,
@@ -9,16 +11,16 @@ import {
   type SharedShareDetail,
   SessionId,
   stripPassageMarkers,
-  type Uuid,
+  Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { ClockService } from "../platform/clock.ts";
+import { v7 } from "uuid";
 import { AppConfig } from "../platform/config.ts";
 import { parseFrontmatter } from "../platform/markdown.ts";
 import { sharedSessionPublication } from "./publication/markdown.ts";
-import { RandomBytesService, uuid7 } from "../platform/random.ts";
 import { SessionsService } from "./sessions.ts";
 import { VaultAccessService } from "../vaults/vault-access.ts";
 import { UserDocumentsService } from "../sources/user-documents.ts";
@@ -59,7 +61,6 @@ export const SharesServiceLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
     const clock = yield* ClockService;
-    const randomBytes = yield* RandomBytesService;
     const sessionsService = yield* SessionsService;
     const documents = yield* UserDocumentsService;
     const config = yield* AppConfig;
@@ -77,12 +78,6 @@ export const SharesServiceLive = Layer.effect(
       db
         .query((d) => d.select().from(shares).where(eq(shares.token, token)).limit(1))
         .pipe(Effect.map((rows) => rows[0]));
-
-    const mintToken = () =>
-      Effect.gen(function* () {
-        const bytes = yield* randomBytes.bytes(32);
-        return Buffer.from(bytes).toString("base64url");
-      });
 
     const findSessionByOwner = (userId: Uuid, sessionId: SessionId) =>
       db
@@ -166,9 +161,8 @@ export const SharesServiceLive = Layer.effect(
             }
           }
 
-          const now = yield* clock.now;
-          const id = yield* uuid7(randomBytes, now.getTime());
-          const token = yield* mintToken();
+          const id = Uuid.make(v7());
+          const token = randomBytes(32).toString("base64url");
           const includeAnnotations = input.include_annotations ?? true;
           const [row] = yield* db.write((d) =>
             saveShare(d, {

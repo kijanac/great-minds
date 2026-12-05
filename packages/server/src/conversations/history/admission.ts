@@ -21,8 +21,8 @@ import { openSession, recordSessionHistory } from "../session-state.ts";
 import { Context, Data, Effect, Layer, Result, Schema } from "effect";
 
 import { ClockService } from "../../platform/clock.ts";
+import { v7 } from "uuid";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../../platform/config.ts";
-import { RandomBytesService, uuid7 } from "../../platform/random.ts";
 import type { MemberGrant } from "../../vaults/vault-access.ts";
 import {
   type ConversationHistory,
@@ -97,15 +97,8 @@ export const ReplyAdmissionLive = Layer.effect(
     const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
     const clock = yield* ClockService;
-    const random = yield* RandomBytesService;
     const config = yield* AppConfig;
-    return makeReplyAdmission(
-      db,
-      histories,
-      clock,
-      random,
-      missingModelKey(config, config.queryModel),
-    );
+    return makeReplyAdmission(db, histories, clock, missingModelKey(config, config.queryModel));
   }),
 );
 
@@ -179,7 +172,6 @@ export const makeReplyAdmission = (
   db: AccountDatabase["Service"],
   histories: HistoryStoreShape,
   clock: ClockService["Service"],
-  random: RandomBytesService["Service"],
   missingKey: string | undefined,
 ) => {
   const readReply = (replyId: Uuid) =>
@@ -324,7 +316,7 @@ export const makeReplyAdmission = (
           if (target.kind === "new") {
             const createdAt = new Date(target.conversation.created_at);
             const [created] = yield* openSession(tx, {
-              id: SessionId.make(yield* uuid7(random, createdAt.getTime())),
+              id: SessionId.make(v7({ msecs: createdAt.getTime() })),
               vaultId,
               userId,
               query: command.question,

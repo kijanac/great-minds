@@ -17,6 +17,7 @@ import {
   JobsApi,
   LinkedArticles,
   LinkQuery,
+  newUuid,
   PageParamsQuery,
   PromoteExchangeResponse,
   Proposal,
@@ -84,7 +85,6 @@ import { SourcesService } from "./sources/sources.ts";
 import { VaultsService } from "./vaults/vaults.ts";
 import { WikiService } from "./library/wiki.ts";
 import { VaultAccessService } from "./vaults/vault-access.ts";
-import { RandomBytesService, uuid4 } from "./platform/random.ts";
 
 class ToolFailed extends Schema.TaggedError<ToolFailed>()("ToolFailed", {
   message: Schema.String,
@@ -461,7 +461,6 @@ const ToolHandlers = GreatMindsTools.toLayer(
     const ingest = yield* IngestService;
     const references = yield* UserDocumentsService;
     const proposals = yield* ProposalsService;
-    const random = yield* RandomBytesService;
     const { asMember, asEditor, asOwner } = grantTools(yield* VaultAccessService);
 
     return GreatMindsTools.of({
@@ -525,9 +524,7 @@ const ToolHandlers = GreatMindsTools.toLayer(
         asMember(vault_id, (grant) => jobs.list(grant, { ...query, ...page(query) })),
       read_job: ({ vault_id, job_id }) => asMember(vault_id, (grant) => jobs.get(grant, job_id)),
       start_update: ({ vault_id }) =>
-        asOwner(vault_id, (grant) =>
-          Effect.flatMap(uuid4(random), (jobId) => jobs.requestCompile(grant, jobId)),
-        ),
+        asOwner(vault_id, (grant) => jobs.requestCompile(grant, newUuid())),
       cancel_job: ({ vault_id, job_id }) =>
         asOwner(vault_id, (grant) => jobs.cancelCompile(grant, job_id).pipe(Effect.as({ job_id }))),
       retry_url_job: ({ vault_id, job_id, next_job_id }) =>
@@ -582,12 +579,12 @@ const ToolHandlers = GreatMindsTools.toLayer(
           Effect.gen(function* () {
             const created = yield* replies.create(grant, {
               question,
-              reply_id: yield* uuid4(random),
-              exchange_id: yield* uuid4(random),
+              reply_id: newUuid(),
+              exchange_id: newUuid(),
               origin_scope: "vault",
               session:
                 session_id === undefined
-                  ? { kind: "new", idempotency_key: yield* uuid4(random) }
+                  ? { kind: "new", idempotency_key: newUuid() }
                   : { kind: "existing", id: session_id },
             });
             return yield* replies.settled(grant, created.reply_id);

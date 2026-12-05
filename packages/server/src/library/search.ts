@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { searchIndex, VaultFiles } from "@great-minds/database";
 import { type Forbidden, type SearchHit, ServiceUnavailable, type Uuid } from "@great-minds/domain";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
@@ -11,7 +13,6 @@ import {
 import { ContentStorage } from "../platform/storage.ts";
 import { type MemberGrant } from "../vaults/vault-access.ts";
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
-import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 const HIT_BODY_LIMIT = 500;
 
@@ -56,7 +57,6 @@ export const SearchServiceLive = Layer.effect(
     const vaultFiles = yield* VaultFiles;
     const storage = yield* ContentStorage;
     const embeddings = yield* EmbeddingsService;
-    const random = yield* RandomBytesService;
 
     const ranked = ({ vaultId, ...scope }: SearchScope, query: string, path?: string) =>
       Effect.gen(function* () {
@@ -173,7 +173,7 @@ export const SearchServiceLive = Layer.effect(
       search: ({ userId, vaultId }, query, path) =>
         Effect.gen(function* () {
           const rows = yield* passages(
-            { vaultId, userId, correlationId: `search-${yield* uuid4(random)}` },
+            { vaultId, userId, correlationId: `search-${randomUUID()}` },
             query,
             path,
           ).pipe(

@@ -2,6 +2,7 @@ import { VaultFiles, vaultMemberships, vaults } from "@great-minds/database";
 import {
   type Email,
   Forbidden,
+  newUuid,
   type PageParams,
   type Uuid,
   type Vault,
@@ -31,7 +32,6 @@ import { invalidConfig, readVaultConfig, VAULT_CONFIG_PATH } from "./vault-confi
 import { openVault, setVaultName } from "./vault-state.ts";
 import { NewAccountSetup } from "../accounts/auth.ts";
 import { logError } from "../platform/logging.ts";
-import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 type VaultsServiceShape = {
   readonly createVault: (
@@ -119,27 +119,20 @@ const userMemberships = (vaultFiles: VaultFiles["Service"], userId: Uuid, guard?
 
 const createVaultFile = (
   vaultFiles: VaultFiles["Service"],
-  random: RandomBytesService["Service"],
   input: { readonly vaultId: Uuid; readonly name: string; readonly ownerId: Uuid },
 ) =>
   Effect.gen(function* () {
     const db = yield* vaultFiles.create(input.vaultId);
-    const ownerMembershipId = yield* uuid4(random);
     return yield* db
-      .transaction((tx) => openVault(tx, { ...input, ownerMembershipId }))
+      .transaction((tx) => openVault(tx, input))
       .pipe(Effect.onError(() => vaultFiles.remove(input.vaultId)));
   });
 
-const ensureDefaultVault = (
-  vaultFiles: VaultFiles["Service"],
-  random: RandomBytesService["Service"],
-  userId: Uuid,
-  email: Email | null,
-) =>
+const ensureDefaultVault = (vaultFiles: VaultFiles["Service"], userId: Uuid, email: Email | null) =>
   Effect.gen(function* () {
     if ((yield* userMemberships(vaultFiles, userId)).length > 0) return;
-    yield* createVaultFile(vaultFiles, random, {
-      vaultId: yield* uuid4(random),
+    yield* createVaultFile(vaultFiles, {
+      vaultId: newUuid(),
       name: email === null ? "My vault" : `${email}'s vault`,
       ownerId: userId,
     });
@@ -162,7 +155,6 @@ export const VaultsServiceLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const storage = yield* ContentStorage;
-    const random = yield* RandomBytesService;
 
     const applyConfigUpdate = (vaultId: Uuid, input: VaultConfigUpdate) =>
       Effect.gen(function* () {
@@ -198,7 +190,7 @@ export const VaultsServiceLive = Layer.effect(
       },
     ) =>
       Effect.gen(function* () {
-        const vaultId = yield* uuid4(random);
+        const vaultId = newUuid();
         if (input.thematic_hint !== undefined || input.kinds !== undefined) {
           const update: VaultConfigUpdate =
             input.kinds === undefined
@@ -209,7 +201,7 @@ export const VaultsServiceLive = Layer.effect(
                 };
           yield* applyConfigUpdate(vaultId, update);
         }
-        const created = yield* createVaultFile(vaultFiles, random, {
+        const created = yield* createVaultFile(vaultFiles, {
           vaultId,
           name: input.name,
           ownerId: userId,
@@ -299,12 +291,7 @@ export const VaultsServiceLive = Layer.effect(
 
 export const DefaultVaultLive = Layer.effect(
   NewAccountSetup,
-  Effect.gen(function* () {
-    const vaultFiles = yield* VaultFiles;
-    const random = yield* RandomBytesService;
-    return {
-      prepare: (userId: Uuid, email: Email | null) =>
-        ensureDefaultVault(vaultFiles, random, userId, email),
-    };
-  }),
+  Effect.map(VaultFiles, (vaultFiles) => ({
+    prepare: (userId: Uuid, email: Email | null) => ensureDefaultVault(vaultFiles, userId, email),
+  })),
 );
