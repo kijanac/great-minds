@@ -11,7 +11,7 @@ import {
   CompileWorkflow,
   CompileWorkflowLive,
 } from "../../src/update/compile-intents.ts";
-import { EXTRACT_STEP_LABELS } from "../../src/update/compile-contract.ts";
+import { COMPILE_STEP_LABELS } from "../../src/update/compile-contract.ts";
 import { CompilePhases } from "../../src/update/compile-phases.ts";
 import { DatabaseConnectionLive } from "../../src/platform/db.ts";
 import { StructuredLoggerLive } from "../../src/platform/logging.ts";
@@ -64,7 +64,7 @@ const PhasesLive = Layer.effect(
                     pipelineRunId,
                     {
                       phase: "extract",
-                      steps: progressSteps(EXTRACT_STEP_LABELS, "extract_cards", {
+                      steps: progressSteps(COMPILE_STEP_LABELS.extract, "extract_cards", {
                         failed: new Set(["extract_cards"]),
                         details: { extract_cards: failure.message },
                       }),

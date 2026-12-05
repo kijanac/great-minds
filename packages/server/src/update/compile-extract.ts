@@ -13,7 +13,7 @@ import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
 
 import { ClockService } from "../platform/clock.ts";
-import { EXTRACT_STEP_LABELS } from "./compile-contract.ts";
+import { COMPILE_STEP_LABELS } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
 import { contentHash, promptContentHash } from "../platform/crypto.ts";
 import { EmbeddingsService } from "../platform/embeddings.ts";
@@ -234,7 +234,13 @@ export const makeCompileExtract = Effect.gen(function* () {
         d.select().from(sourceDocuments).orderBy(asc(sourceDocuments.filePath)),
       );
 
-      const steps = progressStepper(pipeline, vaultId, runId, "extract", EXTRACT_STEP_LABELS);
+      const steps = progressStepper(
+        pipeline,
+        vaultId,
+        runId,
+        "extract",
+        COMPILE_STEP_LABELS.extract,
+      );
       yield* steps.start("extract_cards", documents.length);
 
       const owner = yield* ownerOf(db(vaultId));

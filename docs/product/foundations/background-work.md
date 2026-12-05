@@ -63,13 +63,12 @@ The backend phases map to the visible stages as follows:
 | Backend phase | Visible stage | Current step labels |
 | --- | --- | --- |
 | `source_ingest` | Uploading | Preparing uploaded sources; Reading uploaded files; Indexing documents—or Fetching source URL; Converting source document; Indexing source document |
-| `ingest` | Indexing | Indexing for search |
-| `extract` | Reading | Extracting source cards; Embedding ideas |
-| `abstract` | Synthesizing | Grouping ideas; Synthesizing topics; Merging similar topics; Organizing topics; Finalizing topics |
-| `derive` | Connecting | Connecting related topics |
-| `render` | Writing | Planning articles; Writing articles; Indexing articles |
-| `verify` | Checking | Checking references |
-| `publish` | Publishing | Publishing wiki; Finalizing |
+| `ingest` | Search | Making sources searchable |
+| `extract` | Reading | Reading sources; Embedding new ideas |
+| `abstract` | Finding topics; Building articles | Finding each source's topics; Grouping topics into themes; Building articles from themes |
+| `derive` | Building articles | Relating articles |
+| `render` | Writing; Linking | Writing articles; Linking articles; Indexing articles for search |
+| `publish` | Linking | Finishing |
 
 Each progress step has a stable key, label, pending/running/completed/failed state, optional done and total, and detail. The current phase's status—not merely `done === total`—owns whether the phase is complete. This matters because an extraction count can reach its document total before embedding and persistence have finished.
 

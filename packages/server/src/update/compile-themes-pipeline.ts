@@ -13,12 +13,7 @@ import { Effect, Option } from "effect";
 import { makeArticlePublisher } from "./article-publisher.ts";
 import { buildArticles } from "./compile-articles.ts";
 import { makeAskRunner } from "./compile-asks.ts";
-import {
-  THEMES_ABSTRACT_STEP_LABELS,
-  THEMES_RENDER_STEP_LABELS,
-  topicContentHash,
-  type ValidatedTopic,
-} from "./compile-contract.ts";
+import { COMPILE_STEP_LABELS, topicContentHash, type ValidatedTopic } from "./compile-contract.ts";
 import { findLinks, withLinks } from "./compile-links.ts";
 import { pickSuccessors } from "./compile-successors.ts";
 import {
@@ -117,7 +112,7 @@ export const makeThemesPipeline = Effect.gen(function* () {
         vaultId,
         runId,
         "abstract",
-        THEMES_ABSTRACT_STEP_LABELS,
+        COMPILE_STEP_LABELS.abstract,
       );
       const themeSettings = {
         model: config.mapModel,
@@ -261,7 +256,7 @@ export const makeThemesPipeline = Effect.gen(function* () {
     Effect.gen(function* () {
       const runner = yield* runnerFor(vaultId, runId);
       const prompt = yield* promptsFor(vaultId);
-      const steps = progressStepper(pipeline, vaultId, runId, "render", THEMES_RENDER_STEP_LABELS);
+      const steps = progressStepper(pipeline, vaultId, runId, "render", COMPILE_STEP_LABELS.render);
       yield* steps.start("write_articles");
       const written = yield* writeArticles(
         { db: db(vaultId), runner },
