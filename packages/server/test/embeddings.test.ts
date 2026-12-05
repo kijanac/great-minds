@@ -3,8 +3,12 @@ import { Buffer } from "node:buffer";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { embeddingRequestBody, parseEmbeddingResponse, sizedGroups } from "../src/embeddings.ts";
-import { ModelProviderError } from "../src/llm.ts";
+import {
+  embeddingRequestBody,
+  parseEmbeddingResponse,
+  sizedGroups,
+} from "../src/platform/embeddings.ts";
+import { ModelProviderError } from "../src/platform/llm.ts";
 
 const base64Float32Le = (...values: readonly number[]) => {
   const bytes = Buffer.alloc(values.length * Float32Array.BYTES_PER_ELEMENT);

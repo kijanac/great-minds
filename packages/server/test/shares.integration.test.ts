@@ -25,14 +25,14 @@ import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { makeAppLayer } from "../src/app-layer.ts";
-import { ClockService, makeTestClock } from "../src/clock.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
-import { makeTestMailer } from "../src/mailer.ts";
-import { makeTestRandomBytes } from "../src/random.ts";
+import { ClockService, makeTestClock } from "../src/platform/clock.ts";
+import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
+import { StructuredLogger, StructuredLoggerLive } from "../src/platform/logging.ts";
+import { makeTestMailer } from "../src/platform/mailer.ts";
+import { makeTestRandomBytes } from "../src/platform/random.ts";
 import { startServer } from "../src/server.ts";
-import { SessionsService } from "../src/sessions.ts";
-import { WebSessionService } from "../src/web-sessions.ts";
+import { SessionsService } from "../src/conversations/sessions.ts";
+import { WebSessionService } from "../src/accounts/web-sessions.ts";
 import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
 import {

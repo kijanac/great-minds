@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { pruneLocalStaging } from "../src/storage/local-object-store.ts";
+import { pruneLocalStaging } from "../src/platform/storage/local-object-store.ts";
 
 const roots: string[] = [];
 

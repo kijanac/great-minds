@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { SharesService } from "../../shares.ts";
+import { SharesService } from "../../conversations/shares.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const SharesHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "shares", (handlers) =>

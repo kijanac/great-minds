@@ -2,7 +2,7 @@ import { CurrentAuth } from "@great-minds/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { AttentionService } from "../../attention.ts";
+import { AttentionService } from "../../update/attention.ts";
 import { MountedGreatMindsApi } from "../handler.ts";
 
 export const AttentionHandlersLive = HttpApiBuilder.group(

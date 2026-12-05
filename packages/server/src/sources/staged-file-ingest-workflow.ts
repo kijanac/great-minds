@@ -1,0 +1,405 @@
+import { VaultFiles, fileIngestFiles, sourceDocuments } from "@great-minds/database";
+import {
+  causeDetails,
+  causeFields,
+  Conflict,
+  FileFingerprint,
+  formatError,
+  unlessInterrupted,
+  Uuid,
+} from "@great-minds/domain";
+import { eq } from "drizzle-orm";
+import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
+import * as Activity from "effect/workflow/Activity";
+import * as Workflow from "effect/workflow/Workflow";
+
+import { queueCompile } from "../runs/compile-intent-state.ts";
+import { stagedFileToMarkdown } from "../platform/conversion.ts";
+import { fileContentHash, rawFileHash } from "../platform/crypto.ts";
+import { completeBatch, completeFiles, endBatch, endFiles } from "./file-ingest-state.ts";
+import { buildDocument } from "../platform/markdown.ts";
+import { StructuredLogger } from "../platform/logging.ts";
+import {
+  endedByRunNotActive,
+  linkRunToIntent,
+  PipelineRunsService,
+  progressSteps,
+  RunNotActive,
+  unlessRunEnded,
+} from "../runs/pipeline-runs.ts";
+import { identifySourceMarkdown } from "./source-identity.ts";
+import { SourceDocumentsService } from "./source-documents.ts";
+import { StagedStorage } from "../platform/storage.ts";
+
+export const STAGED_FILE_INGEST_STEP_LABELS = {
+  prepare_sources: "Uploading files",
+  read_files: "Preparing documents",
+  index_documents: "Adding to the library",
+} as const;
+
+const StagedFile = Schema.Struct({
+  name: Schema.String,
+  size: Schema.Number,
+  hash: FileFingerprint,
+  mimetype: Schema.String,
+  needsCompile: Schema.Boolean,
+});
+
+export const StagedFileIngestWorkflow = Workflow.make("StagedFileIngest", {
+  payload: {
+    vaultId: Uuid,
+    batchId: Uuid,
+    pipelineRunId: Uuid,
+    files: Schema.Array(StagedFile),
+  },
+  idempotencyKey: ({ pipelineRunId }) => pipelineRunId,
+  success: Schema.Struct({
+    ingested: Schema.Number,
+    skipped: Schema.Number,
+    failed: Schema.Number,
+  }),
+  error: RunNotActive,
+});
+
+const StagedFileFailure = Schema.Struct({
+  name: Schema.String,
+  hash: FileFingerprint,
+  error: Schema.String,
+});
+
+export const StagedFileIngestPersistResult = Schema.Struct({
+  ingested: Schema.Number,
+  skipped: Schema.Number,
+  failures: Schema.Array(StagedFileFailure),
+  cleanupHashes: Schema.Array(FileFingerprint),
+});
+
+export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((payload) => {
+  const persist = Activity.make({
+    name: "staged-file-ingest-persist",
+    success: StagedFileIngestPersistResult,
+    error: RunNotActive,
+    execute: Effect.gen(function* () {
+      const vaultFiles = yield* VaultFiles;
+      const stagedStorage = yield* StagedStorage;
+      const sourceDocumentsService = yield* SourceDocumentsService;
+      const pipeline = yield* PipelineRunsService;
+      const logger = yield* StructuredLogger;
+      const vaultId = payload.vaultId;
+      const batchId = payload.batchId;
+      const runId = payload.pipelineRunId;
+      const total = payload.files.length;
+
+      const existingRows = yield* vaultFiles
+        .vault(vaultId)
+        .query((d) =>
+          d
+            .select({ path: sourceDocuments.filePath, hash: sourceDocuments.fileHash })
+            .from(sourceDocuments),
+        );
+      const existingHashes = new Map(existingRows.map((row) => [row.path, row.hash]));
+      const admittedFiles = yield* vaultFiles.vault(vaultId).query((d) =>
+        d
+          .select({
+            hash: fileIngestFiles.hash,
+            incarnationId: fileIngestFiles.sourceIncarnationId,
+          })
+          .from(fileIngestFiles)
+          .where(eq(fileIngestFiles.batchId, batchId)),
+      );
+      const admissions = new Map(admittedFiles.map((file) => [file.hash, file.incarnationId]));
+
+      yield* pipeline.updateProgress(
+        vaultId,
+        runId,
+        "source_ingest",
+        progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
+          counts: { read_files: [0, total] },
+        }),
+      );
+      yield* pipeline.updateProgress(
+        vaultId,
+        runId,
+        "source_ingest",
+        progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "read_files", {
+          completed: new Set(["prepare_sources"]),
+          counts: { read_files: [0, total] },
+        }),
+      );
+
+      const converted = yield* Effect.forEach(
+        payload.files,
+        (file) =>
+          Effect.gen(function* () {
+            const incarnationId = admissions.get(file.hash);
+            if (incarnationId === undefined || incarnationId === null) {
+              return yield* new Conflict({
+                detail: "This file import has no source admission. Start a new upload batch.",
+              });
+            }
+            const source = yield* sourceDocumentsService.admission(vaultId, incarnationId);
+            const bytes = yield* stagedStorage.readStagedBytes(vaultId, batchId, file.hash);
+            if (bytes.byteLength !== file.size || rawFileHash(bytes) !== file.hash) {
+              return yield* Effect.die(
+                new Error(`Staged file integrity check failed: ${file.name}`),
+              );
+            }
+            const markdown = yield* stagedFileToMarkdown(bytes, file.name, file.mimetype);
+            const content = identifySourceMarkdown(
+              buildDocument(markdown, { sourceType: "document" }),
+              source.id,
+              null,
+              source.incarnationId,
+            );
+            return { file, source, content };
+          }).pipe(
+            Effect.catchCause(
+              unlessInterrupted((cause) =>
+                logger
+                  .warn("staged_file_ingest.fetch_failed", {
+                    vault_id: vaultId,
+                    pipeline_run_id: runId,
+                    file_name: file.name,
+                    ...causeFields(cause),
+                  })
+                  .pipe(
+                    Effect.andThen(
+                      Effect.fail({
+                        name: file.name,
+                        hash: file.hash,
+                        error: Option.match(Cause.findErrorOption(cause), {
+                          onSome: (error) =>
+                            error instanceof Conflict
+                              ? error.detail
+                              : "The file could not be read or converted",
+                          onNone: () => "The file could not be read or converted",
+                        }),
+                      }),
+                    ),
+                  ),
+              ),
+            ),
+            Effect.result,
+          ),
+        { concurrency: 4 },
+      );
+
+      let ingested = 0;
+      let skipped = 0;
+      const failures: { name: string; hash: FileFingerprint; error: string }[] = [];
+      const seen = new Set<string>();
+      const cleanup = payload.files.map((file) => file.hash);
+      const reportIndexed = Effect.suspend(() =>
+        pipeline.updateProgress(
+          vaultId,
+          runId,
+          "source_ingest",
+          progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "index_documents", {
+            completed: new Set(["prepare_sources", "read_files"]),
+            counts: { index_documents: [ingested + skipped + failures.length, total] },
+          }),
+        ),
+      );
+
+      for (const result of converted) {
+        if (Result.isFailure(result)) {
+          failures.push(result.failure);
+          continue;
+        }
+        const { content, file, source } = result.success;
+        yield* pipeline.requireActive(vaultId, runId);
+        const written = yield* Effect.result(
+          sourceDocumentsService.write(vaultId, source, content, file.hash),
+        );
+        if (written._tag === "Failure") {
+          failures.push({ name: file.name, hash: file.hash, error: written.failure.detail });
+          continue;
+        }
+        if (
+          (existingHashes.get(source.filePath) === fileContentHash(content) ||
+            seen.has(source.id)) &&
+          !file.needsCompile
+        )
+          skipped += 1;
+        else ingested += 1;
+        seen.add(source.id);
+        yield* reportIndexed;
+      }
+
+      yield* reportIndexed;
+
+      const failedHashes = new Set(failures.map((failure) => failure.hash));
+      const completedHashes = payload.files
+        .filter((file) => !failedHashes.has(file.hash))
+        .map((file) => file.hash);
+      if (completedHashes.length > 0) {
+        yield* vaultFiles.vault(vaultId).write((d) => completeFiles(d, batchId, completedHashes));
+      }
+      yield* Effect.forEach(
+        failures,
+        (failure) =>
+          vaultFiles
+            .vault(vaultId)
+            .write((d) =>
+              endFiles(d, batchId, ["processing"], "failed", failure.error, failure.hash),
+            ),
+        { concurrency: 4 },
+      );
+
+      return { ingested, skipped, failures, cleanupHashes: cleanup };
+    }),
+  });
+
+  const finalize = (result: typeof StagedFileIngestPersistResult.Type) =>
+    Activity.make({
+      name: "staged-file-ingest-finalize",
+      success: StagedFileIngestWorkflow.successSchema,
+      execute: Effect.gen(function* () {
+        const vaultFiles = yield* VaultFiles;
+        const stagedStorage = yield* StagedStorage;
+        const pipeline = yield* PipelineRunsService;
+        const logger = yield* StructuredLogger;
+        const vaultId = payload.vaultId;
+        const batchId = payload.batchId;
+        const runId = payload.pipelineRunId;
+        const total = payload.files.length;
+
+        const { ingested, skipped, failures, cleanupHashes } = result;
+        const failed = failures.length;
+
+        const cleanupResults = yield* Effect.forEach(
+          cleanupHashes,
+          (hash) => Effect.exit(stagedStorage.deleteStaged(vaultId, batchId, hash)),
+          { concurrency: 4 },
+        );
+        const cleanupFailures = cleanupResults.filter(Exit.isFailure).length;
+        if (cleanupFailures > 0) {
+          yield* logger.warn("staged_file_ingest.cleanup_failures", {
+            vault_id: vaultId,
+            pipeline_run_id: runId,
+            failed: cleanupFailures,
+            total: cleanupHashes.length,
+          });
+        }
+
+        const nothingAdded = failed > 0 && ingested + skipped === 0;
+        if (failed > 0 && !nothingAdded)
+          yield* pipeline.recordWarning(vaultId, runId, {
+            phase: "read_files",
+            message: `of ${total} files could not be added`,
+            count: failed,
+            items: failures.map((failure) => `${failure.name}: ${failure.error}`).toSorted(),
+          });
+        if (nothingAdded) {
+          const error = `${failed} of ${total} files could not be ingested`;
+          const detail = failures.map((failure) => `${failure.name}: ${failure.error}`).join("; ");
+          yield* pipeline.failStage(
+            payload.vaultId,
+            runId,
+            {
+              phase: "source_ingest",
+              steps: progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "read_files", {
+                completed: new Set(["prepare_sources"]),
+                failed: new Set(["read_files"]),
+                counts: {
+                  read_files: [total, total],
+                  index_documents: [ingested + skipped, total],
+                },
+                details: { read_files: detail },
+              }),
+            },
+            error,
+          );
+        } else {
+          if (ingested > 0)
+            yield* vaultFiles.vault(vaultId).transaction((tx) =>
+              Effect.gen(function* () {
+                const intent = yield* queueCompile(tx, runId);
+                yield* linkRunToIntent(tx, runId, intent.id);
+              }),
+            );
+          yield* pipeline.updateProgress(
+            vaultId,
+            runId,
+            "source_ingest",
+            progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "index_documents", {
+              completed: new Set(Object.keys(STAGED_FILE_INGEST_STEP_LABELS)),
+              counts: {
+                read_files: [total, total],
+                index_documents: [ingested + skipped, total],
+              },
+            }),
+          );
+          if (ingested === 0) yield* pipeline.complete(vaultId, runId);
+        }
+        yield* vaultFiles
+          .vault(vaultId)
+          .write((d) =>
+            nothingAdded
+              ? endBatch(
+                  d,
+                  batchId,
+                  "processing",
+                  "failed",
+                  `${failed} of ${total} files could not be ingested`,
+                )
+              : completeBatch(d, batchId),
+          );
+        return { ingested, skipped, failed };
+      }),
+    });
+
+  const failRun = <E>(step: "persist" | "finalize", cause: Cause.Cause<E>) =>
+    Effect.gen(function* () {
+      const vaultFiles = yield* VaultFiles;
+      const pipeline = yield* PipelineRunsService;
+      const logger = yield* StructuredLogger;
+      const error = causeDetails(cause);
+      const formatted = formatError(error);
+      yield* logger.error("staged_file_ingest.failed", {
+        vault_id: payload.vaultId,
+        pipeline_run_id: payload.pipelineRunId,
+        step,
+        error_type: error.errorType,
+        error_message: error.message,
+      });
+      yield* pipeline.failStage(
+        payload.vaultId,
+        payload.pipelineRunId,
+        {
+          phase: "source_ingest",
+          steps: progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
+            failed: new Set(["prepare_sources"]),
+            details: { prepare_sources: formatted },
+          }),
+        },
+        formatted,
+      );
+      yield* vaultFiles
+        .vault(payload.vaultId)
+        .write((d) => endBatch(d, payload.batchId, "processing", "failed", formatted));
+      yield* vaultFiles
+        .vault(payload.vaultId)
+        .write((d) => endFiles(d, payload.batchId, ["processing"], "failed", formatted));
+      return yield* Effect.failCause(cause);
+    });
+
+  const recoverTerminal = (step: "persist" | "finalize") =>
+    unlessRunEnded(payload.pipelineRunId, (cause: Cause.Cause<RunNotActive>) =>
+      failRun(step, cause),
+    );
+
+  return Effect.gen(function* () {
+    const persisted = yield* Activity.retry(Effect.sandbox(persist), {
+      times: 1,
+      while: (cause) => !endedByRunNotActive(cause),
+    }).pipe(
+      Effect.catch((cause) => Effect.failCause(cause)),
+      Effect.catchCause(recoverTerminal("persist")),
+    );
+    return yield* Activity.retry(Effect.sandbox(finalize(persisted)), { times: 1 }).pipe(
+      Effect.catch((cause) => Effect.failCause(cause)),
+      Effect.catchCause(recoverTerminal("finalize")),
+    );
+  });
+});

@@ -2,7 +2,7 @@ import { type AccountDatabase, type VaultFiles } from "@great-minds/database";
 import { Effect, Redacted, type Scope } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { databaseFiles } from "../../src/db.ts";
+import { databaseFiles } from "../../src/platform/db.ts";
 
 const databaseUrl = process.env.REPLY_HISTORY_TEST_DATABASE_URL;
 if (

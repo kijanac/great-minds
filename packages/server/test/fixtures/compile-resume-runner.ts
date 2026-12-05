@@ -4,22 +4,22 @@ import { join } from "node:path";
 import { Uuid } from "@great-minds/domain";
 import { Effect, Layer, Schema } from "effect";
 
-import { AppConfigLive } from "../../src/config.ts";
-import { ClockLive } from "../../src/clock.ts";
+import { AppConfigLive } from "../../src/platform/config.ts";
+import { ClockLive } from "../../src/platform/clock.ts";
 import {
   cancelCompileWorkflow,
   CompileWorkflow,
   CompileWorkflowLive,
-} from "../../src/compile-intents.ts";
-import { EXTRACT_STEP_LABELS } from "../../src/compile-contract.ts";
-import { CompilePhases } from "../../src/compile-phases.ts";
-import { DatabaseConnectionLive } from "../../src/db.ts";
-import { StructuredLoggerLive } from "../../src/logging.ts";
+} from "../../src/update/compile-intents.ts";
+import { EXTRACT_STEP_LABELS } from "../../src/update/compile-contract.ts";
+import { CompilePhases } from "../../src/update/compile-phases.ts";
+import { DatabaseConnectionLive } from "../../src/platform/db.ts";
+import { StructuredLoggerLive } from "../../src/platform/logging.ts";
 import {
   PipelineRunsService,
   PipelineRunsServiceLive,
   progressSteps,
-} from "../../src/pipeline-runs.ts";
+} from "../../src/runs/pipeline-runs.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 
 const mode = process.argv[2] as "pause" | "resume" | "cancel" | undefined;

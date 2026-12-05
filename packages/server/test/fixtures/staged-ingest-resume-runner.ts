@@ -4,19 +4,22 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 
-import { AppConfig, type AppConfigShape } from "../../src/config.ts";
-import { DatabaseConnectionLive } from "../../src/db.ts";
-import { StructuredLogger } from "../../src/logging.ts";
-import { PipelineRunsServiceLive } from "../../src/pipeline-runs.ts";
-import { identifySourceMarkdown } from "../../src/source-identity.ts";
+import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
+import { DatabaseConnectionLive } from "../../src/platform/db.ts";
+import { StructuredLogger } from "../../src/platform/logging.ts";
+import { PipelineRunsServiceLive } from "../../src/runs/pipeline-runs.ts";
+import { identifySourceMarkdown } from "../../src/sources/source-identity.ts";
 import { versionedSourceStorage } from "./source-documents.ts";
-import { SourceDocumentsService, SourceDocumentsServiceLive } from "../../src/source-documents.ts";
+import {
+  SourceDocumentsService,
+  SourceDocumentsServiceLive,
+} from "../../src/sources/source-documents.ts";
 import {
   StagedFileIngestPersistResult,
   StagedFileIngestWorkflow,
   StagedFileIngestWorkflowLive,
-} from "../../src/staged-file-ingest-workflow.ts";
-import { ContentStorage, StagedStorage } from "../../src/storage.ts";
+} from "../../src/sources/staged-file-ingest-workflow.ts";
+import { ContentStorage, StagedStorage } from "../../src/platform/storage.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 
 const mode = process.argv[2];

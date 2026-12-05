@@ -3,7 +3,7 @@ import { Effect, Exit, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { snapshotSse } from "../src/snapshot-sse.ts";
+import { snapshotSse } from "../src/platform/snapshot-sse.ts";
 
 describe("Effect SSE decoder", () => {
   it("preserves a named multiline event when CRLF is split across chunks", () => {

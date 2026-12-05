@@ -7,7 +7,7 @@ import {
   markdownParagraphs,
   openingSentence,
   withoutFootnoteDefinitions,
-} from "../src/markdown.ts";
+} from "../src/platform/markdown.ts";
 
 const article = [
   "# Revolt",

@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import { fontAssets, publicationFonts } from "../src/publication/assets.ts";
+import { fontAssets, publicationFonts } from "../src/conversations/publication/assets.ts";
 
 const verified = (bytes: Uint8Array, sha256: string) =>
   createHash("sha256").update(bytes).digest("hex") === sha256;

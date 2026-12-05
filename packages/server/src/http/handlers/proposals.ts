@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { ProposalsService } from "../../proposals.ts";
+import { ProposalsService } from "../../sources/proposals.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const ProposalsHandlersLive = HttpApiBuilder.group(

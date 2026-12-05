@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { Cause, Effect, Exit, Result } from "effect";
 import { expect } from "vitest";
 
-import { parseHistory } from "../../src/conversation-history/history.ts";
-import type { HistoryAddress } from "../../src/conversation-history/store.ts";
-import { openLocalConditionalObjectStore } from "../../src/storage/local-conditional-object-store.ts";
-import type { ConditionalObjectStore } from "../../src/storage/object-store.ts";
-import { makeObjectStore } from "../../src/storage/s3-object-store.ts";
+import { parseHistory } from "../../src/conversations/history/history.ts";
+import type { HistoryAddress } from "../../src/conversations/history/store.ts";
+import { openLocalConditionalObjectStore } from "../../src/platform/storage/local-conditional-object-store.ts";
+import type { ConditionalObjectStore } from "../../src/platform/storage/object-store.ts";
+import { makeObjectStore } from "../../src/platform/storage/s3-object-store.ts";
 import { makeFakeBucket } from "./fake-s3-bucket.ts";
 
 export const backends = ["local", "s3"] as const;

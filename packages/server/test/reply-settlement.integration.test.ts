@@ -3,13 +3,16 @@ import { sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { HistorySettlementWrite } from "../src/conversation-history/schema.ts";
+import { HistorySettlementWrite } from "../src/conversations/history/schema.ts";
 import {
   makeReplySettlement,
   type ReplySettlementResult,
-} from "../src/conversation-history/settlement.ts";
-import type { HistoryStoreShape } from "../src/conversation-history/store.ts";
-import { ObjectVersionConflict, storageBackendError } from "../src/storage/object-store.ts";
+} from "../src/conversations/history/settlement.ts";
+import type { HistoryStoreShape } from "../src/conversations/history/store.ts";
+import {
+  ObjectVersionConflict,
+  storageBackendError,
+} from "../src/platform/storage/object-store.ts";
 import {
   attempt,
   completion,

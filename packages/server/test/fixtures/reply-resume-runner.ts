@@ -8,11 +8,11 @@ import { Effect, Layer, Schema, Stream } from "effect";
 
 import { makeAppLayer } from "../../src/app-layer.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
-import type { HistoryStoreShape } from "../../src/conversation-history/store.ts";
-import { LanguageModel, type StreamChatInput } from "../../src/llm.ts";
-import { ParallelSearchService } from "../../src/parallel.ts";
-import { RepliesService, ReplyWorkflow } from "../../src/replies.ts";
-import { storageBackendError } from "../../src/storage/object-store.ts";
+import type { HistoryStoreShape } from "../../src/conversations/history/store.ts";
+import { LanguageModel, type StreamChatInput } from "../../src/platform/llm.ts";
+import { ParallelSearchService } from "../../src/platform/parallel.ts";
+import { RepliesService, ReplyWorkflow } from "../../src/conversations/replies.ts";
+import { storageBackendError } from "../../src/platform/storage/object-store.ts";
 import { finishPart, tokenPart, toolCallPart } from "../query-stubs.ts";
 
 const mode = Schema.decodeUnknownSync(

@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { SourcesService } from "../../sources.ts";
+import { SourcesService } from "../../sources/sources.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const SourcesHandlersLive = HttpApiBuilder.group(

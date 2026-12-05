@@ -5,9 +5,9 @@ import { Effect, Layer, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
-import { AppConfigLive } from "../../src/config.ts";
-import { DatabaseConnectionLive } from "../../src/db.ts";
-import { WorkflowEngineLive } from "../../src/workflow-engine.ts";
+import { AppConfigLive } from "../../src/platform/config.ts";
+import { DatabaseConnectionLive } from "../../src/platform/db.ts";
+import { WorkflowEngineLive } from "../../src/platform/workflow-engine.ts";
 
 const runId = process.argv[2];
 const pauseBeforeFinishCommit = process.argv[3] === "pause";

@@ -6,10 +6,10 @@ import { Email, Uuid } from "@great-minds/domain";
 import { Effect, Schema, Stream } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { Article } from "../src/compile-articles.ts";
-import { makeAskRunner } from "../src/compile-asks.ts";
-import { findLinks, withLinks } from "../src/compile-links.ts";
-import type { CompleteInput, ModelCompletion } from "../src/llm.ts";
+import type { Article } from "../src/update/compile-articles.ts";
+import { makeAskRunner } from "../src/update/compile-asks.ts";
+import { findLinks, withLinks } from "../src/update/compile-links.ts";
+import type { CompleteInput, ModelCompletion } from "../src/platform/llm.ts";
 import { runHistoryDatabase } from "./fixtures/reply-history-database.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);

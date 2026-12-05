@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { RepliesService } from "../../replies.ts";
+import { RepliesService } from "../../conversations/replies.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const RepliesHandlersLive = HttpApiBuilder.group(

@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { SessionExportsService } from "../../publication/service.ts";
-import { SessionsService } from "../../sessions.ts";
+import { SessionExportsService } from "../../conversations/publication/service.ts";
+import { SessionsService } from "../../conversations/sessions.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const SessionsHandlersLive = HttpApiBuilder.group(

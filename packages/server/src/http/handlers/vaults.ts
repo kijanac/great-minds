@@ -1,9 +1,11 @@
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { QueryService } from "../../query.ts";
-import { VaultDeletion } from "../../vault-deletion.ts";
-import { VaultMembers } from "../../vault-members.ts";
-import { VaultsService } from "../../vaults.ts";
+import { QueryService } from "../../conversations/query.ts";
+import { VaultDeletion } from "../../deletion.ts";
+import { VaultMembers } from "../../vaults/vault-members.ts";
+import { VaultsService } from "../../vaults/vaults.ts";
+import { WikiService } from "../../library/wiki.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const VaultHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "vaults", (handlers) =>
@@ -19,7 +21,14 @@ export const VaultHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "vau
     )
     .handle("getVault", ({ params }) =>
       asUser(VaultsService, (vaultsService, userId) =>
-        vaultsService.getVaultDetail(userId, params.vault_id),
+        Effect.gen(function* () {
+          const wiki = yield* WikiService;
+          const vault = yield* vaultsService.getVaultDetail(userId, params.vault_id);
+          return {
+            ...vault,
+            article_count: yield* wiki.countArticles(userId, params.vault_id),
+          };
+        }),
       ),
     )
     .handle("renameVault", ({ params, payload }) =>

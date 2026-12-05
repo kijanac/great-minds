@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { Effect, Result } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { parseHistory } from "../src/conversation-history/history.ts";
-import { makeHistoryStore } from "../src/conversation-history/store.ts";
-import { openLocalConditionalObjectStore } from "../src/storage/local-conditional-object-store.ts";
+import { parseHistory } from "../src/conversations/history/history.ts";
+import { makeHistoryStore } from "../src/conversations/history/store.ts";
+import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
 import {
   attempt,
   header,

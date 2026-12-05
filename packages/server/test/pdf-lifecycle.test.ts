@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { Effect, Fiber } from "effect";
 import { expect, it } from "vitest";
 
-import { makePdfRenderer } from "../src/publication/pdf.ts";
-import type { Publication } from "../src/publication/markdown.ts";
+import { makePdfRenderer } from "../src/conversations/publication/pdf.ts";
+import type { Publication } from "../src/conversations/publication/markdown.ts";
 
 const publication = (title: string): Publication => ({
   title,

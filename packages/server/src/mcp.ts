@@ -65,24 +65,24 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { AuthService, keyRefusal, LocalConnection } from "./auth.ts";
+import { AuthService, keyRefusal, LocalConnection } from "./accounts/auth.ts";
 import { accessRefusal, bearerCredential } from "./http/authenticate.ts";
-import { OAuth } from "./oauth.ts";
-import { AppConfig } from "./config.ts";
-import { DocumentsService } from "./documents.ts";
-import { JobsService } from "./jobs.ts";
-import { IngestService } from "./ingest.ts";
-import { UserDocumentsService } from "./user-documents.ts";
-import { parseCanonicalSourceUrl } from "./source-identity.ts";
-import { UrlIngestService } from "./url-ingest.ts";
-import { SessionExportsService } from "./publication/service.ts";
-import { SearchService } from "./search.ts";
-import { ProposalsService } from "./proposals.ts";
-import { RepliesService } from "./replies.ts";
-import { SessionsService } from "./sessions.ts";
-import { SourcesService } from "./sources.ts";
-import { VaultsService } from "./vaults.ts";
-import { WikiService } from "./wiki.ts";
+import { OAuth } from "./accounts/oauth.ts";
+import { AppConfig } from "./platform/config.ts";
+import { DocumentsService } from "./library/documents.ts";
+import { JobsService } from "./update/jobs.ts";
+import { IngestService } from "./sources/ingest.ts";
+import { UserDocumentsService } from "./sources/user-documents.ts";
+import { parseCanonicalSourceUrl } from "./sources/source-identity.ts";
+import { UrlIngestService } from "./sources/url-ingest.ts";
+import { SessionExportsService } from "./conversations/publication/service.ts";
+import { SearchService } from "./library/search.ts";
+import { ProposalsService } from "./sources/proposals.ts";
+import { RepliesService } from "./conversations/replies.ts";
+import { SessionsService } from "./conversations/sessions.ts";
+import { SourcesService } from "./sources/sources.ts";
+import { VaultsService } from "./vaults/vaults.ts";
+import { WikiService } from "./library/wiki.ts";
 
 class ToolFailed extends Schema.TaggedError<ToolFailed>()("ToolFailed", {
   message: Schema.String,

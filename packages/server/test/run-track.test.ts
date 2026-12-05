@@ -2,7 +2,7 @@ import type { pipelineRuns } from "@great-minds/database";
 import type { PipelineProgressStep } from "@great-minds/domain";
 import { describe, expect, it } from "vitest";
 
-import { runTrack } from "../src/run-track.ts";
+import { runTrack } from "../src/update/run-track.ts";
 
 type Row = typeof pipelineRuns.$inferSelect;
 

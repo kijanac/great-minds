@@ -2,7 +2,7 @@ import { Cause, Effect, Exit, Fiber, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, describe, expect, it } from "vitest";
 
-import { parseChatStream, type ModelStreamPart } from "../src/llm.ts";
+import { parseChatStream, type ModelStreamPart } from "../src/platform/llm.ts";
 
 const sseResponse = (blocks: readonly string[], newline = "\n") =>
   new Response(

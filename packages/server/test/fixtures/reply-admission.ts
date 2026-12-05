@@ -13,15 +13,15 @@ import { CreateReplyRequest, Email, type SessionId, Uuid } from "@great-minds/do
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema, type Scope } from "effect";
 
-import type { ClockService } from "../../src/clock.ts";
-import { makeReplyAdmission } from "../../src/conversation-history/admission.ts";
+import type { ClockService } from "../../src/platform/clock.ts";
+import { makeReplyAdmission } from "../../src/conversations/history/admission.ts";
 import {
   makeReplySettlement,
   type ReplySettlementResult,
-} from "../../src/conversation-history/settlement.ts";
-import { makeHistoryStore, type HistoryStoreShape } from "../../src/conversation-history/store.ts";
-import { openLocalConditionalObjectStore } from "../../src/storage/local-conditional-object-store.ts";
-import { VaultAccessService, VaultAccessServiceLive } from "../../src/vault-access.ts";
+} from "../../src/conversations/history/settlement.ts";
+import { makeHistoryStore, type HistoryStoreShape } from "../../src/conversations/history/store.ts";
+import { openLocalConditionalObjectStore } from "../../src/platform/storage/local-conditional-object-store.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "../../src/vaults/vault-access.ts";
 import { completion, timestamp } from "./conversation-history.ts";
 import { temporaryDirectory } from "./history-storage.ts";
 import { runHistoryDatabase } from "./reply-history-database.ts";

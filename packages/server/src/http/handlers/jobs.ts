@@ -2,9 +2,9 @@ import { CurrentAuth } from "@great-minds/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { JobsService } from "../../jobs.ts";
-import { parseCanonicalSourceUrl } from "../../source-identity.ts";
-import { UrlIngestService } from "../../url-ingest.ts";
+import { JobsService } from "../../update/jobs.ts";
+import { parseCanonicalSourceUrl } from "../../sources/source-identity.ts";
+import { UrlIngestService } from "../../sources/url-ingest.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const JobsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "jobs", (handlers) =>

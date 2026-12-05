@@ -10,7 +10,7 @@ import { Effect, Option, Schema } from "effect";
 import { Agent, fetch as socketFetch } from "undici";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { openLocalConditionalObjectStore } from "../src/storage/local-conditional-object-store.ts";
+import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
 import { failure } from "./fixtures/history-storage.ts";
 import { resetWorkflowQueue } from "./fixtures/reply-history-database.ts";
 

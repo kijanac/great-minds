@@ -28,26 +28,34 @@ import { eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { type ValidatedTopic } from "../src/compile-contract.ts";
-import { CompilePhases, CompilePhasesLive } from "../src/compile-phases.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { DEFAULT_RENDER_MODEL } from "../src/config.ts";
-import { ClockLive } from "../src/clock.ts";
-import { bodyContentHash, contentHash, fileContentHash, promptContentHash } from "../src/crypto.ts";
-import { DatabaseConnectionLive } from "../src/db.ts";
-import { EmbeddingBatchFailed, EmbeddingsService, isTimeout } from "../src/embeddings.ts";
+import { type ValidatedTopic } from "../src/update/compile-contract.ts";
+import { CompilePhases, CompilePhasesLive } from "../src/update/compile-phases.ts";
+import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
+import { DEFAULT_RENDER_MODEL } from "../src/platform/config.ts";
+import { ClockLive } from "../src/platform/clock.ts";
+import {
+  bodyContentHash,
+  contentHash,
+  fileContentHash,
+  promptContentHash,
+} from "../src/platform/crypto.ts";
+import { DatabaseConnectionLive } from "../src/platform/db.ts";
+import { EmbeddingBatchFailed, EmbeddingsService, isTimeout } from "../src/platform/embeddings.ts";
 import {
   LanguageModel,
   type CompleteInput,
   type ModelCompletion,
   ModelProviderError,
-} from "../src/llm.ts";
-import { StructuredLogger } from "../src/logging.ts";
-import { parseFrontmatter, serializeFrontmatter } from "../src/markdown.ts";
-import { PipelineRunsServiceLive } from "../src/pipeline-runs.ts";
-import { RandomBytesLive } from "../src/random.ts";
-import { SourceDocumentsService, SourceDocumentsServiceLive } from "../src/source-documents.ts";
-import { ContentStorage } from "../src/storage.ts";
+} from "../src/platform/llm.ts";
+import { StructuredLogger } from "../src/platform/logging.ts";
+import { parseFrontmatter, serializeFrontmatter } from "../src/platform/markdown.ts";
+import { PipelineRunsServiceLive } from "../src/runs/pipeline-runs.ts";
+import { RandomBytesLive } from "../src/platform/random.ts";
+import {
+  SourceDocumentsService,
+  SourceDocumentsServiceLive,
+} from "../src/sources/source-documents.ts";
+import { ContentStorage } from "../src/platform/storage.ts";
 import { seedSources, versionedSourceStorage } from "./fixtures/source-documents.ts";
 import {
   replyHistoryTestDatabaseUrl,

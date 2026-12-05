@@ -4,7 +4,7 @@ import { HttpServerRequest } from "effect/http";
 import { HttpApiMiddleware } from "effect/http-api";
 import * as HttpServerError from "effect/http/HttpServerError";
 
-import { StructuredLogger } from "../logging.ts";
+import { StructuredLogger } from "../platform/logging.ts";
 import { jsonResponse } from "./handler.ts";
 
 const invalidRequestPart = {

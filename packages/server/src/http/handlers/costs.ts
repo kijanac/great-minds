@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { CostsService } from "../../costs.ts";
+import { CostsService } from "../../vaults/costs.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const CostsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "costs", (handlers) =>

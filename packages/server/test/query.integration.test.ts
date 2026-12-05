@@ -33,37 +33,37 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 import { makeAppLayer } from "../src/app-layer.ts";
-import { ClockService, makeTestClock } from "../src/clock.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { promptContentHash } from "../src/crypto.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
+import { ClockService, makeTestClock } from "../src/platform/clock.ts";
+import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
+import { promptContentHash } from "../src/platform/crypto.ts";
+import { StructuredLogger, StructuredLoggerLive } from "../src/platform/logging.ts";
 import {
   ModelProviderError,
   parseChatStream,
   type LlmAssistantToolCall,
   type LlmMessage,
-} from "../src/llm.ts";
-import { searchQueryInput } from "../src/embeddings.ts";
-import { ParallelSearchService } from "../src/parallel.ts";
-import { sanitizedStreamError, truncatedAnswerError } from "../src/query.ts";
-import { makeTestMailer } from "../src/mailer.ts";
-import { RepliesService, ReplyWorkflow } from "../src/replies.ts";
+} from "../src/platform/llm.ts";
+import { searchQueryInput } from "../src/platform/embeddings.ts";
+import { ParallelSearchService } from "../src/platform/parallel.ts";
+import { sanitizedStreamError, truncatedAnswerError } from "../src/conversations/query.ts";
+import { makeTestMailer } from "../src/platform/mailer.ts";
+import { RepliesService, ReplyWorkflow } from "../src/conversations/replies.ts";
 import { startServer } from "../src/server.ts";
-import { SessionsService } from "../src/sessions.ts";
-import { ReplyAdmission } from "../src/conversation-history/admission.ts";
-import { ReplySettlement } from "../src/conversation-history/settlement.ts";
+import { SessionsService } from "../src/conversations/sessions.ts";
+import { ReplyAdmission } from "../src/conversations/history/admission.ts";
+import { ReplySettlement } from "../src/conversations/history/settlement.ts";
 import { completion } from "./fixtures/conversation-history.ts";
 import { openMcp } from "./fixtures/mcp.ts";
-import { parseHistory } from "../src/conversation-history/history.ts";
-import type { HistoryStoreShape } from "../src/conversation-history/store.ts";
-import { storageBackendError } from "../src/storage/object-store.ts";
+import { parseHistory } from "../src/conversations/history/history.ts";
+import type { HistoryStoreShape } from "../src/conversations/history/store.ts";
+import { storageBackendError } from "../src/platform/storage/object-store.ts";
 import {
   replyHistoryTestDatabaseUrl,
   resetWorkflowQueue,
 } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 import { seedSources } from "./fixtures/source-documents.ts";
-import { WebSessionService } from "../src/web-sessions.ts";
+import { WebSessionService } from "../src/accounts/web-sessions.ts";
 import { authHeaders, issueSession, mcpKey } from "./fixtures/web-session.ts";
 import {
   finishPart,

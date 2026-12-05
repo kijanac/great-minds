@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { DocumentsService } from "../../documents.ts";
-import { SearchService } from "../../search.ts";
+import { DocumentsService } from "../../library/documents.ts";
+import { SearchService } from "../../library/search.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const DocumentsHandlersLive = HttpApiBuilder.group(

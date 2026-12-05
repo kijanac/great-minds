@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api";
 
-import { WikiService } from "../../wiki.ts";
+import { WikiService } from "../../library/wiki.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 export const WikiHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "wiki", (handlers) =>

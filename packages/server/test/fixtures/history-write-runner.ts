@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from "node:module";
 
 import { Effect } from "effect";
 
-import { makeHistoryStore } from "../../src/conversation-history/store.ts";
+import { makeHistoryStore } from "../../src/conversations/history/store.ts";
 import { attempt, authorId, header, sessionId, settlement } from "./conversation-history.ts";
 
 const [directory, phase, mode] = process.argv.slice(2);
@@ -31,7 +31,7 @@ fs.rename = async (from, to) => {
 syncBuiltinESMExports();
 
 const { openLocalConditionalObjectStore } =
-  await import("../../src/storage/local-conditional-object-store.ts");
+  await import("../../src/platform/storage/local-conditional-object-store.ts");
 await Effect.runPromise(
   Effect.scoped(
     Effect.gen(function* () {

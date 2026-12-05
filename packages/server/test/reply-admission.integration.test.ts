@@ -7,10 +7,13 @@ import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { AcceptedReplyRequest, acceptedWrites } from "../src/conversation-history/admission.ts";
-import { makeReplySettlement } from "../src/conversation-history/settlement.ts";
-import { type HistoryStoreShape, makeHistoryStore } from "../src/conversation-history/store.ts";
-import { ObjectVersionConflict, storageBackendError } from "../src/storage/object-store.ts";
+import { AcceptedReplyRequest, acceptedWrites } from "../src/conversations/history/admission.ts";
+import { makeReplySettlement } from "../src/conversations/history/settlement.ts";
+import { type HistoryStoreShape, makeHistoryStore } from "../src/conversations/history/store.ts";
+import {
+  ObjectVersionConflict,
+  storageBackendError,
+} from "../src/platform/storage/object-store.ts";
 import { attempt, completion, settlement, timestamp } from "./fixtures/conversation-history.ts";
 import { expectFailure, failure, storedHistory } from "./fixtures/history-storage.ts";
 import { command, type ReplyAdmissionFixture, withAdmission } from "./fixtures/reply-admission.ts";

@@ -27,25 +27,25 @@ import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { makeAppLayer, type AppLayerServices } from "../src/app-layer.ts";
-import { makeReplyAdmission } from "../src/conversation-history/admission.ts";
-import { HistorySettlementWrite } from "../src/conversation-history/schema.ts";
-import { ReplySettlement } from "../src/conversation-history/settlement.ts";
+import { makeReplyAdmission } from "../src/conversations/history/admission.ts";
+import { HistorySettlementWrite } from "../src/conversations/history/schema.ts";
+import { ReplySettlement } from "../src/conversations/history/settlement.ts";
 import {
   HistoryStore,
   type HistoryStoreShape,
   type HistoryAddress,
-} from "../src/conversation-history/store.ts";
-import { RandomBytesService } from "../src/random.ts";
-import { PdfRenderer } from "../src/publication/pdf.ts";
-import { VaultAccessService } from "../src/vault-access.ts";
+} from "../src/conversations/history/store.ts";
+import { RandomBytesService } from "../src/platform/random.ts";
+import { PdfRenderer } from "../src/conversations/publication/pdf.ts";
+import { VaultAccessService } from "../src/vaults/vault-access.ts";
 import { command } from "./fixtures/reply-admission.ts";
 import { completion } from "./fixtures/conversation-history.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
-import { ClockService, makeTestClock } from "../src/clock.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { sha256Hex } from "../src/crypto.ts";
-import { StructuredLoggerLive } from "../src/logging.ts";
-import { makeTestMailer } from "../src/mailer.ts";
+import { ClockService, makeTestClock } from "../src/platform/clock.ts";
+import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
+import { sha256Hex } from "../src/platform/crypto.ts";
+import { StructuredLoggerLive } from "../src/platform/logging.ts";
+import { makeTestMailer } from "../src/platform/mailer.ts";
 import { startServer } from "../src/server.ts";
 import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import {

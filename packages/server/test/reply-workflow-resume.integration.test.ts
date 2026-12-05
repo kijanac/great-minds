@@ -17,11 +17,11 @@ import { Effect, Result, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { describe, expect, it } from "vitest";
 
-import { makeReplyAdmission } from "../src/conversation-history/admission.ts";
-import { parseHistory } from "../src/conversation-history/history.ts";
-import { makeHistoryStore } from "../src/conversation-history/store.ts";
-import { openLocalConditionalObjectStore } from "../src/storage/local-conditional-object-store.ts";
-import { VaultAccessService, VaultAccessServiceLive } from "../src/vault-access.ts";
+import { makeReplyAdmission } from "../src/conversations/history/admission.ts";
+import { parseHistory } from "../src/conversations/history/history.ts";
+import { makeHistoryStore } from "../src/conversations/history/store.ts";
+import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
+import { VaultAccessService, VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
 import {
   replyHistoryTestDatabaseUrl,
   runHistoryDatabase,

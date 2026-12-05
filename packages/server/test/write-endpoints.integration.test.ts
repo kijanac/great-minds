@@ -54,24 +54,25 @@ import {
   seedConversationReply,
   type ConversationSeedServices,
 } from "../scripts/lib/seed-conversation.ts";
-import { ClockService, makeTestClock } from "../src/clock.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { CostLedger, CostLedgerLive } from "../src/cost-ledger.ts";
-import { bodyContentHash, fileContentHash, rawFileHash } from "../src/crypto.ts";
-import { FileIngestBatches } from "../src/file-ingest-batches.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
-import { makeTestMailer } from "../src/mailer.ts";
-import { parseFrontmatter } from "../src/markdown.ts";
-import { ProposalsService } from "../src/proposals.ts";
-import { makeTestRandomBytes } from "../src/random.ts";
+import { ClockService, makeTestClock } from "../src/platform/clock.ts";
+import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
+import { CostLedger, CostLedgerLive } from "../src/platform/cost-ledger.ts";
+import { bodyContentHash, fileContentHash, rawFileHash } from "../src/platform/crypto.ts";
+import { FileIngestBatches } from "../src/sources/file-ingest-batches.ts";
+import { StructuredLogger, StructuredLoggerLive } from "../src/platform/logging.ts";
+import { makeTestMailer } from "../src/platform/mailer.ts";
+import { parseFrontmatter } from "../src/platform/markdown.ts";
+import { ProposalsService } from "../src/sources/proposals.ts";
+import { makeTestRandomBytes } from "../src/platform/random.ts";
 import { startServer } from "../src/server.ts";
-import { SessionsService } from "../src/sessions.ts";
-import { admitSource, SourceDocumentsService } from "../src/source-documents.ts";
-import { encodeSourceControl, sourceIdForKey } from "../src/source-identity.ts";
-import { WebSessionService } from "../src/web-sessions.ts";
+import { SessionsService } from "../src/conversations/sessions.ts";
+import { admitSource, SourceDocumentsService } from "../src/sources/source-documents.ts";
+import { sourceIdForKey } from "../src/sources/source-identity.ts";
+import { encodeSourceControl } from "../src/platform/storage/source-control.ts";
+import { WebSessionService } from "../src/accounts/web-sessions.ts";
 import { authHeaders, issueSession, mcpKey } from "./fixtures/web-session.ts";
-import { UrlIngestService } from "../src/url-ingest.ts";
-import { VaultDeletion } from "../src/vault-deletion.ts";
+import { UrlIngestService } from "../src/sources/url-ingest.ts";
+import { VaultDeletion } from "../src/deletion.ts";
 import { ConversationTurnFixture, savedConversation } from "./fixtures/saved-conversation.ts";
 import {
   replyHistoryTestDatabaseUrl,

@@ -10,10 +10,14 @@ import {
 import { Context, Effect, Layer, Redacted } from "effect";
 import { HttpServerRequest } from "effect/http";
 
-import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "../auth.ts";
-import { AppConfig } from "../config.ts";
-import { OAuth } from "../oauth.ts";
-import { crossSiteRefusal, sessionCookieName, WebSessionService } from "../web-sessions.ts";
+import { AuthService, keyRefusal, LocalConnection, modelRefusal } from "../accounts/auth.ts";
+import { AppConfig } from "../platform/config.ts";
+import { OAuth } from "../accounts/oauth.ts";
+import {
+  crossSiteRefusal,
+  sessionCookieName,
+  WebSessionService,
+} from "../accounts/web-sessions.ts";
 
 export const bearerCredential = (token: string, use: "api" | "mcp") =>
   Effect.gen(function* () {

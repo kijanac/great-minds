@@ -25,13 +25,13 @@ import { Cause, Effect, Exit, Layer, Option, Queue, Redacted, Schema, Stream } f
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { makeAppLayer } from "../src/app-layer.ts";
-import { ClockService, makeTestClock } from "../src/clock.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../src/logging.ts";
-import { makeTestMailer } from "../src/mailer.ts";
-import { snapshotSse } from "../src/snapshot-sse.ts";
+import { ClockService, makeTestClock } from "../src/platform/clock.ts";
+import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
+import { StructuredLogger, StructuredLoggerLive } from "../src/platform/logging.ts";
+import { makeTestMailer } from "../src/platform/mailer.ts";
+import { snapshotSse } from "../src/platform/snapshot-sse.ts";
 import { startServer } from "../src/server.ts";
-import { WebSessionService } from "../src/web-sessions.ts";
+import { WebSessionService } from "../src/accounts/web-sessions.ts";
 import { authHeaders, issueSession } from "./fixtures/web-session.ts";
 import { resetWorkflowQueue } from "./fixtures/reply-history-database.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";

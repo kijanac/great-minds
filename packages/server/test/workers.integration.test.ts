@@ -28,40 +28,40 @@ import {
   CompileIntentReconcilerLive,
   CompileWorkflow,
   CompileWorkflowLive,
-} from "../src/compile-intents.ts";
-import { phaseFailure, THEMES_RENDER_STEP_LABELS } from "../src/compile-contract.ts";
-import { CompilePhases, CompilePhasesLive } from "../src/compile-phases.ts";
-import { AppConfig, type AppConfigShape } from "../src/config.ts";
-import { ClockLive } from "../src/clock.ts";
-import { stagedFileToMarkdown } from "../src/conversion.ts";
-import { rawFileHash } from "../src/crypto.ts";
-import { DatabaseConnectionLive } from "../src/db.ts";
-import { FileIngestBatches, FileIngestBatchesLive } from "../src/file-ingest-batches.ts";
-import { EmbeddingsService } from "../src/embeddings.ts";
-import { JobsService, JobsServiceLive } from "../src/jobs.ts";
-import { LanguageModel, ModelProviderError } from "../src/llm.ts";
-import { StructuredLogger } from "../src/logging.ts";
+} from "../src/update/compile-intents.ts";
+import { phaseFailure, THEMES_RENDER_STEP_LABELS } from "../src/update/compile-contract.ts";
+import { CompilePhases, CompilePhasesLive } from "../src/update/compile-phases.ts";
+import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
+import { ClockLive } from "../src/platform/clock.ts";
+import { stagedFileToMarkdown } from "../src/platform/conversion.ts";
+import { rawFileHash } from "../src/platform/crypto.ts";
+import { DatabaseConnectionLive } from "../src/platform/db.ts";
+import { FileIngestBatches, FileIngestBatchesLive } from "../src/sources/file-ingest-batches.ts";
+import { EmbeddingsService } from "../src/platform/embeddings.ts";
+import { JobsService, JobsServiceLive } from "../src/update/jobs.ts";
+import { LanguageModel, ModelProviderError } from "../src/platform/llm.ts";
+import { StructuredLogger } from "../src/platform/logging.ts";
 import {
   PipelineRunsService,
   PipelineRunsServiceLive,
   progressSteps,
-} from "../src/pipeline-runs.ts";
-import { ProgressChangesLive } from "../src/progress-changes.ts";
-import { RandomBytesLive } from "../src/random.ts";
-import { sourceIdForKey } from "../src/source-identity.ts";
+} from "../src/runs/pipeline-runs.ts";
+import { ProgressChangesLive } from "../src/platform/progress-changes.ts";
+import { RandomBytesLive } from "../src/platform/random.ts";
+import { sourceIdForKey } from "../src/sources/source-identity.ts";
 import {
   admitSource,
   SourceDocumentsService,
   SourceDocumentsServiceLive,
-} from "../src/source-documents.ts";
+} from "../src/sources/source-documents.ts";
 import { versionedSourceStorage } from "./fixtures/source-documents.ts";
 import {
   StagedFileIngestWorkflow,
   StagedFileIngestWorkflowLive,
-} from "../src/staged-file-ingest-workflow.ts";
-import { ContentStorage, StagedStorage, StagedUploadGateway } from "../src/storage.ts";
-import { LOST_RUN_ERROR, settleRuns } from "../src/run-settlement.ts";
-import { VaultAccessServiceLive } from "../src/vault-access.ts";
+} from "../src/sources/staged-file-ingest-workflow.ts";
+import { ContentStorage, StagedStorage, StagedUploadGateway } from "../src/platform/storage.ts";
+import { LOST_RUN_ERROR, settleRuns } from "../src/update/run-settlement.ts";
+import { VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
 import { TestWorkflowEngineLive } from "./fixtures/workflow-engine.ts";
 
 const uuid = Schema.decodeUnknownSync(Uuid);

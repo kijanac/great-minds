@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { quoteLocator } from "../src/compile-extract.ts";
-import { completionRequestBody } from "../src/llm.ts";
+import { quoteLocator } from "../src/update/compile-extract.ts";
+import { completionRequestBody } from "../src/platform/llm.ts";
 
 const articleFormat = {
   type: "json_schema",

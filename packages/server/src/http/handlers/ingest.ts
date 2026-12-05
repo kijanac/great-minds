@@ -3,8 +3,8 @@ import { Effect, Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import * as Multipart from "effect/http/Multipart";
 
-import { FileIngestBatches } from "../../file-ingest-batches.ts";
-import { IngestService } from "../../ingest.ts";
+import { FileIngestBatches } from "../../sources/file-ingest-batches.ts";
+import { IngestService } from "../../sources/ingest.ts";
 import { asUser, jsonResponse, MountedGreatMindsApi } from "../handler.ts";
 
 export const IngestHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "ingest", (handlers) =>

@@ -2,8 +2,8 @@ import { CurrentAuth } from "@great-minds/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { parseCanonicalSourceUrl } from "../../source-identity.ts";
-import { UserDocumentsService } from "../../user-documents.ts";
+import { parseCanonicalSourceUrl } from "../../sources/source-identity.ts";
+import { UserDocumentsService } from "../../sources/user-documents.ts";
 import { asUser, jsonResponse, MountedGreatMindsApi } from "../handler.ts";
 
 export const RefsHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "refs", (handlers) =>

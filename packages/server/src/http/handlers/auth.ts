@@ -9,15 +9,15 @@ import { Effect, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { AuthService, modelRefusal } from "../../auth.ts";
-import { clientAddress } from "../../client-address.ts";
-import { AppConfig, type SignInMethod } from "../../config.ts";
-import { Mailer } from "../../mailer.ts";
-import { OAuth } from "../../oauth.ts";
-import { Oidc } from "../../oidc.ts";
-import { PasskeysService } from "../../passkeys.ts";
-import { VaultDeletion } from "../../vault-deletion.ts";
-import { browserLabel, crossSiteRefusal, WebSessionService } from "../../web-sessions.ts";
+import { AuthService, modelRefusal } from "../../accounts/auth.ts";
+import { clientAddress } from "../../platform/client-address.ts";
+import { AppConfig, type SignInMethod } from "../../platform/config.ts";
+import { Mailer } from "../../platform/mailer.ts";
+import { OAuth } from "../../accounts/oauth.ts";
+import { Oidc } from "../../accounts/oidc.ts";
+import { PasskeysService } from "../../accounts/passkeys.ts";
+import { VaultDeletion } from "../../deletion.ts";
+import { browserLabel, crossSiteRefusal, WebSessionService } from "../../accounts/web-sessions.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
 
 const signIn = <E, R>(verified: Effect.Effect<Uuid, E, R>) =>

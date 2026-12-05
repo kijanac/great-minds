@@ -1,7 +1,7 @@
 import { Effect, Layer, Stream } from "effect";
 
-import { EmbeddingsService } from "../src/embeddings.ts";
-import { CostLookupService } from "../src/llm-costs.ts";
+import { EmbeddingsService } from "../src/platform/embeddings.ts";
+import { CostLookupService } from "../src/platform/llm-costs.ts";
 import {
   LanguageModel,
   type CompleteInput,
@@ -11,8 +11,8 @@ import {
   type ModelStreamPart,
   RetryableModelError,
   type StreamChatInput,
-} from "../src/llm.ts";
-import { ParallelSearchService, type ParallelSearchResult } from "../src/parallel.ts";
+} from "../src/platform/llm.ts";
+import { ParallelSearchService, type ParallelSearchResult } from "../src/platform/parallel.ts";
 
 type ModelRequestError = RetryableModelError | ModelProviderError;
 
