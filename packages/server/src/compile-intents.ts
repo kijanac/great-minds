@@ -4,10 +4,9 @@ import {
   type VaultDatabase,
   pipelineRuns,
   vaults,
-  type TransactionClient,
 } from "@great-minds/database";
 import { formatError, Uuid } from "@great-minds/domain";
-import { and, asc, eq, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, notExists, or } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
@@ -21,6 +20,11 @@ import {
   ValidatedTopic,
   type CompilePhase,
 } from "./compile-contract.ts";
+import {
+  bindIntentRun,
+  markIntentDispatched,
+  markIntentsSatisfied,
+} from "./compile-intent-state.ts";
 import { CompilePhases } from "./compile-phases.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
@@ -31,28 +35,6 @@ import {
   RunNotActive,
   unlessRunEnded,
 } from "./pipeline-runs.ts";
-
-export const queueCompile = (tx: TransactionClient, runId?: Uuid) =>
-  Effect.gen(function* () {
-    const columns = { id: compileIntents.id, pipelineRunId: compileIntents.pipelineRunId };
-    const pending = yield* tx
-      .select(columns)
-      .from(compileIntents)
-      .where(isNull(compileIntents.dispatchedAt))
-      .limit(1);
-    const [intent] =
-      pending.length > 0
-        ? pending
-        : yield* tx.insert(compileIntents).values({ pipelineRunId: runId }).returning(columns);
-    if (intent === undefined)
-      return yield* Effect.die(new Error("compile intent insert returned no row"));
-    if (runId !== undefined && intent.pipelineRunId === null)
-      yield* tx
-        .update(compileIntents)
-        .set({ pipelineRunId: runId })
-        .where(eq(compileIntents.id, intent.id));
-    return { id: intent.id, runId: intent.pipelineRunId ?? runId };
-  });
 
 export const CompileWorkflow = Workflow.make("CompileTask", {
   payload: {
@@ -195,12 +177,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
             finished.push(row.intentId);
         }
         if (finished.length > 0) {
-          yield* db.write((d) =>
-            d
-              .update(compileIntents)
-              .set({ satisfiedAt: sql`now()` })
-              .where(inArray(compileIntents.id, finished)),
-          );
+          yield* db.write((d) => markIntentsSatisfied(d, finished));
         }
         return finished.length;
       });
@@ -242,10 +219,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
                 status: "pending",
                 compileIntentId: intent.id,
               });
-              yield* tx
-                .update(compileIntents)
-                .set({ pipelineRunId: runId })
-                .where(eq(compileIntents.id, intent.id));
+              yield* bindIntentRun(tx, intent.id, runId);
             }
             dispatches.push({
               intentId: intent.id,
@@ -268,12 +242,7 @@ export const CompileIntentReconcilerLive = Layer.effect(
           { discard: true },
         );
         const db = vaultFiles.vault(item.vaultId);
-        yield* db.write((d) =>
-          d
-            .update(compileIntents)
-            .set({ dispatchedAt: sql`now()` })
-            .where(eq(compileIntents.id, item.intentId)),
-        );
+        yield* db.write((d) => markIntentDispatched(d, item.intentId));
         yield* db.write((d) =>
           assignRunTask(
             d,

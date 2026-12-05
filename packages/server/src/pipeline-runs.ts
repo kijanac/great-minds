@@ -19,6 +19,7 @@ import {
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 
+import { closeIntent } from "./compile-intent-state.ts";
 import { SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
 
 export const isActiveRun = inArray(pipelineRuns.status, ["pending", "running"]);
@@ -352,13 +353,7 @@ export const PipelineRunsServiceLive = Layer.effect(
               "cancelled",
               "Update cancelled",
             );
-            yield* tx
-              .update(compileIntents)
-              .set({
-                dispatchedAt: sql`coalesce(${compileIntents.dispatchedAt}, now())`,
-                satisfiedAt: sql`coalesce(${compileIntents.satisfiedAt}, now())`,
-              })
-              .where(eq(compileIntents.id, intentId));
+            yield* closeIntent(tx, intentId);
             yield* Effect.forEach(ended, (run) => recordOutcome(tx, run.id), { discard: true });
           }),
         ),

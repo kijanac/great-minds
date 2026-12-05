@@ -1,6 +1,11 @@
 import { posix } from "node:path";
 
-import { VaultFiles, pipelineRuns, urlIngestRequests } from "@great-minds/database";
+import {
+  type TransactionClient,
+  VaultFiles,
+  pipelineRuns,
+  urlIngestRequests,
+} from "@great-minds/database";
 import { BadRequest, Forbidden, type JobResponse, NotFound, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer } from "effect";
@@ -37,6 +42,9 @@ type UrlIngestServiceShape = {
   ) => Effect.Effect<JobResponse, BadRequest | Forbidden | NotFound>;
   readonly reconcileOnce: () => Effect.Effect<number>;
 };
+
+export const discardUrlRequestsBy = (tx: TransactionClient, userId: Uuid) =>
+  tx.delete(urlIngestRequests).where(eq(urlIngestRequests.createdBy, userId));
 
 export class UrlIngestService extends Context.Service<UrlIngestService, UrlIngestServiceShape>()(
   "@great-minds/server/UrlIngestService",

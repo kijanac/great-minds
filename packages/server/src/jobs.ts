@@ -15,7 +15,8 @@ import { and, count, desc, eq, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
-import { cancelCompileWorkflow, queueCompile } from "./compile-intents.ts";
+import { queueCompile } from "./compile-intent-state.ts";
+import { cancelCompileWorkflow } from "./compile-intents.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "./config.ts";
 import { FileIngestBatches } from "./file-ingest-batches.ts";
 import { jobResponse, selectJobs } from "./job-response.ts";

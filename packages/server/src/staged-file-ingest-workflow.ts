@@ -13,7 +13,7 @@ import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
-import { queueCompile } from "./compile-intents.ts";
+import { queueCompile } from "./compile-intent-state.ts";
 import { stagedFileToMarkdown } from "./conversion.ts";
 import { fileContentHash, rawFileHash } from "./crypto.ts";
 import { completeBatch, completeFiles, endBatch, endFiles } from "./file-ingest-state.ts";

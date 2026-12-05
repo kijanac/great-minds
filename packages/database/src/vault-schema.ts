@@ -255,6 +255,10 @@ export const compileIntents = defineTable(
       .on(table.createdAt)
       .where(sql`${table.dispatchedAt} IS NULL`),
     index("ix_compile_intents_pipeline_run_id").on(table.pipelineRunId),
+    check(
+      "ck_compile_intents_state",
+      sql`${table.satisfiedAt} IS NULL OR ${table.dispatchedAt} IS NOT NULL`,
+    ),
   ],
 );
 

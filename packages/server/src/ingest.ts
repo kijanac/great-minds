@@ -19,7 +19,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { Context, Effect, Layer } from "effect";
-import { queueCompile } from "./compile-intents.ts";
+import { queueCompile } from "./compile-intent-state.ts";
 import { AppConfig } from "./config.ts";
 import { htmlToMarkdown, markdownWithTitle, pdfToMarkdown } from "./conversion.ts";
 import { buildDocument, sessionExchangeDocumentInput } from "./markdown.ts";

@@ -27,7 +27,7 @@ import { Context, Effect, Layer, Result } from "effect";
 import { stringify as stringifyYaml } from "yaml";
 
 import { backgroundLoop } from "./background-loop.ts";
-import { queueCompile } from "./compile-intents.ts";
+import { queueCompile } from "./compile-intent-state.ts";
 import { StructuredLogger } from "./logging.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
 import { identifySourceMarkdown } from "./source-identity.ts";
@@ -59,6 +59,9 @@ type ProposalContent = {
   readonly author: string | null;
   readonly rendered: string;
 };
+
+export const discardProposalsBy = (tx: TransactionClient, userId: Uuid) =>
+  tx.delete(sourceProposals).where(eq(sourceProposals.userId, userId));
 
 type ProposalsServiceShape = {
   readonly createRendered: (

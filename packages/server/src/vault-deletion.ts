@@ -3,9 +3,7 @@ import {
   replies,
   sessions,
   shares,
-  sourceProposals,
   type TransactionClient,
-  urlIngestRequests,
   users,
   type VaultDatabase,
   VaultFiles,
@@ -27,7 +25,9 @@ import { backgroundLoop } from "./background-loop.ts";
 import { discardBatchesBy } from "./file-ingest-state.ts";
 import { StructuredLogger } from "./logging.ts";
 import { endActiveRuns } from "./pipeline-runs.ts";
+import { discardProposalsBy } from "./proposals.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./storage.ts";
+import { discardUrlRequestsBy } from "./url-ingest.ts";
 import { ownerOnly, vaultRow } from "./vault-access.ts";
 
 type VaultDeletionShape = {
@@ -126,8 +126,8 @@ export const VaultDeletionLive = Layer.effect(
     const removeFromVault = (db: VaultDatabase, userId: Uuid) =>
       db.transaction((tx) =>
         Effect.gen(function* () {
-          yield* tx.delete(sourceProposals).where(eq(sourceProposals.userId, userId));
-          yield* tx.delete(urlIngestRequests).where(eq(urlIngestRequests.createdBy, userId));
+          yield* discardProposalsBy(tx, userId);
+          yield* discardUrlRequestsBy(tx, userId);
           yield* discardBatchesBy(tx, userId);
           yield* tx.delete(vaultMemberships).where(eq(vaultMemberships.userId, userId));
         }),
