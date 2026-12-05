@@ -74,7 +74,8 @@ export const requestVaultRepliesStop = (db: Writer, vaultIds: readonly Uuid[]) =
   db
     .update(replies)
     .set({ stopRequested: true, updatedAt: sql`now()` })
-    .where(and(inArray(replies.vaultId, [...vaultIds]), stoppable));
+    .where(and(inArray(replies.vaultId, [...vaultIds]), stoppable))
+    .returning({ id: replies.id });
 
 export const freezeSettlement = (
   tx: TransactionClient,
