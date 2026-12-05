@@ -109,23 +109,15 @@ tester.run("boundary/server-module-layers", asLibraryRule(plugin.rules["server-m
   ],
 });
 
-tester.run(
-  "boundary/no-ambient-time-or-randomness",
-  asLibraryRule(plugin.rules["no-ambient-time-or-randomness"]!),
-  {
-    valid: [
-      { code: "const now = yield* clock.now;", filename: serverFile("accounts/auth.ts") },
-      { code: "new Date(row.createdAt);", filename: serverFile("accounts/auth.ts") },
-      { code: "randomBytes(12);", filename: serverFile("platform/crypto.ts") },
-      { code: "Date.now();", filename: "/repo/packages/server/test/a.test.ts" },
-    ],
-    invalid: [
-      { code: "Date.now();", filename: serverFile("conversations/replies.ts"), errors: 1 },
-      { code: "new Date();", filename: serverFile("conversations/replies.ts"), errors: 1 },
-      { code: "newUuid();", filename: serverFile("sources/ingest.ts"), errors: 1 },
-      { code: "randomUUID();", filename: serverFile("library/search.ts"), errors: 1 },
-      { code: "crypto.randomUUID();", filename: serverFile("mcp.ts"), errors: 1 },
-      { code: "Math.random();", filename: serverFile("update/jobs.ts"), errors: 1 },
-    ],
-  },
-);
+tester.run("boundary/no-ambient-time", asLibraryRule(plugin.rules["no-ambient-time"]!), {
+  valid: [
+    { code: "const now = yield* clock.now;", filename: serverFile("accounts/auth.ts") },
+    { code: "new Date(row.createdAt);", filename: serverFile("accounts/auth.ts") },
+    { code: "Date.now();", filename: serverFile("platform/clock.ts") },
+    { code: "Date.now();", filename: "/repo/packages/server/test/a.test.ts" },
+  ],
+  invalid: [
+    { code: "Date.now();", filename: serverFile("conversations/replies.ts"), errors: 1 },
+    { code: "new Date();", filename: serverFile("conversations/replies.ts"), errors: 1 },
+  ],
+});

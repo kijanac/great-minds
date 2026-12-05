@@ -4,7 +4,7 @@
     "boundary/no-alternate-key-probing": "error",
     "boundary/no-unknown-record-cast": "warn",
     "boundary/server-module-layers": "error",
-    "boundary/no-ambient-time-or-randomness": "error"
+    "boundary/no-ambient-time": "error"
   },
   "overrides": [
     {

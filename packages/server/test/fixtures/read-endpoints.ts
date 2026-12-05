@@ -29,7 +29,6 @@ import {
   type HistoryStoreShape,
   type HistoryAddress,
 } from "../../src/conversations/history/store.ts";
-import { RandomBytesService } from "../../src/platform/random.ts";
 import { PdfRenderer } from "../../src/conversations/publication/pdf.ts";
 import { VaultAccessService } from "../../src/vaults/vault-access.ts";
 import { command } from "./reply-admission.ts";
@@ -198,7 +197,6 @@ export const acceptReadReply = (confirm = true) =>
         (yield* testDb).account,
         yield* HistoryStore,
         yield* ClockService,
-        yield* RandomBytesService,
         undefined,
       );
       const grant = yield* (yield* VaultAccessService).requireMember(id.alice, id.vaultAlpha);

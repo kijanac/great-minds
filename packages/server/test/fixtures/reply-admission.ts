@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import {
   replies,
@@ -50,7 +50,6 @@ const setup = Effect.gen(function* () {
   const clock = {
     now: Effect.sync(() => new Date(now.getTime())),
   } satisfies ClockService["Service"];
-  const random = { bytes: (size: number) => Effect.sync(() => new Uint8Array(randomBytes(size))) };
 
   yield* Effect.acquireRelease(
     Effect.gen(function* () {
@@ -89,7 +88,6 @@ const setup = Effect.gen(function* () {
       options.db ?? db,
       options.histories ?? histories,
       clock,
-      random,
       options.configured === false ? "OPENROUTER_API_KEY" : undefined,
     );
     return {

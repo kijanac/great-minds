@@ -6,6 +6,7 @@ import {
   Conflict,
   Forbidden,
   type IngestedDocument,
+  newUuid,
   NotFound,
   type RawSource,
   type ReferencePromote,
@@ -34,7 +35,6 @@ import { fetchUrlMarkdown } from "./url-fetch.ts";
 import { UserDocumentsService } from "./user-documents.ts";
 import { type EditorGrant, type OwnerGrant } from "../vaults/vault-access.ts";
 import { ClockService } from "../platform/clock.ts";
-import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 type IngestServiceShape = {
   readonly ingestRaw: (
@@ -108,7 +108,6 @@ export const IngestServiceLive = Layer.effect(
     const proposals = yield* ProposalsService;
     const pipeline = yield* PipelineRunsService;
     const clock = yield* ClockService;
-    const random = yield* RandomBytesService;
 
     const ensureCompileIntent = (vaultId: Uuid, pipelineRunId?: Uuid | null) =>
       vaultFiles.vault(vaultId).transaction((tx) =>
@@ -161,7 +160,7 @@ export const IngestServiceLive = Layer.effect(
     return {
       ingestRaw: ({ vaultId }, input) =>
         Effect.gen(function* () {
-          const sourceId = yield* uuid4(random);
+          const sourceId = newUuid();
           const source = yield* sourceDocumentsWrite.admit(
             vaultId,
             sourceId,
@@ -200,7 +199,7 @@ export const IngestServiceLive = Layer.effect(
             return yield* new BadRequest({ detail: "body is empty" });
           }
           const now = yield* clock.now;
-          const sourceId = yield* uuid4(random);
+          const sourceId = newUuid();
           const dest = userSuggestionDest(now, input.anchored_to, sourceId);
           const content = userSuggestionContent(input);
           const frontmatter = {

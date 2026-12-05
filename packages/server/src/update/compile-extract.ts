@@ -8,11 +8,11 @@ import {
 } from "@great-minds/database";
 import { insertCost, ownerOf } from "../platform/cost-ledger.ts";
 import { DerivedExtras, errorDetails, Uuid } from "@great-minds/domain";
+import { v7 } from "uuid";
 import { and, asc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Option, Schema } from "effect";
 
-import { ClockService } from "../platform/clock.ts";
 import { COMPILE_STEP_LABELS } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
 import { contentHash, promptContentHash } from "../platform/crypto.ts";
@@ -22,7 +22,6 @@ import { recordPrompt } from "../platform/llm-costs.ts";
 import { markdownParagraphs } from "../platform/markdown.ts";
 import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { makePromptLoader } from "../vaults/prompts.ts";
-import { RandomBytesService, uuid7 } from "../platform/random.ts";
 import { saveSourceCard, SourceDocumentsService } from "../sources/source-documents.ts";
 import { READ_CONCURRENCY, ContentStorage } from "../platform/storage.ts";
 import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
@@ -191,17 +190,6 @@ export const makeCompileExtract = Effect.gen(function* () {
   const storage = yield* ContentStorage;
   const loadPrompt = yield* makePromptLoader;
   const sourceRegistry = yield* SourceDocumentsService;
-  const randomBytes = yield* RandomBytesService;
-  const clock = yield* ClockService;
-  let lastMintTimestamp = -1;
-
-  const mintUuid7 = Effect.gen(function* () {
-    const now = yield* clock.now;
-    const timestamp = Math.max(now.getTime(), lastMintTimestamp + 1);
-    lastMintTimestamp = timestamp;
-    return yield* uuid7(randomBytes, timestamp);
-  });
-
   const getCache = (vaultId: Uuid, cacheKey: string) =>
     Effect.gen(function* () {
       const [row] = yield* db(vaultId).query((d) =>
@@ -291,12 +279,11 @@ export const makeCompileExtract = Effect.gen(function* () {
                   ),
             );
             if (answer._tag === "Success") {
-              const sourceCard = yield* buildSourceCard(
+              const sourceCard = buildSourceCard(
                 answer.success,
                 document.id,
                 vaultConfig.kinds,
                 body,
-                mintUuid7,
               );
               const value = yield* Schema.encodeEffect(ExtractCache)({ sourceCard }).pipe(
                 Effect.orDie,
@@ -705,35 +692,33 @@ const buildSourceCard = (
   documentId: Uuid,
   allowedKinds: readonly string[],
   body: string,
-  mintUuid7: Effect.Effect<Uuid>,
-) =>
-  Effect.gen(function* () {
-    const locate = quoteLocator(markdownParagraphs(body));
-    const parsedIdeas: Idea[] = [];
-    for (const idea of data.ideas) {
-      const kind = allowedKinds.includes(idea.kind) || idea.kind === "other" ? idea.kind : "other";
-      const parsedAnchors: Anchor[] = idea.anchors.flatMap((anchor) => {
-        const located = locate(anchor.quote);
-        return located === undefined ? [] : [{ claim: anchor.claim, ...located }];
-      });
-      parsedIdeas.push({
-        ideaId: yield* mintUuid7,
-        documentId,
-        kind,
-        label: idea.label,
-        description: idea.description,
-        anchors: parsedAnchors,
-      });
-    }
-    return {
+): SourceCard => {
+  const locate = quoteLocator(markdownParagraphs(body));
+  const parsedIdeas: Idea[] = [];
+  for (const idea of data.ideas) {
+    const kind = allowedKinds.includes(idea.kind) || idea.kind === "other" ? idea.kind : "other";
+    const parsedAnchors: Anchor[] = idea.anchors.flatMap((anchor) => {
+      const located = locate(anchor.quote);
+      return located === undefined ? [] : [{ claim: anchor.claim, ...located }];
+    });
+    parsedIdeas.push({
+      ideaId: Uuid.make(v7()),
       documentId,
-      title: data.title,
-      precis: data.precis,
-      author: nullableString(data.author),
-      publishedDate: nullableString(data.published_date),
-      genre: nullableString(data.genre),
-      tags: data.tags,
-      derivedExtras: data.derived_extras,
-      ideas: parsedIdeas,
-    } satisfies SourceCard;
-  });
+      kind,
+      label: idea.label,
+      description: idea.description,
+      anchors: parsedAnchors,
+    });
+  }
+  return {
+    documentId,
+    title: data.title,
+    precis: data.precis,
+    author: nullableString(data.author),
+    publishedDate: nullableString(data.published_date),
+    genre: nullableString(data.genre),
+    tags: data.tags,
+    derivedExtras: data.derived_extras,
+    ideas: parsedIdeas,
+  };
+};

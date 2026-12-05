@@ -37,7 +37,6 @@ import {
 import { findOrCreateUser } from "../accounts/user-state.ts";
 import { addMember, removeMember, setMemberRole, transferVault } from "./vault-state.ts";
 import { logError } from "../platform/logging.ts";
-import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 type VaultMembersShape = {
   readonly list: (grant: OwnerGrant, params: PageParams) => Effect.Effect<MemberPage, Forbidden>;
@@ -96,12 +95,9 @@ export const VaultMembersLive = Layer.effect(
     const vaultFiles = yield* VaultFiles;
     const mailer = yield* Mailer;
     const config = yield* AppConfig;
-    const random = yield* RandomBytesService;
 
     const ensureUser = (email: Email) =>
-      Effect.flatMap(uuid4(random), (id) =>
-        account.write((d) => findOrCreateUser(d, normalizeEmail(email), id)),
-      );
+      account.write((d) => findOrCreateUser(d, normalizeEmail(email)));
 
     const emailsOf = (userIds: readonly Uuid[]) =>
       userIds.length === 0
@@ -167,11 +163,7 @@ export const VaultMembersLive = Layer.effect(
               return yield* vaultDb.transaction((tx) =>
                 Effect.gen(function* () {
                   const vault = yield* lockOwnedVault(tx, userId, vaultId);
-                  yield* addMember(tx, {
-                    id: yield* uuid4(random),
-                    userId: target.id,
-                    role: roleToDb(input.role ?? "editor"),
-                  });
+                  yield* addMember(tx, target.id, roleToDb(input.role ?? "editor"));
                   const [row] = yield* tx
                     .select({ role: vaultMemberships.role })
                     .from(vaultMemberships)

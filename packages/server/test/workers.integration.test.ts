@@ -50,7 +50,6 @@ import {
   progressSteps,
 } from "../src/runs/pipeline-runs.ts";
 import { ProgressChangesLive } from "../src/platform/progress-changes.ts";
-import { RandomBytesLive } from "../src/platform/random.ts";
 import { NodeFilesLive } from "../src/platform/node-files.ts";
 import { sourceIdForKey } from "../src/sources/source-identity.ts";
 import {
@@ -253,7 +252,6 @@ const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(ConfigLive)),
   TestLoggerLive,
   ClockLive,
-  RandomBytesLive,
   NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));
