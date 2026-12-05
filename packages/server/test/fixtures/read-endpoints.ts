@@ -45,6 +45,8 @@ import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { seedSources, type SeededSource } from "./source-documents.ts";
 import { testAppConfig } from "./app-config.ts";
+import { asRecord } from "./responses.ts";
+export { asArray, asRecord } from "./responses.ts";
 
 export const initialTime = new Date("2026-07-09T12:00:00.000Z");
 export const uuid = Schema.decodeUnknownSync(Uuid);
@@ -992,13 +994,6 @@ export const api = async (
   return { status: response.status, body: parsed, text };
 };
 
-export const asRecord = (value: unknown): Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("expected object response");
-  }
-  return value as Record<string, unknown>;
-};
-
 export const asPage = (value: unknown): PageBody => {
   const record = asRecord(value);
   const items = record.items;
@@ -1017,13 +1012,6 @@ export const asPage = (value: unknown): PageBody => {
 };
 
 export const itemRecords = (page: PageBody) => page.items.map(asRecord);
-
-export const asArray = (value: unknown) => {
-  if (!Array.isArray(value)) {
-    throw new Error("expected array response");
-  }
-  return value;
-};
 
 export const useReadEndpoints = () => {
   beforeAll(async () => {

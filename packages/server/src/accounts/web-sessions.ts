@@ -7,7 +7,6 @@ import {
   type AuthContext,
   userAgentNames,
   type WebSessions,
-  newUuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
@@ -16,8 +15,9 @@ import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/h
 import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
-import { generateSecret, sha256Hex } from "../platform/crypto.ts";
+import { sha256Hex } from "../platform/crypto.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
+import { RandomBytesService, token, uuid4 } from "../platform/random.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -93,6 +93,7 @@ export const WebSessionServiceLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
     const clock = yield* ClockService;
+    const random = yield* RandomBytesService;
     const config = yield* AppConfig;
     const cookieName = sessionCookieName(config.publicWebUrl);
     const options = cookieOptions(config.publicWebUrl);
@@ -126,7 +127,7 @@ export const WebSessionServiceLive = Layer.effect(
       create: (userId, browser) =>
         Effect.gen(function* () {
           const now = yield* clock.now;
-          const token = yield* generateSecret;
+          const sessionToken = yield* token(random, 32);
           yield* db.transaction((tx) =>
             Effect.gen(function* () {
               const active = yield* tx
@@ -136,9 +137,9 @@ export const WebSessionServiceLive = Layer.effect(
               if (active[0] === undefined)
                 return yield* new Unauthorized({ detail: "This account is being deleted" });
               yield* tx.insert(webSessions).values({
-                id: newUuid(),
+                id: yield* uuid4(random),
                 userId,
-                tokenHash: sha256Hex(token),
+                tokenHash: sha256Hex(sessionToken),
                 browser,
                 createdAt: now,
                 lastUsedAt: now,
@@ -147,7 +148,7 @@ export const WebSessionServiceLive = Layer.effect(
               });
             }),
           );
-          return token;
+          return sessionToken;
         }),
       authenticate: (token) =>
         Effect.gen(function* () {

@@ -186,12 +186,79 @@ const serverModuleLayers: Rule = {
   },
 };
 
+const AMBIENT_SOURCES = new Set([
+  "platform/clock.ts",
+  "platform/random.ts",
+  "platform/crypto.ts",
+  "platform/storage/local-conditional-object-store.ts",
+]);
+
+const AMBIENT_CALLS = new Set(["randomUUID", "randomBytes", "randomInt", "newUuid"]);
+
+const ambientCall = (node: AstNode): string | undefined => {
+  const callee = asNode(node.callee);
+  if (callee?.type === "Identifier" && typeof callee.name === "string")
+    return AMBIENT_CALLS.has(callee.name) ? `${callee.name}()` : undefined;
+  if (callee?.type !== "MemberExpression") return undefined;
+  const object = asNode(callee.object);
+  const property = asNode(callee.property);
+  if (object?.type !== "Identifier" || property?.type !== "Identifier") return undefined;
+  const name = `${String(object.name)}.${String(property.name)}`;
+  if (name === "Date.now" || name === "Math.random") return `${name}()`;
+  if (
+    object.name === "crypto" &&
+    typeof property.name === "string" &&
+    AMBIENT_CALLS.has(property.name)
+  )
+    return `${name}()`;
+  return undefined;
+};
+
+const noAmbientTimeOrRandomness: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Server code reads business time from ClockService, runtime time from Effect's Clock and random values from RandomBytesService, so tests control them and nothing bypasses them.",
+    },
+  },
+  create(context): Record<string, (node: AstNode) => void> {
+    const filename = context.filename.replaceAll("\\", "/");
+    const start = filename.lastIndexOf(SERVER_SOURCE);
+    if (start === -1 || AMBIENT_SOURCES.has(filename.slice(start + SERVER_SOURCE.length)))
+      return {};
+    return {
+      CallExpression(node) {
+        const name = ambientCall(node);
+        if (name !== undefined)
+          context.report({
+            node,
+            message: `${name} reads ambient time or randomness; use ClockService, Effect's Clock or RandomBytesService`,
+          });
+      },
+      NewExpression(node) {
+        const callee = asNode(node.callee);
+        if (
+          callee?.type === "Identifier" &&
+          callee.name === "Date" &&
+          nodeList(node.arguments).length === 0
+        )
+          context.report({
+            node,
+            message: "new Date() reads ambient time; use ClockService or Effect's Clock",
+          });
+      },
+    };
+  },
+};
+
 const plugin: Plugin = {
   meta: { name: "boundary" },
   rules: {
     "no-alternate-key-probing": noAlternateKeyProbing,
     "no-unknown-record-cast": noUnknownRecordCast,
     "server-module-layers": serverModuleLayers,
+    "no-ambient-time-or-randomness": noAmbientTimeOrRandomness,
   },
 };
 

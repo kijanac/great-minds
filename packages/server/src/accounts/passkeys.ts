@@ -14,7 +14,6 @@ import { AccountDatabase, webauthnChallenges, webauthnCredentials } from "@great
 import {
   AuthenticatorTransport,
   errorDetails,
-  newUuid,
   NotFound,
   Passkey,
   PasskeyAuthenticationOptions,
@@ -30,6 +29,7 @@ import { Context, Effect, Layer, Schema, Struct } from "effect";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { logWarn } from "../platform/logging.ts";
+import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 type CredentialRow = typeof webauthnCredentials.$inferSelect;
 type ChallengeKind = "registration" | "authentication";
@@ -92,6 +92,7 @@ export const PasskeysServiceLive = Layer.effect(
   PasskeysService,
   Effect.gen(function* () {
     const clock = yield* ClockService;
+    const random = yield* RandomBytesService;
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
 
@@ -227,11 +228,12 @@ export const PasskeysServiceLive = Layer.effect(
             return yield* failRegistration("Verification returned false", userId);
           }
           const credential = verification.registrationInfo.credential;
+          const credentialRowId = yield* uuid4(random);
           const rows = yield* db.write((d) =>
             d
               .insert(webauthnCredentials)
               .values({
-                id: newUuid(),
+                id: credentialRowId,
                 userId,
                 credentialId: credential.id,
                 publicKey: isoBase64URL.fromBuffer(credential.publicKey),

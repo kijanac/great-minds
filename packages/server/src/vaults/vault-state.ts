@@ -1,14 +1,17 @@
 import { type TransactionClient, vaultMemberships, vaults } from "@great-minds/database";
-import { newUuid, type Uuid } from "@great-minds/domain";
+import { type Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 type StoredRole = typeof vaultMemberships.$inferSelect.role;
 
-export const addMember = (tx: TransactionClient, userId: Uuid, role: StoredRole) =>
+export const addMember = (
+  tx: TransactionClient,
+  member: { readonly id: Uuid; readonly userId: Uuid; readonly role: StoredRole },
+) =>
   tx
     .insert(vaultMemberships)
-    .values({ id: newUuid(), userId, role })
+    .values(member)
     .onConflictDoNothing({ target: vaultMemberships.userId });
 
 export const setMemberRole = (tx: TransactionClient, userId: Uuid, role: StoredRole) =>
@@ -26,14 +29,19 @@ export const removeMember = (tx: TransactionClient, userId: Uuid) =>
 
 export const openVault = (
   tx: TransactionClient,
-  input: { readonly vaultId: Uuid; readonly name: string; readonly ownerId: Uuid },
+  input: {
+    readonly vaultId: Uuid;
+    readonly name: string;
+    readonly ownerId: Uuid;
+    readonly ownerMembershipId: Uuid;
+  },
 ) =>
   Effect.gen(function* () {
     const [row] = yield* tx
       .insert(vaults)
       .values({ id: input.vaultId, name: input.name, ownerId: input.ownerId })
       .returning();
-    yield* addMember(tx, input.ownerId, "EDITOR");
+    yield* addMember(tx, { id: input.ownerMembershipId, userId: input.ownerId, role: "EDITOR" });
     return row ?? (yield* Effect.die(new Error("vault insert returned no row")));
   });
 

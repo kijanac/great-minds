@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { AccountDatabase, VaultFiles } from "@great-minds/database";
 import {
   BadRequest,
@@ -43,6 +41,7 @@ import {
 import { countLiveArticles } from "../library/wiki-articles.ts";
 import { countSources, distinctSourceTags } from "../sources/source-query.ts";
 import { logInfo, logWarn, logError } from "../platform/logging.ts";
+import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 export { webFactExtractionPrompt } from "./research/tools/web-search.ts";
@@ -166,6 +165,7 @@ export const QueryServiceLive = Layer.effect(
     const parallel = yield* ParallelSearchService;
     const appConfig = yield* AppConfig;
     const clock = yield* ClockService;
+    const random = yield* RandomBytesService;
 
     const vaultConfig = (vaultId: Uuid) => readVaultConfig(storage, vaultId);
 
@@ -417,7 +417,7 @@ export const QueryServiceLive = Layer.effect(
           Effect.map((result) => result.content),
           Effect.catchTag("ToolMiss", (error) => Effect.succeed(error.message)),
         );
-        const toolCallId = `origin-${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+        const toolCallId = `origin-${(yield* uuid4(random)).replaceAll("-", "").slice(0, 8)}`;
         return [
           {
             role: "assistant",
@@ -537,7 +537,7 @@ export const QueryServiceLive = Layer.effect(
     ) =>
       Effect.gen(function* () {
         const startedAt = (yield* clock.now).getTime();
-        const correlationId = `q-${randomUUID()}`;
+        const correlationId = `q-${yield* uuid4(random)}`;
         return yield* Effect.gen(function* () {
           const context = yield* setupContext(
             userId,

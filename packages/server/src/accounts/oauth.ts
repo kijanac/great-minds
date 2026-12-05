@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
@@ -18,7 +18,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
   type Adapter,
@@ -34,6 +34,7 @@ import { derive, seal, unseal } from "../platform/crypto.ts";
 import { AppConfig } from "../platform/config.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
 import { logWarn } from "../platform/logging.ts";
+import { RandomBytesService, uuid4 } from "../platform/random.ts";
 
 const MOUNT = "/v1/oauth";
 const API_PATH = "/v1";
@@ -89,9 +90,9 @@ const SigningJwk = Schema.Record(Schema.String, Schema.Unknown);
 const decodeJwk = Schema.decodeUnknownOption(Schema.fromJsonString(SigningJwk));
 const decodePayload = Schema.decodeUnknownEffect(Schema.fromJsonString(SigningJwk));
 
-const newSigningKey = () => {
+const newSigningKey = (kid: string) => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  return { ...privateKey.export({ format: "jwk" }), kid: randomUUID(), alg: "RS256", use: "sig" };
+  return { ...privateKey.export({ format: "jwk" }), kid, alg: "RS256", use: "sig" };
 };
 
 const toNode = (request: HttpServerRequest.HttpServerRequest) => ({
@@ -105,6 +106,8 @@ export const OAuthLive = Layer.effect(
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
     const clock = yield* ClockService;
+    const random = yield* RandomBytesService;
+    const runtimeClock = yield* Clock.Clock;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
     const origin = config.publicWebUrl.origin;
     const issuer = `${origin}${MOUNT}`;
@@ -140,7 +143,7 @@ export const OAuthLive = Layer.effect(
       readable.length > 0
         ? readable
         : yield* Effect.gen(function* () {
-            const jwk = newSigningKey();
+            const jwk = newSigningKey(yield* uuid4(random));
             yield* db.write((d) =>
               d
                 .insert(oauthSigningKeys)
@@ -326,7 +329,7 @@ export const OAuthLive = Layer.effect(
       if (request.method !== "POST" || !LIMITED_PATHS.has(url.split("?")[0] ?? "")) return false;
       const address = clientAddress(request, config.clientIpHeader);
       if (address === null) return false;
-      const now = Date.now();
+      const now = runtimeClock.currentTimeMillisUnsafe();
       const recent = (starts.get(address) ?? []).filter(
         (at) => now - at < STARTS_PER_ADDRESS.windowMs,
       );
