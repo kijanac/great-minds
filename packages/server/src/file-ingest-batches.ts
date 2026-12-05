@@ -28,7 +28,13 @@ import { ClockService } from "./clock.ts";
 import { rawFileHash } from "./crypto.ts";
 import { jobResponse, selectJobs } from "./job-response.ts";
 import { StructuredLogger } from "./logging.ts";
-import { isActiveRun, PipelineRunsService, progressSteps } from "./pipeline-runs.ts";
+import {
+  assignRunTask,
+  isActiveRun,
+  openRun,
+  PipelineRunsService,
+  progressSteps,
+} from "./pipeline-runs.ts";
 import { admitSource, SourceDocumentsService } from "./source-documents.ts";
 import { sourceIdForKey } from "./source-identity.ts";
 import {
@@ -291,7 +297,6 @@ export const FileIngestBatchesLive = Layer.effect(
           vaultId,
           batchId,
           "source_ingest",
-          "progress",
           progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
             counts: { prepare_sources: [uploaded, total], read_files: [0, total] },
           }),
@@ -425,14 +430,10 @@ export const FileIngestBatchesLive = Layer.effect(
                     eq(fileIngestFiles.status, "uploaded"),
                   ),
                 );
-              yield* tx
-                .update(pipelineRuns)
-                .set({
-                  activeTaskId: batch.id,
-                  activeTaskType: STAGED_TASK_TYPE,
-                  updatedAt: sql`now()`,
-                })
-                .where(eq(pipelineRuns.id, batch.id));
+              yield* assignRunTask(tx, eq(pipelineRuns.id, batch.id), {
+                id: batch.id,
+                type: STAGED_TASK_TYPE,
+              });
               return true;
             }),
           );
@@ -601,15 +602,16 @@ export const FileIngestBatchesLive = Layer.effect(
               ),
           );
           yield* releaseAdmissions(vaultId, row.id);
-          yield* pipeline.updateProgress(
+          yield* pipeline.failStage(
             vaultId,
             row.id,
-            "source_ingest",
-            "failed",
-            progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
-              failed: new Set(["prepare_sources"]),
-              details: { prepare_sources: UPLOAD_EXPIRED_ERROR },
-            }),
+            {
+              phase: "source_ingest",
+              steps: progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
+                failed: new Set(["prepare_sources"]),
+                details: { prepare_sources: UPLOAD_EXPIRED_ERROR },
+              }),
+            },
             UPLOAD_EXPIRED_ERROR,
           );
           yield* stagedStorage.clearStagedBatch(vaultId, row.id).pipe(
@@ -681,28 +683,20 @@ export const FileIngestBatchesLive = Layer.effect(
           const expiresAt = new Date(now.getTime() + UPLOAD_TTL_MS);
           const inserted = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
-              const runs = yield* tx
-                .insert(pipelineRuns)
-                .values({
-                  id: batchId,
-                  trigger: "staged_files",
-                  status: "running",
-                  currentPhase: "source_ingest",
-                  phaseStatus: "started",
-                  stages: [
-                    {
-                      phase: "source_ingest",
-                      steps: progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
-                        counts: {
-                          prepare_sources: [0, manifest.length],
-                          read_files: [0, manifest.length],
-                        },
-                      }),
+              const runs = yield* openRun(tx, {
+                id: batchId,
+                trigger: "staged_files",
+                status: "running",
+                stage: {
+                  phase: "source_ingest",
+                  steps: progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
+                    counts: {
+                      prepare_sources: [0, manifest.length],
+                      read_files: [0, manifest.length],
                     },
-                  ],
-                })
-                .onConflictDoNothing({ target: pipelineRuns.id })
-                .returning({ id: pipelineRuns.id });
+                  }),
+                },
+              });
               if (runs.length === 0) return false;
               const existingSources = yield* tx
                 .select({ hash: sourceDocuments.clientHash })

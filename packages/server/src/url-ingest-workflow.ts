@@ -81,7 +81,6 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
         vaultId,
         runId,
         "source_ingest",
-        "started",
         progressSteps(URL_INGEST_STEP_LABELS, "fetch_url", {
           counts: { fetch_url: [0, 1] },
         }),
@@ -92,7 +91,6 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
         vaultId,
         runId,
         "source_ingest",
-        "completed",
         progressSteps(URL_INGEST_STEP_LABELS, "index_document", {
           completed: new Set(Object.keys(URL_INGEST_STEP_LABELS)),
           counts: { fetch_url: [1, 1] },
@@ -105,15 +103,16 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
             const message = failureMessage(cause);
             const pipeline = yield* PipelineRunsService;
             const logger = yield* StructuredLogger;
-            yield* pipeline.updateProgress(
+            yield* pipeline.failStage(
               payload.vaultId,
               payload.pipelineRunId,
-              "source_ingest",
-              "failed",
-              progressSteps(URL_INGEST_STEP_LABELS, "fetch_url", {
-                failed: new Set(["fetch_url"]),
-                details: { fetch_url: message },
-              }),
+              {
+                phase: "source_ingest",
+                steps: progressSteps(URL_INGEST_STEP_LABELS, "fetch_url", {
+                  failed: new Set(["fetch_url"]),
+                  details: { fetch_url: message },
+                }),
+              },
               message,
             );
             yield* logger.error("url_ingest_workflow_failed", {

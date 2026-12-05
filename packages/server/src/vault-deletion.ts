@@ -1,7 +1,6 @@
 import {
   AccountDatabase,
   fileIngestBatches,
-  pipelineRuns,
   replies,
   sessions,
   shares,
@@ -27,7 +26,7 @@ import { Context, Effect, Layer, Option } from "effect";
 
 import { backgroundLoop } from "./background-loop.ts";
 import { StructuredLogger } from "./logging.ts";
-import { isActiveRun } from "./pipeline-runs.ts";
+import { endActiveRuns } from "./pipeline-runs.ts";
 import { ContentStorage, StagedStorage, userOwner, vaultOwner } from "./storage.ts";
 import { ownerOnly, vaultRow } from "./vault-access.ts";
 
@@ -71,16 +70,7 @@ export const VaultDeletionLive = Layer.effect(
           .update(vaults)
           .set({ deletedAt: sql`coalesce(${vaults.deletedAt}, now())` })
           .where(eq(vaults.id, vaultId));
-        yield* tx
-          .update(pipelineRuns)
-          .set({
-            status: "cancelled",
-            phaseStatus: "failed",
-            error: "Vault deleted",
-            completedAt: sql`now()`,
-            updatedAt: sql`now()`,
-          })
-          .where(isActiveRun);
+        yield* endActiveRuns(tx, undefined, "cancelled", "Vault deleted");
       });
 
     // Session shares reference sessions polymorphically (subject_kind/subject_id),

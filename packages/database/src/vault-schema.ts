@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import type {
   DerivedExtras,
-  JobResponse,
   PipelineStage,
   PipelineWarning,
   RunOutcome,
@@ -37,6 +36,10 @@ import {
 } from "./columns.ts";
 
 export const memberRole = textEnum(["EDITOR", "VIEWER"]);
+
+export const runTrigger = textEnum(["staged_files", "url", "manual"]);
+
+export const runStatus = textEnum(["pending", "running", "completed", "failed", "cancelled"]);
 
 export const proposalStatus = textEnum(["PENDING", "APPROVED", "REJECTED"]);
 
@@ -109,10 +112,9 @@ export const pipelineRuns = defineTable(
   "pipeline_runs",
   {
     id: uuidColumn("id").primaryKey(),
-    trigger: text("trigger").$type<JobResponse["trigger"]>().notNull(),
-    status: text("status").$type<JobResponse["status"]>().notNull(),
+    trigger: runTrigger("trigger").notNull(),
+    status: runStatus("status").notNull(),
     currentPhase: text("current_phase").notNull(),
-    phaseStatus: text("phase_status").notNull(),
     stages: jsonb("stages")
       .$type<readonly PipelineStage[]>()
       .default(sql`'[]'`)
@@ -130,7 +132,13 @@ export const pipelineRuns = defineTable(
     updatedAt: timestamptz("updated_at").default(NOW).notNull(),
     completedAt: timestamptz("completed_at"),
   },
-  (table) => [index("ix_pipeline_runs_compile_intent_id").on(table.compileIntentId)],
+  (table) => [
+    index("ix_pipeline_runs_compile_intent_id").on(table.compileIntentId),
+    check(
+      "ck_pipeline_runs_state",
+      sql`(${table.status} IN ('pending', 'running') AND ${table.completedAt} IS NULL AND ${table.error} IS NULL) OR (${table.status} = 'completed' AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NULL) OR (${table.status} IN ('failed', 'cancelled') AND ${table.completedAt} IS NOT NULL AND ${table.error} IS NOT NULL)`,
+    ),
+  ],
 );
 
 export const fileIngestBatches = defineTable(

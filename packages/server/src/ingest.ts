@@ -19,11 +19,11 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { Context, Effect, Layer } from "effect";
-import { linkRunToIntent, queueCompile } from "./compile-intents.ts";
+import { queueCompile } from "./compile-intents.ts";
 import { AppConfig } from "./config.ts";
 import { htmlToMarkdown, markdownWithTitle, pdfToMarkdown } from "./conversion.ts";
 import { buildDocument, sessionExchangeDocumentInput } from "./markdown.ts";
-import { PipelineRunsService, type RunNotActive } from "./pipeline-runs.ts";
+import { linkRunToIntent, PipelineRunsService, type RunNotActive } from "./pipeline-runs.ts";
 import { ProposalsService } from "./proposals.ts";
 import { fetchAnyUrl, fetchPublicUrl, responseBytesCapped } from "./public-fetch.ts";
 import { scopedAbortSignal } from "./scoped-abort-signal.ts";

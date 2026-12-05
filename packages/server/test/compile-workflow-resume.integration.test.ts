@@ -52,7 +52,6 @@ const seedRun = (runId: Uuid, intentId: Uuid) =>
           trigger: "manual",
           status: "pending",
           currentPhase: "",
-          phaseStatus: "",
           compileIntentId: intentId,
         }),
       );
@@ -200,10 +199,7 @@ describe("M4.3a compile workflow durability", () => {
       expect(result.output).toContain("COMPILE extract started");
       expect(result.output).toContain("COMPILE cancelled execution=");
       const [row] = await runRow(ids.cancelRun);
-      expect({ status: row?.status, phase_status: row?.phaseStatus }).toEqual({
-        status: "cancelled",
-        phase_status: "failed",
-      });
+      expect(row?.status).toBe("cancelled");
     } finally {
       await rm(markerDir, { recursive: true, force: true });
     }

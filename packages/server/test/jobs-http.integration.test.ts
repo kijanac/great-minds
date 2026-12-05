@@ -384,7 +384,6 @@ describe("compile and job HTTP routes", () => {
       trigger: "manual",
       status: "pending",
       current_phase: "",
-      phase_status: "",
       stages: [],
       warnings: [],
       error: null,
@@ -441,7 +440,6 @@ describe("compile and job HTTP routes", () => {
               trigger: "manual",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie),
@@ -487,7 +485,6 @@ describe("compile and job HTTP routes", () => {
       ),
     );
     expect(row[0]?.status).toBe("cancelled");
-    expect(row[0]?.phaseStatus).toBe("failed");
   });
 
   it("collapses non-membership to 403 and returns 404 only inside an accessible vault", async () => {
@@ -596,7 +593,6 @@ describe("job progress SSE", () => {
               trigger: "manual",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
               createdAt: now,
               updatedAt: now,
             }),
@@ -623,7 +619,6 @@ describe("job progress SSE", () => {
               .set({
                 status: "running",
                 currentPhase: "ingest",
-                phaseStatus: "progress",
                 stages: [ingestStage],
                 updatedAt: new Date("2026-07-12T12:00:01Z"),
               })
@@ -643,7 +638,6 @@ describe("job progress SSE", () => {
               .set({
                 status: "completed",
                 currentPhase: "publish",
-                phaseStatus: "completed",
                 stages: [ingestStage, publishStage],
                 updatedAt: new Date("2026-07-12T12:00:02Z"),
                 completedAt: new Date("2026-07-12T12:00:02Z"),
@@ -680,7 +674,6 @@ describe("job progress SSE", () => {
               trigger: "manual",
               status: "failed",
               currentPhase: "extract",
-              phaseStatus: "failed",
               error: "extract seam unavailable",
               completedAt: now,
             }),
@@ -724,7 +717,6 @@ describe("job progress SSE", () => {
               trigger: "manual",
               status: "pending",
               currentPhase: "",
-              phaseStatus: "",
             }),
           )
           .pipe(Effect.orDie);

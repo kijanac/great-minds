@@ -16,14 +16,7 @@ export function useJobSSE(
   let followed: Uuid | null = null;
   const terminal = $derived.by(() => {
     const status = snapshot?.job_status;
-    if (status === "cancelled") return status;
-    if (status === "failed" || snapshot?.phase_status === "failed") return "failed";
-    if (
-      status === "completed" ||
-      (snapshot?.phase === "publish" && snapshot.phase_status === "completed")
-    )
-      return "completed";
-    return null;
+    return status === "cancelled" || status === "failed" || status === "completed" ? status : null;
   });
 
   $effect(() => {

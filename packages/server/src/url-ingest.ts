@@ -10,7 +10,7 @@ import { backgroundLoop } from "./background-loop.ts";
 import { AppConfig } from "./config.ts";
 import { jobResponse, selectJobs } from "./job-response.ts";
 import { StructuredLogger } from "./logging.ts";
-import { isActiveRun, progressSteps } from "./pipeline-runs.ts";
+import { isActiveRun, openRun, progressSteps } from "./pipeline-runs.ts";
 import {
   type CanonicalSourceUrl,
   parseCanonicalSourceUrl,
@@ -104,27 +104,18 @@ export const UrlIngestServiceLive = Layer.effect(
     ) =>
       vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
-          const inserted = yield* tx
-            .insert(pipelineRuns)
-            .values({
-              id: jobId,
-              trigger: "url",
-              status: "pending",
-              currentPhase: "source_ingest",
-              phaseStatus: "started",
-              stages: [
-                {
-                  phase: "source_ingest",
-                  steps: progressSteps(URL_INGEST_STEP_LABELS, "fetch_url", {
-                    counts: { fetch_url: [0, 1] },
-                  }),
-                },
-              ],
-              activeTaskId: jobId,
-              activeTaskType: URL_INGEST_TASK_TYPE,
-            })
-            .onConflictDoNothing({ target: pipelineRuns.id })
-            .returning({ id: pipelineRuns.id });
+          const inserted = yield* openRun(tx, {
+            id: jobId,
+            trigger: "url",
+            status: "pending",
+            stage: {
+              phase: "source_ingest",
+              steps: progressSteps(URL_INGEST_STEP_LABELS, "fetch_url", {
+                counts: { fetch_url: [0, 1] },
+              }),
+            },
+            task: { id: jobId, type: URL_INGEST_TASK_TYPE },
+          });
 
           if (inserted.length === 1) {
             const sourceId = sourceIdForKey(vaultId, `url:${canonicalUrl}`);

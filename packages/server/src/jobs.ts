@@ -15,12 +15,18 @@ import { and, count, desc, eq, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
-import { cancelCompileWorkflow, linkRunToIntent, queueCompile } from "./compile-intents.ts";
+import { cancelCompileWorkflow, queueCompile } from "./compile-intents.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "./config.ts";
 import { FileIngestBatches } from "./file-ingest-batches.ts";
 import { jobResponse, selectJobs } from "./job-response.ts";
 import { pageEnvelope, oneTotal } from "./pagination.ts";
-import { isActiveRun, PipelineRunsService } from "./pipeline-runs.ts";
+import {
+  discardRun,
+  isActiveRun,
+  linkRunToIntent,
+  openRun,
+  PipelineRunsService,
+} from "./pipeline-runs.ts";
 import { ProgressChanges } from "./progress-changes.ts";
 import { runTrack } from "./run-track.ts";
 import { snapshotSse } from "./snapshot-sse.ts";
@@ -39,7 +45,6 @@ const progressSnapshot = (
   trigger: row.trigger,
   job_status: row.status,
   phase: row.currentPhase,
-  phase_status: row.phaseStatus,
   stages: row.stages,
   warnings: row.warnings,
   track: runTrack(row),
@@ -110,24 +115,18 @@ export const JobsServiceLive = Layer.effect(
     const requestCompile = (vaultId: Uuid, jobId: Uuid) =>
       vaultFiles.vault(vaultId).transaction((tx) =>
         Effect.gen(function* () {
-          const insertedRuns = yield* tx
-            .insert(pipelineRuns)
-            .values({
-              id: jobId,
-              trigger: "manual",
-              status: "pending",
-              currentPhase: "",
-              phaseStatus: "",
-            })
-            .onConflictDoNothing({ target: pipelineRuns.id })
-            .returning({ id: pipelineRuns.id });
+          const insertedRuns = yield* openRun(tx, {
+            id: jobId,
+            trigger: "manual",
+            status: "pending",
+          });
           const insertedRun = insertedRuns.length === 1;
 
           const intent = yield* queueCompile(tx, jobId);
           const runId = intent.runId ?? jobId;
           yield* linkRunToIntent(tx, runId, intent.id);
           if (insertedRun && runId !== jobId) {
-            yield* tx.delete(pipelineRuns).where(eq(pipelineRuns.id, jobId));
+            yield* discardRun(tx, jobId);
           }
           const rows = yield* selectJobs(tx).where(eq(pipelineRuns.id, runId)).limit(1);
           const job = rows[0];

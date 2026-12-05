@@ -198,7 +198,6 @@ export const CompilePhasesLive = Layer.effect(
                 vaultId,
                 runId,
                 "ingest",
-                "progress",
                 progressSteps(INGEST_STEP_LABELS, "index_sources", {
                   counts: { index_sources: [done, files.length] },
                 }),
@@ -648,7 +647,6 @@ export const CompilePhasesLive = Layer.effect(
             vaultId,
             runId,
             "ingest",
-            "progress",
             progressSteps(INGEST_STEP_LABELS, "index_sources"),
           );
           yield* rebuildSearchScope(vaultId, runId, "raw");
@@ -656,7 +654,6 @@ export const CompilePhasesLive = Layer.effect(
             vaultId,
             runId,
             "ingest",
-            "completed",
             progressSteps(INGEST_STEP_LABELS, "index_sources", {
               completed: new Set(Object.keys(INGEST_STEP_LABELS)),
             }),
@@ -671,7 +668,6 @@ export const CompilePhasesLive = Layer.effect(
               vaultId,
               runId,
               "derive",
-              "completed",
               progressSteps(DERIVE_STEP_LABELS, "find_related", {
                 completed: new Set(Object.keys(DERIVE_STEP_LABELS)),
               }),
@@ -682,7 +678,6 @@ export const CompilePhasesLive = Layer.effect(
             vaultId,
             runId,
             "derive",
-            "progress",
             progressSteps(DERIVE_STEP_LABELS, "find_related", {
               counts: { find_related: [0, validated.length] },
             }),
@@ -792,7 +787,6 @@ export const CompilePhasesLive = Layer.effect(
             vaultId,
             runId,
             "derive",
-            "completed",
             progressSteps(DERIVE_STEP_LABELS, "find_related", {
               completed: new Set(Object.keys(DERIVE_STEP_LABELS)),
               counts: { find_related: [validated.length, validated.length] },
@@ -806,20 +800,15 @@ export const CompilePhasesLive = Layer.effect(
             vaultId,
             runId,
             "publish",
-            "progress",
             progressSteps(PUBLISH_STEP_LABELS, "finalize_compile"),
           );
           yield* pipeline.recordOutcome(vaultId, runId);
-          yield* pipeline.updateProgress(
-            vaultId,
-            runId,
-            "publish",
-            "completed",
-            progressSteps(PUBLISH_STEP_LABELS, "finalize_compile", {
+          yield* pipeline.complete(vaultId, runId, {
+            phase: "publish",
+            steps: progressSteps(PUBLISH_STEP_LABELS, "finalize_compile", {
               completed: new Set(Object.keys(PUBLISH_STEP_LABELS)),
             }),
-          );
-          yield* pipeline.complete(vaultId, runId);
+          });
         }),
     } satisfies CompilePhasesShape;
   }),

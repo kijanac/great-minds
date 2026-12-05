@@ -694,6 +694,11 @@ const withLocalHttpServer = async <A>(
   }
 };
 
+const sourceIngested = (row: typeof pipelineRuns.$inferSelect) =>
+  row.stages
+    .find((stage) => stage.phase === "source_ingest")
+    ?.steps.every((step) => step.status === "completed") === true;
+
 const waitForPipelineRun = async (
   runId: Uuid,
   predicate: (row: typeof pipelineRuns.$inferSelect) => boolean,
@@ -1797,11 +1802,10 @@ describe("M3.1 write endpoint integration", () => {
               .pipe(Effect.orDie))[0];
           }),
         ),
-      (run) => run?.phaseStatus === "completed" || run?.status === "failed",
+      (run) => (run !== undefined && sourceIngested(run)) || run?.status === "failed",
     );
     expect(completed).toMatchObject({
       currentPhase: "source_ingest",
-      phaseStatus: "completed",
       status: "running",
     });
 
@@ -2349,7 +2353,7 @@ describe("M3.1 write endpoint integration", () => {
       error: "Upload expired before all files arrived",
     });
     expect(state.file).toMatchObject({ status: "failed" });
-    expect(state.run).toMatchObject({ status: "failed", phaseStatus: "failed" });
+    expect(state.run).toMatchObject({ status: "failed" });
     const admissions = await runDb(
       Effect.flatMap(testDb, (db) =>
         db
@@ -2970,7 +2974,6 @@ describe("M3.1 write endpoint integration", () => {
         expect(asRecord(acceptedSlow.body)).toMatchObject({
           id: id.m32UrlSlowRun,
           status: "pending",
-          phase_status: "started",
         });
         await slowRequestStarted;
         const acceptedRows = await runDb(
@@ -2996,7 +2999,7 @@ describe("M3.1 write endpoint integration", () => {
           throw new Error("slow URL request was not held");
         }
         releaseSlowResponse();
-        await waitForPipelineRun(id.m32UrlSlowRun, (row) => row.phaseStatus === "completed");
+        await waitForPipelineRun(id.m32UrlSlowRun, sourceIngested);
         await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
@@ -3026,12 +3029,8 @@ describe("M3.1 write endpoint integration", () => {
           trigger: "url",
           status: "pending",
           current_phase: "source_ingest",
-          phase_status: "started",
         });
-        await waitForPipelineRun(
-          id.m32UrlRun,
-          (row) => row.currentPhase === "source_ingest" && row.phaseStatus === "completed",
-        );
+        await waitForPipelineRun(id.m32UrlRun, sourceIngested);
 
         const mcpReplay = await mcp.call("ingest_url", {
           vault_id: id.vault,
@@ -3123,8 +3122,8 @@ describe("M3.1 write endpoint integration", () => {
         });
         expect([alpha.status, beta.status]).toEqual([201, 201]);
         await Promise.all([
-          waitForPipelineRun(id.m32UrlCollisionA, (row) => row.phaseStatus === "completed"),
-          waitForPipelineRun(id.m32UrlCollisionB, (row) => row.phaseStatus === "completed"),
+          waitForPipelineRun(id.m32UrlCollisionA, sourceIngested),
+          waitForPipelineRun(id.m32UrlCollisionB, sourceIngested),
         ]);
         expect(await readVaultFile(id.vault, alphaPath)).toContain(
           "Alpha report body remains its own source.",
@@ -3138,7 +3137,7 @@ describe("M3.1 write endpoint integration", () => {
           url: alphaUrl,
         });
         expect(replay.status).toBe(201);
-        await waitForPipelineRun(id.m32UrlReplayRun, (row) => row.phaseStatus === "completed");
+        await waitForPipelineRun(id.m32UrlReplayRun, sourceIngested);
         const collisionRows = await runDb(
           Effect.gen(function* () {
             const db = yield* testDb;
@@ -3177,7 +3176,6 @@ describe("M3.1 write endpoint integration", () => {
         expect(failedRuns[0]).toMatchObject({
           status: "failed",
           currentPhase: "source_ingest",
-          phaseStatus: "failed",
         });
         expect(failedRuns[0]?.error).toContain("Failed to fetch URL: HTTP 500");
 
@@ -3221,7 +3219,6 @@ describe("M3.1 write endpoint integration", () => {
         expect(pdfRows.runRows[0]).toMatchObject({
           status: "failed",
           currentPhase: "source_ingest",
-          phaseStatus: "failed",
         });
         expect(pdfRows.runRows[0]?.error).toContain("Could not read PDF");
         expect(pdfRows.sourceRows).toHaveLength(0);
@@ -3265,7 +3262,6 @@ describe("M3.1 write endpoint integration", () => {
                   trigger: "url",
                   status: "pending",
                   currentPhase: "source_ingest",
-                  phaseStatus: "started",
                   activeTaskId: id.m32UrlReconcileRun,
                   activeTaskType: "url_ingest",
                 }),
@@ -3291,7 +3287,7 @@ describe("M3.1 write endpoint integration", () => {
             expect(yield* urlIngest.reconcileOnce()).toBe(1);
           }),
         );
-        await waitForPipelineRun(id.m32UrlReconcileRun, (row) => row.phaseStatus === "completed");
+        await waitForPipelineRun(id.m32UrlReconcileRun, sourceIngested);
         const reconciledSourceId = sourceIdForKey(id.vault, `url:${reconciledUrl}`);
         expect(
           await readVaultFile(id.vault, `raw/docs/reconcile-${reconciledSourceId}.md`),
@@ -3526,7 +3522,7 @@ describe("M3.1 write endpoint integration", () => {
               trigger: "manual",
               status: "completed",
               currentPhase: "render",
-              phaseStatus: "completed",
+              completedAt: new Date(),
             }),
           )
           .pipe(Effect.orDie);
@@ -3543,14 +3539,14 @@ describe("M3.1 write endpoint integration", () => {
                 trigger: "staged_files",
                 status: "completed",
                 currentPhase: "publish",
-                phaseStatus: "completed",
+                completedAt: new Date(),
               },
               {
                 id: id.deleteUrlRun,
                 trigger: "url",
                 status: "completed",
                 currentPhase: "publish",
-                phaseStatus: "completed",
+                completedAt: new Date(),
               },
             ]),
           )

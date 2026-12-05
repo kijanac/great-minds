@@ -18,13 +18,14 @@ import { Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
-import { queueCompile, linkRunToIntent } from "./compile-intents.ts";
+import { queueCompile } from "./compile-intents.ts";
 import { stagedFileToMarkdown } from "./conversion.ts";
 import { fileContentHash, rawFileHash } from "./crypto.ts";
 import { buildDocument } from "./markdown.ts";
 import { StructuredLogger } from "./logging.ts";
 import {
   endedByRunNotActive,
+  linkRunToIntent,
   PipelineRunsService,
   progressSteps,
   RunNotActive,
@@ -116,7 +117,6 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         vaultId,
         runId,
         "source_ingest",
-        "started",
         progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
           counts: { read_files: [0, total] },
         }),
@@ -125,7 +125,6 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         vaultId,
         runId,
         "source_ingest",
-        "progress",
         progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "read_files", {
           completed: new Set(["prepare_sources"]),
           counts: { read_files: [0, total] },
@@ -199,7 +198,6 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
           vaultId,
           runId,
           "source_ingest",
-          "progress",
           progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "index_documents", {
             completed: new Set(["prepare_sources", "read_files"]),
             counts: { index_documents: [ingested + skipped + failures.length, total] },
@@ -322,20 +320,21 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         if (nothingAdded) {
           const error = `${failed} of ${total} files could not be ingested`;
           const detail = failures.map((failure) => `${failure.name}: ${failure.error}`).join("; ");
-          yield* pipeline.updateProgress(
+          yield* pipeline.failStage(
             payload.vaultId,
             runId,
-            "source_ingest",
-            "failed",
-            progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "read_files", {
-              completed: new Set(["prepare_sources"]),
-              failed: new Set(["read_files"]),
-              counts: {
-                read_files: [total, total],
-                index_documents: [ingested + skipped, total],
-              },
-              details: { read_files: detail },
-            }),
+            {
+              phase: "source_ingest",
+              steps: progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "read_files", {
+                completed: new Set(["prepare_sources"]),
+                failed: new Set(["read_files"]),
+                counts: {
+                  read_files: [total, total],
+                  index_documents: [ingested + skipped, total],
+                },
+                details: { read_files: detail },
+              }),
+            },
             error,
           );
         } else {
@@ -350,7 +349,6 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
             vaultId,
             runId,
             "source_ingest",
-            "completed",
             progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "index_documents", {
               completed: new Set(Object.keys(STAGED_FILE_INGEST_STEP_LABELS)),
               counts: {
@@ -392,15 +390,16 @@ export const StagedFileIngestWorkflowLive = StagedFileIngestWorkflow.toLayer((pa
         error_type: error.errorType,
         error_message: error.message,
       });
-      yield* pipeline.updateProgress(
+      yield* pipeline.failStage(
         payload.vaultId,
         payload.pipelineRunId,
-        "source_ingest",
-        "failed",
-        progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
-          failed: new Set(["prepare_sources"]),
-          details: { prepare_sources: formatted },
-        }),
+        {
+          phase: "source_ingest",
+          steps: progressSteps(STAGED_FILE_INGEST_STEP_LABELS, "prepare_sources", {
+            failed: new Set(["prepare_sources"]),
+            details: { prepare_sources: formatted },
+          }),
+        },
         formatted,
       );
       yield* vaultFiles.vault(payload.vaultId).write((d) =>

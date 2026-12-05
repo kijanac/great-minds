@@ -60,15 +60,16 @@ const PhasesLive = Layer.effect(
             mode === "resume"
               ? Effect.gen(function* () {
                   const failure = Object.assign(new Error("resume seam"), { name: "ResumeSeam" });
-                  yield* pipeline.updateProgress(
+                  yield* pipeline.failStage(
                     vaultId,
                     pipelineRunId,
-                    "extract",
-                    "failed",
-                    progressSteps(EXTRACT_STEP_LABELS, "extract_cards", {
-                      failed: new Set(["extract_cards"]),
-                      details: { extract_cards: failure.message },
-                    }),
+                    {
+                      phase: "extract",
+                      steps: progressSteps(EXTRACT_STEP_LABELS, "extract_cards", {
+                        failed: new Set(["extract_cards"]),
+                        details: { extract_cards: failure.message },
+                      }),
+                    },
                     failure.message,
                   );
                   return yield* Effect.die(failure);

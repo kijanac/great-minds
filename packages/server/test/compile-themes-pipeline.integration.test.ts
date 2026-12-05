@@ -241,7 +241,6 @@ const compile = (runId: Uuid) =>
           trigger: "manual",
           status: "running",
           currentPhase: "",
-          phaseStatus: "",
         }),
       );
       const phases = yield* CompilePhases;
@@ -475,18 +474,13 @@ describe("the themes Update pipeline", () => {
             trigger: "manual",
             status: "running",
             currentPhase: "",
-            phaseStatus: "",
           }),
         );
         const phases = yield* CompilePhases;
         const validated = yield* phases.abstract(id.vault, id.run);
         yield* phases.derive(id.vault, id.run, validated);
         yield* phases.render(id.vault, id.run, validated);
-        yield* (yield* PipelineRunsService).failPreservingProgress(
-          id.vault,
-          id.run,
-          "search failed",
-        );
+        yield* (yield* PipelineRunsService).fail(id.vault, id.run, "search failed");
       }),
     );
     const outcome = await outcomeOf(id.run);

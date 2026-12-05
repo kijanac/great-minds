@@ -23,7 +23,14 @@ import {
 } from "./compile-contract.ts";
 import { CompilePhases } from "./compile-phases.ts";
 import { StructuredLogger } from "./logging.ts";
-import { isActiveRun, PipelineRunsService, RunNotActive, unlessRunEnded } from "./pipeline-runs.ts";
+import {
+  assignRunTask,
+  isActiveRun,
+  openRun,
+  PipelineRunsService,
+  RunNotActive,
+  unlessRunEnded,
+} from "./pipeline-runs.ts";
 
 export const queueCompile = (tx: TransactionClient, runId?: Uuid) =>
   Effect.gen(function* () {
@@ -46,12 +53,6 @@ export const queueCompile = (tx: TransactionClient, runId?: Uuid) =>
         .where(eq(compileIntents.id, intent.id));
     return { id: intent.id, runId: intent.pipelineRunId ?? runId };
   });
-
-export const linkRunToIntent = (tx: TransactionClient, runId: Uuid, intentId: Uuid) =>
-  tx
-    .update(pipelineRuns)
-    .set({ compileIntentId: intentId, updatedAt: sql`now()` })
-    .where(eq(pipelineRuns.id, runId));
 
 export const CompileWorkflow = Workflow.make("CompileTask", {
   payload: {
@@ -97,11 +98,7 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
                 error_type: failure.errorType,
                 error_message: failure.message,
               });
-              yield* pipeline.failPreservingProgress(
-                payload.vaultId,
-                payload.pipelineRunId,
-                formatted,
-              );
+              yield* pipeline.fail(payload.vaultId, payload.pipelineRunId, formatted);
               return yield* failure;
             }),
           ),
@@ -239,17 +236,12 @@ export const CompileIntentReconcilerLive = Layer.effect(
             }
             const runId = intent.pipelineRunId ?? intent.id;
             if (intent.pipelineRunId === null) {
-              yield* tx
-                .insert(pipelineRuns)
-                .values({
-                  id: runId,
-                  trigger: "manual",
-                  status: "pending",
-                  currentPhase: "",
-                  phaseStatus: "",
-                  compileIntentId: intent.id,
-                })
-                .onConflictDoNothing({ target: pipelineRuns.id });
+              yield* openRun(tx, {
+                id: runId,
+                trigger: "manual",
+                status: "pending",
+                compileIntentId: intent.id,
+              });
               yield* tx
                 .update(compileIntents)
                 .set({ pipelineRunId: runId })
@@ -283,19 +275,14 @@ export const CompileIntentReconcilerLive = Layer.effect(
             .where(eq(compileIntents.id, item.intentId)),
         );
         yield* db.write((d) =>
-          d
-            .update(pipelineRuns)
-            .set({
-              activeTaskId: item.intentId,
-              activeTaskType: "compile",
-              updatedAt: sql`now()`,
-            })
-            .where(
-              or(
-                eq(pipelineRuns.id, item.pipelineRunId),
-                eq(pipelineRuns.compileIntentId, item.intentId),
-              ),
+          assignRunTask(
+            d,
+            or(
+              eq(pipelineRuns.id, item.pipelineRunId),
+              eq(pipelineRuns.compileIntentId, item.intentId),
             ),
+            { id: item.intentId, type: "compile" },
+          ),
         );
       });
 
