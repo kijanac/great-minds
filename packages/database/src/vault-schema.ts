@@ -273,7 +273,10 @@ export const searchIndex = defineTable(
     embedding: float16Vector("embedding", { dimensions: 1024 }),
     updatedAt: instant("updated_at").default(NOW).notNull(),
   },
-  (table) => [unique("search_index_path_chunk_index_key").on(table.path, table.chunkIndex)],
+  (table) => [
+    unique("search_index_path_chunk_index_key").on(table.path, table.chunkIndex),
+    index("ix_search_index_content_hash").on(table.contentHash),
+  ],
 );
 
 export const sourceIncarnations = defineTable(
