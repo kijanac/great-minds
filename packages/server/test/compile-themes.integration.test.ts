@@ -101,14 +101,13 @@ const embeddings = {
   embed: (texts: readonly string[]) =>
     Effect.succeed(texts.map((text) => (text.startsWith("Peat") ? unit(1) : unit(0)))),
 };
-const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => Effect.void };
 
 const build = (runId: Uuid) =>
   runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel },
         { vaultId: id.vault, runId },
       );
       const dependencies = { db: db.vault(id.vault), embeddings, runner };

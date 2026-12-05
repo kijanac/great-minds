@@ -4,7 +4,6 @@ import { Context, Data, Effect, Layer, Schema } from "effect";
 
 import { AppConfig, optionalRedactedValue, resolveModel } from "./config.ts";
 import { CostLedger, type CostScope } from "./cost-ledger.ts";
-import { StructuredLogger } from "./logging.ts";
 import {
   ModelProviderError,
   priceCost,
@@ -14,6 +13,7 @@ import {
   retryAfterMs,
   transientRetry,
 } from "./llm.ts";
+import { logWarn } from "./logging.ts";
 
 const embeddingDimensions = 1024;
 
@@ -152,7 +152,6 @@ export const EmbeddingsLive = Layer.effect(
   Effect.gen(function* () {
     const config = yield* AppConfig;
     const ledger = yield* CostLedger;
-    const logger = yield* StructuredLogger;
     const target = resolveModel(config, config.embeddingModel);
     const apiKey = optionalRedactedValue(target.provider.apiKey);
     const routing = target.provider.kind === "openrouter" ? config.embeddingProviders : [];
@@ -217,7 +216,7 @@ export const EmbeddingsLive = Layer.effect(
       const cost = usage.cost ?? priceCost(target.price, usage.promptTokens, 0);
       if (scope === undefined) return Effect.void;
       if (cost === undefined)
-        return logger.warn("embedding_cost_unknown", {
+        return logWarn("embedding_cost_unknown", {
           model: config.embeddingModel,
           phase: scope.phase,
           prompt_tokens: usage.promptTokens ?? -1,

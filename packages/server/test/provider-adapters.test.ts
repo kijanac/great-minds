@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { AppConfigLive } from "../src/platform/config.ts";
 import { CostLedger, type CostEntry } from "../src/platform/cost-ledger.ts";
 import { EmbeddingsLive, EmbeddingsService } from "../src/platform/embeddings.ts";
-import { StructuredLoggerLive } from "../src/platform/logging.ts";
+import { JsonLoggerLive } from "../src/platform/logging.ts";
 import { CostLookupLive, CostLookupService } from "../src/platform/llm-costs.ts";
 import { LanguageModel, LanguageModelLive } from "../src/platform/llm.ts";
 import { ParallelSearchLive, ParallelSearchService } from "../src/platform/parallel.ts";
@@ -18,7 +18,7 @@ const LedgerLive = Layer.mergeAll(
         recorded.push(entry);
       }),
   }),
-  StructuredLoggerLive,
+  JsonLoggerLive,
 );
 
 const runtime = ManagedRuntime.make(

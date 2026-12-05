@@ -30,7 +30,7 @@ import { AuthService, AuthServiceLive } from "./accounts/auth.ts";
 import { ClockLive, ClockService } from "./platform/clock.ts";
 import { AppConfig, AppConfigLive } from "./platform/config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./platform/db.ts";
-import { StructuredLoggerLive } from "./platform/logging.ts";
+import { JsonLoggerLive, logError, logInfo } from "./platform/logging.ts";
 import { MailerLive } from "./platform/mailer.ts";
 import { DefaultVaultLive } from "./vaults/vaults.ts";
 import { openServer } from "./server.ts";
@@ -44,21 +44,18 @@ class KeyScopeInvalid extends Data.TaggedError("KeyScopeInvalid")<{ readonly det
   override readonly message = this.detail;
 }
 
-const logEvent = (body: Record<string, unknown>) =>
-  Effect.sync(() => console.log(JSON.stringify(body)));
-
 const migrate = (databaseUrl: Redacted.Redacted<string>) =>
   Effect.gen(function* () {
-    logMigrationResult(yield* AccountMigration);
+    yield* logMigrationResult(yield* AccountMigration);
     for (const [vaultId, result] of yield* (yield* VaultFiles).migrations)
-      logMigrationResult(result, vaultId);
+      yield* logMigrationResult(result, vaultId);
   }).pipe(Effect.provide(databaseFiles(databaseUrl, { migrate: true, readers: 1 })));
 
 const serve = Effect.gen(function* () {
   const config = yield* AppConfig;
   yield* migrate(config.databaseUrl);
   yield* ensureStorageReady(config);
-  yield* logEvent({ event: "storage_ready", backend: config.storage.kind });
+  yield* logInfo("storage_ready", { backend: config.storage.kind });
   const layers = makeAppLayers({ config: Layer.succeed(AppConfig, config) });
   const configDir = yield* Config.option(Config.NonEmptyString("GM_CONFIG_DIR"));
   const localSocket = join(
@@ -69,23 +66,22 @@ const serve = Effect.gen(function* () {
     layer: Layer.mergeAll(layers.app, layers.reconcilerLoop),
     localSocket,
   });
-  yield* logEvent({ event: "server_listening", url });
+  yield* logInfo("server_listening", { url });
   yield* Effect.never;
 }).pipe(
   Effect.scoped,
   Effect.provide(AppConfigLive),
   Effect.catchCause(
     unlessInterrupted((cause) =>
-      logEvent({
-        event: "server_failed",
-        level: "error",
-        ...causeFields(cause),
-      }).pipe(Effect.andThen(Effect.sync(() => (process.exitCode = 1)))),
+      logError("server_failed", causeFields(cause)).pipe(
+        Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
+      ),
     ),
   ),
+  Effect.provide(JsonLoggerLive),
 );
 
-const AdminBase = Layer.mergeAll(DatabaseConnectionLive, ClockLive, StructuredLoggerLive).pipe(
+const AdminBase = Layer.mergeAll(DatabaseConnectionLive, ClockLive, JsonLoggerLive).pipe(
   Layer.provideMerge(AppConfigLive),
 );
 
@@ -111,7 +107,7 @@ const serveCommand = Command.make("serve", {}, () => serve).pipe(
 );
 
 const migrateCommand = Command.make("migrate", {}, () =>
-  Effect.flatMap(Config.Redacted("DATABASE_URL"), migrate),
+  Effect.flatMap(Config.Redacted("DATABASE_URL"), migrate).pipe(Effect.provide(JsonLoggerLive)),
 ).pipe(Command.withDescription("Apply database migrations and exit (needs only DATABASE_URL)"));
 
 const sponsoredFlag = Flag.Boolean("sponsored").pipe(

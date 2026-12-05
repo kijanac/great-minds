@@ -50,7 +50,6 @@ import {
   requestVaultRepliesStop,
   saveReplyProgress,
 } from "./reply-state.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { ProgressChanges } from "../platform/progress-changes.ts";
 import {
   QueryExecutionState,
@@ -64,6 +63,7 @@ import { snapshotSse } from "../platform/snapshot-sse.ts";
 import { ContentStorage, userOwner } from "../platform/storage.ts";
 import { isLiveMember, type MemberGrant } from "../vaults/vault-access.ts";
 import { RECONCILE_EVERY } from "../platform/policy.ts";
+import { logWarn, logError } from "../platform/logging.ts";
 
 const SETTLED_READ_COOLDOWN = "100 millis";
 const SETTLED_BACKSTOP = "30 seconds";
@@ -311,7 +311,6 @@ export const RepliesServiceLive = Layer.effect(
     const db = yield* AccountDatabase;
     const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
-    const logger = yield* StructuredLogger;
     const query = yield* QueryService;
     const sessions = yield* SessionsService;
     const admission = yield* ReplyAdmission;
@@ -355,9 +354,7 @@ export const RepliesServiceLive = Layer.effect(
     const signalStop = (replyId: Uuid) =>
       workflow
         .signal(ReplyStop, { replyId })
-        .pipe(
-          deferOnFailure(logger, "reply_stop_signal_deferred", { reply_id: replyId }, undefined),
-        );
+        .pipe(deferOnFailure("reply_stop_signal_deferred", { reply_id: replyId }, undefined));
 
     const readCheckpoint = (row: ReplyRow) =>
       storage.readText(userOwner(row.userId), checkpointPath(row.id)).pipe(
@@ -378,9 +375,9 @@ export const RepliesServiceLive = Layer.effect(
       readCheckpoint(row).pipe(
         Effect.catchCause(
           unlessInterrupted(() =>
-            logger
-              .warn("reply_checkpoint_unavailable", { reply_id: row.id })
-              .pipe(Effect.as(undefined)),
+            logWarn("reply_checkpoint_unavailable", { reply_id: row.id }).pipe(
+              Effect.as(undefined),
+            ),
           ),
         ),
       );
@@ -450,7 +447,7 @@ export const RepliesServiceLive = Layer.effect(
     const stepFailure = (replyId: Uuid, cursor: number) =>
       unlessInterrupted((cause) =>
         Effect.gen(function* () {
-          yield* logger.error("reply_generation_step_failed", {
+          yield* logError("reply_generation_step_failed", {
             reply_id: replyId,
             generation_cursor: cursor,
             ...causeFields(cause),
@@ -661,9 +658,9 @@ export const RepliesServiceLive = Layer.effect(
               Effect.as(true),
               Effect.catchCause(
                 unlessInterrupted(() =>
-                  logger
-                    .warn("reply_terminal_checkpoint_unavailable", { reply_id: row.id })
-                    .pipe(Effect.as(false)),
+                  logWarn("reply_terminal_checkpoint_unavailable", { reply_id: row.id }).pipe(
+                    Effect.as(false),
+                  ),
                 ),
               ),
             );
@@ -711,7 +708,7 @@ export const RepliesServiceLive = Layer.effect(
         .publish(replyId)
         .pipe(
           Effect.asVoid,
-          deferOnFailure(logger, "reply_settlement_deferred", { reply_id: replyId }, undefined),
+          deferOnFailure("reply_settlement_deferred", { reply_id: replyId }, undefined),
         );
 
     const finalizeStep = (replyId: Uuid, end: ReplyEnd) =>
@@ -726,12 +723,9 @@ export const RepliesServiceLive = Layer.effect(
         const settled = yield* readReplyById(replyId);
         if (settled !== undefined && !isReplyPending(settled.status))
           yield* storage.deletePath(userOwner(row.userId), checkpointPath(replyId));
-      }).pipe(
-        deferOnFailure(logger, "reply_finalization_deferred", { reply_id: replyId }, undefined),
-      );
+      }).pipe(deferOnFailure("reply_finalization_deferred", { reply_id: replyId }, undefined));
 
     const { dispatchBestEffort } = dispatcher({
-      logger,
       deferredEvent: "reply_dispatch_deferred",
       fields: (replyId: Uuid) => ({ reply_id: replyId }),
       start: (replyId) =>
@@ -783,14 +777,7 @@ export const RepliesServiceLive = Layer.effect(
               }),
           });
         }
-      }).pipe(
-        deferOnFailure(
-          logger,
-          "reply_reconciliation_deferred",
-          { reply_id: initial.id },
-          undefined,
-        ),
-      );
+      }).pipe(deferOnFailure("reply_reconciliation_deferred", { reply_id: initial.id }, undefined));
 
     type ReconciliationPosition = { readonly createdAt: Date; readonly id: Uuid };
     let reconciliationScan: {

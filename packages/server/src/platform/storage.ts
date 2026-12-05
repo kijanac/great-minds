@@ -7,7 +7,6 @@ import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { reconcilerLoop } from "./durable-operation.ts";
 import { ClockService } from "./clock.ts";
 import { AppConfig } from "./config.ts";
-import { StructuredLogger } from "./logging.ts";
 import { openLocalConditionalObjectStore } from "./storage/local-conditional-object-store.ts";
 import { makeLocalObjectStore, pruneLocalStaging } from "./storage/local-object-store.ts";
 import {
@@ -24,6 +23,7 @@ import {
   type S3ObjectStoreBackend,
 } from "./storage/s3-object-store.ts";
 import { RECONCILE_EVERY, STAGED_UPLOAD_LIFETIME_MS } from "./policy.ts";
+import { logError } from "./logging.ts";
 
 const VAULTS_DIR = "vaults";
 const USERS_DIR = "users";
@@ -223,7 +223,6 @@ export const ContentStorageLive = Layer.effect(
   ContentStorage,
   Effect.gen(function* () {
     const backend = yield* StorageBackend;
-    const logger = yield* StructuredLogger;
     const objects = backend.objects;
     const isSourcePath = (owner: StorageOwner, path: string) =>
       owner.kind === "vault" && posix.normalize(path).startsWith("raw/");
@@ -287,13 +286,11 @@ export const ContentStorageLive = Layer.effect(
       clear: (owner) =>
         objects.removePrefix(ownerPrefix(owner)).pipe(
           Effect.catchCause((cause) =>
-            logger
-              .error(`${backend.kind}_storage.clear_${owner.kind}_failed`, {
-                [`${owner.kind}_id`]: owner.id,
-                error: "Cause",
-                error_message: Cause.pretty(cause),
-              })
-              .pipe(Effect.andThen(Effect.failCause(cause))),
+            logError(`${backend.kind}_storage.clear_${owner.kind}_failed`, {
+              [`${owner.kind}_id`]: owner.id,
+              error: "Cause",
+              error_message: Cause.pretty(cause),
+            }).pipe(Effect.andThen(Effect.failCause(cause))),
           ),
           Effect.orDie,
         ),

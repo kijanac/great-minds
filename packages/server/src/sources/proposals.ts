@@ -26,7 +26,6 @@ import { stringify as stringifyYaml } from "yaml";
 
 import { queueCompile } from "../runs/compile-intent-state.ts";
 import { deferOnFailure, reconcileVaults, reconcilerLoop } from "../platform/durable-operation.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { pageEnvelope, oneTotal } from "../platform/pagination.ts";
 import { identifySourceMarkdown } from "./source-identity.ts";
 import { ProposalStorage } from "../platform/storage.ts";
@@ -187,7 +186,6 @@ export const ProposalsServiceLive = Layer.effect(
     const vaultFiles = yield* VaultFiles;
     const proposalStorage = yield* ProposalStorage;
     const sourceDocuments = yield* SourceDocumentsService;
-    const logger = yield* StructuredLogger;
 
     const insertProposal = (
       tx: TransactionClient,
@@ -346,7 +344,6 @@ export const ProposalsServiceLive = Layer.effect(
       finishReview(vaultId, proposal).pipe(
         Effect.asVoid,
         deferOnFailure(
-          logger,
           "proposal_review.completion_deferred",
           { proposal_id: proposal.id, vault_id: vaultId },
           undefined,

@@ -6,7 +6,6 @@ import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
 import { IngestService } from "./ingest.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import {
   PipelineRunsService,
   progressSteps,
@@ -15,6 +14,7 @@ import {
 } from "../runs/pipeline-runs.ts";
 import { parseCanonicalSourceUrl } from "./source-identity.ts";
 import { SourceDocumentsService } from "./source-documents.ts";
+import { logError } from "../platform/logging.ts";
 
 export const URL_INGEST_STEP_LABELS = {
   fetch_url: "Fetching source URL",
@@ -102,7 +102,6 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
           Effect.gen(function* () {
             const message = failureMessage(cause);
             const pipeline = yield* PipelineRunsService;
-            const logger = yield* StructuredLogger;
             yield* pipeline.failStage(
               payload.vaultId,
               payload.pipelineRunId,
@@ -115,7 +114,7 @@ export const UrlIngestWorkflowLive = UrlIngestWorkflow.toLayer((payload) =>
               },
               message,
             );
-            yield* logger.error("url_ingest_workflow_failed", {
+            yield* logError("url_ingest_workflow_failed", {
               pipeline_run_id: payload.pipelineRunId,
               error_message: message,
             });

@@ -18,10 +18,10 @@ import {
   workflowHandle,
   type WorkflowStatus,
 } from "../platform/durable-operation.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { isActiveRun, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { StagedFileIngestWorkflow } from "../sources/staged-file-ingest-workflow.ts";
 import { UrlIngestWorkflow } from "../sources/url-ingest-workflow.ts";
+import { logWarn } from "../platform/logging.ts";
 
 const SETTLEMENT_INTERVAL = "30 seconds";
 const ACTIVE_RUN_PAGE = 500;
@@ -41,7 +41,6 @@ const NO_TASK: WorkflowStatus = { _tag: "Missing" };
 export const settleRuns = Effect.gen(function* () {
   const vaultFiles = yield* VaultFiles;
   const pipeline = yield* PipelineRunsService;
-  const logger = yield* StructuredLogger;
   const workflows = {
     compile: yield* workflowHandle(CompileWorkflow),
     stagedFileIngest: yield* workflowHandle(StagedFileIngestWorkflow),
@@ -138,7 +137,7 @@ export const settleRuns = Effect.gen(function* () {
     });
   const fail = (vaultId: Uuid, run: ActiveRun, event: string, error: string) =>
     Effect.gen(function* () {
-      yield* logger.warn(event, {
+      yield* logWarn(event, {
         pipeline_run_id: run.id,
         vault_id: vaultId,
         active_task_type: run.activeTaskType ?? "",

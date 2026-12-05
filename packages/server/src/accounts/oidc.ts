@@ -21,9 +21,9 @@ import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig, type OidcProvider } from "../platform/config.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { OAuth } from "./oauth.ts";
 import { browserLabel, sessionCookieName, WebSessionService } from "./web-sessions.ts";
+import { logInfo, logWarn } from "../platform/logging.ts";
 
 const PATH = "/v1/auth/oidc";
 const PENDING_COOKIE = "gm_oidc";
@@ -67,7 +67,6 @@ export const OidcLive = Layer.effect(
     const sessions = yield* WebSessionService;
     const oauth = yield* OAuth;
     const clock = yield* ClockService;
-    const logger = yield* StructuredLogger;
     const key = derive(config.jwtSecret, "great-minds/oidc-pending");
     const redirectUri = new URL(`${PATH}/callback`, config.publicWebUrl).href;
     const sessionCookie = sessionCookieName(config.publicWebUrl);
@@ -192,7 +191,7 @@ export const OidcLive = Layer.effect(
 
     const refused = (reason: string, cause?: Cause.Cause<unknown>) =>
       Effect.andThen(
-        logger.warn("auth.oidc_sign_in_refused", {
+        logWarn("auth.oidc_sign_in_refused", {
           reason,
           ...(cause === undefined ? {} : causeFields(cause)),
         }),
@@ -391,7 +390,7 @@ export const OidcLive = Layer.effect(
       }
       const token = yield* sessions.create(userId, browserLabel(request.headers["user-agent"]));
       yield* sessions.setCookie(token);
-      yield* logger.info("auth.oidc_signed_in", { user_id: userId });
+      yield* logInfo("auth.oidc_signed_in", { user_id: userId });
       return yield* finish(page(next));
     }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("callback_failed", cause))));
 
@@ -407,7 +406,7 @@ export const OidcLive = Layer.effect(
           )
           .pipe(Effect.orDie);
         if (row.userId !== null) yield* removeAccess(row.userId);
-        yield* logger.info("auth.oidc_access_ended", { identity_id: row.id, reason });
+        yield* logInfo("auth.oidc_access_ended", { identity_id: row.id, reason });
       });
 
     const recheckOne = (
@@ -431,7 +430,7 @@ export const OidcLive = Layer.effect(
           const failure = refreshed.failure;
           if (failure instanceof client.ResponseBodyError && failure.error === "invalid_grant")
             return yield* cutOff(row, "refresh_refused");
-          return yield* logger.warn("auth.oidc_recheck_unavailable", {
+          return yield* logWarn("auth.oidc_recheck_unavailable", {
             identity_id: row.id,
             error: String(failure),
           });
@@ -455,14 +454,14 @@ export const OidcLive = Layer.effect(
           }),
         );
         if (response._tag === "Failure")
-          return yield* logger.warn("auth.oidc_recheck_unavailable", {
+          return yield* logWarn("auth.oidc_recheck_unavailable", {
             identity_id: row.id,
             error: String(response.failure),
           });
         const status = response.success.status;
         if (status === 401 || status === 403) return yield* cutOff(row, `recheck_${status}`);
         if (status < 200 || status >= 300)
-          return yield* logger.warn("auth.oidc_recheck_unavailable", {
+          return yield* logWarn("auth.oidc_recheck_unavailable", {
             identity_id: row.id,
             error: `HTTP ${status}`,
           });
@@ -491,7 +490,7 @@ export const OidcLive = Layer.effect(
             if (row.refreshToken !== null)
               yield* recheckOne(check, { ...row, refreshToken: row.refreshToken }).pipe(
                 Effect.catch((error) =>
-                  logger.warn("auth.oidc_recheck_unavailable", {
+                  logWarn("auth.oidc_recheck_unavailable", {
                     identity_id: row.id,
                     error: errorDetails(error).message,
                   }),

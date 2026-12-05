@@ -130,13 +130,9 @@ export const migrateDatabase = (kinds: ReadonlyArray<FileKind>) =>
 
 export const logMigrationResult = (result: MigrationResult, vaultId?: string) => {
   const file = vaultId === undefined ? { file: "account" } : { file: "vault", vault_id: vaultId };
-  console.log(
-    JSON.stringify(
-      result.applied.length > 0
-        ? { event: "database_migrations_applied", ...file, migrations: result.applied }
-        : { event: "database_migrations_current", ...file },
-    ),
-  );
+  return result.applied.length > 0
+    ? Effect.logInfo("database_migrations_applied", { ...file, migrations: result.applied })
+    : Effect.logInfo("database_migrations_current", file);
 };
 
 export const filePath = (url: string) => url.replace(/^sqlite:/, "");

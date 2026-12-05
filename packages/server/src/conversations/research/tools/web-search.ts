@@ -4,6 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { ModelProviderError, stripJsonFence } from "../../../platform/llm.ts";
 import type { ParallelSearchResult } from "../../../platform/parallel.ts";
 import { researchTool, type ResearchContext, type ToolEnv, type ToolResult } from "../tool.ts";
+import { logWarn } from "../../../platform/logging.ts";
 
 export const webFactExtractionPrompt =
   "You extract FACTS from web search results for a research assistant whose analysis comes only from its own knowledge base, never from the web. You are given the user's question and a numbered list of web results. For each result, return the empirical facts it states — and only facts.\n\n" +
@@ -64,13 +65,11 @@ const extractWebFacts = (
   }).pipe(
     Effect.catchCause(
       unlessInterrupted((cause) =>
-        env.logger
-          .warn("query.web_extract_failed", {
-            correlation_id: context.correlationId,
-            query,
-            ...causeFields(cause),
-          })
-          .pipe(Effect.as(undefined)),
+        logWarn("query.web_extract_failed", {
+          correlation_id: context.correlationId,
+          query,
+          ...causeFields(cause),
+        }).pipe(Effect.as(undefined)),
       ),
     ),
   );
@@ -120,18 +119,16 @@ export const webSearchTool = researchTool({
       }).pipe(
         Effect.catchCause(
           unlessInterrupted((cause) =>
-            env.logger
-              .warn("query.web_search_failed", {
-                correlation_id: context.correlationId,
-                query,
-                ...causeFields(cause),
-              })
-              .pipe(
-                Effect.as({
-                  content: `Web search failed for '${query}'. Rely on the knowledge base or rephrase.`,
-                  source,
-                } satisfies ToolResult),
-              ),
+            logWarn("query.web_search_failed", {
+              correlation_id: context.correlationId,
+              query,
+              ...causeFields(cause),
+            }).pipe(
+              Effect.as({
+                content: `Web search failed for '${query}'. Rely on the knowledge base or rephrase.`,
+                source,
+              } satisfies ToolResult),
+            ),
           ),
         ),
       );

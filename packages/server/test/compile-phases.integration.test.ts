@@ -48,7 +48,7 @@ import {
   type ModelCompletion,
   ModelProviderError,
 } from "../src/platform/llm.ts";
-import { StructuredLogger } from "../src/platform/logging.ts";
+import { loggerTo } from "../src/platform/logging.ts";
 import { parseFrontmatter, serializeFrontmatter } from "../src/platform/markdown.ts";
 import { PipelineRunsServiceLive } from "../src/runs/pipeline-runs.ts";
 import { RandomBytesLive } from "../src/platform/random.ts";
@@ -175,11 +175,7 @@ const LanguageModelLive = Layer.succeed(LanguageModel, {
       catch: (cause) => new ModelProviderError({ message: "scripted completion failed", cause }),
     }),
 });
-const LoggerLive = Layer.succeed(StructuredLogger, {
-  info: (event, fields) => Effect.sync(() => logEvents.push({ event, fields })),
-  warn: (event, fields) => Effect.sync(() => logEvents.push({ event, fields })),
-  error: (event, fields) => Effect.sync(() => logEvents.push({ event, fields })),
-});
+const LoggerLive = loggerTo(({ event, fields }) => logEvents.push({ event, fields }));
 const PhasesLive = CompilePhasesLive.pipe(
   Layer.provideMerge(LanguageModelLive),
   Layer.provideMerge(EmbeddingsLive),
