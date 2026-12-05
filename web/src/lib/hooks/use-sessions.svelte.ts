@@ -51,11 +51,7 @@ export function useConversationDeletion() {
   const queryClient = useQueryClient();
   const mutation = createMutation(() => ({
     mutationFn: (sessionId: SessionId) => deleteConversation(sessionId),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["conversations"] }),
-        queryClient.invalidateQueries({ queryKey: ["vault"] }),
-      ]),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations"] }),
   }));
   return {
     get pending() {
