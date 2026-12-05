@@ -141,7 +141,6 @@ export const WebSessionServiceLive = Layer.effect(
                 userId,
                 tokenHash: sha256Hex(sessionToken),
                 browser,
-                createdAt: now,
                 lastUsedAt: now,
                 confirmedAt: now,
                 expiresAt: new Date(now.getTime() + sessionPolicy.lifetimeMs),

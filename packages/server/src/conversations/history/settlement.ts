@@ -144,19 +144,17 @@ export const makeReplySettlement = (
       const verified = verifyHistoryReceipt(history, yield* acknowledgedReceipt(locked.session));
       if (Result.isFailure(verified)) return yield* verified.failure;
       const row = locked.reply;
-      const now = yield* clock.now;
       yield* recordSessionHistory(
         tx,
         { id: row.sessionId, vaultId: row.vaultId },
         history.revision,
         payload.settled_at === null ? null : new Date(payload.settled_at),
       );
-      yield* settleReply(
-        tx,
-        row.id,
-        { ...payload.outcome, answer: payload.answer, sources: payload.sources },
-        now,
-      );
+      yield* settleReply(tx, row.id, {
+        ...payload.outcome,
+        answer: payload.answer,
+        sources: payload.sources,
+      });
     });
 
   const restoreRecorded = (replyId: Uuid) =>
@@ -229,7 +227,7 @@ export const makeReplySettlement = (
                 : result.context_messages,
             generation: result.generation,
           } satisfies HistorySettlementWrite;
-          yield* freezeSettlement(tx, replyId, encodeSettlement(payload), now);
+          yield* freezeSettlement(tx, replyId, encodeSettlement(payload));
           return true;
         }),
       );

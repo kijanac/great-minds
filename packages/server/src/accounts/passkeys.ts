@@ -23,7 +23,7 @@ import {
   Validation,
 } from "@great-minds/domain";
 import type { Email, PasskeyAuthentication, PasskeyRegistration } from "@great-minds/domain";
-import { and, desc, eq, isNull, lte } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Schema, Struct } from "effect";
 
 import { ClockService } from "../platform/clock.ts";
@@ -320,7 +320,7 @@ export const PasskeysServiceLive = Layer.effect(
               .update(webauthnCredentials)
               .set({
                 signCount: verification.authenticationInfo.newCounter,
-                lastUsedAt: now,
+                lastUsedAt: sql`now()`,
               })
               .where(eq(webauthnCredentials.id, credential.id)),
           );

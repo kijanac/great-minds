@@ -206,8 +206,7 @@ export const SharesServiceLive = Layer.effect(
           .pipe(Effect.map((rows) => rows.map(shareOverview))),
       revoke: (userId, shareId) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
-          const rows = yield* db.write((d) => revokeShare(d, shareId, userId, now));
+          const rows = yield* db.write((d) => revokeShare(d, shareId, userId));
           if (rows[0] === undefined) {
             return yield* new NotFound({ detail: "Share not found" });
           }
