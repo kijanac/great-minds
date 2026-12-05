@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 
+import { documentLabels, labelled } from "../labels.ts";
 import { researchTool, type ToolResult } from "../tool.ts";
 
 const pending = ({ path, query }: { readonly path: string; readonly query: string }) =>
@@ -33,9 +34,10 @@ export const searchInDocumentTool = researchTool({
         const heading = row.heading.length > 0 ? ` — ${row.heading}` : "";
         return `[chunk ${row.chunkIndex}]${heading}\n${row.body}`;
       });
+      const labels = yield* documentLabels(env, context, [path]);
       return {
         content:
-          `Found ${results.length} matching passages in ${path}. Read more around any with expand_context(path, start, end).\n\n` +
+          `Found ${results.length} matching passages in ${path}. Read more around any with expand_context(path, start, end).\n${labelled(labels, path)}\n` +
           parts.join("\n\n"),
         source,
       } satisfies ToolResult;
