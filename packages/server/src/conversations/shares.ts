@@ -16,7 +16,6 @@ import {
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
-import { ClockService } from "../platform/clock.ts";
 import { v7 } from "uuid";
 import { AppConfig } from "../platform/config.ts";
 import { parseFrontmatter } from "../platform/markdown.ts";
@@ -60,7 +59,6 @@ export const SharesServiceLive = Layer.effect(
   SharesService,
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
-    const clock = yield* ClockService;
     const sessionsService = yield* SessionsService;
     const documents = yield* UserDocumentsService;
     const config = yield* AppConfig;
@@ -200,8 +198,7 @@ export const SharesServiceLive = Layer.effect(
           .pipe(Effect.map((rows) => rows.map(shareOverview))),
       revoke: (userId, shareId) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
-          const rows = yield* db.write((d) => revokeShare(d, shareId, userId, now));
+          const rows = yield* db.write((d) => revokeShare(d, shareId, userId));
           if (rows[0] === undefined) {
             return yield* new NotFound({ detail: "Share not found" });
           }
