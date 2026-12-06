@@ -151,6 +151,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
               path: searchIndex.path,
               chunkIndex: searchIndex.chunkIndex,
               contentHash: searchIndex.contentHash,
+              embeddingModel: searchIndex.embeddingModel,
             })
             .from(searchIndex)
             .where(
@@ -161,15 +162,22 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
             ),
         );
         const existing = new Map<string, Map<number, string>>();
+        const otherModel = new Set<string>();
         for (const row of indexed) {
           const hashes = existing.get(row.path) ?? new Map<number, string>();
           hashes.set(row.chunkIndex, row.contentHash);
+          if (row.embeddingModel !== config.embeddingModel) otherModel.add(row.path);
           existing.set(row.path, hashes);
         }
 
         const stale: SearchDocument[] = [];
         for (const file of batch) {
-          if (file.kind === "source" && file.etag !== null && file.source.etag === file.etag)
+          if (
+            file.kind === "source" &&
+            file.etag !== null &&
+            file.source.etag === file.etag &&
+            !otherModel.has(file.path)
+          )
             indexedChunks += existing.get(file.path)?.size ?? 0;
           else stale.push(file);
         }
@@ -196,7 +204,9 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
             file,
             indexes: new Set(chunks.map((chunk) => chunk.chunkIndex)),
             changed: chunks.filter(
-              (chunk) => existing.get(file.path)?.get(chunk.chunkIndex) !== chunk.contentHash,
+              (chunk) =>
+                otherModel.has(file.path) ||
+                existing.get(file.path)?.get(chunk.chunkIndex) !== chunk.contentHash,
             ),
           });
         }
@@ -240,7 +250,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
               .select({ contentHash: searchIndex.contentHash, embedding: searchIndex.embedding })
               .from(searchIndex)
               .where(
-                sql`${searchIndex}.rowid in (select min(rowid) from search_index where content_hash in (select value from json_each(${JSON.stringify(wanted)})) and embedding is not null group by content_hash)`,
+                sql`${searchIndex}.rowid in (select min(rowid) from search_index where content_hash in (select value from json_each(${JSON.stringify(wanted)})) and embedding_model = ${config.embeddingModel} group by content_hash)`,
               ),
           ))
             if (row.embedding !== null) known.set(row.contentHash, row.embedding);
@@ -335,6 +345,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
                     body: chunk.body,
                     contentHash: chunk.contentHash,
                     embedding,
+                    embeddingModel: config.embeddingModel,
                     updatedAt: sql`now()`,
                   },
                 ];

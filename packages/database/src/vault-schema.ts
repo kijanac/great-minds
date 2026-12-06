@@ -271,6 +271,7 @@ export const searchIndex = defineTable(
     body: text("body").notNull(),
     contentHash: text("content_hash").notNull(),
     embedding: float16Vector("embedding", { dimensions: 1024 }),
+    embeddingModel: text("embedding_model"),
     updatedAt: instant("updated_at").default(NOW).notNull(),
   },
   (table) => [
