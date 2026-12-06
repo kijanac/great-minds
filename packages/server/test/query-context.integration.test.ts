@@ -337,6 +337,19 @@ describe("what a reply is given and returns", () => {
       ],
     });
 
+    const toolText = (id: string) =>
+      String(
+        language.streamCalls
+          .at(-1)
+          ?.messages.find((message) => message.role === "tool" && message.tool_call_id === id)
+          ?.content,
+      );
+    const sourceLabel = "Raw Source — Lenin, 1916 — theoretical\ntags: theory, capital";
+    expect(toolText("tc-search-doc")).toContain(sourceLabel);
+    expect(toolText("tc-read-raw")).toContain(sourceLabel);
+    expect(toolText("tc-expand")).toContain(sourceLabel);
+    expect(toolText("tc-search")).toContain("Alpha — article");
+
     const systemMessage = language.streamCalls[0]?.messages[0];
     if (typeof systemMessage?.content !== "string") throw new Error("system prompt missing");
     const systemPromptHash = promptContentHash(systemMessage.content);

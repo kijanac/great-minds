@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 
 import { chunkRange } from "../../../library/documents.ts";
+import { documentLabels, labelled } from "../labels.ts";
 import { documentSource, researchTool, ToolInteger, ToolMiss, type ToolResult } from "../tool.ts";
 
 const maxRangeChunks = 40;
@@ -51,9 +52,10 @@ export const expandContextTool = researchTool({
         const heading = chunk.heading.length > 0 ? `${chunk.heading}\n` : "";
         return `[chunk ${chunk.chunkIndex}]\n${heading}${chunk.body}`;
       });
+      const labels = yield* documentLabels(env, context, [path]);
       return {
         content:
-          `# ${path} [${context.vaultLabel}] (chunks ${chunks[0].chunkIndex}–${chunks[chunks.length - 1].chunkIndex})\n\n` +
+          `# ${path} [${context.vaultLabel}] (chunks ${chunks[0].chunkIndex}–${chunks[chunks.length - 1].chunkIndex})\n${labelled(labels, path)}\n` +
           sections.join("\n\n"),
         source: yield* env.sources.resolve(
           context.vaultId,

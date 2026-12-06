@@ -2,6 +2,7 @@ import type { OriginScope } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
 import { userOwner, vaultOwner } from "../../../platform/storage.ts";
+import { documentLabels, labelled } from "../labels.ts";
 import type { SourceDetail } from "../sources.ts";
 import {
   documentSource,
@@ -47,10 +48,14 @@ export const readDocument = (
       };
     }
     const outline = yield* env.sources.outline(context.vaultId, path);
+    const header = `# ${path} [${context.vaultLabel}]\n${labelled(
+      yield* documentLabels(env, context, [path]),
+      path,
+    )}\n`;
     if (outline.length === 0)
       return {
         content:
-          `# ${path} [${context.vaultLabel}]\n\n` +
+          header +
           `This document is large (${content.length.toLocaleString("en-US")} chars) and is not searchable yet: indexing it for search has not completed, so search_in_document and expand_context cannot reach its text. Tell the user it is not searchable yet rather than treating it as empty.`,
         source: yield* readSource({}),
       };
@@ -59,7 +64,7 @@ export const readDocument = (
     );
     return {
       content:
-        `# ${path} [${context.vaultLabel}]\n\n` +
+        header +
         `This document is large (${content.length.toLocaleString("en-US")} chars) — do NOT read it from the top. To find the passages relevant to your question, call search_in_document(path, query). Use expand_context(path, start, end) only on a range a search hit or a specific section below points to.\n\n` +
         "Section outline (a map, not the text):\n\n" +
         lines.join("\n"),
