@@ -22,6 +22,7 @@ import {
   type AccountDatabase,
   type VaultFiles,
 } from "@great-minds/database";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
@@ -237,6 +238,9 @@ const runWarnings = Effect.flatMap(testDb, (db) =>
     ),
 );
 
+const vaultRows = <Table extends SQLiteTable>(table: Table) =>
+  Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(table)));
+
 const seedBase = () =>
   run(
     Effect.gen(function* () {
@@ -414,7 +418,7 @@ describe("M4.3a deterministic compile phases", () => {
           prompts: yield* db
             .vault(id.vault)
             .query((d) => d.select().from(prompts).where(eq(prompts.hash, promptHash))),
-          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
+          ideas: yield* vaultRows(ideas),
         };
       }),
     );
@@ -484,12 +488,11 @@ describe("M4.3a deterministic compile phases", () => {
     const state = () =>
       run(
         Effect.gen(function* () {
-          const db = yield* testDb;
           return {
-            cache: yield* db.vault(id.vault).query((d) => d.select().from(compileCacheEntries)),
-            ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
-            anchors: yield* db.vault(id.vault).query((d) => d.select().from(anchors)),
-            source: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
+            cache: yield* vaultRows(compileCacheEntries),
+            ideas: yield* vaultRows(ideas),
+            anchors: yield* vaultRows(anchors),
+            source: yield* vaultRows(sourceDocuments),
           };
         }),
       );
@@ -654,11 +657,10 @@ describe("M4.3a deterministic compile phases", () => {
 
     const extracted = await run(
       Effect.gen(function* () {
-        const db = yield* testDb;
         return {
-          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
-          anchors: yield* db.vault(id.vault).query((d) => d.select().from(anchors)),
-          docs: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
+          ideas: yield* vaultRows(ideas),
+          anchors: yield* vaultRows(anchors),
+          docs: yield* vaultRows(sourceDocuments),
         };
       }),
     );
@@ -741,11 +743,7 @@ describe("M4.3a deterministic compile phases", () => {
       ).rejects.toThrow();
       expect(calls).toBe(0);
       expect(files.get(path)).toBe(content);
-      expect(
-        await run(
-          Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
-        ),
-      ).toEqual([]);
+      expect(await run(vaultRows(ideas))).toEqual([]);
     },
   );
 
@@ -768,9 +766,7 @@ describe("M4.3a deterministic compile phases", () => {
 
     await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
 
-    const rows = await run(
-      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
-    );
+    const rows = await run(vaultRows(ideas));
     expect(rows).toEqual([]);
     expect(logEvents).toContainEqual({
       event: "embed_batch.timeout",
@@ -828,9 +824,7 @@ describe("M4.3a deterministic compile phases", () => {
 
     await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
 
-    const rows = await run(
-      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
-    );
+    const rows = await run(vaultRows(ideas));
     expect(rows).toEqual([]);
   });
 
@@ -850,11 +844,7 @@ describe("M4.3a deterministic compile phases", () => {
       };
       await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
       expect(calls).toBe(1);
-      const cached = await run(
-        Effect.flatMap(testDb, (db) =>
-          db.vault(id.vault).query((d) => d.select().from(compileCacheEntries)),
-        ),
-      );
+      const cached = await run(vaultRows(compileCacheEntries));
       expect(cached.filter((row) => row.phase === "extract")).toHaveLength(
         kind === "fenced" ? 1 : 0,
       );
@@ -973,7 +963,7 @@ describe("M4.3a deterministic compile phases", () => {
 
   it("ingest copies the stored vector for passage text already in the index instead of embedding it again", async () => {
     const vectors = Effect.map(
-      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(searchIndex))),
+      vaultRows(searchIndex),
       (rows) => new Map(rows.map((row) => [`${row.path}#${row.chunkIndex}`, row.embedding])),
     );
     const write = (path: string, source: Uuid, body: string) => {
@@ -1397,9 +1387,9 @@ describe("M4.3a deterministic compile phases", () => {
 
         yield* ingest;
         return {
-          sources: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
-          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
-          search: yield* db.vault(id.vault).query((d) => d.select().from(searchIndex)),
+          sources: yield* vaultRows(sourceDocuments),
+          ideas: yield* vaultRows(ideas),
+          search: yield* vaultRows(searchIndex),
         };
       }),
     );
@@ -1422,6 +1412,17 @@ describe("M4.3a deterministic compile phases", () => {
     expect(state.ideas[0]?.documentId).toBe(id.source);
     expect(state.search.length).toBeGreaterThan(0);
     expect(new Set(state.search.map((row) => row.path))).toEqual(new Set([movedPath]));
+
+    const againPath = "raw/moved/again.md";
+    files.delete(movedPath);
+    files.set(againPath, content);
+    etags.set(againPath, "etag-again");
+    embeddingRequests.length = 0;
+    const moved = await run(Effect.andThen(ingest, vaultRows(searchIndex)));
+    expect(embeddingRequests).toEqual([]);
+    expect(moved.map((row) => [row.path, row.embedding])).toEqual(
+      state.search.map((row) => [againPath, row.embedding]),
+    );
   });
 
   it("sets aside a second storage path claiming a registered source's identity", async () => {
@@ -1440,9 +1441,8 @@ describe("M4.3a deterministic compile phases", () => {
     await run(ingest);
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* testDb;
         return {
-          sources: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
+          sources: yield* vaultRows(sourceDocuments),
           runs: yield* runWarnings,
         };
       }),
@@ -1478,11 +1478,10 @@ describe("M4.3a deterministic compile phases", () => {
     );
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* testDb;
         return {
-          membership: yield* db.vault(id.vault).query((d) => d.select().from(topicMembership)),
-          links: yield* db.vault(id.vault).query((d) => d.select().from(topicLinks)),
-          related: yield* db.vault(id.vault).query((d) => d.select().from(topicRelated)),
+          membership: yield* vaultRows(topicMembership),
+          links: yield* vaultRows(topicLinks),
+          related: yield* vaultRows(topicRelated),
         };
       }),
     );
@@ -1558,10 +1557,10 @@ describe("M4.3a deterministic compile phases", () => {
           { topicId: id.topicA, slug: "alpha", supersededBy: id.topicB },
           { topicId: id.topicC, slug: "no-file", supersededBy: null },
         ]);
-        expect(yield* db.vault(id.vault).query((d) => d.select().from(topicMembership))).toEqual([
+        expect(yield* vaultRows(topicMembership)).toEqual([
           { topicId: id.topicA, ideaId: id.ideaA },
         ]);
-        expect(yield* db.vault(id.vault).query((d) => d.select().from(topicLinks))).toEqual([
+        expect(yield* vaultRows(topicLinks)).toEqual([
           { sourceTopicId: id.topicB, targetTopicId: id.topicA },
         ]);
       }),

@@ -1,5 +1,6 @@
 import { type DrizzleClient, searchIndex, type TransactionClient } from "@great-minds/database";
 import { and, eq, like, notInArray, sql } from "drizzle-orm";
+import { Effect } from "effect";
 import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 
 type Writer = DrizzleClient | TransactionClient;
@@ -25,6 +26,11 @@ export const saveIndexedChunks = (
 
 export const dropIndexedPath = (tx: TransactionClient, path: string) =>
   tx.delete(searchIndex).where(eq(searchIndex.path, path));
+
+export const moveIndexedPath = (tx: TransactionClient, from: string, to: string) =>
+  dropIndexedPath(tx, to).pipe(
+    Effect.andThen(tx.update(searchIndex).set({ path: to }).where(eq(searchIndex.path, from))),
+  );
 
 export const dropIndexedChunksExcept = (
   tx: TransactionClient,
