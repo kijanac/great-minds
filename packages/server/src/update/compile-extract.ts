@@ -256,6 +256,7 @@ export const makeCompileExtract = Effect.gen(function* () {
               reasoningEffort: Option.getOrUndefined(config.extractReasoningEffort),
               responseFormat,
               requestProfile: "compile",
+              sessionId: `compile-${runId}`,
             });
             const cost = {
               vaultId,
