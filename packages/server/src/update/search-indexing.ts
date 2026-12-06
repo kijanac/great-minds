@@ -4,13 +4,14 @@ import {
   type TransactionClient,
   searchIndex,
   sourceDocuments,
+  sourceIncarnations,
 } from "@great-minds/database";
 import { errorDetails, type Uuid } from "@great-minds/domain";
-import { inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
-import { COMPILE_STEP_LABELS, LEFT_OUT_MESSAGE, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
+import { COMPILE_STEP_LABELS, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
 import { EmbeddingsService } from "../platform/embeddings.ts";
@@ -100,39 +101,48 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
   return (vaultId: Uuid, runId: Uuid, scope: "raw" | "wiki") =>
     Effect.gen(function* () {
       const prefix = `${scope}/`;
-      const found =
-        scope === "raw" ? yield* sourceRegistry.discover(vaultId) : { sources: [], setAside: [] };
-      if (found.setAside.length > 0)
-        yield* pipeline.recordWarning(vaultId, runId, {
-          phase: "ingest",
-          message: LEFT_OUT_MESSAGE,
-          count: found.setAside.length,
-          items: found.setAside,
-        });
+      const listed = (yield* storage.listMarkdown(vaultOwner(vaultId), scope)).filter(
+        (file) => !file.path.slice(file.path.lastIndexOf("/") + 1).startsWith("_"),
+      );
       const files: SearchDocument[] =
         scope === "raw"
-          ? found.sources.map((document) => ({
-              kind: "source",
-              path: document.source.filePath,
-              ...document,
-            }))
-          : (yield* storage.listMarkdown(vaultOwner(vaultId), "wiki"))
-              .filter((file) => !file.path.slice(file.path.lastIndexOf("/") + 1).startsWith("_"))
-              .map((file) => ({ kind: "wiki", ...file }));
+          ? yield* Effect.gen(function* () {
+              const etagOf = new Map(listed.map((file) => [file.path, file.etag]));
+              const registered = yield* vaultFiles.vault(vaultId).query((d) =>
+                d
+                  .select({ source: sourceDocuments })
+                  .from(sourceDocuments)
+                  .innerJoin(
+                    sourceIncarnations,
+                    and(
+                      eq(sourceIncarnations.id, sourceDocuments.incarnationId),
+                      isNull(sourceIncarnations.deletedAt),
+                    ),
+                  )
+                  .orderBy(asc(sourceDocuments.filePath)),
+              );
+              return registered.flatMap(({ source }): SearchDocument[] => {
+                const etag = etagOf.get(source.filePath);
+                return etag === undefined
+                  ? []
+                  : [{ kind: "source", path: source.filePath, etag, source }];
+              });
+            })
+          : listed.map((file) => ({ kind: "wiki", ...file }));
       const project = (
         document: SearchDocument,
         mutate: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError>,
       ) =>
         document.kind === "source"
-          ? sourceRegistry.withCurrent(vaultId, document.source, mutate)
+          ? sourceRegistry.withCurrentBody(vaultId, document.source, mutate)
           : vaultFiles.vault(vaultId).transaction((tx) => mutate(tx).pipe(Effect.as(true)));
       const reportProgress = (done: number) =>
         scope === "raw"
           ? pipeline.updateProgress(
               vaultId,
               runId,
-              "ingest",
-              progressSteps(COMPILE_STEP_LABELS.ingest, "index_sources", {
+              "index",
+              progressSteps(COMPILE_STEP_LABELS.index, "index_sources", {
                 counts: { index_sources: [done, files.length] },
               }),
             )
@@ -181,27 +191,32 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
             indexedChunks += existing.get(file.path)?.size ?? 0;
           else stale.push(file);
         }
-        const markdown = yield* Effect.forEach(
+        const reads = yield* Effect.forEach(
           stale,
           (file) =>
             file.kind === "source"
               ? sourceRegistry.readCurrent(vaultId, file.source)
               : storage
                   .readText(vaultOwner(vaultId), file.path)
-                  .pipe(Effect.map((content) => parseFrontmatter(content))),
+                  .pipe(Effect.map((content) => ({ markdown: parseFrontmatter(content) }))),
           { concurrency: READ_CONCURRENCY },
         );
         const documents: {
           readonly file: SearchDocument;
+          readonly registered: boolean;
           readonly indexes: ReadonlySet<number>;
           readonly changed: readonly SearchChunk[];
         }[] = [];
         for (const [index, file] of stale.entries()) {
-          const parsed = markdown[index];
-          if (parsed === undefined) continue;
-          const chunks = chunkDocument(parsed, file.kind);
+          const read = reads[index];
+          if (read === undefined) continue;
+          const chunks = chunkDocument(read.markdown, file.kind);
           documents.push({
             file,
+            registered:
+              file.kind === "source" &&
+              "fileHash" in read &&
+              read.fileHash === file.source.fileHash,
             indexes: new Set(chunks.map((chunk) => chunk.chunkIndex)),
             changed: chunks.filter(
               (chunk) =>
@@ -357,17 +372,18 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
           if (!setAsideSearch.includes(document.file.path)) timedOut.push(document.file.path);
 
         for (const document of documents) {
-          const { file, indexes } = document;
+          const { file, indexes, registered } = document;
           const upserts = rows.get(document) ?? [];
           const removed = [...(existing.get(file.path)?.keys() ?? [])].some(
             (chunkIndex) => !indexes.has(chunkIndex),
           );
           const etag =
             file.kind === "source" &&
+            registered &&
             file.etag !== null &&
             file.etag !== file.source.etag &&
             !unindexed.has(document)
-              ? { id: file.source.id, value: file.etag }
+              ? { source: file.source, value: file.etag }
               : undefined;
           if (!unindexed.has(document)) indexedChunks += indexes.size;
           if (indexes.size > 0) indexedPaths.push(file.path);
@@ -377,7 +393,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
               for (let offset = 0; offset < upserts.length; offset += SEARCH_WRITE_BATCH)
                 yield* saveIndexedChunks(tx, upserts.slice(offset, offset + SEARCH_WRITE_BATCH));
               if (removed) yield* dropIndexedChunksExcept(tx, file.path, indexes);
-              if (etag !== undefined) yield* setSourceEtag(tx, etag.id, etag.value);
+              if (etag !== undefined) yield* setSourceEtag(tx, etag.source, etag.value);
             }),
           );
         }
@@ -391,7 +407,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
       }
       if (timedOut.length > 0)
         yield* pipeline.recordWarning(vaultId, runId, {
-          phase: scope === "raw" ? "ingest" : "publish",
+          phase: scope === "raw" ? "index" : "publish",
           message:
             "documents not yet searchable (embedding timed out); the next Update retries them",
           count: timedOut.length,
@@ -399,7 +415,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
         });
       if (setAsideSearch.length > 0)
         yield* pipeline.recordWarning(vaultId, runId, {
-          phase: scope === "raw" ? "ingest" : "publish",
+          phase: scope === "raw" ? "index" : "publish",
           message: UNSEARCHABLE_MESSAGE,
           count: setAsideSearch.length,
           items: setAsideSearch.toSorted(),

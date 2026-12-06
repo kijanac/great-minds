@@ -207,7 +207,9 @@ const run = <A>(
   >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(TestLive)));
 
-const ingest = Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run));
+const ingest = Effect.flatMap(CompilePhases, (phases) =>
+  Effect.andThen(phases.ingest(id.vault, id.run), phases.index(id.vault, id.run)),
+);
 
 const seedDocument = (filePath: string, fields: Partial<SeededSource> = {}) =>
   Effect.flatMap(testDb, (db) =>
@@ -1229,7 +1231,7 @@ describe("M4.3a deterministic compile phases", () => {
     });
     const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toEqual([
-      expect.objectContaining({ phase: "ingest", count: 1, items: ["raw/docs/source.md"] }),
+      expect.objectContaining({ phase: "index", count: 1, items: ["raw/docs/source.md"] }),
     ]);
 
     embed = defaultEmbed;
@@ -1297,7 +1299,7 @@ describe("M4.3a deterministic compile phases", () => {
     expect(indexedPaths).toEqual([{ path: "raw/docs/fast.md" }]);
     const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toEqual([
-      expect.objectContaining({ phase: "ingest", count: 1, items: ["raw/docs/slow.md"] }),
+      expect.objectContaining({ phase: "index", count: 1, items: ["raw/docs/slow.md"] }),
     ]);
   });
 
@@ -1322,7 +1324,7 @@ describe("M4.3a deterministic compile phases", () => {
     const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toContainEqual(
       expect.objectContaining({
-        phase: "ingest",
+        phase: "index",
         message: expect.stringContaining("set aside after 3 failed attempts"),
         items: [path],
       }),
@@ -1339,6 +1341,154 @@ describe("M4.3a deterministic compile phases", () => {
     expect(embeddingRequests).toHaveLength(1);
   });
 
+  describe("indexing alongside the rest of the Update", () => {
+    const path = "raw/docs/source.md";
+    const original = `---\nsource_id: ${id.source}\nsource_incarnation: ${id.source}\ntitle: Before\n---\n# Heading\n\nFirst paragraph.\n\nSecond paragraph.\n`;
+    const register = Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run));
+    const index = Effect.flatMap(CompilePhases, (phases) => phases.index(id.vault, id.run));
+    const extract = Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run));
+    const searchRows = () =>
+      run(
+        Effect.flatMap(testDb, (db) =>
+          db.vault(id.vault).query((d) =>
+            d
+              .select({
+                path: searchIndex.path,
+                chunkIndex: searchIndex.chunkIndex,
+                body: searchIndex.body,
+                contentHash: searchIndex.contentHash,
+              })
+              .from(searchIndex)
+              .orderBy(searchIndex.path, searchIndex.chunkIndex),
+          ),
+        ),
+      );
+    const storedEtag = () =>
+      run(
+        Effect.flatMap(testDb, (db) =>
+          db
+            .vault(id.vault)
+            .query((d) =>
+              d
+                .select({ etag: sourceDocuments.etag })
+                .from(sourceDocuments)
+                .where(eq(sourceDocuments.id, id.source)),
+            ),
+        ),
+      ).then((rows) => rows[0]?.etag);
+    const pausedIndexing = () => {
+      let release = () => {};
+      let reached = () => {};
+      const opened = new Promise<void>((resolve) => (release = resolve));
+      const embedding = new Promise<void>((resolve) => (reached = resolve));
+      let first = true;
+      embed = async (texts) => {
+        if (first) {
+          first = false;
+          reached();
+          await opened;
+        }
+        return defaultEmbed(texts);
+      };
+      const finished = run(index);
+      return { embedding, release, finished };
+    };
+    const setUp = async () => {
+      files.set(path, original);
+      etags.set(path, "etag-one");
+      await insertSource(id.source, path);
+      await run(register);
+    };
+
+    it("writes body passages while extraction rewrites the header, and records no file version", async () => {
+      await setUp();
+      complete = async () => ({
+        text: JSON.stringify({ ...fullCard([]), title: "After extraction" }),
+        finishReason: "stop",
+      });
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      await run(extract);
+      expect(parseFrontmatter(files.get(path) ?? "").frontmatter).toMatchObject({
+        title: "After extraction",
+      });
+      indexing.release();
+      await indexing.finished;
+
+      const alongside = await searchRows();
+      expect(alongside.filter((row) => row.chunkIndex >= 0).map((row) => row.body)).toEqual([
+        "Heading\n\nFirst paragraph.",
+        "Heading\n\nSecond paragraph.",
+      ]);
+      expect(await storedEtag()).toBeNull();
+
+      etags.set(path, "etag-two");
+      embeddingRequests.length = 0;
+      await run(ingest);
+      expect(embeddingRequests).toEqual([[expect.stringContaining("After extraction")]]);
+      const settled = await searchRows();
+      expect(settled.filter((row) => row.chunkIndex >= 0)).toEqual(
+        alongside.filter((row) => row.chunkIndex >= 0),
+      );
+      expect(await storedEtag()).toBe("etag-two");
+    });
+
+    it("writes nothing for a source moved while it was being indexed", async () => {
+      await setUp();
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      const moved = "raw/moved/source.md";
+      files.set(moved, files.get(path) ?? "");
+      files.delete(path);
+      etags.set(moved, "etag-moved");
+      await run(register);
+      indexing.release();
+      await indexing.finished;
+      expect(await searchRows()).toEqual([]);
+    });
+
+    it("writes nothing for a source deleted while it was being indexed", async () => {
+      await setUp();
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      expect(
+        await run(
+          Effect.flatMap(SourceDocumentsService, (sources) =>
+            sources.deleteSource(id.vault, id.source),
+          ),
+        ),
+      ).toBe(true);
+      indexing.release();
+      await indexing.finished;
+      expect(await searchRows()).toEqual([]);
+    });
+
+    it("gives a source deleted and re-imported mid-index none of the old copy's passages", async () => {
+      await setUp();
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      const replacement = await run(
+        Effect.gen(function* () {
+          const sources = yield* SourceDocumentsService;
+          yield* sources.deleteSource(id.vault, id.source);
+          const admission = yield* sources.admit(id.vault, id.source, path);
+          yield* sources.write(id.vault, admission, "# Heading\n\nReplacement body.\n", null);
+          return admission;
+        }),
+      );
+      indexing.release();
+      await indexing.finished;
+      expect(await searchRows()).toEqual([]);
+
+      etags.set(path, "etag-replacement");
+      await run(ingest);
+      const rows = await searchRows();
+      expect(rows.map((row) => row.body)).not.toContain("Heading\n\nFirst paragraph.");
+      expect(rows.map((row) => row.body)).toContain("Heading\n\nReplacement body.");
+      expect(replacement.incarnationId).not.toBe(id.source);
+    });
+  });
+
   it("ingest fails loudly on a non-timeout embedding error", async () => {
     files.set(
       "raw/docs/source.md",
@@ -1349,9 +1499,7 @@ describe("M4.3a deterministic compile phases", () => {
       throw new Error("revoked credential");
     };
 
-    await expect(
-      run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run))),
-    ).rejects.toThrow("revoked credential");
+    await expect(run(ingest)).rejects.toThrow("revoked credential");
   });
 
   it("reconciles a moved source path from immutable frontmatter identity", async () => {
