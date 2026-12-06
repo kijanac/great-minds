@@ -10,11 +10,10 @@ const pending = ({ path }: { readonly path: string }) =>
 export const linkedArticlesTool = researchTool({
   name: "linked_articles",
   description:
-    "Use when you have a wiki article `path` and want its neighbors in the citation graph — outgoing and incoming links — to follow related articles without reading their bodies. Returns linked titles + paths only. Do NOT use it to find passages or do topical search (use search_content / search_in_document). Pass a wiki article path, e.g. wiki/imperialism.md.",
+    "Use when you have a wiki article `path` and want its neighbors in the citation graph — outgoing and incoming links — to follow related articles without reading their bodies. Returns linked titles + paths only. Do NOT use it to find passages or do topical search (use search_content / search_in_document). Pass a wiki article path (wiki/...).",
   args: Schema.Struct({
     path: Schema.NonEmptyString.annotate({
-      description:
-        "Wiki article path, e.g. wiki/imperialism.md (from a search hit or another article's links)",
+      description: "Wiki article path, from a search hit or another article's links",
     }),
   }),
   pending,

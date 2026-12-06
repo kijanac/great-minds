@@ -73,8 +73,7 @@ export const readDocumentTool = researchTool({
     "Use to read a document you already have the `path` for. A small document is returned in full; a LARGE document returns only a section OUTLINE, not its text. If you have a query and the document is large, do NOT use this to read it — use search_in_document(path, query) to jump to the relevant passages. Read an outlined section with expand_context(path, start, end).",
   args: Schema.Struct({
     path: Schema.NonEmptyString.annotate({
-      description:
-        "Document path, e.g. wiki/capitalism.md or raw/texts/lenin/works/1893/market/02.md",
+      description: "Document path, as returned by another tool",
     }),
   }),
   pending,
