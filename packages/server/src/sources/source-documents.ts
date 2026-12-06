@@ -31,7 +31,8 @@ export type SourceIncarnationRow = typeof sourceIncarnations.$inferSelect;
 type SourceMarkdown = ReturnType<typeof parseFrontmatter>;
 
 export type SourceAdmission = Pick<SourceDocumentRow, "id" | "incarnationId" | "filePath">;
-export type SourceSnapshot = SourceAdmission & Pick<SourceDocumentRow, "bodyHash" | "fileHash">;
+export type SourceBody = SourceAdmission & Pick<SourceDocumentRow, "bodyHash">;
+export type SourceSnapshot = SourceBody & Pick<SourceDocumentRow, "fileHash">;
 
 class SourceRegistryConflict extends Data.TaggedError("SourceRegistryConflict")<{
   readonly message: string;
@@ -59,8 +60,11 @@ type SourceDocumentsServiceShape = {
   }>;
   readonly readCurrent: (
     vaultId: Uuid,
-    source: SourceSnapshot,
-  ) => Effect.Effect<SourceMarkdown | undefined, StorageFileMissing>;
+    source: SourceBody,
+  ) => Effect.Effect<
+    { readonly markdown: SourceMarkdown; readonly fileHash: string } | undefined,
+    StorageFileMissing
+  >;
   readonly rewrite: <R>(
     vaultId: Uuid,
     source: SourceDocumentRow,
@@ -70,6 +74,11 @@ type SourceDocumentsServiceShape = {
   readonly withCurrent: <R>(
     vaultId: Uuid,
     source: SourceSnapshot,
+    project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
+  ) => Effect.Effect<boolean, never, R>;
+  readonly withCurrentBody: <R>(
+    vaultId: Uuid,
+    source: SourceBody,
     project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
   ) => Effect.Effect<boolean, never, R>;
   readonly existingClientHashes: (
@@ -252,8 +261,15 @@ export const saveSourceCard = (tx: TransactionClient, sourceId: Uuid, card: Sour
       ),
     );
 
-export const setSourceEtag = (tx: TransactionClient, sourceId: Uuid, etag: string) =>
-  tx.update(sourceDocuments).set({ etag }).where(eq(sourceDocuments.id, sourceId));
+export const setSourceEtag = (
+  tx: TransactionClient,
+  source: Pick<SourceDocumentRow, "id" | "fileHash">,
+  etag: string,
+) =>
+  tx
+    .update(sourceDocuments)
+    .set({ etag })
+    .where(and(eq(sourceDocuments.id, source.id), eq(sourceDocuments.fileHash, source.fileHash)));
 
 export const releaseUnusedAdmissions = (tx: TransactionClient, held: SQL | undefined) =>
   tx
@@ -353,9 +369,10 @@ const makeSourceDocuments = Effect.gen(function* () {
   const admission = (vaultId: Uuid, incarnationId: Uuid) =>
     vaultFiles.vault(vaultId).transaction((tx) => retainSource(tx, incarnationId));
 
-  const withCurrent = <R>(
+  const whenCurrent = <R>(
     vaultId: Uuid,
-    source: SourceSnapshot,
+    source: SourceBody,
+    fileHash: string | undefined,
     project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
   ) =>
     vaultFiles.vault(vaultId).transaction((tx) =>
@@ -374,7 +391,7 @@ const makeSourceDocuments = Effect.gen(function* () {
               eq(sourceDocuments.incarnationId, source.incarnationId),
               eq(sourceDocuments.filePath, source.filePath),
               eq(sourceDocuments.bodyHash, source.bodyHash),
-              eq(sourceDocuments.fileHash, source.fileHash),
+              fileHash === undefined ? undefined : eq(sourceDocuments.fileHash, fileHash),
             ),
           );
         if (rows.length === 0) return false;
@@ -382,6 +399,12 @@ const makeSourceDocuments = Effect.gen(function* () {
         return true;
       }),
     );
+
+  const withCurrent = <R>(
+    vaultId: Uuid,
+    source: SourceSnapshot,
+    project: (tx: TransactionClient) => Effect.Effect<void, DatabaseInfraError, R>,
+  ) => whenCurrent(vaultId, source, source.fileHash, project);
 
   const readVersioned = (vaultId: Uuid, filePath: string) =>
     storage
@@ -484,7 +507,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       );
     });
 
-  const readSnapshot = (vaultId: Uuid, source: SourceSnapshot) =>
+  const readSnapshot = (vaultId: Uuid, source: SourceBody) =>
     Effect.gen(function* () {
       const file = yield* readVersioned(vaultId, source.filePath);
       const current = yield* currentIncarnation(vaultId, source);
@@ -798,9 +821,16 @@ const makeSourceDocuments = Effect.gen(function* () {
     write,
     discover,
     readCurrent: (vaultId, source) =>
-      readSnapshot(vaultId, source).pipe(Effect.map((snapshot) => snapshot?.parsed)),
+      readSnapshot(vaultId, source).pipe(
+        Effect.map((snapshot) =>
+          snapshot === undefined
+            ? undefined
+            : { markdown: snapshot.parsed, fileHash: fileContentHash(snapshot.file.content) },
+        ),
+      ),
     rewrite,
     withCurrent,
+    withCurrentBody: (vaultId, source, project) => whenCurrent(vaultId, source, undefined, project),
     existingClientHashes: (vaultId, clientHashes) =>
       Effect.gen(function* () {
         if (clientHashes.length === 0) return [];

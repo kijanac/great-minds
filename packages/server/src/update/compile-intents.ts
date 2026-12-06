@@ -19,8 +19,6 @@ import {
 } from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import {
-  COMPILE_PHASE_ORDER,
-  COMPILE_PHASES,
   CompilePhaseFailed,
   phaseFailure,
   ValidatedTopic,
@@ -101,17 +99,23 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
     const service = yield* CompilePhases;
     const vaultId = payload.vaultId;
     const runId = payload.pipelineRunId;
-    let topics: readonly ValidatedTopic[] = [];
-    for (const phase of COMPILE_PHASE_ORDER) {
-      if (COMPILE_PHASES[phase].needsTopics && topics.length === 0) continue;
-      if (phase === "abstract")
-        topics = yield* runPhase(
-          phase,
-          Schema.Array(ValidatedTopic),
-          service.abstract(vaultId, runId),
-        );
-      else yield* runPhase(phase, Schema.Void, service[phase](vaultId, runId, topics));
-    }
+    yield* runPhase("ingest", Schema.Void, service.ingest(vaultId, runId));
+    const library = Effect.gen(function* () {
+      yield* runPhase("extract", Schema.Void, service.extract(vaultId, runId));
+      const topics = yield* runPhase(
+        "abstract",
+        Schema.Array(ValidatedTopic),
+        service.abstract(vaultId, runId),
+      );
+      if (topics.length === 0) return;
+      yield* runPhase("derive", Schema.Void, service.derive(vaultId, runId, topics));
+      yield* runPhase("render", Schema.Void, service.render(vaultId, runId, topics));
+    });
+    yield* Effect.all([runPhase("index", Schema.Void, service.index(vaultId, runId)), library], {
+      concurrency: "unbounded",
+      discard: true,
+    });
+    yield* runPhase("publish", Schema.Void, service.publish(vaultId, runId));
   });
   return phases;
 });
