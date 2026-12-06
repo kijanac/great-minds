@@ -75,6 +75,10 @@ kinds:
 # biographical framings"). Empty string disables the steer.
 thematic_hint: ""
 
+# Optional guidance for how answers in this vault should be written, added to
+# the research agent's instructions. Empty string adds nothing.
+answer_instructions: ""
+
 # Answer-time policy: may query answers draw on the open web for facts the
 # knowledge base doesn't contain? Web results are cited as external links,
 # never blended into the knowledge base's own voice. (Requires PARALLEL_API_KEY.)
@@ -167,6 +171,9 @@ export const VaultsServiceLive = Layer.effect(
         if (input.thematic_hint !== undefined) {
           doc.set("thematic_hint", input.thematic_hint);
         }
+        if (input.answer_instructions !== undefined) {
+          doc.set("answer_instructions", input.answer_instructions);
+        }
         if (input.kinds !== undefined) {
           doc.set("kinds", [...input.kinds]);
         }
@@ -177,6 +184,7 @@ export const VaultsServiceLive = Layer.effect(
       readVaultConfig(storage, vaultId).pipe(
         Effect.map((config): VaultConfig => ({
           thematic_hint: config.thematicHint,
+          answer_instructions: config.answerInstructions,
           kinds: config.kinds,
         })),
         Effect.mapError(invalidConfig),

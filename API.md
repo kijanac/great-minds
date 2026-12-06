@@ -1084,6 +1084,7 @@ Response: `200` with a `VaultConfig`:
 | Field | Type | Description |
 | --- | --- | --- |
 | `thematic_hint` | string | The vault's thematic hint. |
+| `answer_instructions` | string | The owner's guidance for how answers in this vault are written, added to the research agent's instructions. Empty when unset. |
 | `kinds` | array of string | Content kinds. |
 
 Errors: `403 Forbidden`, `422 Validation`.
@@ -1102,6 +1103,7 @@ Request body (`VaultConfigUpdate`):
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `thematic_hint` | string | no | New thematic hint. |
+| `answer_instructions` | string | no | New answer guidance; an empty string removes it. |
 | `kinds` | array of string | no | New content kinds. |
 
 Response: `200` with the updated `VaultConfig`.

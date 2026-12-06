@@ -2,6 +2,7 @@
   export interface VaultConfigFormSubmit {
     name?: string;
     thematic_hint: string;
+    answer_instructions?: string;
   }
 </script>
 
@@ -18,6 +19,7 @@
     mode,
     initialName = "",
     initialThematicHint = "",
+    initialAnswerInstructions = "",
     submitting = false,
     onSubmit,
     onCancel,
@@ -26,6 +28,7 @@
     mode: "create" | "edit";
     initialName?: string;
     initialThematicHint?: string;
+    initialAnswerInstructions?: string;
     submitting?: boolean;
     onSubmit: (data: VaultConfigFormSubmit) => Promise<void> | void;
     onCancel?: () => void;
@@ -40,6 +43,8 @@
   let description = $state("");
   // svelte-ignore state_referenced_locally - form state intentionally snapshots initial props
   let thematicHint = $state(initialThematicHint);
+  // svelte-ignore state_referenced_locally - form state intentionally snapshots initial props
+  let answerInstructions = $state(initialAnswerInstructions);
   let drafting = $state(false);
   let draftError = $state<string | null>(null);
 
@@ -66,6 +71,7 @@
     await onSubmit({
       name: isCreate ? name.trim() : undefined,
       thematic_hint: thematicHint,
+      ...(isCreate ? {} : { answer_instructions: answerInstructions }),
     });
   }
 </script>
@@ -137,6 +143,24 @@
       class="rounded-sm font-serif text-[length:var(--text-body)] text-foreground placeholder:text-warm-ghost focus-visible:ring-0"
     />
   </div>
+
+  {#if !isCreate}
+    <div>
+      <Label for="vault-answer-instructions" class={SECTION_LABEL}>
+        how to answer
+        <span class="ml-2 text-warm-ghost normal-case tracking-normal">
+          (added to the instructions for every answer in this vault)
+        </span>
+      </Label>
+      <Textarea
+        id="vault-answer-instructions"
+        bind:value={answerInstructions}
+        disabled={submitting}
+        rows={8}
+        class="rounded-sm font-serif text-[length:var(--text-body)] text-foreground placeholder:text-warm-ghost focus-visible:ring-0"
+      />
+    </div>
+  {/if}
 
   <div class="flex items-center gap-3 pt-2">
     <Button
