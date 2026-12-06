@@ -18,6 +18,7 @@ export const saveIndexedChunks = (
         body: sql`excluded.body`,
         contentHash: sql`excluded.content_hash`,
         embedding: sql`excluded.embedding`,
+        embeddingModel: sql`excluded.embedding_model`,
         updatedAt: sql`excluded.updated_at`,
       },
     });

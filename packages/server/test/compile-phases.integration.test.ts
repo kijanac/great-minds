@@ -226,6 +226,17 @@ const seedDocument = (filePath: string, fields: Partial<SeededSource> = {}) =>
       .pipe(Effect.orDie),
   );
 
+const runWarnings = Effect.flatMap(testDb, (db) =>
+  db
+    .vault(id.vault)
+    .query((d) =>
+      d
+        .select({ warnings: pipelineRuns.warnings })
+        .from(pipelineRuns)
+        .where(eq(pipelineRuns.id, id.run)),
+    ),
+);
+
 const seedBase = () =>
   run(
     Effect.gen(function* () {
@@ -361,6 +372,17 @@ describe("M4.3a deterministic compile phases", () => {
     derived_extras: {},
     ideas,
   });
+  const oneIdeaSource = async () => {
+    files.set("raw/docs/source.md", "# Source\n\nBody\n");
+    await insertSource(id.source, "raw/docs/source.md");
+    complete = async () => oneIdeaCard;
+  };
+  const oneIdeaCard = {
+    text: JSON.stringify(
+      fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
+    ),
+    finishReason: "stop",
+  } as const;
 
   it("records per-call extract provenance, prompt content, and the embedding model", async () => {
     const canonicalUrl = "https://example.com/source";
@@ -728,14 +750,7 @@ describe("M4.3a deterministic compile phases", () => {
   );
 
   it("fails extract loudly on a non-timeout embedding error", async () => {
-    files.set("raw/docs/source.md", "# Source\n\nBody\n");
-    await insertSource(id.source, "raw/docs/source.md");
-    complete = async () => ({
-      text: JSON.stringify(
-        fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
-      ),
-      finishReason: "stop",
-    });
+    await oneIdeaSource();
     embed = async () => {
       throw new Error("revoked credential");
     };
@@ -746,14 +761,7 @@ describe("M4.3a deterministic compile phases", () => {
   });
 
   it("skips only a timed-out embedding batch and logs its real error type", async () => {
-    files.set("raw/docs/source.md", "# Source\n\nBody\n");
-    await insertSource(id.source, "raw/docs/source.md");
-    complete = async () => ({
-      text: JSON.stringify(
-        fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
-      ),
-      finishReason: "stop",
-    });
+    await oneIdeaSource();
     embed = async () => {
       throw new DOMException("embedding timed out", "TimeoutError");
     };
@@ -815,14 +823,7 @@ describe("M4.3a deterministic compile phases", () => {
   });
 
   it("drops an omitted embedding tail instead of inserting an empty vector", async () => {
-    files.set("raw/docs/source.md", "# Source\n\nBody\n");
-    await insertSource(id.source, "raw/docs/source.md");
-    complete = async () => ({
-      text: JSON.stringify(
-        fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
-      ),
-      finishReason: "stop",
-    });
+    await oneIdeaSource();
     embed = async () => [];
 
     await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
@@ -968,6 +969,42 @@ describe("M4.3a deterministic compile phases", () => {
     );
     expect(embeddingRequests).toEqual([["Heading\n\nRewritten paragraph"]]);
     expect(found).toEqual([{ body: "Heading\n\nRewritten paragraph" }]);
+  });
+
+  it("ingest copies the stored vector for passage text already in the index instead of embedding it again", async () => {
+    const vectors = Effect.map(
+      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(searchIndex))),
+      (rows) => new Map(rows.map((row) => [`${row.path}#${row.chunkIndex}`, row.embedding])),
+    );
+    const write = (path: string, source: Uuid, body: string) => {
+      files.set(path, `---\nsource_id: ${source}\nsource_incarnation: ${source}\n---\n${body}\n`);
+      etags.set(path, `etag-${path}`);
+    };
+    write("raw/docs/a.md", id.source, "Shared paragraph ^p0\n\nOnly in A ^p1");
+    await run(Effect.andThen(seedDocument("raw/docs/a.md"), ingest));
+    expect(embeddingRequests).toEqual([["Shared paragraph", "Only in A"]]);
+
+    embeddingRequests.length = 0;
+    write("raw/docs/b.md", id.sourceB, "Only in B ^p0\n\nShared paragraph ^p1\n\nOnly in B ^p2");
+    const stored = await run(
+      seedDocument("raw/docs/b.md", { id: id.sourceB }).pipe(
+        Effect.andThen(ingest),
+        Effect.andThen(vectors),
+      ),
+    );
+    expect(embeddingRequests).toEqual([["Only in B"]]);
+    expect(stored.get("raw/docs/b.md#1")).toEqual(stored.get("raw/docs/a.md#0"));
+    expect(stored.get("raw/docs/b.md#2")).toEqual(stored.get("raw/docs/b.md#0"));
+
+    embeddingRequests.length = 0;
+    await run(
+      Effect.flatMap(testDb, (db) =>
+        db
+          .vault(id.vault)
+          .write((d) => d.update(searchIndex).set({ embeddingModel: "older/model" })),
+      ).pipe(Effect.andThen(ingest)),
+    );
+    expect(embeddingRequests).toEqual([["Shared paragraph", "Only in A", "Only in B"]]);
   });
 
   it("ingest indexes every chunk of a document longer than one search write", async () => {
@@ -1190,18 +1227,7 @@ describe("M4.3a deterministic compile phases", () => {
         error_type: "TimeoutError",
       }),
     });
-    const warnings = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({ warnings: pipelineRuns.warnings })
-              .from(pipelineRuns)
-              .where(eq(pipelineRuns.id, id.run)),
-          ),
-      ),
-    );
+    const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toEqual([
       expect.objectContaining({ phase: "ingest", count: 1, items: ["raw/docs/source.md"] }),
     ]);
@@ -1269,18 +1295,7 @@ describe("M4.3a deterministic compile phases", () => {
       ),
     );
     expect(indexedPaths).toEqual([{ path: "raw/docs/fast.md" }]);
-    const warnings = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({ warnings: pipelineRuns.warnings })
-              .from(pipelineRuns)
-              .where(eq(pipelineRuns.id, id.run)),
-          ),
-      ),
-    );
+    const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toEqual([
       expect.objectContaining({ phase: "ingest", count: 1, items: ["raw/docs/slow.md"] }),
     ]);
@@ -1304,18 +1319,7 @@ describe("M4.3a deterministic compile phases", () => {
 
     await run(ingest);
     expect(attempts).toBe(3);
-    const warnings = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({ warnings: pipelineRuns.warnings })
-              .from(pipelineRuns)
-              .where(eq(pipelineRuns.id, id.run)),
-          ),
-      ),
-    );
+    const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toContainEqual(
       expect.objectContaining({
         phase: "ingest",
@@ -1439,14 +1443,7 @@ describe("M4.3a deterministic compile phases", () => {
         const db = yield* testDb;
         return {
           sources: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
-          runs: yield* db
-            .vault(id.vault)
-            .query((d) =>
-              d
-                .select({ warnings: pipelineRuns.warnings })
-                .from(pipelineRuns)
-                .where(eq(pipelineRuns.id, id.run)),
-            ),
+          runs: yield* runWarnings,
         };
       }),
     );
