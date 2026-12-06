@@ -10,9 +10,9 @@ variable "state_passphrase" {
 }
 
 variable "ssh_sources" {
-  description = "Addresses allowed to reach SSH. The gate only: releases are pulled, so nothing else connects in."
+  description = "Addresses allowed to reach SSH. None by default: deploys and setup are pulled, and administrators use the Exoscale console."
   type        = map(string)
-  default     = { gate = "2.31.60.10/32" }
+  default     = {}
 }
 
 variable "gate_public_key" {
