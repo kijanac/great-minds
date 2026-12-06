@@ -15,7 +15,7 @@ import { deferOnFailure, reconcileVaults, reconcilerLoop } from "../platform/dur
 import { bodyContentHash, fileContentHash } from "../platform/crypto.ts";
 import { parseFrontmatter, serializeFrontmatter } from "../platform/markdown.ts";
 import { StructuredLogger } from "../platform/logging.ts";
-import { dropIndexedPath } from "./search-index.ts";
+import { dropIndexedPath, moveIndexedPath } from "./search-index.ts";
 import { sourceIdentityFromFrontmatter } from "./source-identity.ts";
 import { encodeSourceControl, readSourceControl } from "../platform/storage/source-control.ts";
 import {
@@ -580,13 +580,12 @@ const makeSourceDocuments = Effect.gen(function* () {
             message: "another source is registered at this path",
           });
         if (live.filePath !== candidate.filePath) {
-          yield* dropIndexedPath(tx, live.filePath);
-        }
-        if (live.filePath !== candidate.filePath)
+          yield* moveIndexedPath(tx, live.filePath, candidate.filePath);
           yield* tx
             .update(sourceIncarnations)
             .set({ filePath: candidate.filePath, updatedAt: sql`now()` })
             .where(eq(sourceIncarnations.id, live.id));
+        }
         const rows = yield* tx
           .insert(sourceDocuments)
           .values({
