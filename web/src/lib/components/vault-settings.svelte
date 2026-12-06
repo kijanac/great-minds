@@ -46,12 +46,13 @@
     try {
       await updateVaultConfig(vaultId, {
         thematic_hint: data.thematic_hint,
+        answer_instructions: data.answer_instructions,
       });
       await queryClient.invalidateQueries({
         queryKey: ["vault", vaultId, "config"],
       });
     } catch (error) {
-      saveError = errorMessage(error, "Couldn’t save the editorial focus.");
+      saveError = errorMessage(error, "Couldn’t save these settings.");
     } finally {
       savePending = false;
     }
@@ -122,11 +123,12 @@
     {/if}
 
     {#if config.data}
-      <SettingsSection title="Editorial focus">
+      <SettingsSection title="Focus and answers">
         {#if isOwner}
           <VaultConfigForm
             mode="edit"
             initialThematicHint={config.data.thematic_hint}
+            initialAnswerInstructions={config.data.answer_instructions}
             submitting={savePending}
             onSubmit={saveConfig}
             submitLabel="save changes"
@@ -148,10 +150,17 @@
               default framing
             </p>
           {/if}
+          {#if config.data.answer_instructions}
+            <p
+              class="mt-4 font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
+            >
+              {config.data.answer_instructions}
+            </p>
+          {/if}
         {/if}
       </SettingsSection>
     {:else if config.isError}
-      <SettingsSection title="Editorial focus">
+      <SettingsSection title="Focus and answers">
         <p role="alert" class="text-small whitespace-pre-wrap text-red-400/90">
           {errorMessage(config.error, "Couldn’t load this vault’s settings.")}
         </p>

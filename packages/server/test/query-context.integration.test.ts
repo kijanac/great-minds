@@ -352,6 +352,9 @@ describe("what a reply is given and returns", () => {
 
     const systemMessage = language.streamCalls[0]?.messages[0];
     if (typeof systemMessage?.content !== "string") throw new Error("system prompt missing");
+    expect(systemMessage.content).toContain(
+      "How to answer in this knowledge base, from its owner:\nAnswer as a historian of the period.",
+    );
     const systemPromptHash = promptContentHash(systemMessage.content);
     const replyId = snapshots.at(-1)?.reply_id;
     if (replyId === undefined) throw new Error("reply id missing");

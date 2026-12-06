@@ -374,7 +374,7 @@ export const seedFixtures = async (webSearch: boolean) => {
   await writeVaultFile(
     id.vault,
     "config.yaml",
-    `name: Query Vault\nthematic_hint: Prefer source-grounded answers.\nkinds:\n  - person\n  - concept\nweb_search: ${webSearch ? "true" : "false"}\n`,
+    `name: Query Vault\nthematic_hint: Prefer source-grounded answers.\nanswer_instructions: Answer as a historian of the period.\nkinds:\n  - person\n  - concept\nweb_search: ${webSearch ? "true" : "false"}\n`,
   );
   await writeVaultFile(
     id.vault,
