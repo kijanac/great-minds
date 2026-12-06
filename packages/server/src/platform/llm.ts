@@ -102,6 +102,7 @@ export type CompleteInput = {
   readonly reasoningEffort?: ReasoningEffort;
   readonly responseFormat?: "json_object" | Record<string, unknown>;
   readonly requestProfile?: "default" | "compile";
+  readonly sessionId?: string;
 };
 
 export type ModelCompletion = {
@@ -344,15 +345,18 @@ export const completionRequestBody = (
     response_format: responseFormat,
   };
   if (provider.kind === "openai") return { ...common, stream: false };
+  const session = input.sessionId === undefined ? {} : { session_id: input.sessionId };
   if (input.requestProfile === "compile") {
     return {
       ...common,
+      ...session,
       usage: { include: true },
       provider: { require_parameters: true },
     };
   }
   return {
     ...common,
+    ...session,
     stream: false,
     usage: { include: true },
     provider: {
