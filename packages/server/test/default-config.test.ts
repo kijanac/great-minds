@@ -144,7 +144,7 @@ describe("server config defaults", () => {
 describe("default vault config", () => {
   it("stays byte-exact", () => {
     expect(sha256(defaultVaultConfigText)).toBe(
-      "08ca735e39ad08aa743e09ecef13e4e0b48ea1c56ef04fe8ae53e8f16d36fbe5",
+      "5b70628c24d171037a24d1950ec774b470a2011c2c0afcdfc6ff7c9101cc2380",
     );
   });
 });
@@ -152,7 +152,7 @@ describe("default vault config", () => {
 describe("hardcoded query prompts", () => {
   it("stay byte-exact", () => {
     expect(sha256(retrievalCore)).toBe(
-      "85ed51c9129912390fcb093fa3bfa3d44252b8b9f80f9a9f4277f7b500d44d76",
+      "d133df3f00d30f26e1176ac762e680fcb55f013441e50303a7111f2d11e64e34",
     );
     expect(sha256(webSearchGuidance)).toBe(
       "bf27e028c94049d58ec0add50236bb09db24d52114001156eb07c2295885d0a9",
@@ -179,7 +179,7 @@ describe("default prompts", () => {
       "pick_successor.md": "369765e89dead645646031824cbf2796eecdbb5d2d47f9358f47f1551612d7dd",
       "place_in_article.md": "c7467eb781f0e545298ca85da6cfc8cd33fdea301d8597b79e342efa064d67fc",
       "propose_topics.md": "d906ea9a0c763f7747f56fc9dcb2e8524e85780e9279e4a5669344881d6c1e49",
-      "query.md": "d02c29eb9d1367ef61e230741aee22feb3a2dea6564956ff2a433a34c876afee",
+      "query.md": "efbdb0bc9b58f6618be1947e0f1eaf27520820ccd49a5a3913758422516521d4",
       "query_btw.md": "340a1376c87b7353e1da78f408ea9bc7566acd9d8a8916c45ffb937659fe7a11",
       "write_article.md": "35ee32e8fcddf52457c77e542975f83ca429184318d2ba3000ddd9ce26540324",
     } as const;
