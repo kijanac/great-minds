@@ -19,7 +19,6 @@ import { mcpKey } from "./fixtures/web-session.ts";
 import { seedSources } from "./fixtures/source-documents.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 import {
-  initialTime,
   decodeUuid,
   id,
   currentState,
@@ -36,6 +35,7 @@ import {
   countTable,
   waitFor,
   useWriteEndpoints,
+  elapse,
 } from "./fixtures/write-endpoints.ts";
 
 describe("file ingest writes", () => {
@@ -662,7 +662,7 @@ describe("file ingest writes", () => {
     });
     expect(created.status).toBe(201);
 
-    currentState().clock.set(new Date(initialTime.getTime() + 25 * 60 * 60 * 1000));
+    await elapse(25 * 60 * 60 * 1000);
     const reconciled = await runDb(
       Effect.gen(function* () {
         const batches = yield* FileIngestBatches;

@@ -28,7 +28,7 @@ const setup = (f: ReplyAdmissionFixture) =>
       key: f.key(session_id),
       admission: (yield* storedHistory(f.objects, f.address(session_id)))!,
       progress,
-      finalizer: makeReplySettlement(f.db, f.histories, f.clock),
+      finalizer: makeReplySettlement(f.db, f.histories),
       reply: () => f.reply(replyId),
       session: () => f.session(session_id),
       updateReply: (values: Parameters<typeof f.updateReply>[1]) => f.updateReply(replyId, values),

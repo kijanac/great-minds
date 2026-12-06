@@ -6,7 +6,6 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { AuthService } from "../src/accounts/auth.ts";
 import {
-  initialTime,
   currentState,
   runDb,
   api,
@@ -19,6 +18,7 @@ import {
   userByEmail,
   ownedVaults,
   useAuth,
+  elapse,
 } from "./fixtures/auth.ts";
 
 describe("email sign-in codes", () => {
@@ -38,7 +38,7 @@ describe("email sign-in codes", () => {
     expect(first.status).toBe(204);
     const firstCode = latestCode();
 
-    currentState().clock.set(new Date(initialTime.getTime() + 61 * 1000));
+    await elapse(61 * 1000);
     const second = await api("POST", "/auth/request-code", { email: "person@example.com" });
     expect(second.status).toBe(204);
     const secondCode = latestCode();
@@ -74,7 +74,7 @@ describe("email sign-in codes", () => {
     const code = latestCode();
 
     currentState().mailer.settings.configured = false;
-    currentState().clock.set(new Date(initialTime.getTime() + 61 * 1000));
+    await elapse(61 * 1000);
     const refused = await api("POST", "/auth/request-code", { email: "person@example.com" });
     expect(refused.status).toBe(503);
     expect(refused.body).toMatchObject({ _tag: "ServiceUnavailable" });
@@ -173,7 +173,7 @@ describe("email sign-in codes", () => {
 
     await api("POST", "/auth/request-code", { email: "expired@example.com" });
     const expiredCode = latestCode();
-    currentState().clock.set(new Date(initialTime.getTime() + 11 * 60 * 1000));
+    await elapse(11 * 60 * 1000);
     const expired = await api("POST", "/auth/verify-code", {
       email: "expired@example.com",
       code: expiredCode,
@@ -207,8 +207,11 @@ describe("email sign-in codes", () => {
   });
 
   it("limits sign-in codes per email and per network, then purges expired requests", async () => {
-    const at = (seconds: number) =>
-      currentState().clock.set(new Date(initialTime.getTime() + seconds * 1000));
+    let elapsed = 0;
+    const at = async (seconds: number) => {
+      await elapse(seconds * 1000 - elapsed);
+      elapsed = seconds * 1000;
+    };
     const request = async (email: string) => {
       const response = await fetch(`${currentState().started.url}/v1/auth/request-code`, {
         method: "POST",
@@ -236,10 +239,10 @@ describe("email sign-in codes", () => {
     });
 
     for (let send = 1; send < 10; send += 1) {
-      at(send * 61);
+      await at(send * 61);
       expect((await request("limits@example.com")).status).toBe(204);
     }
-    at(10 * 61);
+    await at(10 * 61);
     const perEmail = await request("limits@example.com");
     expect(perEmail.status).toBe(429);
     expect(perEmail.body).toMatchObject({
@@ -256,7 +259,7 @@ describe("email sign-in codes", () => {
     });
     expect(currentState().mailer.sent).toHaveLength(30);
 
-    at(25 * 60 * 60);
+    await at(25 * 60 * 60);
     const purged = await runDb(Effect.flatMap(AuthService, (auth) => auth.purgeSignInCodesOnce()));
     expect(purged).toBe(30);
     expect((await request("limits@example.com")).status).toBe(204);

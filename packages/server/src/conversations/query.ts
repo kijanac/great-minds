@@ -12,9 +12,8 @@ import {
   unlessInterrupted,
   type Uuid,
 } from "@great-minds/domain";
-import { Cause, Context, Effect, Layer, Option, Stream } from "effect";
+import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Stream } from "effect";
 
-import { ClockService } from "../platform/clock.ts";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../platform/config.ts";
 import { promptContentHash } from "../platform/crypto.ts";
 import type { EmbeddingBatchFailed } from "../platform/embeddings.ts";
@@ -166,7 +165,6 @@ export const QueryServiceLive = Layer.effect(
     const costs = yield* CostLookupService;
     const parallel = yield* ParallelSearchService;
     const appConfig = yield* AppConfig;
-    const clock = yield* ClockService;
 
     const vaultConfig = (vaultId: Uuid) => readVaultConfig(storage, vaultId);
 
@@ -214,7 +212,7 @@ export const QueryServiceLive = Layer.effect(
           ],
           { concurrency: "unbounded" },
         );
-        const today = (yield* clock.now).toISOString().slice(0, 10);
+        const today = (yield* DateTime.nowAsDate).toISOString().slice(0, 10);
         let prompt = retrievalCore.replace("{identity}", identity);
         prompt += `\n\nToday's date is ${today} (UTC).`;
         prompt += "\n\n" + queryPrompt;
@@ -526,7 +524,7 @@ export const QueryServiceLive = Layer.effect(
           llm_rounds: context.trace.llmRounds,
           tool_calls: context.trace.toolCalls,
           cost_usd: Number(context.costUsd.toFixed(6)),
-          duration_ms: (yield* clock.now).getTime() - context.startedAt,
+          duration_ms: (yield* Clock.currentTimeMillis) - context.startedAt,
         });
       });
 
@@ -537,7 +535,7 @@ export const QueryServiceLive = Layer.effect(
       prior: readonly LlmMessage[],
     ) =>
       Effect.gen(function* () {
-        const startedAt = (yield* clock.now).getTime();
+        const startedAt = yield* Clock.currentTimeMillis;
         const correlationId = `q-${randomUUID()}`;
         return yield* Effect.gen(function* () {
           const context = yield* setupContext(

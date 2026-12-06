@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { sessions, shares, userDocuments } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { CreateReplyRequest } from "@great-minds/domain";
+import { CreateReplyRequest, type SessionId } from "@great-minds/domain";
 import { seedConversationReply } from "../scripts/lib/seed-conversation.ts";
 import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -19,11 +19,17 @@ import {
   withLocalHttpServer,
   asRecord,
   useWriteEndpoints,
-  initialTime,
 } from "./fixtures/write-endpoints.ts";
 
 const EX_ANN_1 = decodeUuid("00000000-0000-4000-8000-000000000801");
 const EX_ANN_2 = decodeUuid("00000000-0000-4000-8000-000000000802");
+
+const sessionRow = (sessionId: SessionId) =>
+  runDb(
+    Effect.flatMap(testDb, (db) =>
+      db.account.query((d) => d.select().from(sessions).where(eq(sessions.id, sessionId))),
+    ),
+  ).then((rows) => rows[0]!);
 
 const createSession = (idempotencyKey: string, query: string, answer: string) =>
   runDb(
@@ -79,7 +85,7 @@ describe("share links", () => {
       subject_kind: "session",
       title: "Share me?",
       markdown: "# Share me?\n\nShared answer.\n",
-      created_at: initialTime.toISOString(),
+      created_at: (await sessionRow(sessionId)).createdAt.toISOString(),
     });
     expect(resolved.headers.get("x-robots-tag")).toBe("noindex");
     expect(resolved.headers.get("referrer-policy")).toBe("no-referrer");

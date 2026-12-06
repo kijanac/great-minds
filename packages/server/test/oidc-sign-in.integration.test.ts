@@ -6,7 +6,6 @@ import { Oidc } from "../src/accounts/oidc.ts";
 import { authHeaders, sessionCredential } from "./fixtures/web-session.ts";
 import { type IssuerPerson, startOidcIssuer } from "./fixtures/oidc-issuer.ts";
 import {
-  initialTime,
   currentState,
   runDb,
   resetDatabase,
@@ -16,6 +15,7 @@ import {
   asArray,
   startTestState,
   stopTestState,
+  elapse,
 } from "./fixtures/auth.ts";
 
 describe("OIDC sign-in", () => {
@@ -40,7 +40,6 @@ describe("OIDC sign-in", () => {
   });
 
   beforeEach(async () => {
-    currentState().clock.set(initialTime);
     issuer.authorizeRequests.length = 0;
     await resetDatabase();
   });
@@ -233,7 +232,7 @@ describe("OIDC sign-in", () => {
     ).map(asRecord);
     const otherId = String(sessions.find((session) => !session.current)?.id);
 
-    currentState().clock.set(new Date(initialTime.getTime() + 12 * 60 * 1000));
+    await elapse(12 * 60 * 1000);
     expect(
       (await api("DELETE", `/auth/sessions/${otherId}`, undefined, admin.session)).status,
     ).toBe(403);

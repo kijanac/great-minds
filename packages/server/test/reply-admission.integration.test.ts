@@ -157,7 +157,7 @@ describe("durable admission", () => {
           const saved = yield* storedHistory(f.objects, f.address(reserved.sessionId!));
           expect(saved === null).toBe(fault !== "lost-ack");
           broken = false;
-          f.setTime(new Date("2026-10-12T12:00:00.000Z"));
+          yield* f.setTime(new Date("2026-10-12T12:00:00.000Z"));
           const response = yield* f
             .coordinator({ histories, configured: false })
             .accept(f.userId, f.vaultId, input);
@@ -229,7 +229,7 @@ describe("durable admission", () => {
         Effect.gen(function* () {
           const input = command();
           const response = yield* f.admission.reserve(f.userId, f.vaultId, input);
-          const finalizer = makeReplySettlement(f.db, f.histories, f.clock);
+          const finalizer = makeReplySettlement(f.db, f.histories);
           if (status !== "admitting") yield* f.admission.admit(input.reply_id);
           if (status === "settling") yield* finalizer.begin(input.reply_id, completion());
           if (status === "admitting")

@@ -199,19 +199,19 @@ const noAmbientTime: Rule = {
     type: "suggestion",
     docs: {
       description:
-        "Server code reads business time from ClockService and runtime time from Effect's Clock, so one source answers what time it is.",
+        "Server code reads the time through Effect's Clock, so the effect system owns every read of now.",
     },
   },
   create(context): Record<string, (node: AstNode) => void> {
     const filename = context.filename.replaceAll("\\", "/");
     const start = filename.lastIndexOf(SERVER_SOURCE);
-    if (start === -1 || filename.endsWith(`${SERVER_SOURCE}platform/clock.ts`)) return {};
+    if (start === -1) return {};
     return {
       CallExpression(node) {
         if (isDateNow(node))
           context.report({
             node,
-            message: "Date.now() reads ambient time; use ClockService or Effect's Clock",
+            message: "Date.now() reads ambient time; use Effect's Clock",
           });
       },
       NewExpression(node) {
@@ -223,7 +223,7 @@ const noAmbientTime: Rule = {
         )
           context.report({
             node,
-            message: "new Date() reads ambient time; use ClockService or Effect's Clock",
+            message: "new Date() reads ambient time; use Effect's Clock",
           });
       },
     };

@@ -19,14 +19,23 @@ import {
 } from "@great-minds/domain";
 import { printJson, reportFailure, vaultMatches } from "@great-minds/domain/command-line";
 import { and, eq, isNull } from "drizzle-orm";
-import { Config, Console, Data, Effect, Layer, Option, Path, type Redacted } from "effect";
+import {
+  Config,
+  Console,
+  Data,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Path,
+  type Redacted,
+} from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
 import manifest from "../package.json" with { type: "json" };
 
 import { makeAppLayers } from "./app-layer.ts";
 import { AuthService, AuthServiceLive } from "./accounts/auth.ts";
-import { ClockLive, ClockService } from "./platform/clock.ts";
 import { AppConfig, AppConfigLive } from "./platform/config.ts";
 import { DatabaseConnectionLive, databaseFiles } from "./platform/db.ts";
 import { JsonLoggerLive, logError, logInfo } from "./platform/logging.ts";
@@ -82,12 +91,9 @@ const serve = Effect.gen(function* () {
   Effect.provide(JsonLoggerLive),
 );
 
-const AdminBase = Layer.mergeAll(
-  DatabaseConnectionLive,
-  ClockLive,
-  JsonLoggerLive,
-  HttpClientLive,
-).pipe(Layer.provideMerge(AppConfigLive));
+const AdminBase = Layer.mergeAll(DatabaseConnectionLive, JsonLoggerLive, HttpClientLive).pipe(
+  Layer.provideMerge(AppConfigLive),
+);
 
 const AdminLive = AuthServiceLive.pipe(
   Layer.provideMerge(Layer.mergeAll(MailerLive, DefaultVaultLive)),
@@ -330,7 +336,7 @@ const keysCreateCommand = Command.make(
   ({ email, label, sponsored, vault, ask, change, expires, json }) =>
     Effect.gen(function* () {
       const auth = yield* AuthService;
-      const now = yield* (yield* ClockService).now;
+      const now = yield* DateTime.nowAsDate;
       const expiresAt = Option.getOrNull(expires);
       if (expiresAt !== null && expiresAt <= now)
         return yield* new KeyScopeInvalid({ detail: "--expires must be in the future" });
@@ -368,7 +374,7 @@ const keysListCommand = Command.make(
       const userId = yield* existingUser(email);
       const keys = yield* auth.listApiKeys(userId);
       if (json) return yield* printJson(keys);
-      const now = yield* (yield* ClockService).now;
+      const now = yield* DateTime.nowAsDate;
       const names = new Map((yield* userVaults(userId)).map((vault) => [vault.id, vault.name]));
       for (const key of keys) {
         yield* Console.log(

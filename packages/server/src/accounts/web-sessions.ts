@@ -10,11 +10,10 @@ import {
   newUuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Context, DateTime, Effect, Layer } from "effect";
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { reconcilerLoop } from "../platform/durable-operation.ts";
-import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateSecret, sha256Hex } from "../platform/crypto.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
@@ -92,7 +91,6 @@ export const WebSessionServiceLive = Layer.effect(
   WebSessionService,
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
-    const clock = yield* ClockService;
     const config = yield* AppConfig;
     const cookieName = sessionCookieName(config.publicWebUrl);
     const options = cookieOptions(config.publicWebUrl);
@@ -104,7 +102,7 @@ export const WebSessionServiceLive = Layer.effect(
     const confirmedSession = (userId: Uuid, current: Uuid | null) =>
       Effect.gen(function* () {
         if (current === null) return yield* notConfirmed();
-        const now = yield* clock.now;
+        const now = yield* DateTime.nowAsDate;
         const rows = yield* db
           .query((d) =>
             d
@@ -125,7 +123,7 @@ export const WebSessionServiceLive = Layer.effect(
     return {
       create: (userId, browser) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const token = yield* generateSecret;
           yield* db.transaction((tx) =>
             Effect.gen(function* () {
@@ -150,7 +148,7 @@ export const WebSessionServiceLive = Layer.effect(
         }),
       authenticate: (token) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const rows = yield* db
             .query((d) =>
               d
@@ -192,7 +190,7 @@ export const WebSessionServiceLive = Layer.effect(
         }),
       list: (userId, current) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const rows = yield* db
             .query((d) =>
               d
@@ -266,7 +264,7 @@ export const WebSessionServiceLive = Layer.effect(
           .pipe(Effect.asVoid, Effect.orDie),
       confirm: (sessionId) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           yield* db
             .write((d) =>
               d.update(webSessions).set({ confirmedAt: now }).where(eq(webSessions.id, sessionId)),
@@ -275,7 +273,7 @@ export const WebSessionServiceLive = Layer.effect(
         }),
       purgeOnce: () =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const purged = yield* db.write((d) =>
             d
               .delete(webSessions)

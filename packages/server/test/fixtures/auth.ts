@@ -12,13 +12,13 @@ import {
   VaultFiles,
 } from "@great-minds/database";
 import { testDb } from "./test-db.ts";
+import { elapseStoredTimes } from "./elapse.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import { AuthService } from "../../src/accounts/auth.ts";
 import { Oidc } from "../../src/accounts/oidc.ts";
-import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
 import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import { makeTestMailer } from "../../src/platform/mailer.ts";
@@ -42,13 +42,11 @@ export type TestDbServices =
   | AccountDatabase
   | VaultFiles
   | VaultDeletion
-  | ClockService
   | WebSessionService
   | Oidc;
 
 export type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
-  readonly clock: ReturnType<typeof makeTestClock>;
   readonly mailer: ReturnType<typeof makeTestMailer>;
   readonly storageRoot: string;
 };
@@ -73,7 +71,6 @@ export const testConfig = (url: string, dataDir: string): AppConfigShape =>
 export const buildTestState = async (
   adjust: (config: AppConfigShape) => AppConfigShape = (c) => c,
 ) => {
-  const clock = makeTestClock(initialTime);
   const mailer = makeTestMailer();
   await resetWorkflowQueue();
   const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-auth-"));
@@ -84,16 +81,17 @@ export const buildTestState = async (
   const appLayer = makeAppLayer({
     workflowEngine: TestWorkflowEngineLive,
     config: configLayer,
-    clock: clock.layer,
     mailer: mailer.layer,
     logger: JsonLoggerLive,
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });
-  return { started, clock, mailer, storageRoot } satisfies TestState;
+  return { started, mailer, storageRoot } satisfies TestState;
 };
 
 export const runDb = <A>(effect: Effect.Effect<A, unknown, TestDbServices>) =>
   currentState().started.runtime.runPromise(effect);
+
+export const elapse = (ms: number) => runDb(elapseStoredTimes(ms));
 
 export const resetDatabase = () =>
   runDb(
@@ -326,7 +324,6 @@ export const useAuth = () => {
 
   beforeEach(async () => {
     const current = currentState();
-    current.clock.set(initialTime);
     current.mailer.sent.length = 0;
     current.mailer.settings.configured = true;
     await resetDatabase();

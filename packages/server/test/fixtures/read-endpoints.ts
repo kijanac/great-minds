@@ -33,7 +33,6 @@ import { PdfRenderer } from "../../src/conversations/publication/pdf.ts";
 import { VaultAccessService } from "../../src/vaults/vault-access.ts";
 import { command } from "./reply-admission.ts";
 import { ConversationTurnFixture, savedConversation } from "./saved-conversation.ts";
-import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
 import { sha256Hex } from "../../src/platform/crypto.ts";
 import { JsonLoggerLive } from "../../src/platform/logging.ts";
@@ -116,7 +115,6 @@ export const decorateReadHistories = (histories: HistoryStoreShape): HistoryStor
 
 export type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
-  readonly clock: ReturnType<typeof makeTestClock>;
   readonly storageRoot: string;
 };
 
@@ -158,7 +156,6 @@ export const testConfig = (url: string, dataDir: string): AppConfigShape =>
   });
 
 export const buildTestState = async () => {
-  const clock = makeTestClock(initialTime);
   const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-read-storage-"));
   const configLayer = Layer.succeed(AppConfig, testConfig(databaseUrl(), storageRoot));
   const appLayer = makeAppLayer({
@@ -179,12 +176,11 @@ export const buildTestState = async () => {
           return new TextEncoder().encode("%PDF-controlled-renderer");
         }),
     }),
-    clock: clock.layer,
     mailer: makeTestMailer().layer,
     logger: JsonLoggerLive,
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });
-  return { started, clock, storageRoot } satisfies TestState;
+  return { started, storageRoot } satisfies TestState;
 };
 
 export const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
@@ -193,12 +189,7 @@ export const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
 export const acceptReadReply = (confirm = true) =>
   runDb(
     Effect.gen(function* () {
-      const admission = makeReplyAdmission(
-        (yield* testDb).account,
-        yield* HistoryStore,
-        yield* ClockService,
-        undefined,
-      );
+      const admission = makeReplyAdmission((yield* testDb).account, yield* HistoryStore, undefined);
       const grant = yield* (yield* VaultAccessService).requireMember(id.alice, id.vaultAlpha);
       const input = command({ session: { kind: "existing", id: id.sessionAliceMain } });
       const accepted = yield* confirm
@@ -1012,7 +1003,6 @@ export const useReadEndpoints = () => {
     probe.afterHistoryRead = undefined;
     probe.pdfRenders = 0;
     probe.pdfWait = null;
-    currentState().clock.set(initialTime);
     await resetDatabase();
     await resetStorage();
     fixture = await seedFixtures();

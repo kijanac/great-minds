@@ -17,7 +17,7 @@ import {
   type UserSuggestionResult,
   Uuid,
 } from "@great-minds/domain";
-import { Context, Effect, Layer } from "effect";
+import { Context, DateTime, Effect, Layer } from "effect";
 import { queueCompile } from "../runs/compile-intent-state.ts";
 import { AppConfig } from "../platform/config.ts";
 import { markdownWithTitle } from "../platform/conversion.ts";
@@ -34,7 +34,6 @@ import { type SourceAdmission, SourceDocumentsService } from "./source-documents
 import { fetchUrlMarkdown } from "./url-fetch.ts";
 import { UserDocumentsService } from "./user-documents.ts";
 import { type EditorGrant, type OwnerGrant } from "../vaults/vault-access.ts";
-import { ClockService } from "../platform/clock.ts";
 
 type IngestServiceShape = {
   readonly ingestRaw: (
@@ -107,7 +106,6 @@ export const IngestServiceLive = Layer.effect(
     const userDocumentsRead = yield* UserDocumentsService;
     const proposals = yield* ProposalsService;
     const pipeline = yield* PipelineRunsService;
-    const clock = yield* ClockService;
 
     const ensureCompileIntent = (vaultId: Uuid, pipelineRunId?: Uuid | null) =>
       vaultFiles.vault(vaultId).transaction((tx) =>
@@ -198,7 +196,7 @@ export const IngestServiceLive = Layer.effect(
           if (input.body.trim().length === 0) {
             return yield* new BadRequest({ detail: "body is empty" });
           }
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const sourceId = newUuid();
           const dest = userSuggestionDest(now, input.anchored_to, sourceId);
           const content = userSuggestionContent(input);

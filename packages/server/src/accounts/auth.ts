@@ -28,10 +28,9 @@ import type {
   SignInLink,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, gt, isNull, lt, ne, type SQL } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Result } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 
 import { reconcilerLoop } from "../platform/durable-operation.ts";
-import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateApiKey, generateAuthCode, generateSecret, sha256Hex } from "../platform/crypto.ts";
 import { Mailer } from "../platform/mailer.ts";
@@ -228,7 +227,6 @@ export const AuthServiceLive = Layer.effect(
     const db = yield* AccountDatabase;
     const newAccount = yield* NewAccountSetup;
     const config = yield* AppConfig;
-    const clock = yield* ClockService;
     const mailer = yield* Mailer;
 
     const resolveApiKey = (rawKey: string) =>
@@ -404,7 +402,7 @@ export const AuthServiceLive = Layer.effect(
         Effect.gen(function* () {
           const email = normalizeEmail(emailInput);
           const code = yield* generateAuthCode;
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           yield* db.transaction((tx) => storeCode(tx, email, code, now, null));
           return code;
         }),
@@ -417,7 +415,7 @@ export const AuthServiceLive = Layer.effect(
             });
           }
           const code = yield* generateAuthCode;
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           yield* db.transaction((tx) =>
             Effect.gen(function* () {
               const emailSends = yield* recentSends(
@@ -447,7 +445,7 @@ export const AuthServiceLive = Layer.effect(
       verifyCode: (emailInput, code) =>
         Effect.gen(function* () {
           const email = normalizeEmail(emailInput);
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const result = yield* db.transaction((tx) =>
             Effect.gen(function* () {
               const consumed = yield* consumeCode(tx, email, code, now);
@@ -464,7 +462,7 @@ export const AuthServiceLive = Layer.effect(
         }),
       confirmCode: (userId, code) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const rows = yield* db
             .query((d) => d.select({ email: users.email }).from(users).where(eq(users.id, userId)))
             .pipe(Effect.orDie);
@@ -480,7 +478,7 @@ export const AuthServiceLive = Layer.effect(
       createSignInLink: (userId) =>
         Effect.gen(function* () {
           const code = yield* generateSecret;
-          const expiresAt = addMinutes(yield* clock.now, SIGN_IN_LINK_MINUTES);
+          const expiresAt = addMinutes(yield* DateTime.nowAsDate, SIGN_IN_LINK_MINUTES);
           yield* db
             .write((d) =>
               d.insert(signInLinks).values({
@@ -497,7 +495,7 @@ export const AuthServiceLive = Layer.effect(
         }),
       redeemSignInLink: (code) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const redeemed = yield* db
             .write((d) =>
               d
@@ -519,7 +517,7 @@ export const AuthServiceLive = Layer.effect(
         Effect.gen(function* () {
           const apiKeyRows = yield* resolveApiKey(token);
           const apiKeyUser = apiKeyRows[0];
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           if (
             apiKeyUser !== undefined &&
             (apiKeyUser.expiresAt === null || apiKeyUser.expiresAt.getTime() > now.getTime())
@@ -675,7 +673,7 @@ export const AuthServiceLive = Layer.effect(
           : revokeApiKey(current.user_id, keyId),
       purgeSignInCodesOnce: () =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const purged = yield* db.write((d) =>
             d
               .delete(authCodes)
