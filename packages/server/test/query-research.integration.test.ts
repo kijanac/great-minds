@@ -385,7 +385,7 @@ describe("research tools in a reply", () => {
     });
   });
 
-  it("uses exact genre matching while keeping query_documents limit clamped", async () => {
+  it("matches genre exactly and tags leniently while keeping query_documents limit clamped", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
         {
@@ -395,6 +395,7 @@ describe("research tools in a reply", () => {
               genre: "theor",
               limit: 100,
             }),
+            toolCallPart(1, "tc-tags", "query_documents", { tags: ["Capitals"] }),
             finishPart("tool_calls", "genre-round"),
           ],
         },
@@ -411,6 +412,12 @@ describe("research tools in a reply", () => {
     expect(String(toolMessage?.content)).toContain(
       'No documents match the filters: {"genre":"theor","limit":50}',
     );
+    const tagMessage = language.streamCalls[1].messages.find(
+      (message) => message.role === "tool" && message.tool_call_id === "tc-tags",
+    );
+    expect(String(tagMessage?.content)).toContain("Showing 1-1 of 1 documents.");
+    expect(String(tagMessage?.content)).toContain("raw/texts/source.md");
+    expect(JSON.stringify(language.streamCalls[0].tools)).not.toContain("capital");
   });
 
   it("finds hyphenated, punctuated and non-Latin words by full text", async () => {
