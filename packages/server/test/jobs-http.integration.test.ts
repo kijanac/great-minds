@@ -25,7 +25,6 @@ import { Cause, Effect, Exit, Layer, Option, Queue, Redacted, Schema, Stream } f
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { makeAppLayer } from "../src/app-layer.ts";
-import { ClockService, makeTestClock } from "../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
 import { JsonLoggerLive } from "../src/platform/logging.ts";
 import { makeTestMailer } from "../src/platform/mailer.ts";
@@ -56,7 +55,7 @@ const ids = {
   articleBeta: uuid("00000000-0000-4000-8000-000000060402"),
 } as const;
 
-type Services = AppConfig | AccountDatabase | VaultFiles | ClockService | WebSessionService;
+type Services = AppConfig | AccountDatabase | VaultFiles | WebSessionService;
 type State = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
   readonly dataDir: string;
@@ -258,11 +257,9 @@ const seed = () =>
 beforeEach(async () => {
   await resetWorkflowQueue();
   const dataDir = await mkdtemp(join(tmpdir(), "great-minds-jobs-http-"));
-  const clock = makeTestClock(now);
   const layer = makeAppLayer({
     workflowEngine: TestWorkflowEngineLive,
     config: Layer.succeed(AppConfig, config(dataDir)),
-    clock: clock.layer,
     mailer: makeTestMailer().layer,
     logger: JsonLoggerLive,
   });

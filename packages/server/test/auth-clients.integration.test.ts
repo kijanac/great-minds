@@ -23,6 +23,7 @@ import {
   browser,
   form,
   useAuth,
+  elapse,
 } from "./fixtures/auth.ts";
 
 describe("API keys and signed-in clients", () => {
@@ -608,16 +609,17 @@ describe("API keys and signed-in clients", () => {
     );
     expect(revokeSelf.status).toBe(204);
 
+    const before = Date.now();
     const shortLived = await create({
       label: "short",
-      expires_at: new Date(initialTime.getTime() + 5 * 60 * 1000).toISOString(),
+      expires_at: new Date(before + 5 * 60 * 1000).toISOString(),
     });
     const shortKey = asString(shortLived.raw_key, "short key");
     expect((await api("GET", "/vaults", undefined, shortKey)).status).toBe(200);
     const listed = asArray((await api("GET", "/auth/api-keys", undefined, pair)).body);
     const used = listed.map(asRecord).find((key) => key.id === shortLived.id);
-    expect(used?.last_used_at).toBe(initialTime.toISOString());
-    currentState().clock.set(new Date(initialTime.getTime() + 6 * 60 * 1000));
+    expect(Date.parse(String(used?.last_used_at))).toBeGreaterThanOrEqual(before);
+    await elapse(6 * 60 * 1000);
     expect((await api("GET", "/vaults", undefined, shortKey)).status).toBe(401);
   });
 

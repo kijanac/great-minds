@@ -42,8 +42,7 @@ const renameVault = (id: VaultId, name: string) =>
 **Transform** — one value through at most three named steps. `pipe`.
 
 ```ts
-const vaultDetail = (id: VaultId) =>
-  loadVaultRow(id).pipe(Effect.map(toVaultDetail));
+const vaultDetail = (id: VaultId) => loadVaultRow(id).pipe(Effect.map(toVaultDetail));
 ```
 
 Never mix: no `pipe` chains inside a `gen` body beyond a single transform, no `flatMap` chains (that is a script pretending to be a transform), no nested `pipe`.
@@ -57,7 +56,10 @@ Fully annotate every method on a service shape. That interface is the documentat
 ```ts
 export interface VaultsShape {
   readonly detail: (id: VaultId) => Effect.Effect<VaultDetail, VaultNotFound>;
-  readonly rename: (id: VaultId, name: string) => Effect.Effect<VaultDetail, VaultNotFound | Forbidden>;
+  readonly rename: (
+    id: VaultId,
+    name: string,
+  ) => Effect.Effect<VaultDetail, VaultNotFound | Forbidden>;
   readonly list: (owner: UserId) => Effect.Effect<ReadonlyArray<VaultOverview>>;
 }
 ```
@@ -84,10 +86,14 @@ export class VaultNotFound extends Schema.TaggedError<VaultNotFound>()("VaultNot
 
 ```ts
 const findVaultRow = (database: Database, id: VaultId) =>
-  database.query((db) => db.select().from(vaults).where(eq(vaults.id, id))).pipe(
-    Effect.orDie,
-    Effect.flatMap((rows) => rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new VaultNotFound({ vaultId: id }))),
-  );
+  database
+    .query((db) => db.select().from(vaults).where(eq(vaults.id, id)))
+    .pipe(
+      Effect.orDie,
+      Effect.flatMap((rows) =>
+        rows[0] ? Effect.succeed(rows[0]) : Effect.fail(new VaultNotFound({ vaultId: id })),
+      ),
+    );
 ```
 
 **Interruption** — honored, never caught.
@@ -98,9 +104,9 @@ Handling:
 
 ```ts
 const detailOrDefault = (id: VaultId) =>
-  vaults.detail(id).pipe(
-    Effect.catchTag("VaultNotFound", () => Effect.succeed(defaultVaultDetail)),
-  );
+  vaults
+    .detail(id)
+    .pipe(Effect.catchTag("VaultNotFound", () => Effect.succeed(defaultVaultDetail)));
 ```
 
 ```ts
@@ -123,7 +129,10 @@ One file, reading order: what it does → the key → how it is built → the la
 ```ts
 export interface VaultsShape {
   readonly detail: (id: VaultId) => Effect.Effect<VaultDetail, VaultNotFound>;
-  readonly rename: (id: VaultId, name: string) => Effect.Effect<VaultDetail, VaultNotFound | Forbidden>;
+  readonly rename: (
+    id: VaultId,
+    name: string,
+  ) => Effect.Effect<VaultDetail, VaultNotFound | Forbidden>;
 }
 
 export class Vaults extends Context.Service<Vaults, VaultsShape>()("@great-minds/server/Vaults") {}
@@ -209,7 +218,7 @@ Effect makes these configurable; the code states them.
 Concurrency is always explicit:
 
 ```ts
-const cards = yield* Effect.forEach(documents, extractCard, { concurrency: 4 });
+const cards = yield * Effect.forEach(documents, extractCard, { concurrency: 4 });
 ```
 
 Resources are acquired in a visibly scoped block:
@@ -228,20 +237,19 @@ Retries name their policy as a constant with a domain name and state their bound
 ```ts
 const providerRetry = { schedule: Schedule.exponential("500 millis"), times: 3 } as const;
 
-const completion = yield* callProvider(request).pipe(Effect.retry(providerRetry));
+const completion = yield * callProvider(request).pipe(Effect.retry(providerRetry));
 ```
 
 Deliberately unhandled errors and cooperative-interruption guards are proven by a test named for the fact, not explained inline.
 
-Time has three sources, each with one job:
+Time has two sources:
 
-- The database stamps when something happened: column defaults for inserts, `` sql`now()` `` for updates (`created_at`, `updated_at`, `revoked_at`, `decided_at`).
-- `ClockService` supplies every time the code computes with or compares against: expiries, idle and confirmation windows (a session's `last_used_at`), rate-limit windows (a sign-in code's `created_at`), token claims, uuid7 ids, and a stamp that must equal a time already written elsewhere (a history entry's `accepted_at`).
-- Effect's `Clock` drives runtime timing: sleeps, throttles, log timestamps, file-mtime cutoffs.
+- The database stamps when something happened: column defaults for inserts, `` sql`now()` `` for updates (`created_at`, `updated_at`, `revoked_at`, `decided_at`). A column that only records when something happened takes the database stamp, even when a `now` is in scope.
+- Effect's `Clock` supplies every time the code computes with: expiries, idle and confirmation windows, rate-limit windows, token claims, uuid7 timestamps, sleeps and throttles. Read it through `DateTime.nowAsDate` or `Clock.currentTimeMillis`; `boundary/no-ambient-time` refuses `Date.now()` and argument-less `new Date()`.
 
-A column that only records when something happened takes the database stamp, even when a `now` is in scope.
+Ids come from `newUuid` (`crypto.randomUUID`) or the `uuid` package's `v7`, secrets from `node:crypto`.
 
-Every random value the server stores, returns or logs comes from `RandomBytesService`. The `boundary/no-ambient-time-or-randomness` lint rule enforces both.
+Production code is not shaped for tests. A test that needs time to pass shifts stored times back (`elapseStoredTimes`); code tested without the workflow engine may run under Effect's `TestClock`. Tests compare ids against the values the code returns.
 
 ## Naming
 
@@ -262,7 +270,7 @@ Extract a step when it has a name a reviewer would use in a review comment. Do n
 Build the test layer once per file. Observe failures as data with `Effect.exit`; assert on `_tag`, never on message text.
 
 ```ts
-const outcome = yield* Effect.exit(vaults.detail(missingId));
+const outcome = yield * Effect.exit(vaults.detail(missingId));
 assert(Exit.isFailure(outcome));
 ```
 

@@ -78,6 +78,8 @@ describe("accepting and retrying a reply", () => {
         },
       },
     });
+    const today = () => `Today's date is ${new Date().toISOString().slice(0, 10)} (UTC).`;
+    const dayBefore = today();
     const accepted = await runDb(acceptReply(id.alice, id.vault, input));
     expect(language.streamCalls).toHaveLength(0);
     expect((await api(repliesPath, input)).response.status).toBe(202);
@@ -85,9 +87,8 @@ describe("accepting and retrying a reply", () => {
       "completed",
     );
     expect(String(language.streamCalls[0].messages[0].content)).toContain("This is a BTW");
-    expect(String(language.streamCalls[0].messages[0].content)).toContain(
-      "Today's date is 2026-07-10 (UTC).",
-    );
+    const prompt = String(language.streamCalls[0].messages[0].content);
+    expect([dayBefore, today()].some((line) => prompt.includes(line))).toBe(true);
     const next = await runReply({
       question: "Take this further",
       session: { kind: "existing", id: accepted.session_id },

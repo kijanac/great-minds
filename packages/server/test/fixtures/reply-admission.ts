@@ -12,8 +12,8 @@ import { testDb } from "./test-db.ts";
 import { CreateReplyRequest, Email, type SessionId, Uuid } from "@great-minds/domain";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema, type Scope } from "effect";
+import { TestClock } from "effect/testing";
 
-import type { ClockService } from "../../src/platform/clock.ts";
 import { makeReplyAdmission } from "../../src/conversations/history/admission.ts";
 import {
   makeReplySettlement,
@@ -46,10 +46,7 @@ const setup = Effect.gen(function* () {
   const memberId = Uuid.make(randomUUID());
   const outsiderId = Uuid.make(randomUUID());
   const vaultId = Uuid.make(randomUUID());
-  let now = new Date(timestamp);
-  const clock = {
-    now: Effect.sync(() => new Date(now.getTime())),
-  } satisfies ClockService["Service"];
+  yield* TestClock.setTime(Date.parse(timestamp));
 
   yield* Effect.acquireRelease(
     Effect.gen(function* () {
@@ -87,7 +84,6 @@ const setup = Effect.gen(function* () {
     const admission = makeReplyAdmission(
       options.db ?? db,
       options.histories ?? histories,
-      clock,
       options.configured === false ? "OPENROUTER_API_KEY" : undefined,
     );
     return {
@@ -110,7 +106,7 @@ const setup = Effect.gen(function* () {
   const key = (sessionId: SessionId) => `users/${userId}/conversations/${sessionId}.jsonl`;
   const finalize = (replyId: Uuid, result: ReplySettlementResult = completion()) =>
     Effect.gen(function* () {
-      const finalizer = makeReplySettlement(db, histories, clock);
+      const finalizer = makeReplySettlement(db, histories);
       yield* finalizer.begin(replyId, result);
       yield* finalizer.publish(replyId);
     });
@@ -121,7 +117,6 @@ const setup = Effect.gen(function* () {
     directory,
     objects,
     histories,
-    clock,
     userId,
     memberId,
     outsiderId,
@@ -140,9 +135,7 @@ const setup = Effect.gen(function* () {
           .set(values)
           .where(and(eq(sessions.id, sessionId), eq(sessions.vaultId, vaultId))),
       ),
-    setTime: (value: Date) => {
-      now = value;
-    },
+    setTime: (value: Date) => TestClock.setTime(value.getTime()),
     reply: (replyId: Uuid) =>
       db
         .query((client) => client.select().from(replies).where(eq(replies.id, replyId)))
@@ -171,5 +164,5 @@ export const withAdmission = <Value, Error>(
   runHistoryDatabase(
     Effect.gen(function* () {
       return yield* use(yield* setup.pipe(Effect.provide(VaultAccessServiceLive)));
-    }),
+    }).pipe(Effect.provide(TestClock.layer())),
   );

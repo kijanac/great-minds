@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import { VaultDeletion } from "../src/deletion.ts";
 import {
   initialTime,
-  currentState,
   runDb,
   api,
   uuid,
@@ -26,6 +25,7 @@ import {
   ownedVaultsEffect,
   ownedVaults,
   useAuth,
+  elapse,
 } from "./fixtures/auth.ts";
 
 describe("account deletion", () => {
@@ -45,7 +45,7 @@ describe("account deletion", () => {
     const existing = await api("GET", "/auth/api-keys", undefined, pair);
     expect(existing.status).toBe(401);
 
-    currentState().clock.set(new Date(initialTime.getTime() + 61 * 1000));
+    await elapse(61 * 1000);
     await api("POST", "/auth/request-code", { email: "leaving@example.com" });
     const signInAgain = await api("POST", "/auth/verify-code", {
       email: "leaving@example.com",

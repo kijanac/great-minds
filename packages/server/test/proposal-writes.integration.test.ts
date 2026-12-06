@@ -20,7 +20,6 @@ import { encodeSourceControl } from "../src/platform/storage/source-control.ts";
 import { mcpKey } from "./fixtures/web-session.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 import {
-  initialTime,
   decodeUuid,
   id,
   currentState,
@@ -539,7 +538,6 @@ describe("proposal and source deletion writes", () => {
     expect(ownerText).toContain("Owner suggestion.");
     expect(ownerText).not.toContain("intent:");
 
-    currentState().clock.set(new Date(initialTime.getTime() + 1000));
     const mcp = await openMcp(
       currentState().started.url,
       await mcpKey(currentState().started.url, bobToken),
@@ -616,7 +614,6 @@ describe("proposal and source deletion writes", () => {
         },
       },
     );
-    currentState().clock.set(new Date("2026-07-10T12:01:00.000Z"));
     const editorSessionId = await createSessionForTest(id.bob, "editor-promote-key", {
       id: EX_PROPOSAL,
       query: "What should editors propose?",

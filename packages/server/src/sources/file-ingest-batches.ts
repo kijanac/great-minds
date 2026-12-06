@@ -20,7 +20,7 @@ import {
   type Uuid,
 } from "@great-minds/domain";
 import { and, asc, count, eq, inArray, lt, ne, notExists } from "drizzle-orm";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, DateTime, Effect, Layer, Stream } from "effect";
 
 import {
   deferOnFailure,
@@ -29,7 +29,6 @@ import {
   reconcilerLoop,
   workflowHandle,
 } from "../platform/durable-operation.ts";
-import { ClockService } from "../platform/clock.ts";
 import { rawFileHash } from "../platform/crypto.ts";
 import {
   commitBatch,
@@ -210,7 +209,6 @@ export const FileIngestBatchesLive = Layer.effect(
     const uploads = yield* StagedUploadGateway;
     const pipeline = yield* PipelineRunsService;
     const workflow = yield* workflowHandle(StagedFileIngestWorkflow);
-    const clock = yield* ClockService;
 
     const loadBatch = (vaultId: Uuid, batchId: Uuid) =>
       vaultFiles
@@ -513,7 +511,7 @@ export const FileIngestBatchesLive = Layer.effect(
     const expireUploads = (db: VaultDatabase) =>
       Effect.gen(function* () {
         const vaultId = db.vaultId;
-        const now = yield* clock.now;
+        const now = yield* DateTime.nowAsDate;
         const expired = yield* db.query((d) =>
           d
             .select({ id: fileIngestBatches.id })
@@ -603,7 +601,7 @@ export const FileIngestBatchesLive = Layer.effect(
       create: ({ userId, vaultId }, batchId, inputFiles) =>
         Effect.gen(function* () {
           const manifest = yield* parseFileIngestManifest(inputFiles);
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const expiresAt = new Date(now.getTime() + STAGED_UPLOAD_LIFETIME_MS);
           const inserted = yield* vaultFiles.vault(vaultId).transaction((tx) =>
             Effect.gen(function* () {
