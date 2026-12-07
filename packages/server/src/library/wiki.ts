@@ -3,6 +3,7 @@ import {
   Forbidden,
   type PageParams,
   type WikiArticlePage,
+  type WikiContents,
   type WikiListQuery,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
@@ -27,7 +28,10 @@ type WikiServiceShape = {
     params: PageParams,
   ) => Effect.Effect<WikiArticlePage, Forbidden>;
   readonly countArticles: (grant: MemberGrant) => Effect.Effect<number, Forbidden>;
+  readonly contents: (grant: MemberGrant) => Effect.Effect<WikiContents, Forbidden>;
 };
+
+const START_HERE = 8;
 
 export class WikiService extends Context.Service<WikiService, WikiServiceShape>()(
   "@great-minds/server/WikiService",
@@ -113,6 +117,32 @@ export const WikiServiceLive = Layer.effect(
           );
         }),
       countArticles: ({ vaultId }) => countLiveArticles(vaultFiles.vault(vaultId)),
+      contents: ({ vaultId }) =>
+        Effect.gen(function* () {
+          const db = vaultFiles.vault(vaultId);
+          const where = and(...liveArticleConditions());
+          const [articles, startHere] = yield* Effect.all(
+            [
+              db.query((d) =>
+                d
+                  .select()
+                  .from(wikiArticles)
+                  .where(where)
+                  .orderBy(articleOrder.title, wikiArticles.id),
+              ),
+              db.query((d) =>
+                d
+                  .select()
+                  .from(wikiArticles)
+                  .where(where)
+                  .orderBy(articleOrder.linked, wikiArticles.id)
+                  .limit(START_HERE),
+              ),
+            ],
+            { concurrency: "unbounded" },
+          );
+          return { articles: articles.map(wikiOverview), start_here: startHere.map(wikiOverview) };
+        }),
     } satisfies WikiServiceShape;
   }),
 );

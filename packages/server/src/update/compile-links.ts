@@ -1,5 +1,5 @@
 import type { Uuid } from "@great-minds/domain";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore, Stream } from "effect";
 
 import { Buffer } from "node:buffer";
 
@@ -71,6 +71,7 @@ export type LinkSettings = {
   readonly checkPrompt: string;
   readonly embeddingModel: string;
   readonly concurrency: number;
+  readonly embedConcurrency: number;
   readonly progress: Progress;
 };
 
@@ -152,13 +153,20 @@ export const withLinks = (
   };
 };
 
+type Mention = {
+  readonly source: Uuid;
+  readonly phrase: string;
+  readonly about: string;
+  readonly sentence: string;
+};
+
 export const findLinks = (
   dependencies: {
     readonly embeddings: EmbeddingsService["Service"];
     readonly runner: AskRunner;
   },
   catalogue: readonly Pick<ArticleContent, "id" | "title" | "description">[],
-  texts: readonly ArticleText[],
+  texts: Stream.Stream<ArticleText>,
   settings: LinkSettings,
 ) =>
   Effect.gen(function* () {
@@ -169,21 +177,163 @@ export const findLinks = (
     yield* runner.preloadKind("check_link");
     yield* runner.preloadKind("embed");
     const failedQuestions = noFailures();
+    const asking = yield* Semaphore.make(settings.concurrency);
+    const embedding = yield* Semaphore.make(settings.embedConcurrency);
     const counted = <A>(effect: Effect.Effect<A, AskFailed>, fallback: A, item: string) =>
-      effect.pipe(orNoted(failedQuestions, item, fallback));
+      effect.pipe(Semaphore.withPermit(asking), orNoted(failedQuestions, item, fallback));
 
     let checkedCount = 0;
-    let checkTotal = texts.length;
+    let checkTotal = 0;
+    const report = Effect.suspend(() =>
+      settings.progress("link_articles", checkedCount, checkTotal),
+    );
     const checked = Effect.suspend(() => {
       checkedCount += 1;
-      return settings.progress("link_articles", checkedCount, checkTotal);
+      return report;
     });
-    yield* settings.progress("link_articles", 0, checkTotal);
-    const mentioned = yield* Effect.forEach(
-      texts,
-      (text) => {
+    const expected = (count: number) =>
+      Effect.suspend(() => {
+        checkTotal += count;
+        return report;
+      });
+
+    const embedAll = (inputs: readonly string[]) =>
+      Effect.gen(function* () {
+        const keys = inputs.map((input) => contentHash(settings.embeddingModel, input));
+        const out: (Float32Array | undefined)[] = [];
+        const missing: number[] = [];
+        for (const [index, key] of keys.entries()) {
+          const saved = yield* runner.recall("embed", key, Schema.String);
+          if (saved === undefined) missing.push(index);
+          out[index] = saved === undefined ? undefined : fromBase64(saved);
+        }
+        for (let offset = 0; offset < missing.length; offset += EMBEDDING_BATCH) {
+          const batch = missing.slice(offset, offset + EMBEDDING_BATCH);
+          const vectors = yield* embeddings
+            .embed(batch.map((index) => inputs[index] ?? ""))
+            .pipe(Semaphore.withPermit(embedding));
+          for (const [position, index] of batch.entries()) {
+            const vector = normalized(vectors[position] ?? []);
+            out[index] = vector;
+            yield* runner.keep("embed", keys[index] ?? "", Schema.String, toBase64(vector));
+          }
+        }
+        return out;
+      });
+    const catalogueVectors = yield* embedAll(
+      catalogue.map((article) => `${article.title}. ${article.description}`),
+    );
+    const articleVector = new Map(
+      catalogue.map((article, index) => [article.id, catalogueVectors[index]] as const),
+    );
+    const ids = catalogue.map((article) => article.id);
+    const documentTokens = new Map(
+      catalogue.map((article) => [article.id, words(`${article.title} ${article.description}`)]),
+    );
+    const frequency = new Map<string, number>();
+    for (const tokens of documentTokens.values())
+      for (const token of new Set(tokens)) frequency.set(token, (frequency.get(token) ?? 0) + 1);
+    const idf = new Map(
+      [...frequency].map(([token, count]) => [token, Math.log(catalogue.length / count)]),
+    );
+    const articleWeights = new Map(
+      [...documentTokens].map(([id, tokens]) => [id, weighted(tokens, idf)]),
+    );
+
+    const shortlist = (mention: Mention, query: Float32Array | undefined) => {
+      const others = ids.filter((id) => id !== mention.source);
+      const byVector = others
+        .map((id) => {
+          const vector = articleVector.get(id);
+          return [
+            id,
+            query === undefined || vector === undefined ? 0 : dot(query, vector),
+          ] as const;
+        })
+        .toSorted((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1));
+      const queryWeights = weighted(words(`${mention.phrase} ${mention.about}`), idf);
+      const byWords = others
+        .map((id) => {
+          const article = articleWeights.get(id);
+          let score = 0;
+          for (const [token, value] of queryWeights) score += value * (article?.get(token) ?? 0);
+          return [id, score] as const;
+        })
+        .toSorted((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1));
+      const fused = new Map<Uuid, number>();
+      for (const ranking of [byVector, byWords])
+        ranking.forEach(([id], rank) =>
+          fused.set(id, (fused.get(id) ?? 0) + 1 / (RRF_K + rank + 1)),
+        );
+      return [...fused]
+        .toSorted((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1))
+        .slice(0, CANDIDATES)
+        .map(([id]) => id);
+    };
+
+    const linkMention = (mention: Mention, query: Float32Array | undefined) =>
+      Effect.gen(function* () {
+        const candidates = shortlist(mention, query);
+        const listing = candidates
+          .map((id, position) => {
+            const article = articleById.get(id);
+            return `${position + 1}. ${article?.title ?? ""} — ${article?.description ?? ""}`;
+          })
+          .join("\n");
+        const pick = yield* counted(
+          runner.ask({
+            kind: "pick_link_target",
+            model: settings.pickModel,
+            messages: [
+              {
+                role: "user",
+                content: settings.pickPrompt
+                  .replace("{sentence}", () => mention.sentence)
+                  .replace("{phrase}", () => mention.phrase)
+                  .replace("{candidates}", () => listing),
+              },
+            ],
+            temperature: settings.pickTemperature,
+            reasoningEffort: settings.pickReasoningEffort,
+            responseFormat: linkPickFormat,
+            answer: Pick,
+          }),
+          { choice: 0 },
+          `link target for "${mention.phrase}" in "${articleById.get(mention.source)?.title ?? mention.source}"`,
+        );
+        const target = candidates[pick.choice - 1];
+        const article = target === undefined ? undefined : articleById.get(target);
+        if (target === undefined || article === undefined) return [];
+        const check = yield* counted(
+          runner.ask({
+            kind: "check_link",
+            model: settings.checkModel,
+            temperature: settings.checkTemperature,
+            reasoningEffort: settings.checkReasoningEffort,
+            messages: [
+              {
+                role: "user",
+                content: settings.checkPrompt
+                  .replace("{sentence}", () => mention.sentence)
+                  .replace("{phrase}", () => mention.phrase)
+                  .replace("{title}", () => article.title)
+                  .replace("{description}", () => article.description),
+              },
+            ],
+            responseFormat: linkCheckFormat,
+            answer: Check,
+          }),
+          { verdict: "no" as const },
+          `link check for "${mention.phrase}" in "${articleById.get(mention.source)?.title ?? mention.source}"`,
+        );
+        return check.verdict === "yes" ? [{ phrase: mention.phrase, target }] : [];
+      }).pipe(Effect.tap(() => checked));
+
+    const linkArticle = (text: ArticleText) =>
+      Effect.gen(function* () {
+        yield* expected(1);
         const prose = proseOf(text.body.split("\n\n---\n\n")[0] ?? text.body);
-        return counted(
+        const mentions = yield* counted(
           runner
             .ask({
               kind: "find_mentions",
@@ -200,7 +350,7 @@ export const findLinks = (
               Effect.map((answer) => {
                 const searchable = headingFree(prose);
                 const seen = new Set<string>();
-                return answer.mentions.flatMap((mention) => {
+                return answer.mentions.flatMap((mention): Mention[] => {
                   const phrase = mention.phrase.trim();
                   const at = phrase === "" ? -1 : searchable.indexOf(phrase);
                   if (at === -1 || seen.has(phrase.toLowerCase())) return [];
@@ -218,164 +368,32 @@ export const findLinks = (
             ),
           [],
           `mentions in "${text.title}"`,
-        ).pipe(Effect.tap(() => checked));
-      },
-      { concurrency: settings.concurrency },
-    ).pipe(Effect.map((lists) => lists.flat()));
-    checkTotal += mentioned.length;
-
-    const ids = catalogue.map((article) => article.id);
-    const embedAll = (inputs: readonly string[]) =>
-      Effect.gen(function* () {
-        const keys = inputs.map((input) => contentHash(settings.embeddingModel, input));
-        const out: (Float32Array | undefined)[] = [];
-        const missing: number[] = [];
-        for (const [index, key] of keys.entries()) {
-          const saved = yield* runner.recall("embed", key, Schema.String);
-          if (saved === undefined) missing.push(index);
-          out[index] = saved === undefined ? undefined : fromBase64(saved);
-        }
-        for (let offset = 0; offset < missing.length; offset += EMBEDDING_BATCH) {
-          const batch = missing.slice(offset, offset + EMBEDDING_BATCH);
-          const vectors = yield* embeddings.embed(batch.map((index) => inputs[index] ?? ""));
-          for (const [position, index] of batch.entries()) {
-            const vector = normalized(vectors[position] ?? []);
-            out[index] = vector;
-            yield* runner.keep("embed", keys[index] ?? "", Schema.String, toBase64(vector));
-          }
-        }
-        return out;
-      });
-    const catalogueVectors = yield* embedAll(
-      catalogue.map((article) => `${article.title}. ${article.description}`),
-    );
-    const articleVector = new Map(
-      catalogue.map((article, index) => [article.id, catalogueVectors[index]] as const),
-    );
-    const mentionVectors = yield* embedAll(
-      mentioned.map((mention) => searchQueryInput(`${mention.phrase}: ${mention.about}`)),
-    );
-    const documentTokens = new Map(
-      catalogue.map((article) => [article.id, words(`${article.title} ${article.description}`)]),
-    );
-    const frequency = new Map<string, number>();
-    for (const tokens of documentTokens.values())
-      for (const token of new Set(tokens)) frequency.set(token, (frequency.get(token) ?? 0) + 1);
-    const idf = new Map(
-      [...frequency].map(([token, count]) => [token, Math.log(catalogue.length / count)]),
-    );
-    const articleWeights = new Map(
-      [...documentTokens].map(([id, tokens]) => [id, weighted(tokens, idf)]),
-    );
-
-    const shortlist = (index: number) =>
-      Effect.gen(function* () {
-        const mention = mentioned[index];
-        if (mention === undefined) return [];
-        if (index % 100 === 0) yield* Effect.yieldNow;
-        const others = ids.filter((id) => id !== mention.source);
-        const query = mentionVectors[index];
-        const byVector = others
-          .map((id) => {
-            const vector = articleVector.get(id);
-            return [
-              id,
-              query === undefined || vector === undefined ? 0 : dot(query, vector),
-            ] as const;
-          })
-          .toSorted((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1));
-        const queryWeights = weighted(words(`${mention.phrase} ${mention.about}`), idf);
-        const byWords = others
-          .map((id) => {
-            const article = articleWeights.get(id);
-            let score = 0;
-            for (const [token, value] of queryWeights) score += value * (article?.get(token) ?? 0);
-            return [id, score] as const;
-          })
-          .toSorted((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1));
-        const fused = new Map<Uuid, number>();
-        for (const ranking of [byVector, byWords])
-          ranking.forEach(([id], rank) =>
-            fused.set(id, (fused.get(id) ?? 0) + 1 / (RRF_K + rank + 1)),
-          );
-        return [...fused]
-          .toSorted((left, right) => right[1] - left[1] || (left[0] < right[0] ? -1 : 1))
-          .slice(0, CANDIDATES)
-          .map(([id]) => id);
+        );
+        yield* checked;
+        yield* expected(mentions.length);
+        const vectors = yield* embedAll(
+          mentions.map((mention) => searchQueryInput(`${mention.phrase}: ${mention.about}`)),
+        );
+        const links = yield* Effect.forEach(
+          mentions,
+          (mention, index) => linkMention(mention, vectors[index]),
+          { concurrency: "unbounded" },
+        );
+        return { id: text.id, mentions: mentions.length, links: links.flat() };
       });
 
-    const found = yield* Effect.forEach(
-      mentioned.map((_mention, index) => index),
-      (index) =>
-        Effect.gen(function* () {
-          const mention = mentioned[index];
-          if (mention === undefined) return [];
-          const candidates = yield* shortlist(index);
-          const listing = candidates
-            .map((id, position) => {
-              const article = articleById.get(id);
-              return `${position + 1}. ${article?.title ?? ""} — ${article?.description ?? ""}`;
-            })
-            .join("\n");
-          const pick = yield* counted(
-            runner.ask({
-              kind: "pick_link_target",
-              model: settings.pickModel,
-              messages: [
-                {
-                  role: "user",
-                  content: settings.pickPrompt
-                    .replace("{sentence}", () => mention.sentence)
-                    .replace("{phrase}", () => mention.phrase)
-                    .replace("{candidates}", () => listing),
-                },
-              ],
-              temperature: settings.pickTemperature,
-              reasoningEffort: settings.pickReasoningEffort,
-              responseFormat: linkPickFormat,
-              answer: Pick,
-            }),
-            { choice: 0 },
-            `link target for "${mention.phrase}" in "${articleById.get(mention.source)?.title ?? mention.source}"`,
-          );
-          const target = candidates[pick.choice - 1];
-          const article = target === undefined ? undefined : articleById.get(target);
-          if (target === undefined || article === undefined) return [];
-          const check = yield* counted(
-            runner.ask({
-              kind: "check_link",
-              model: settings.checkModel,
-              temperature: settings.checkTemperature,
-              reasoningEffort: settings.checkReasoningEffort,
-              messages: [
-                {
-                  role: "user",
-                  content: settings.checkPrompt
-                    .replace("{sentence}", () => mention.sentence)
-                    .replace("{phrase}", () => mention.phrase)
-                    .replace("{title}", () => article.title)
-                    .replace("{description}", () => article.description),
-                },
-              ],
-              responseFormat: linkCheckFormat,
-              answer: Check,
-            }),
-            { verdict: "no" as const },
-            `link check for "${mention.phrase}" in "${articleById.get(mention.source)?.title ?? mention.source}"`,
-          );
-          return check.verdict === "yes"
-            ? [{ source: mention.source, link: { phrase: mention.phrase, target } }]
-            : [];
-        }).pipe(Effect.tap(() => checked)),
-      { concurrency: settings.concurrency },
-    ).pipe(Effect.map((lists) => lists.flat()));
-
+    const results = yield* texts.pipe(
+      Stream.mapEffect(linkArticle, { concurrency: settings.concurrency, unordered: true }),
+      Stream.runCollect,
+    );
+    const linksOfArticle = new Map(results.map((result) => [result.id, result.links]));
     const linksOf = new Map<Uuid, Link[]>();
-    for (const { source, link } of found) append(linksOf, source, link);
+    for (const article of catalogue)
+      for (const link of linksOfArticle.get(article.id) ?? []) append(linksOf, article.id, link);
     return {
       linksOf,
-      mentions: mentioned.length,
-      links: found.length,
+      mentions: results.reduce((total, result) => total + result.mentions, 0),
+      links: results.reduce((total, result) => total + result.links.length, 0),
       failedQuestions: sortedFailures(failedQuestions),
     };
   });

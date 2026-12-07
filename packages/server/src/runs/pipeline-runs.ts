@@ -143,7 +143,7 @@ export class PipelineRunsService extends Context.Service<
 
 export const progressSteps = (
   labels: Record<string, string>,
-  active: string,
+  active: string | ReadonlySet<string>,
   options: {
     readonly completed?: ReadonlySet<string>;
     readonly failed?: ReadonlySet<string>;
@@ -160,7 +160,7 @@ export const progressSteps = (
         ? "failed"
         : options.completed?.has(key)
           ? "completed"
-          : key === active
+          : (typeof active === "string" ? key === active : active.has(key))
             ? "running"
             : "pending",
       done,
@@ -178,8 +178,8 @@ export const progressStepper = (
 ) => {
   const counts: Record<string, readonly [number, number]> = {};
   const completed = new Set<string>();
-  let active = "";
-  let written = -1;
+  const active = new Set<string>();
+  const written = new Map<string, number>();
   const write = () =>
     pipeline.updateProgress(
       vaultId,
@@ -187,21 +187,37 @@ export const progressStepper = (
       phase,
       progressSteps(labels, active, { completed, counts }),
     );
+  const open = (step: string, total: number | undefined) => {
+    active.add(step);
+    written.set(step, total === undefined ? -1 : 0);
+    if (total !== undefined) counts[step] = [0, total];
+  };
   const start = (step: string, total?: number) =>
     Effect.suspend(() => {
-      if (active !== "") completed.add(active);
-      active = step;
-      written = total === undefined ? -1 : 0;
-      if (total !== undefined) counts[step] = [0, total];
+      for (const running of active) completed.add(running);
+      active.clear();
+      open(step, total);
       return write();
     });
-  const progress = (step: string, done: number, total: number) =>
+  const alongside = (step: string, total?: number) =>
     Effect.suspend(() => {
-      counts[step] = [done, total];
-      if (step !== active) return Effect.void;
-      if (done !== total && written >= 0 && done - written < Math.max(1, total / 100))
+      open(step, total);
+      return write();
+    });
+  const done = (step: string) =>
+    Effect.suspend(() => {
+      active.delete(step);
+      completed.add(step);
+      return write();
+    });
+  const progress = (step: string, count: number, total: number) =>
+    Effect.suspend(() => {
+      counts[step] = [count, total];
+      if (!active.has(step)) return Effect.void;
+      const last = written.get(step) ?? -1;
+      if (count !== total && last >= 0 && count - last < Math.max(1, total / 100))
         return Effect.void;
-      written = done;
+      written.set(step, count);
       return write();
     });
   const finish = Effect.suspend(() =>
@@ -212,7 +228,7 @@ export const progressStepper = (
       progressSteps(labels, active, { completed: new Set(Object.keys(labels)), counts }),
     ),
   );
-  return { start, progress, finish };
+  return { start, alongside, done, progress, finish };
 };
 
 export const PipelineRunsServiceLive = Layer.effect(

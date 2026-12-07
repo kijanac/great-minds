@@ -3,7 +3,7 @@
 OpenTofu for what Great Minds has in Exoscale (zone `ch-dk-2`):
 
 - The VM `great-minds` (`standard.medium`: 2 cores, 4 GB; 50 GB disk), with delete protection
-- The `great-minds` security group: SSH from the gate only, 80 and 443 from anywhere
+- The `great-minds` security group: 80 and 443 from anywhere; SSH closed unless opened (see "SSH")
 - Three private buckets: `soclib-great-minds-content` (sources, articles, conversation histories),
   `soclib-great-minds-backups` (Litestream's replicas of the account file and every vault file) and
   `soclib-great-minds-releases` (release images; kept 60 days)
@@ -80,6 +80,13 @@ ship_units: 'great-minds-(deploy|restore-check)\.service|litestream\.service'
 # Published by kijanac/great-minds (ops/host).
 app_role: great-minds
 ```
+
+## SSH
+
+Closed: `ssh_sources` is empty, so no address can reach port 22. Deploys and the server's setup are
+pulled, so nothing needs to connect in. Administrators get a shell on `great-minds` through the Exoscale
+console. `ssh_sources` can open port 22 to given addresses if SSH is ever needed; the weekly drift
+check fails for as long as it is set.
 
 ## Backups
 

@@ -244,6 +244,7 @@ export const makeCompileExtract = Effect.gen(function* () {
               reasoningEffort: Option.getOrUndefined(config.extractReasoningEffort),
               responseFormat,
               requestProfile: "compile",
+              sessionId: `compile-${runId}`,
             });
             const cost = {
               vaultId,
@@ -345,7 +346,9 @@ export const makeCompileExtract = Effect.gen(function* () {
                   }
                   const source = yield* sourceRegistry.readCurrent(vaultId, document);
                   if (source === undefined) return;
-                  cached = { sourceCard: yield* extractCard(document, source.body, cacheKey) };
+                  cached = {
+                    sourceCard: yield* extractCard(document, source.markdown.body, cacheKey),
+                  };
                 }
                 if (cached.sourceCard.documentId !== document.id)
                   return yield* Effect.die(
