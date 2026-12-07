@@ -11,7 +11,7 @@ import type { Uuid } from "@great-minds/domain";
 import { and, asc, inArray } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
-import { COMPILE_STEP_LABELS, type ValidatedTopic } from "./compile-contract.ts";
+import { COMPILE_STEP_LABELS, LEFT_OUT_MESSAGE, type ValidatedTopic } from "./compile-contract.ts";
 import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import type { VaultConfigMalformed } from "../vaults/vault-config.ts";
@@ -20,6 +20,7 @@ import type { EmbeddingBatchFailed } from "../platform/embeddings.ts";
 import { PipelineRunsService, progressSteps } from "../runs/pipeline-runs.ts";
 import type { StorageFileMissing } from "../platform/storage.ts";
 import { append } from "../platform/collections.ts";
+import { SourceDocumentsService } from "../sources/source-documents.ts";
 import { makeRebuildSearchScope, SEARCH_WRITE_BATCH } from "./search-indexing.ts";
 
 const compareText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
@@ -28,6 +29,7 @@ type PhaseError = EmbeddingBatchFailed | StorageFileMissing | VaultConfigMalform
 
 type CompilePhasesShape = {
   readonly ingest: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, PhaseError>;
+  readonly index: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, PhaseError>;
   readonly extract: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, PhaseError>;
   readonly abstract: (
     vaultId: Uuid,
@@ -54,6 +56,7 @@ const makeCompilePhases = Effect.gen(function* () {
   const config = yield* AppConfig;
   const vaultFiles = yield* VaultFiles;
   const pipeline = yield* PipelineRunsService;
+  const sourceRegistry = yield* SourceDocumentsService;
   const rebuildSearchScope = yield* makeRebuildSearchScope;
   const extract = yield* makeCompileExtract;
   const themesPipeline = yield* makeThemesPipeline;
@@ -65,15 +68,40 @@ const makeCompilePhases = Effect.gen(function* () {
           vaultId,
           runId,
           "ingest",
-          progressSteps(COMPILE_STEP_LABELS.ingest, "index_sources"),
+          progressSteps(COMPILE_STEP_LABELS.ingest, "register_sources"),
+        );
+        const found = yield* sourceRegistry.discover(vaultId);
+        if (found.setAside.length > 0)
+          yield* pipeline.recordWarning(vaultId, runId, {
+            phase: "ingest",
+            message: LEFT_OUT_MESSAGE,
+            count: found.setAside.length,
+            items: found.setAside,
+          });
+        yield* pipeline.updateProgress(
+          vaultId,
+          runId,
+          "ingest",
+          progressSteps(COMPILE_STEP_LABELS.ingest, "register_sources", {
+            completed: new Set(Object.keys(COMPILE_STEP_LABELS.ingest)),
+          }),
+        );
+      }),
+    index: (vaultId, runId) =>
+      Effect.gen(function* () {
+        yield* pipeline.updateProgress(
+          vaultId,
+          runId,
+          "index",
+          progressSteps(COMPILE_STEP_LABELS.index, "index_sources"),
         );
         yield* rebuildSearchScope(vaultId, runId, "raw");
         yield* pipeline.updateProgress(
           vaultId,
           runId,
-          "ingest",
-          progressSteps(COMPILE_STEP_LABELS.ingest, "index_sources", {
-            completed: new Set(Object.keys(COMPILE_STEP_LABELS.ingest)),
+          "index",
+          progressSteps(COMPILE_STEP_LABELS.index, "index_sources", {
+            completed: new Set(Object.keys(COMPILE_STEP_LABELS.index)),
           }),
         );
       }),
