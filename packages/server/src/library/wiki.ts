@@ -11,6 +11,7 @@ import { Context, Effect, Layer } from "effect";
 
 import { pageEnvelope, oneTotal } from "../platform/pagination.ts";
 import { type MemberGrant } from "../vaults/vault-access.ts";
+import { tagSpelling } from "../sources/tag-spelling.ts";
 import {
   countLiveArticles,
   liveArticleConditions,
@@ -54,7 +55,7 @@ export const listedArticleConditions = (query: Pick<WikiListQuery, "run" | "cont
   }
   if (query.tag !== undefined && query.tag !== "") {
     conditions.push(
-      sql`exists (select 1 from json_each(${wikiArticles.tags}) as tag_value where lower(tag_value.value) = lower(${query.tag}))`,
+      sql`exists (select 1 from json_each(${wikiArticles.tags}) as tag_value where tag_value.value = ${tagSpelling(query.tag)})`,
     );
   }
   return conditions;

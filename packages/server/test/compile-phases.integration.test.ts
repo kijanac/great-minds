@@ -469,7 +469,7 @@ describe("M4.3a deterministic compile phases", () => {
           ]),
           title: "Recovered title",
           precis: "Recovered precis",
-          tags: ["recovered"],
+          tags: ["Recovered Tag", "recovered_tag", " "],
         }),
         finishReason: "stop",
       };
@@ -513,13 +513,13 @@ describe("M4.3a deterministic compile phases", () => {
     expect(repaired.source[0]).toMatchObject({
       title: "Recovered title",
       precis: "Recovered precis",
-      tags: ["recovered"],
+      tags: ["recovered-tag"],
       fileHash: fileContentHash(files.get(path)!),
     });
     expect(parseFrontmatter(files.get(path)!).frontmatter).toMatchObject({
       title: "Recovered title",
       precis: "Recovered precis",
-      tags: ["recovered"],
+      tags: ["recovered-tag"],
     });
     await run(extract);
     const replayed = await state();
