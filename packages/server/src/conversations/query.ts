@@ -243,6 +243,7 @@ export const QueryServiceLive = Layer.effect(
             model,
             messages: context.messages,
             tools: context.tools,
+            sessionId: context.correlationId,
             temperature: Option.getOrUndefined(appConfig.queryTemperature),
             reasoningEffort: Option.getOrUndefined(appConfig.queryReasoningEffort),
           })
@@ -271,7 +272,16 @@ export const QueryServiceLive = Layer.effect(
               }
               state.finishReason = part.finishReason;
               recordGeneration(context, part);
-              return Effect.void;
+              return logInfo("query.stream_round_usage", {
+                correlation_id: context.correlationId,
+                model,
+                round: context.trace.llmRounds,
+                prompt_tokens: part.usage?.promptTokens,
+                cached_tokens: part.usage?.cachedTokens,
+                cache_write_tokens: part.usage?.cacheWriteTokens,
+                completion_tokens: part.usage?.completionTokens,
+                cost_usd: part.usage?.cost,
+              });
             }),
           );
         return state;

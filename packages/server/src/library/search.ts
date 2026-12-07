@@ -75,6 +75,18 @@ export const SearchServiceLive = Layer.effect(
           bm25Conditions.push(eq(searchIndex.path, path));
           vectorConditions.push(eq(searchIndex.path, path));
         }
+        const documentRows =
+          path === undefined
+            ? []
+            : yield* vaultFiles
+                .vault(vaultId)
+                .query((d) =>
+                  d.all<{ id: number }>(sql`select id from search_documents where path = ${path}`),
+                );
+        const documentId = documentRows[0]?.id;
+        if (path !== undefined && documentId === undefined) {
+          return [];
+        }
         const rank = sql<number>`-matched.rank`;
         const embedded = yield* embeddings.embed([searchQueryInput(query)], {
           vaultId,
@@ -89,11 +101,10 @@ export const SearchServiceLive = Layer.effect(
         }
         const queryVector = new Uint8Array(new Float16Array(queryEmbedding).buffer);
         const limit = sql.raw(String(armLimit));
-        const documentKey = sql`(select id from search_documents where path = ${path})`;
         const match =
-          path === undefined
-            ? sql`${`body : (${ftsQuery})`}`
-            : sql`'doc : d' || ${documentKey} || ${` AND body : (${ftsQuery})`}`;
+          documentId === undefined
+            ? `body : (${ftsQuery})`
+            : `doc : d${documentId} AND body : (${ftsQuery})`;
         const matched = sql`(select f.rowid as rowid, f.rank as rank from search_fts f where f.search_fts match ${match} order by f.rank limit ${limit}) as matched`;
         const nearest =
           path === undefined
