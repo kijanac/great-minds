@@ -47,7 +47,10 @@ const LanguageLive = Layer.succeed(LanguageModel, {
           return Stream.make(tokenPart("partial")).pipe(Stream.concat(Stream.never));
         if ((mode === "save-result" || mode === "fail-result") && modelCalls === 1)
           return Stream.make(
-            toolCallPart(0, "durable-search", "web_search", { query: "durability lookup" }),
+            toolCallPart(0, "durable-search", "web_search", {
+              objective: "Find facts for the durability lookup.",
+              queries: ["durability lookup"],
+            }),
             finishPart("tool_calls", undefined, { cost: 0 }),
           );
         return Stream.make(tokenPart("Saved once."), finishPart("stop", undefined, { cost: 0 }));

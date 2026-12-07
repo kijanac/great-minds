@@ -39,7 +39,6 @@ import { countSources, distinctSourceTags } from "../sources/source-query.ts";
 import { logInfo, logWarn, logError } from "../platform/logging.ts";
 
 export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
-export { webFactExtractionPrompt } from "./research/tools/web-search.ts";
 
 type QueryModelAttemptResult =
   | { readonly kind: "retryable" }

@@ -1,9 +1,9 @@
 import { causeFields, unlessInterrupted } from "@great-minds/domain";
 import { Effect, Option, Schema } from "effect";
 
-import { ModelProviderError, stripJsonFence } from "../../../platform/llm.ts";
+import { stripJsonFence } from "../../../platform/llm.ts";
 import type { ParallelSearchResult } from "../../../platform/parallel.ts";
-import { researchTool, type ResearchContext, type ToolEnv, type ToolResult } from "../tool.ts";
+import { researchTool, type ResearchContext, type ToolEnv } from "../tool.ts";
 import { logWarn } from "../../../platform/logging.ts";
 
 export const webFactExtractionPrompt =
@@ -20,8 +20,18 @@ const WebFactExtraction = Schema.Struct({
   ),
 });
 
-const pending = ({ query }: { readonly query: string }) =>
-  ({ type: "search", query, scope: "web", title: null }) as const;
+const decodeFacts = Schema.decodeEffect(Schema.fromJsonString(WebFactExtraction));
+
+type WebSearchArgs = {
+  readonly objective: string;
+  readonly queries: readonly string[];
+  readonly after_date?: string;
+};
+
+const label = ({ queries }: WebSearchArgs) => queries.join("; ");
+
+const pending = (args: WebSearchArgs) =>
+  ({ type: "search", query: label(args), scope: "web", title: null }) as const;
 
 const extractWebFacts = (
   env: ToolEnv,
@@ -48,17 +58,7 @@ const extractWebFacts = (
       ],
     });
     context.costUsd += completion.usage?.cost ?? 0;
-    const parsed = yield* Schema.decodeEffect(Schema.fromJsonString(WebFactExtraction))(
-      stripJsonFence(completion.text),
-    ).pipe(
-      Effect.mapError(
-        (error) =>
-          new ModelProviderError({
-            message: "Invalid web fact extraction response",
-            issue: error.issue,
-          }),
-      ),
-    );
+    const parsed = yield* decodeFacts(stripJsonFence(completion.text));
     return new Map<number, readonly string[]>(
       parsed.results.map((item) => [item.index, item.facts]),
     );
@@ -79,58 +79,71 @@ export const webSearchTool = researchTool({
   description:
     "Search the open web for facts the knowledge base does not contain — recent events, dates, figures, names. Use ONLY after the knowledge base has come up empty on a factual point; the knowledge base remains the source for analysis and interpretation. Results are EXTERNAL: cite them as [title](url) and make clear they are from the web, not the knowledge base.",
   args: Schema.Struct({
-    query: Schema.NonEmptyString.annotate({ description: "Web search query" }),
+    objective: Schema.NonEmptyString.annotate({
+      description:
+        "One or two sentences naming the facts to find and any time period, written as a search goal. Do not paste the user's message.",
+    }),
+    queries: Schema.Array(Schema.NonEmptyString)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(3))
+      .annotate({ description: "One to three short keyword queries, three to six words each" }),
+    after_date: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)).annotate({
+        description: "Only pages published on or after this date (YYYY-MM-DD), for recent events",
+      }),
+    ),
   }),
   available: (vault) => vault.webSearch,
   pending,
-  run: (env, context, { query }) =>
-    Effect.gen(function* () {
-      const source = yield* env.sources.resolve(context.vaultId, pending({ query }));
-      return yield* Effect.gen(function* () {
-        const results = yield* env.parallel.search({ question: context.typedQuestion, query });
-        const found = source.type === "search" ? { ...source, results: results.length } : source;
-        if (results.length === 0) {
-          return {
-            content: `No web results for '${query}'.`,
-            source: found,
-          } satisfies ToolResult;
-        }
-        const facts = yield* extractWebFacts(env, context, query, results);
-        if (facts === undefined) {
-          return {
-            content: `Web results for '${query}' could not be distilled to facts this call; rely on the knowledge base.`,
-            source: found,
-          } satisfies ToolResult;
-        }
-        const blocks = results.map((result, index) => {
-          const extracted = facts.get(index + 1) ?? [];
-          const body =
-            extracted.length > 0
-              ? extracted.map((fact) => `- ${fact}`).join("\n")
-              : "(no extractable facts)";
-          return `### ${result.title}\n${result.url}\n${body}`;
-        });
+  run: (env, context, args) => {
+    const query = label(args);
+    return Effect.gen(function* () {
+      const results = yield* env.parallel.search({
+        objective: args.objective,
+        queries: args.queries,
+        afterDate: args.after_date,
+        sessionId: context.correlationId,
+      });
+      const source = { ...pending(args), results: results.length };
+      if (results.length === 0) {
+        return { content: `No web results for '${query}'.`, source };
+      }
+      const facts = yield* extractWebFacts(env, context, query, results);
+      if (facts === undefined) {
         return {
-          content:
-            `Web FACTS for '${query}' — EXTERNAL, not from the knowledge base. These are facts only; the analysis is yours, from the knowledge base. Cite a fact's source as [title](url):\n\n` +
-            blocks.join("\n\n"),
-          source: found,
-        } satisfies ToolResult;
-      }).pipe(
-        Effect.catchCause(
-          unlessInterrupted((cause) =>
-            logWarn("query.web_search_failed", {
-              correlation_id: context.correlationId,
-              query,
-              ...causeFields(cause),
-            }).pipe(
-              Effect.as({
-                content: `Web search failed for '${query}'. Rely on the knowledge base or rephrase.`,
-                source,
-              } satisfies ToolResult),
-            ),
+          content: `Web results for '${query}' could not be distilled to facts this call; rely on the knowledge base.`,
+          source,
+        };
+      }
+      const blocks = results.map((result, index) => {
+        const extracted = facts.get(index + 1) ?? [];
+        const body =
+          extracted.length > 0
+            ? extracted.map((fact) => `- ${fact}`).join("\n")
+            : "(no extractable facts)";
+        const published = result.publishDate === null ? "" : ` (published ${result.publishDate})`;
+        return `### ${result.title}${published}\n${result.url}\n${body}`;
+      });
+      return {
+        content:
+          `Web FACTS for '${query}' — EXTERNAL, not from the knowledge base. These are facts only; the analysis is yours, from the knowledge base. Cite a fact's source as [title](url):\n\n` +
+          blocks.join("\n\n"),
+        source,
+      };
+    }).pipe(
+      Effect.catchCause(
+        unlessInterrupted((cause) =>
+          logWarn("query.web_search_failed", {
+            correlation_id: context.correlationId,
+            query,
+            ...causeFields(cause),
+          }).pipe(
+            Effect.as({
+              content: `Web search failed for '${query}'. Rely on the knowledge base or rephrase.`,
+              source: pending(args),
+            }),
           ),
         ),
-      );
-    }),
+      ),
+    );
+  },
 });

@@ -185,7 +185,10 @@ describe("stopping a reply", () => {
             parts: [
               tokenPart("Looking for sources."),
               toolCallPart(0, "read-first", "read_document", { path: "wiki/alpha.md" }),
-              toolCallPart(1, "search-pending", "web_search", { query: "capital" }),
+              toolCallPart(1, "search-pending", "web_search", {
+                objective: "Find facts about capital.",
+                queries: ["capital"],
+              }),
               finishPart("tool_calls"),
             ],
           },
@@ -204,6 +207,7 @@ describe("stopping a reply", () => {
                   {
                     title: "External result",
                     url: "https://example.test/result",
+                    publishDate: null,
                     excerpts: ["A fact about capital."],
                   },
                 ]),

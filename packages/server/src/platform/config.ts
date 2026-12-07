@@ -272,7 +272,7 @@ const appConfig = Config.all({
   modelPrices,
   parallelApiKey: Config.option(redactedNonEmpty("PARALLEL_API_KEY")),
   parallelSearchUrl: nonEmptyString("PARALLEL_SEARCH_URL").pipe(
-    Config.withDefault("https://api.parallel.ai/v1beta/search"),
+    Config.withDefault("https://api.parallel.ai/v1/search"),
   ),
   queryModel: nonEmptyString("QUERY_MODEL").pipe(Config.withDefault("z-ai/glm-5.2")),
   queryFallbackModels: commaList("QUERY_FALLBACK_MODELS", "deepseek/deepseek-v3.2"),
