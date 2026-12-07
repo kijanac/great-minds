@@ -41,7 +41,7 @@ import {
   promptContentHash,
 } from "../src/platform/crypto.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
-import { EmbeddingBatchFailed, EmbeddingsService, isTimeout } from "../src/platform/embeddings.ts";
+import { EmbeddingBatchFailed, EmbeddingsService } from "../src/platform/embeddings.ts";
 import {
   LanguageModel,
   type CompleteInput,
@@ -165,7 +165,7 @@ const EmbeddingsLive = Layer.succeed(EmbeddingsService, {
       catch: (cause) =>
         new EmbeddingBatchFailed({
           message: cause instanceof Error ? cause.message : String(cause),
-          timedOut: isTimeout(cause),
+          timedOut: cause instanceof DOMException && cause.name === "TimeoutError",
           cause,
         }),
     }),

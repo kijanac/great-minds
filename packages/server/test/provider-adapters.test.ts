@@ -23,12 +23,14 @@ const LedgerLive = Layer.mergeAll(
   JsonLoggerLive,
 );
 
-const runtime = ManagedRuntime.make(
-  Layer.mergeAll(EmbeddingsLive, CostLookupLive, ParallelSearchLive, LanguageModelLive).pipe(
-    Layer.provide(HttpClientLive),
-    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, (input, init) => fetch(input, init))),
-    Layer.provide(LedgerLive),
-    Layer.provide(AppConfigLive),
+const providerDependencies = (env: Record<string, string>) =>
+  Layer.mergeAll(
+    HttpClientLive.pipe(
+      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, (input, init) => fetch(input, init))),
+    ),
+    LedgerLive,
+    AppConfigLive,
+  ).pipe(
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnv({
@@ -36,10 +38,30 @@ const runtime = ManagedRuntime.make(
             DATABASE_URL: "postgresql://great-minds.test/great_minds",
             JWT_SECRET: "provider-adapter-test-secret",
             OPENROUTER_API_KEY: "provider-test-key",
-            PARALLEL_API_KEY: "search-test-key",
+            ...env,
           },
         }),
       ),
+    ),
+  );
+
+const runtime = ManagedRuntime.make(
+  Layer.mergeAll(EmbeddingsLive, CostLookupLive, ParallelSearchLive, LanguageModelLive).pipe(
+    Layer.provide(providerDependencies({ PARALLEL_API_KEY: "search-test-key" })),
+  ),
+);
+const directRuntime = ManagedRuntime.make(
+  Layer.mergeAll(EmbeddingsLive, LanguageModelLive).pipe(
+    Layer.provide(
+      providerDependencies({
+        PROVIDERS: "moonshot,local",
+        PROVIDER_MOONSHOT_URL: "https://api.moonshot.test/v1",
+        PROVIDER_MOONSHOT_KEY: "moonshot-key",
+        PROVIDER_LOCAL_URL: "http://studio.test:8080/v1",
+        RENDER_MODEL: "moonshot:kimi-k3",
+        EMBEDDING_MODEL: "local:qwen3-embedding-8b",
+        MODEL_PRICES: "moonshot:kimi-k3=1/4,local:qwen3-embedding-8b=0/0",
+      }),
     ),
   ),
 );
@@ -47,34 +69,7 @@ const runtime = ManagedRuntime.make(
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-afterAll(() => runtime.dispose());
-
-const directRuntime = ManagedRuntime.make(
-  Layer.mergeAll(EmbeddingsLive, LanguageModelLive).pipe(
-    Layer.provide(LedgerLive),
-    Layer.provide(AppConfigLive),
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromEnv({
-          env: {
-            DATABASE_URL: "postgresql://great-minds.test/great_minds",
-            JWT_SECRET: "provider-adapter-test-secret",
-            OPENROUTER_API_KEY: "provider-test-key",
-            PROVIDERS: "moonshot,local",
-            PROVIDER_MOONSHOT_URL: "https://api.moonshot.test/v1",
-            PROVIDER_MOONSHOT_KEY: "moonshot-key",
-            PROVIDER_LOCAL_URL: "http://studio.test:8080/v1",
-            RENDER_MODEL: "moonshot:kimi-k3",
-            EMBEDDING_MODEL: "local:qwen3-embedding-8b",
-            MODEL_PRICES: "moonshot:kimi-k3=1/4,local:qwen3-embedding-8b=0/0",
-          },
-        }),
-      ),
-    ),
-  ),
-);
-
-afterAll(() => directRuntime.dispose());
+afterAll(() => Promise.all([runtime.dispose(), directRuntime.dispose()]));
 
 describe("direct providers", () => {
   it("sends a direct provider standard fields only, at its own address, priced from config", async () => {
@@ -98,7 +93,7 @@ describe("direct providers", () => {
       ),
     );
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe("https://api.moonshot.test/v1/chat/completions");
+    expect(String(url)).toBe("https://api.moonshot.test/v1/chat/completions");
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer moonshot-key");
     expect(JSON.parse(String(init.body))).toEqual({
       model: "kimi-k3",
@@ -162,7 +157,7 @@ describe("direct providers", () => {
       Effect.flatMap(EmbeddingsService, (embeddings) => embeddings.embed(["text"])),
     );
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe("http://studio.test:8080/v1/embeddings");
+    expect(String(url)).toBe("http://studio.test:8080/v1/embeddings");
     expect(new Headers(init.headers).has("authorization")).toBe(false);
     expect(JSON.parse(String(init.body))).toEqual({
       input: ["text"],
@@ -374,10 +369,7 @@ describe("provider adapters", () => {
       );
     vi.stubGlobal("fetch", fetch);
     const result = await runtime.runPromise(
-      Effect.gen(function* () {
-        const embeddings = yield* EmbeddingsService;
-        return yield* embeddings.embed(["alpha", "beta"]);
-      }),
+      Effect.flatMap(EmbeddingsService, (embeddings) => embeddings.embed(["alpha", "beta"])),
     );
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(result).toEqual([
@@ -402,8 +394,7 @@ describe("provider adapters", () => {
     vi.stubGlobal("fetch", fetch);
     await runtime.runPromise(
       Effect.gen(function* () {
-        const embeddings = yield* EmbeddingsService;
-        const fiber = yield* Effect.forkChild(embeddings.embed(["alpha"]));
+        const fiber = yield* Effect.forkChild(EmbeddingsService.use((e) => e.embed(["alpha"])));
         yield* TestClock.adjust(29_999);
         expect(fetch).toHaveBeenCalledTimes(1);
         yield* TestClock.adjust(1);
@@ -426,8 +417,7 @@ describe("provider adapters", () => {
     vi.stubGlobal("fetch", fetch);
     await runtime.runPromise(
       Effect.gen(function* () {
-        const embeddings = yield* EmbeddingsService;
-        const fiber = yield* Effect.forkChild(embeddings.embed(["alpha"]));
+        const fiber = yield* Effect.forkChild(EmbeddingsService.use((e) => e.embed(["alpha"])));
         yield* TestClock.adjust(1_999);
         expect(fetch).toHaveBeenCalledTimes(1);
         yield* TestClock.adjust(1);
