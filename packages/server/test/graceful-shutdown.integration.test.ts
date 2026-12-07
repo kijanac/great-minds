@@ -126,7 +126,7 @@ describe("production process lifetime", () => {
         "--email",
         "operator-made@example.com",
       ]);
-      expect(created.stderr).not.toContain("LocalHistoryWriterBusy");
+      expect(created.stderr).not.toContain("LocalStoreWriterBusy");
       expect(created.code).toBe(0);
       const key = created.stdout.trim();
       expect(key).toMatch(/^gm_/);
@@ -338,14 +338,14 @@ describe("production process lifetime", () => {
     }
   });
 
-  it("SIGTERM closes the server, releases the local history writer lock and exits 0", async () => {
+  it("SIGTERM closes the server, releases the local store writer lock and exits 0", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "gm-shutdown-"));
     const main = startMain(dataDir, await availablePort());
     try {
       const url = await main.listening;
       expect((await fetch(`${url}/health`)).status).toBe(200);
       const whileServing = await Effect.runPromise(Effect.scoped(Effect.exit(openLocal(dataDir))));
-      expect(failure(whileServing)).toMatchObject({ _tag: "LocalHistoryWriterBusy" });
+      expect(failure(whileServing)).toMatchObject({ _tag: "LocalStoreWriterBusy" });
 
       const exited = once(main.child, "exit");
       main.child.kill("SIGTERM");
