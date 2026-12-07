@@ -313,7 +313,6 @@ export const proposeTopics = (
   Effect.gen(function* () {
     const { db, embeddings, runner } = dependencies;
     const { documents, ideasOf, claimsOf } = library;
-    yield* runner.preloadKind("propose_topics");
     const asking = documents.filter((document) => (ideasOf.get(document.id) ?? []).length > 0);
     let answeredCount = 0;
     const tick = Effect.suspend(() => {
@@ -538,7 +537,6 @@ export const groupThemes = (
     const permits = yield* Semaphore.make(settings.concurrency);
     const proposalTitle = new Map(proposals.map((proposal) => [proposal.id, proposal.title]));
     const failedJudgments = noFailures();
-    yield* runner.preloadKind("same_topic");
     const judge = (pivot: Uuid, open: readonly Uuid[]) =>
       Effect.forEach(
         open,

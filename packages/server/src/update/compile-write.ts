@@ -171,7 +171,6 @@ export const writeArticles = (
     const anchorsOf = new Map<Uuid, (typeof anchorRows)[number][]>();
     for (const anchor of anchorRows) append(anchorsOf, anchor.ideaId, anchor);
     const sourceById = new Map(sourceRows.map((source) => [source.id, source]));
-    yield* runner.preloadKind("write_article");
 
     const prepare = (article: ArticleContent) => {
       const numbered: Numbered[] = [];

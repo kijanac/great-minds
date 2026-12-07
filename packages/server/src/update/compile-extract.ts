@@ -1,6 +1,5 @@
 import {
   anchors,
-  compileCacheEntries,
   ideas,
   sourceDocuments,
   AccountDatabase,
@@ -24,7 +23,7 @@ import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { makePromptLoader } from "../vaults/prompts.ts";
 import { saveSourceCard, SourceDocumentsService } from "../sources/source-documents.ts";
 import { READ_CONCURRENCY, ContentStorage } from "../platform/storage.ts";
-import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
+import { makeCacheReader, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import { SET_ASIDE_AFTER, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
 import {
   readVaultConfig,
@@ -190,27 +189,10 @@ export const makeCompileExtract = Effect.gen(function* () {
   const storage = yield* ContentStorage;
   const loadPrompt = yield* makePromptLoader;
   const sourceRegistry = yield* SourceDocumentsService;
-  const getCache = (vaultId: Uuid, cacheKey: string) =>
-    Effect.gen(function* () {
-      const [row] = yield* db(vaultId).query((d) =>
-        d
-          .select({ value: compileCacheEntries.value })
-          .from(compileCacheEntries)
-          .where(
-            and(
-              eq(compileCacheEntries.phase, "extract"),
-              eq(compileCacheEntries.cacheKey, cacheKey),
-            ),
-          )
-          .limit(1),
-      );
-      if (row === undefined) return undefined;
-      return yield* Schema.decodeUnknownEffect(ExtractCache)(row.value).pipe(Effect.orDie);
-    });
-
   const extract = (vaultId: Uuid, runId: Uuid) =>
     Effect.gen(function* () {
       const vaultConfig = yield* readVaultConfig(storage, vaultId);
+      const cache = makeCacheReader(db(vaultId));
       const promptTemplate = yield* loadPrompt(vaultId, "extract");
       const renderedTemplate = promptTemplate
         .replace("{kinds}", () => vaultConfig.kinds.join(", "))
@@ -336,11 +318,9 @@ export const makeCompileExtract = Effect.gen(function* () {
                   `prompt=${promptHash}`,
                   `model=${config.extractModel}`,
                 );
-                let cached = yield* getCache(vaultId, cacheKey);
+                let cached = yield* cache.read("extract", cacheKey, ExtractCache);
                 if (cached === undefined) {
-                  if (
-                    (yield* failedAttempts(db(vaultId), "extract", cacheKey)) >= SET_ASIDE_AFTER
-                  ) {
+                  if ((yield* cache.failedAttempts("extract", cacheKey)) >= SET_ASIDE_AFTER) {
                     setAside.push(document.title ?? document.filePath);
                     return undefined;
                   }
