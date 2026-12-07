@@ -1,17 +1,20 @@
-import type { WikiArticleOverview, WikiArticlePage, WikiContents } from "@great-minds/domain";
+import type { Uuid, WikiArticleOverview, WikiArticlePage, WikiContents } from "@great-minds/domain";
 
 import { api, run } from "./app";
-import { inVault } from "./selected-vault";
 
 export type { WikiArticleOverview, WikiArticlePage };
 
-export function fetchWikiArticles(params: {
-  contains?: string;
-  tag?: string;
-  sort?: "title" | "linked";
-  limit: number;
-  offset?: number;
-}): Promise<WikiArticlePage> {
+export function fetchWikiArticles(
+  vaultId: Uuid,
+  params: {
+    contains?: string;
+    tag?: string;
+    sort?: "title" | "linked";
+    limit: number;
+    offset?: number;
+  },
+  signal?: AbortSignal,
+): Promise<WikiArticlePage> {
   const query = {
     limit: params.limit,
     offset: params.offset ?? 0,
@@ -19,9 +22,9 @@ export function fetchWikiArticles(params: {
     ...(params.tag !== undefined ? { tag: params.tag } : {}),
     ...(params.sort !== undefined ? { sort: params.sort } : {}),
   };
-  return run(inVault((vault_id) => api.wiki.listWikiArticles({ params: { vault_id }, query })));
+  return run(api.wiki.listWikiArticles({ params: { vault_id: vaultId }, query }), { signal });
 }
 
-export function fetchWikiContents(): Promise<WikiContents> {
-  return run(inVault((vault_id) => api.wiki.getWikiContents({ params: { vault_id } })));
+export function fetchWikiContents(vaultId: Uuid, signal?: AbortSignal): Promise<WikiContents> {
+  return run(api.wiki.getWikiContents({ params: { vault_id: vaultId } }), { signal });
 }

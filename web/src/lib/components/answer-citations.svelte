@@ -1,6 +1,6 @@
 <script lang="ts">
   import { browser } from "$app/env";
-  import { citedPassage, stripPassageMarkers } from "@great-minds/domain";
+  import { citedPassage, stripPassageMarkers, type Uuid } from "@great-minds/domain";
   import { SvelteMap } from "svelte/reactivity";
 
   import { fetchChunks, type DocChunk } from "#lib/api/doc.ts";
@@ -10,6 +10,7 @@
   import { displayTitle, sectionLabel } from "#lib/utils.ts";
 
   let {
+    vaultId,
     root,
     citations,
     panelDocked = false,
@@ -17,6 +18,7 @@
     onLinkClick,
     onOpen,
   }: {
+    vaultId: Uuid | null;
     root: HTMLElement | null;
     citations: readonly Citation[];
     panelDocked?: boolean;
@@ -53,8 +55,12 @@
   const load = (citation: Citation) => {
     const chunk = citedPassage(citation.href);
     if (chunk === null || passages.has(citation.href)) return;
+    if (vaultId === null) {
+      passages.set(citation.href, null);
+      return;
+    }
     passages.set(citation.href, "loading");
-    fetchChunks(citation.path, chunk, chunk).then(
+    fetchChunks(vaultId, citation.path, chunk, chunk).then(
       (chunks) => passages.set(citation.href, chunks[0] ?? null),
       () => passages.set(citation.href, null),
     );

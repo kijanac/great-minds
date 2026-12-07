@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requestCode } from "./auth";
 import { streamReply } from "./replies";
+import { fetchWikiArticles } from "./wiki";
 import { ApiError } from "@great-minds/client";
 
 const id = Uuid.make("00000000-0000-4000-8000-000000000001");
@@ -52,10 +53,22 @@ describe("browser API boundaries", () => {
     expect(fetchRequest).not.toHaveBeenCalled();
   });
 
+  it("reads the vault it was given, not the one selected when the request runs", async () => {
+    const requested = Uuid.make("00000000-0000-4000-8000-0000000000cc");
+    fetchRequest.mockResolvedValueOnce(
+      Response.json({ items: [], pagination: { limit: 50, offset: 0, total: 0 } }),
+    );
+    await fetchWikiArticles(requested, { limit: 50 });
+    const [request] = fetchRequest.mock.calls[0] ?? [];
+    const url = new URL(request instanceof Request ? request.url : String(request));
+    expect(url.pathname.split("/").at(-2)).toBe(requested);
+    expect(localStorage.getItem("vault_id")).toBe(id);
+  });
+
   it("rejects malformed messages rather than silently skipping or retrying them", async () => {
     for (const data of ["{bad-json", '{"status":"completed"}']) {
       fetchRequest.mockResolvedValueOnce(frames(`data: ${data}\n\nevent: done\ndata: \n\n`));
-      await expect(collect(streamReply(id))).rejects.toBeInstanceOf(ApiError);
+      await expect(collect(streamReply(id, id))).rejects.toBeInstanceOf(ApiError);
     }
     expect(fetchRequest).toHaveBeenCalledTimes(2);
   });
@@ -66,7 +79,7 @@ describe("browser API boundaries", () => {
         "event: connected\ndata: not-json\n\nevent: done\ndata: \n\ndata: {invalid-after-done\n\n",
       ),
     );
-    expect(await collect(streamReply(id))).toEqual([]);
+    expect(await collect(streamReply(id, id))).toEqual([]);
     expect(fetchRequest).toHaveBeenCalledOnce();
   });
 
@@ -90,7 +103,7 @@ describe("browser API boundaries", () => {
         { headers: { "content-type": "text/event-stream" } },
       ),
     );
-    expect(await collect(streamReply(id))).toEqual([reply, terminal]);
+    expect(await collect(streamReply(id, id))).toEqual([reply, terminal]);
     expect(cancelled).toBe(true);
     expect(fetchRequest).toHaveBeenCalledOnce();
   });

@@ -1,10 +1,11 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import type { Uuid } from "@great-minds/domain";
+import type { SourceDocumentPage, Uuid, WikiArticlePage } from "@great-minds/domain";
 import {
   createInfiniteQuery,
   createMutation,
   createQuery,
+  skipToken,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/svelte-query";
@@ -76,70 +77,84 @@ export function useLibrary(
     return () => window.clearTimeout(timeout);
   });
 
-  const sourceCount = createQuery(() => ({
-    queryKey: ["vault", activeVault.id, "library-source-count"],
-    queryFn: () => fetchSourceDocuments({ limit: 0 }),
-    enabled: !!activeVault.id && showContents,
-  }));
+  const sourceCount = createQuery(() => {
+    const vaultId = activeVault.id;
+    return {
+      queryKey: ["vault", vaultId, "library-source-count"],
+      queryFn:
+        vaultId && showContents
+          ? ({ signal }: { signal: AbortSignal }) =>
+              fetchSourceDocuments(vaultId, { limit: 0 }, signal)
+          : skipToken,
+    };
+  });
 
-  const contents = createQuery(() => ({
-    queryKey: ["vault", activeVault.id, "library-contents"],
-    queryFn: async () => {
-      const contents = await fetchWikiContents();
-      return { all: contents.articles, startHere: contents.start_here };
-    },
-    enabled: !!activeVault.id && showContents,
-  }));
+  const contents = createQuery(() => {
+    const vaultId = activeVault.id;
+    return {
+      queryKey: ["vault", vaultId, "library-contents"],
+      queryFn:
+        vaultId && showContents
+          ? async ({ signal }: { signal: AbortSignal }) => {
+              const contents = await fetchWikiContents(vaultId, signal);
+              return { all: contents.articles, startHere: contents.start_here };
+            }
+          : skipToken,
+    };
+  });
 
   const update = createMutation(() => ({
-    mutationFn: () => requestCompile(),
-    onSuccess: async (job) => {
-      await queryClient.invalidateQueries({
-        queryKey: ["vault", activeVault.id, "active-job"],
-      });
+    mutationFn: (vaultId: Uuid) => requestCompile(vaultId),
+    onSuccess: async (job, vaultId) => {
+      await queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "active-job"] });
       await goto(`/pipeline/runs/${job.id}`);
     },
   }));
 
-  const articles = createInfiniteQuery(() => ({
-    queryKey: ["vault", activeVault.id, "library-articles", searchQuery, activeTag],
-    queryFn: ({ pageParam }) =>
-      fetchWikiArticles({
-        contains: searchQuery || undefined,
-        tag: activeTag || undefined,
-        limit: PAGE_SIZE,
-        offset: pageParam,
-      }),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => nextPageOffset(lastPage),
-    enabled: !!activeVault.id && !showContents && activeType !== LIBRARY_SOURCES,
-  }));
+  const articles = createInfiniteQuery(() => {
+    const vaultId = activeVault.id;
+    const contains = searchQuery || undefined;
+    const tag = activeTag || undefined;
+    return {
+      queryKey: ["vault", vaultId, "library-articles", searchQuery, activeTag],
+      queryFn:
+        vaultId && !showContents && activeType !== LIBRARY_SOURCES
+          ? ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
+              fetchWikiArticles(
+                vaultId,
+                { contains, tag, limit: PAGE_SIZE, offset: pageParam },
+                signal,
+              )
+          : skipToken,
+      initialPageParam: 0,
+      getNextPageParam: (lastPage: WikiArticlePage) => nextPageOffset(lastPage),
+    };
+  });
 
-  const sources = createInfiniteQuery(() => ({
-    queryKey: [
-      "vault",
-      activeVault.id,
-      "library-sources",
-      sourceType ?? LIBRARY_ALL,
-      searchQuery,
-      activeTag,
-    ],
-    queryFn: ({ pageParam }) =>
-      fetchSourceDocuments({
-        source_type: sourceType,
-        search: searchQuery || undefined,
-        tag: activeTag || undefined,
-        limit: PAGE_SIZE,
-        offset: pageParam,
-      }),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => nextPageOffset(lastPage),
-    enabled: !!activeVault.id && !showContents && activeType !== LIBRARY_ARTICLES,
-  }));
+  const sources = createInfiniteQuery(() => {
+    const vaultId = activeVault.id;
+    const type = sourceType;
+    const search = searchQuery || undefined;
+    const tag = activeTag || undefined;
+    return {
+      queryKey: ["vault", vaultId, "library-sources", type ?? LIBRARY_ALL, searchQuery, activeTag],
+      queryFn:
+        vaultId && !showContents && activeType !== LIBRARY_ARTICLES
+          ? ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
+              fetchSourceDocuments(
+                vaultId,
+                { source_type: type, search, tag, limit: PAGE_SIZE, offset: pageParam },
+                signal,
+              )
+          : skipToken,
+      initialPageParam: 0,
+      getNextPageParam: (lastPage: SourceDocumentPage) => nextPageOffset(lastPage),
+    };
+  });
 
   const role = useVaultDetail(() => activeVault.id);
 
-  const panel = usePanelContent(selectedCard);
+  const panel = usePanelContent(() => activeVault.id, selectedCard);
 
   const sourceTotal = $derived(
     (showContents ? sourceCount.data : sources.data?.pages[0])?.pagination.total ?? null,
@@ -193,26 +208,37 @@ export function useLibrary(
     }
   }
 
-  const deleteSource = (sourceId: Uuid) =>
-    act(
+  const deleteSource = (sourceId: Uuid) => {
+    const vaultId = activeVault.id;
+    if (vaultId === null) return Promise.resolve(false);
+    return act(
       sourceId,
       async () => {
-        await deleteSourceDocument(sourceId);
+        await deleteSourceDocument(vaultId, sourceId);
         onSourceDeleted(sourceId);
-        await invalidateSourceLists(queryClient, activeVault.id);
+        await invalidateSourceLists(queryClient, vaultId);
       },
       "Failed to delete source",
     );
+  };
 
-  const requestDeletion = (sourceId: Uuid) =>
-    act(
+  const requestDeletion = (sourceId: Uuid) => {
+    const vaultId = activeVault.id;
+    if (vaultId === null) return Promise.resolve(false);
+    return act(
       sourceId,
       async () => {
-        await requestSourceDeletion(sourceId);
+        await requestSourceDeletion(vaultId, sourceId);
         actionNotice = "Deletion request submitted.";
       },
       "Failed to request source deletion",
     );
+  };
+
+  const startUpdate = () => {
+    const vaultId = activeVault.id;
+    if (vaultId !== null) update.mutate(vaultId);
+  };
 
   return {
     get actionError() {
@@ -262,6 +288,7 @@ export function useLibrary(
       return sourceTotal;
     },
     update,
+    startUpdate,
     get role() {
       return role.data?.role ?? null;
     },

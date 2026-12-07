@@ -9,7 +9,6 @@ import { Effect } from "effect";
 import { errorMessage, fingerprint, manifestOf, uploadTarget } from "@great-minds/client";
 
 import { api, connection, run } from "./app";
-import { inVault } from "./selected-vault";
 
 export type { UserSuggestionResult };
 
@@ -82,21 +81,22 @@ export function sendFileIngestFiles(batch: FileIngestBatch, files: readonly Hash
   return Effect.all(transfers, { concurrency: PUT_CONCURRENCY });
 }
 
-export function postUserSuggestion(params: {
-  body: string;
-  anchoredTo: string;
-  anchoredSection: string;
-}): Promise<UserSuggestionResult> {
+export function postUserSuggestion(
+  vaultId: Uuid,
+  params: {
+    body: string;
+    anchoredTo: string;
+    anchoredSection: string;
+  },
+): Promise<UserSuggestionResult> {
   return run(
-    inVault((vault_id) =>
-      api.ingest.ingestUserSuggestion({
-        params: { vault_id },
-        payload: {
-          body: params.body,
-          anchored_to: params.anchoredTo,
-          anchored_section: params.anchoredSection,
-        },
-      }),
-    ),
+    api.ingest.ingestUserSuggestion({
+      params: { vault_id: vaultId },
+      payload: {
+        body: params.body,
+        anchored_to: params.anchoredTo,
+        anchored_section: params.anchoredSection,
+      },
+    }),
   );
 }

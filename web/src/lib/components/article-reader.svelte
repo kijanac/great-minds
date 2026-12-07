@@ -49,18 +49,25 @@
   const initialPath = untrack(() => path);
   const initialSourceId = untrack(() => sourceId);
   const readerScope = untrack(() => scope);
+  const readerVault = untrack(() => activeVault.id);
+  const threadsFor = (docPath: string) =>
+    readerVault === null ? null : new DocThreads(readerVault, docPath, readerScope);
   const card = usePanelCard(readerScope);
   provideSourceOpener(card);
   let btwPath: string | null = initialPath;
-  let docThreads = $state<DocThreads | null>(
-    initialPath === null ? null : new DocThreads(initialPath, readerScope),
-  );
+  let docThreads = $state<DocThreads | null>(initialPath === null ? null : threadsFor(initialPath));
   const documentQuery =
     initialSourceId !== null
-      ? useSourceDocument(() => initialSourceId)
+      ? useSourceDocument(
+          () => readerVault,
+          () => initialSourceId,
+        )
       : readerScope === "personal"
         ? usePersonalDocument(() => path)
-        : useDocument(() => path);
+        : useDocument(
+            () => readerVault,
+            () => path,
+          );
   const vaults = useVaults();
   const promotion = useReferencePromotion();
   const document = $derived(documentQuery.data?.article ?? null);
@@ -73,7 +80,7 @@
       : null,
   );
   const vaultDetail = useVaultDetail(
-    () => activeVault.id,
+    () => readerVault,
     () => wikiSlug !== null,
   );
   const suggestionMode = $derived<UserSuggestionResult["mode"] | null>(
@@ -83,8 +90,9 @@
         ? "proposed"
         : null,
   );
-  const articleLinks = useArticleLinks(() =>
-    readerScope === "vault" && resolvedPath.startsWith("wiki/") ? resolvedPath : null,
+  const articleLinks = useArticleLinks(
+    () => readerVault,
+    () => (readerScope === "vault" && resolvedPath.startsWith("wiki/") ? resolvedPath : null),
   );
   const showHint = $derived(!onboardingHintSeen() && body !== null);
   const selectedVault = $derived(vaults.data?.find((vault) => vault.id === activeVault.id) ?? null);
@@ -99,7 +107,11 @@
       : null,
   );
 
-  const panelQuery = usePanelContent(() => card.selectedCard, readerScope);
+  const panelQuery = usePanelContent(
+    () => readerVault,
+    () => card.selectedCard,
+    readerScope,
+  );
 
   let focusedThread: string | null = null;
   $effect(() => {
@@ -129,7 +141,7 @@
     if (currentPath === "" || currentPath === btwPath) return;
     docThreads?.destroy();
     btwPath = currentPath;
-    docThreads = new DocThreads(currentPath, readerScope);
+    docThreads = threadsFor(currentPath);
     popover = null;
     suggestionTarget = null;
   });
@@ -155,7 +167,12 @@
     anchoredTo: string,
     anchoredSection: string,
   ): Promise<UserSuggestionResult["mode"]> {
-    const result = await postUserSuggestion({ ...payload, anchoredTo, anchoredSection });
+    if (readerVault === null) throw new Error("No vault selected");
+    const result = await postUserSuggestion(readerVault, {
+      ...payload,
+      anchoredTo,
+      anchoredSection,
+    });
     return result.mode;
   }
 

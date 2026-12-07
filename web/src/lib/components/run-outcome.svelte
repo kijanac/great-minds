@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { RemovedArticle, RunOutcome } from "@great-minds/domain";
+  import type { RemovedArticle, RunOutcome, Uuid } from "@great-minds/domain";
   import {
     changedNothing,
     isFirstBuild,
@@ -7,18 +7,20 @@
     plural,
     stoppedHeadline,
   } from "@great-minds/client";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery, skipToken } from "@tanstack/svelte-query";
   import type { Snippet } from "svelte";
 
   import { fetchWikiArticles } from "#lib/api/wiki.ts";
 
   let {
     outcome,
+    vaultId = null,
     onOpen,
     stopped = null,
     actions,
   }: {
     outcome: RunOutcome | null;
+    vaultId?: Uuid | null;
     onOpen: (filePath: string) => void;
     stopped?: {
       readonly kind: "failed" | "cancelled";
@@ -32,11 +34,17 @@
 
   const firstBuild = $derived(stopped === null && outcome !== null && isFirstBuild(outcome));
   const nothing = $derived(outcome !== null && changedNothing(outcome));
-  const startHere = createQuery(() => ({
-    queryKey: ["run-outcome-start-here"],
-    queryFn: () => fetchWikiArticles({ sort: "linked", limit: 3 }),
-    enabled: firstBuild,
-  }));
+  const startHere = createQuery(() => {
+    const vault = vaultId;
+    return {
+      queryKey: ["vault", vault, "run-outcome-start-here"],
+      queryFn:
+        firstBuild && vault
+          ? ({ signal }: { signal: AbortSignal }) =>
+              fetchWikiArticles(vault, { sort: "linked", limit: 3 }, signal)
+          : skipToken,
+    };
+  });
 
   const title = $derived.by(() => {
     if (stopped !== null) return stoppedHeadline(stopped.kind, stopped.stage);

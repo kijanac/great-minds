@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
+  import type { Uuid } from "@great-minds/domain";
   import { createMutation, useQueryClient } from "@tanstack/svelte-query";
 
   import { requestCompile } from "#lib/api/jobs.ts";
@@ -17,9 +18,9 @@
   const vault = $derived(vaults.data?.find((item) => item.id === activeVault.id) ?? null);
 
   const update = createMutation(() => ({
-    mutationFn: () => requestCompile(),
-    onSuccess: async (job) => {
-      await queryClient.invalidateQueries({ queryKey: ["vault", activeVault.id, "active-job"] });
+    mutationFn: (vaultId: Uuid) => requestCompile(vaultId),
+    onSuccess: async (job, vaultId) => {
+      await queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "active-job"] });
       await goto(`/pipeline/runs/${job.id}`);
     },
   }));
@@ -41,7 +42,7 @@
       canUpdate={vault?.owner_id === auth.userId && me.canUseModels}
       updating={update.isPending}
       updateError={update.error?.message ?? null}
-      onUpdate={() => update.mutate()}
+      onUpdate={() => activeVault.id !== null && update.mutate(activeVault.id)}
       onRetry={() => void attention.retry()}
     />
   </div>

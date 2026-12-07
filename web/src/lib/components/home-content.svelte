@@ -100,6 +100,7 @@
   const card = usePanelCard();
 
   const session = new Conversation({
+    vault: () => lostVaultId ?? activeVault.id,
     saved: initial.saved,
     initialQuery: initial.initialQuery,
     origin: initial.origin
@@ -113,10 +114,8 @@
     onCreated: handleSessionCreated,
   });
   onDestroy(session.destroy);
-  const publication = new ExportController(
-    () => session.sessionId,
-    () => lostVaultId ?? activeVault.id,
-  );
+  const conversationVault = () => session.vaultId ?? lostVaultId ?? activeVault.id;
+  const publication = new ExportController(() => session.sessionId, conversationVault);
   let exportButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let shareOpen = $state(false);
   let deleteOpen = $state(false);
@@ -138,11 +137,8 @@
   const currentVault = $derived(vaults.data?.find((vault) => vault.id === activeVault.id) ?? null);
 
   const isActive = $derived(session.phase !== "idle");
-  const vaultDetail = useVaultDetail(
-    () => activeVault.id,
-    () => isActive,
-  );
-  const panelQuery = usePanelContent(() => card.selectedCard);
+  const vaultDetail = useVaultDetail(conversationVault, () => isActive);
+  const panelQuery = usePanelContent(conversationVault, () => card.selectedCard);
 
   function handleSessionCreated(id: SessionId) {
     goto(`/sessions/${id}`, { shallow: true, replace: true });

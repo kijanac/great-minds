@@ -11,7 +11,6 @@ import {
 } from "@great-minds/domain";
 
 import { api, run } from "./app";
-import { inVault } from "./selected-vault";
 
 export type { Chunk, DocResponse, LinkedArticles, SourceDocument, WikiArticle };
 
@@ -69,18 +68,24 @@ export function articleMeta(article: Article): ArticleMeta {
   };
 }
 
-export function readDocument(path: string, signal?: AbortSignal): Promise<DocResponse> {
-  return run(
-    inVault((vault_id) => api.documents.resolveDocument({ params: { vault_id }, query: { path } })),
-    { signal },
-  );
+export function readDocument(
+  vaultId: Uuid,
+  path: string,
+  signal?: AbortSignal,
+): Promise<DocResponse> {
+  return run(api.documents.resolveDocument({ params: { vault_id: vaultId }, query: { path } }), {
+    signal,
+  });
 }
 
-export function readSourceDocument(sourceId: Uuid, signal?: AbortSignal): Promise<DocResponse> {
-  return run(
-    inVault((vault_id) => api.documents.readSource({ params: { vault_id, source_id: sourceId } })),
-    { signal },
-  );
+export function readSourceDocument(
+  vaultId: Uuid,
+  sourceId: Uuid,
+  signal?: AbortSignal,
+): Promise<DocResponse> {
+  return run(api.documents.readSource({ params: { vault_id: vaultId, source_id: sourceId } }), {
+    signal,
+  });
 }
 
 export async function readPersonalDocument(
@@ -97,22 +102,24 @@ export async function readPersonalDocument(
 }
 
 export function fetchChunks(
+  vaultId: Uuid,
   path: string,
   start: number,
   end: number,
   signal?: AbortSignal,
 ): Promise<readonly DocChunk[]> {
   return run(
-    inVault((vault_id) =>
-      api.documents.readChunks({ params: { vault_id }, query: { path, start, end } }),
-    ),
+    api.documents.readChunks({ params: { vault_id: vaultId }, query: { path, start, end } }),
     { signal },
   );
 }
 
-export function fetchLinks(path: string, signal?: AbortSignal): Promise<LinkedArticles> {
-  return run(
-    inVault((vault_id) => api.documents.readLinks({ params: { vault_id }, query: { path } })),
-    { signal },
-  );
+export function fetchLinks(
+  vaultId: Uuid,
+  path: string,
+  signal?: AbortSignal,
+): Promise<LinkedArticles> {
+  return run(api.documents.readLinks({ params: { vault_id: vaultId }, query: { path } }), {
+    signal,
+  });
 }

@@ -7,7 +7,6 @@ import {
 import { followJob as followJobSnapshots, newUuid } from "@great-minds/client";
 
 import { api, run, stream } from "./app";
-import { inVault } from "./selected-vault";
 
 export type { JobProgressSnapshot, JobResponse };
 
@@ -25,44 +24,37 @@ export function listActiveJobs(
   );
 }
 
-export function startUrlJob(url: string, jobId: Uuid = newUuid()): Promise<JobResponse> {
+export function startUrlJob(
+  vaultId: Uuid,
+  url: string,
+  jobId: Uuid = newUuid(),
+): Promise<JobResponse> {
   return run(
-    inVault((vault_id) =>
-      api.jobs.startUrlJob({ params: { vault_id }, payload: { job_id: jobId, url } }),
-    ),
+    api.jobs.startUrlJob({ params: { vault_id: vaultId }, payload: { job_id: jobId, url } }),
   );
 }
 
 export function retryUrlJob(
+  vaultId: Uuid,
   previousJobId: Uuid,
   jobId: Uuid = newUuid(),
-  vaultId?: Uuid,
 ): Promise<JobResponse> {
   return run(
-    inVault(
-      (vault_id) =>
-        api.jobs.retryUrlJob({
-          params: { vault_id, job_id: previousJobId },
-          payload: { job_id: jobId },
-        }),
-      vaultId,
-    ),
+    api.jobs.retryUrlJob({
+      params: { vault_id: vaultId, job_id: previousJobId },
+      payload: { job_id: jobId },
+    }),
   );
 }
 
-export function requestCompile(jobId: Uuid = newUuid(), vaultId?: Uuid): Promise<JobResponse> {
+export function requestCompile(vaultId: Uuid, jobId: Uuid = newUuid()): Promise<JobResponse> {
   return run(
-    inVault(
-      (vault_id) => api.jobs.requestCompile({ params: { vault_id }, payload: { job_id: jobId } }),
-      vaultId,
-    ),
+    api.jobs.requestCompile({ params: { vault_id: vaultId }, payload: { job_id: jobId } }),
   );
 }
 
-export function cancelJob(runId: Uuid, vaultId?: Uuid): Promise<void> {
-  return run(
-    inVault((vault_id) => api.jobs.cancelCompile({ params: { vault_id, run_id: runId } }), vaultId),
-  );
+export function cancelJob(vaultId: Uuid, runId: Uuid): Promise<void> {
+  return run(api.jobs.cancelCompile({ params: { vault_id: vaultId, run_id: runId } }));
 }
 
 export function followJob(

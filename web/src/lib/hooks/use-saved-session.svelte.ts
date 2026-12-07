@@ -15,7 +15,7 @@ export function useSavedSession(
       queryKey: ["vault", vault, "session", session],
       staleTime: 0,
       gcTime: 0,
-      queryFn: session && vault ? () => loadSession(session, vault) : skipToken,
+      queryFn: session && vault ? () => loadSession(vault, session) : skipToken,
     };
   });
 }

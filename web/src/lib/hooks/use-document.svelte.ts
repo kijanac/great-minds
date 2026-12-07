@@ -7,29 +7,30 @@ import {
   readPersonalDocument,
   readSourceDocument,
 } from "#lib/api/doc.ts";
-import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
 
-export function useDocument(path: () => string | null) {
+export function useDocument(vaultId: () => Uuid | null, path: () => string | null) {
   return createQuery(() => {
+    const vault = vaultId();
     const wanted = path();
     return {
-      queryKey: ["vault", activeVault.id, "doc", wanted],
+      queryKey: ["vault", vault, "doc", wanted],
       queryFn:
-        wanted && activeVault.id
-          ? ({ signal }: { signal: AbortSignal }) => readDocument(wanted, signal)
+        wanted && vault
+          ? ({ signal }: { signal: AbortSignal }) => readDocument(vault, wanted, signal)
           : skipToken,
     };
   });
 }
 
-export function useSourceDocument(sourceId: () => Uuid | null) {
+export function useSourceDocument(vaultId: () => Uuid | null, sourceId: () => Uuid | null) {
   return createQuery(() => {
+    const vault = vaultId();
     const wanted = sourceId();
     return {
-      queryKey: ["vault", activeVault.id, "source", wanted],
+      queryKey: ["vault", vault, "source", wanted],
       queryFn:
-        wanted && activeVault.id
-          ? ({ signal }: { signal: AbortSignal }) => readSourceDocument(wanted, signal)
+        wanted && vault
+          ? ({ signal }: { signal: AbortSignal }) => readSourceDocument(vault, wanted, signal)
           : skipToken,
     };
   });
@@ -49,14 +50,15 @@ export function usePersonalDocument(path: () => string | null) {
   });
 }
 
-export function useArticleLinks(path: () => string | null) {
+export function useArticleLinks(vaultId: () => Uuid | null, path: () => string | null) {
   return createQuery(() => {
+    const vault = vaultId();
     const wanted = path();
     return {
-      queryKey: ["vault", activeVault.id, "links", wanted],
+      queryKey: ["vault", vault, "links", wanted],
       queryFn:
-        wanted?.startsWith("wiki/") && activeVault.id
-          ? ({ signal }: { signal: AbortSignal }) => fetchLinks(wanted, signal)
+        wanted?.startsWith("wiki/") && vault
+          ? ({ signal }: { signal: AbortSignal }) => fetchLinks(vault, wanted, signal)
           : skipToken,
     };
   });

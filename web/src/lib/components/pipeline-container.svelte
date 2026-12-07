@@ -111,6 +111,10 @@
     return batch.created_by === auth.userId && ownsVault(batch.vault_id);
   }
 
+  function openOutcomeArticle(filePath: string) {
+    void goto(jobVaultId ? `/doc/${filePath}?vault=${jobVaultId}` : `/doc/${filePath}`);
+  }
+
   function captureRouteOwnership() {
     const epoch = navigationEpoch;
     const href = page.url.href;
@@ -131,7 +135,7 @@
 
     void (async () => {
       try {
-        const run = await startUrlJob(currentUrl);
+        const run = await startUrlJob(vaultId, currentUrl);
         await queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "active-job"] });
         if (!ownsResolver()) return;
         await goto(`/pipeline/runs/${run.id}`, { replace: true });
@@ -190,7 +194,7 @@
     const ownsAction = captureRouteOwnership();
     actionError = null;
     try {
-      await cancelJob(id, jobVaultId);
+      await cancelJob(jobVaultId, id);
       void queryClient.invalidateQueries({ queryKey: fileIngestKey(id, userId) });
     } catch (error) {
       if (ownsAction()) actionError = errorMessage(error, "Couldn’t cancel this run.");
@@ -204,8 +208,8 @@
     const nextId = newUuid();
     try {
       const job = retryUrl
-        ? await retryUrlJob(routeJobId, nextId, jobVaultId)
-        : await requestCompile(nextId, jobVaultId);
+        ? await retryUrlJob(jobVaultId, routeJobId, nextId)
+        : await requestCompile(jobVaultId, nextId);
       if (ownsAction()) await goto(`/pipeline/runs/${job.id}`, { replace: true });
     } catch (error) {
       if (ownsAction()) actionError = errorMessage(error, "Couldn’t start a new run.");
@@ -419,7 +423,8 @@
           {:else}
             <RunOutcome
               outcome={progress.outcome}
-              onOpen={(filePath) => void goto(`/doc/${filePath}`)}
+              vaultId={jobVaultId}
+              onOpen={openOutcomeArticle}
               stopped={runError
                 ? { kind: "failed", stage: firstErrored?.title ?? null }
                 : { kind: "cancelled", stage: null }}
@@ -443,10 +448,7 @@
         </div>
       {:else if progress.overallDone}
         <div in:fly={{ y: 8, duration: 300, easing: cubicOut }}>
-          <RunOutcome
-            outcome={progress.outcome}
-            onOpen={(filePath) => void goto(`/doc/${filePath}`)}
-          />
+          <RunOutcome outcome={progress.outcome} vaultId={jobVaultId} onOpen={openOutcomeArticle} />
           <Button
             variant="outline"
             size="sm"

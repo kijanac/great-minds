@@ -8,6 +8,8 @@ import {
   type DocChunk,
   type LinkedArticles,
 } from "#lib/api/doc.ts";
+import type { Uuid } from "@great-minds/domain";
+
 import type { SourceRef } from "#lib/types.ts";
 
 export type PanelContent =
@@ -16,28 +18,36 @@ export type PanelContent =
   | { mode: "outline" }
   | { mode: "links"; links: LinkedArticles };
 
+export type PanelPlace =
+  | { readonly scope: "personal" }
+  | { readonly scope: "vault"; readonly vaultId: Uuid };
+
+export const panelPlace = (scope: DocumentScope, vaultId: Uuid | null): PanelPlace | null =>
+  scope === "personal" ? { scope } : vaultId === null ? null : { scope, vaultId };
+
 export async function loadPanelContent(
   card: SourceRef,
-  scope: DocumentScope,
+  place: PanelPlace,
   signal?: AbortSignal,
 ): Promise<PanelContent> {
-  if (scope === "personal") {
+  if (place.scope === "personal") {
     const document = await readPersonalDocument(card.label, signal);
     return { mode: "doc", body: document.body };
   }
+  const { vaultId } = place;
   if (card.type === "links") {
-    return { mode: "links", links: await fetchLinks(card.label, signal) };
+    return { mode: "links", links: await fetchLinks(vaultId, card.label, signal) };
   }
 
   const source =
     card.type === "raw" && card.document_id !== null
-      ? await readSourceDocument(card.document_id, signal)
+      ? await readSourceDocument(vaultId, card.document_id, signal)
       : null;
   const path = source?.article.file_path ?? card.label;
 
   if (card.ranges?.length && !card.full) {
     const groups = await Promise.all(
-      card.ranges.map((range) => fetchChunks(path, range.start, range.end, signal)),
+      card.ranges.map((range) => fetchChunks(vaultId, path, range.start, range.end, signal)),
     );
     const chunks = new Map(groups.flat().map((chunk) => [chunk.chunk_index, chunk]));
     return {
@@ -47,6 +57,6 @@ export async function loadPanelContent(
   }
   if (card.outline === true && !card.full) return { mode: "outline" };
 
-  const document = source ?? (await readDocument(path, signal));
+  const document = source ?? (await readDocument(vaultId, path, signal));
   return { mode: "doc", body: document.body };
 }

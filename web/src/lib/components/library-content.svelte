@@ -95,7 +95,7 @@
         : null}
       onOpen={actions.openArticle}
       onSources={() => actions.chooseType(LIBRARY_SOURCES)}
-      onUpdate={() => library.update.mutate()}
+      onUpdate={library.startUpdate}
     />
   {:else}
     <div class="mb-8 flex items-center gap-3">
