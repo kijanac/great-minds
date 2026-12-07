@@ -407,17 +407,13 @@ export const makeReplyAdmission = (
             acceptedWrites({ id: command.reply_id, userId, sessionId: session.id }, request),
           );
           if (Result.isFailure(planned)) return yield* planned.failure;
-          const [inserted] = yield* openReply(
-            tx,
-            {
-              id: command.reply_id,
-              vaultId,
-              userId,
-              sessionId: session.id,
-              request: encodeRequest(request),
-            },
-            now,
-          );
+          const [inserted] = yield* openReply(tx, {
+            id: command.reply_id,
+            vaultId,
+            userId,
+            sessionId: session.id,
+            request: encodeRequest(request),
+          });
           if (inserted !== undefined) return responseFor(inserted);
           const [winner] = yield* submitted();
           if (winner === undefined)
@@ -459,14 +455,13 @@ export const makeReplyAdmission = (
             const verified = verifyHistoryReceipt(committed.history, receipt);
             if (Result.isFailure(verified)) return yield* verified.failure;
           }
-          const now = yield* clock.now;
           yield* recordSessionHistory(
             tx,
             session,
             committed.history.revision,
             new Date(request.accepted_at),
           );
-          yield* admitReply(tx, replyId, now);
+          yield* admitReply(tx, replyId);
           return true;
         }),
       );

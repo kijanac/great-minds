@@ -11,18 +11,17 @@ export const runningUnstoppedReply = (replyId: Uuid) =>
 export const openReply = (
   tx: TransactionClient,
   reply: Pick<ReplyInsert, "id" | "vaultId" | "userId" | "sessionId" | "request">,
-  now: Date,
 ) =>
   tx
     .insert(replies)
-    .values({ ...reply, status: "admitting", createdAt: now, updatedAt: now })
+    .values({ ...reply, status: "admitting" })
     .onConflictDoNothing({ target: replies.id })
     .returning();
 
-export const admitReply = (tx: TransactionClient, replyId: Uuid, now: Date) =>
+export const admitReply = (tx: TransactionClient, replyId: Uuid) =>
   tx
     .update(replies)
-    .set({ status: "running", version: sql`${replies.version} + 1`, updatedAt: now })
+    .set({ status: "running", version: sql`${replies.version} + 1`, updatedAt: sql`now()` })
     .where(eq(replies.id, replyId));
 
 export const markReplyDispatched = (db: Writer, replyId: Uuid) =>
@@ -81,7 +80,6 @@ export const freezeSettlement = (
   tx: TransactionClient,
   replyId: Uuid,
   settlement: ReplyInsert["settlement"],
-  now: Date,
 ) =>
   tx
     .update(replies)
@@ -89,7 +87,7 @@ export const freezeSettlement = (
       status: "settling",
       settlement,
       version: sql`${replies.version} + 1`,
-      updatedAt: now,
+      updatedAt: sql`now()`,
     })
     .where(eq(replies.id, replyId));
 
@@ -101,7 +99,6 @@ export const settleReply = (
       | { readonly status: "completed" | "stopped" }
       | { readonly status: "failed"; readonly message: string }
     ),
-  now: Date,
 ) =>
   tx
     .update(replies)
@@ -113,6 +110,6 @@ export const settleReply = (
       settlement: null,
       activeGenerationStep: null,
       version: sql`${replies.version} + 1`,
-      updatedAt: now,
+      updatedAt: sql`now()`,
     })
     .where(eq(replies.id, replyId));

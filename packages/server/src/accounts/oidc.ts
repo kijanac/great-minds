@@ -125,7 +125,6 @@ export const OidcLive = Layer.effect(
     const decide = (adminId: Uuid, id: Uuid, access: AccessDecision["access"]) =>
       Effect.gen(function* () {
         yield* requireAdmin(adminId);
-        const now = yield* clock.now;
         const [row] = yield* db
           .query((d) => d.select().from(oidcIdentities).where(eq(oidcIdentities.id, id)).limit(1))
           .pipe(Effect.orDie);
@@ -136,7 +135,7 @@ export const OidcLive = Layer.effect(
           .write((d) =>
             d
               .update(oidcIdentities)
-              .set({ access, decidedAt: now, decidedBy: adminId })
+              .set({ access, decidedAt: sql`now()`, decidedBy: adminId })
               .where(eq(oidcIdentities.id, id)),
           )
           .pipe(Effect.orDie);
@@ -249,7 +248,6 @@ export const OidcLive = Layer.effect(
 
     const identityFor = (subject: string, email: Email | null, name: string | null) =>
       Effect.gen(function* () {
-        const now = yield* clock.now;
         const [known] = yield* identityOf(subject);
         if (known !== undefined) {
           yield* db.write((d) =>
@@ -284,8 +282,8 @@ export const OidcLive = Layer.effect(
               email,
               name,
               access: matched === undefined ? "pending" : "granted",
-              requestedAt: now,
-              decidedAt: matched === undefined ? null : now,
+              requestedAt: sql`now()`,
+              decidedAt: matched === undefined ? null : sql`now()`,
             })
             .onConflictDoNothing()
             .returning(),
@@ -378,7 +376,7 @@ export const OidcLive = Layer.effect(
           .write((d) =>
             d
               .update(oidcIdentities)
-              .set({ refreshToken: seal(tokenKey, refreshToken), checkedAt: now })
+              .set({ refreshToken: seal(tokenKey, refreshToken), checkedAt: sql`now()` })
               .where(eq(oidcIdentities.id, identity.id)),
           )
           .pipe(Effect.orDie);
@@ -396,12 +394,11 @@ export const OidcLive = Layer.effect(
 
     const cutOff = (row: typeof oidcIdentities.$inferSelect, reason: string) =>
       Effect.gen(function* () {
-        const now = yield* clock.now;
         yield* db
           .write((d) =>
             d
               .update(oidcIdentities)
-              .set({ access: "denied", decidedAt: now, decidedBy: null, refreshToken: null })
+              .set({ access: "denied", decidedAt: sql`now()`, decidedBy: null, refreshToken: null })
               .where(eq(oidcIdentities.id, row.id)),
           )
           .pipe(Effect.orDie);
@@ -436,7 +433,6 @@ export const OidcLive = Layer.effect(
           });
         }
         const tokens = refreshed.success;
-        const now = yield* clock.now;
         const refreshToken = tokens.refresh_token;
         if (refreshToken !== undefined)
           yield* db
@@ -467,7 +463,10 @@ export const OidcLive = Layer.effect(
           });
         yield* db
           .write((d) =>
-            d.update(oidcIdentities).set({ checkedAt: now }).where(eq(oidcIdentities.id, row.id)),
+            d
+              .update(oidcIdentities)
+              .set({ checkedAt: sql`now()` })
+              .where(eq(oidcIdentities.id, row.id)),
           )
           .pipe(Effect.orDie);
       });

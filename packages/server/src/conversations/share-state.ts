@@ -18,10 +18,10 @@ export const saveShare = (
     })
     .returning();
 
-export const revokeShare = (client: Writer, shareId: Uuid, userId: Uuid, now: Date) =>
+export const revokeShare = (client: Writer, shareId: Uuid, userId: Uuid) =>
   client
     .update(shares)
-    .set({ revokedAt: now })
+    .set({ revokedAt: sql`now()` })
     .where(and(eq(shares.id, shareId), eq(shares.createdBy, userId)))
     .returning({ id: shares.id });
 
