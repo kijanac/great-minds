@@ -19,7 +19,6 @@ import { contentHash, promptContentHash } from "../platform/crypto.ts";
 import { EmbeddingsService } from "../platform/embeddings.ts";
 import { LanguageModel, stripJsonFence } from "../platform/llm.ts";
 import { recordPrompt } from "../platform/llm-costs.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { markdownParagraphs } from "../platform/markdown.ts";
 import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { loadPrompt } from "../vaults/prompts.ts";
@@ -33,6 +32,7 @@ import {
   type EnrichedField,
   type VaultConfigFile,
 } from "../vaults/vault-config.ts";
+import { logWarn, logError } from "../platform/logging.ts";
 
 class MalformedLlmOutput extends Data.TaggedError("MalformedLlmOutput")<{
   readonly message: string;
@@ -192,7 +192,6 @@ export const makeCompileExtract = Effect.gen(function* () {
   const sourceRegistry = yield* SourceDocumentsService;
   const randomBytes = yield* RandomBytesService;
   const clock = yield* ClockService;
-  const logger = yield* StructuredLogger;
   let lastMintTimestamp = -1;
 
   const mintUuid7 = Effect.gen(function* () {
@@ -320,7 +319,7 @@ export const makeCompileExtract = Effect.gen(function* () {
             }
             yield* insertCost(account, owner, cost);
             const details = errorDetails(answer.failure);
-            yield* logger.warn("json_llm_parse_retry", {
+            yield* logWarn("json_llm_parse_retry", {
               run_id: runId,
               model: config.extractModel,
               attempt,
@@ -375,7 +374,7 @@ export const makeCompileExtract = Effect.gen(function* () {
             } else {
               unread.push(document.title ?? document.filePath);
               const details = errorDetails(result.failure);
-              yield* logger.warn("doc_failed", {
+              yield* logWarn("doc_failed", {
                 vault_id: vaultId,
                 run_id: runId,
                 document_id: document.id,
@@ -435,7 +434,7 @@ export const makeCompileExtract = Effect.gen(function* () {
         if (embedded._tag === "Failure") {
           if (!embedded.failure.timedOut) return yield* Effect.fail(embedded.failure);
           const details = errorDetails(embedded.failure.cause);
-          yield* logger.warn("embed_batch.timeout", {
+          yield* logWarn("embed_batch.timeout", {
             vault_id: vaultId,
             run_id: runId,
             batch_offset: offset,
@@ -484,7 +483,7 @@ export const makeCompileExtract = Effect.gen(function* () {
               })
               .pipe(
                 Effect.tapError((error) =>
-                  logger.error("idea_insert_failed", {
+                  logError("idea_insert_failed", {
                     vault_id: vaultId,
                     run_id: runId,
                     document_id: document.id,

@@ -29,7 +29,7 @@ import { Context, Effect, Layer, Schema, Struct } from "effect";
 
 import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
-import { StructuredLogger } from "../platform/logging.ts";
+import { logWarn } from "../platform/logging.ts";
 
 type CredentialRow = typeof webauthnCredentials.$inferSelect;
 type ChallengeKind = "registration" | "authentication";
@@ -94,23 +94,18 @@ export const PasskeysServiceLive = Layer.effect(
     const clock = yield* ClockService;
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
-    const logger = yield* StructuredLogger;
 
     const failRegistration = (message: string, userId: Uuid) =>
-      logger
-        .warn("passkey_registration_failed", {
-          error_message: message,
-          user_id: userId,
-        })
-        .pipe(Effect.andThen(Effect.fail(registrationFailure())));
+      logWarn("passkey_registration_failed", {
+        error_message: message,
+        user_id: userId,
+      }).pipe(Effect.andThen(Effect.fail(registrationFailure())));
 
     const failAuthentication = (message: string, userId?: string) =>
-      logger
-        .warn("passkey_authentication_failed", {
-          error_message: message,
-          user_id: userId,
-        })
-        .pipe(Effect.andThen(Effect.fail(authenticationFailure())));
+      logWarn("passkey_authentication_failed", {
+        error_message: message,
+        user_id: userId,
+      }).pipe(Effect.andThen(Effect.fail(authenticationFailure())));
 
     const deleteExpiredChallenges = (now: Date) =>
       db.write((d) => d.delete(webauthnChallenges).where(lte(webauthnChallenges.expiresAt, now)));

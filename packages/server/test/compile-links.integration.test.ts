@@ -102,7 +102,6 @@ const embeddings = {
       ),
     ),
 };
-const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => Effect.void };
 
 const otherBody = [
   "# Liquidationism",
@@ -123,7 +122,7 @@ const link = (
     Effect.gen(function* () {
       const db = yield* testDb;
       const runner = yield* makeAskRunner(
-        { account: db.account, db: db.vault(id.vault), languageModel, logger },
+        { account: db.account, db: db.vault(id.vault), languageModel },
         { vaultId: id.vault, runId },
       );
       return yield* findLinks({ embeddings, runner }, catalogue, stream, settings);

@@ -14,7 +14,7 @@ import {
 import { COMPILE_STEP_LABELS } from "../../src/update/compile-contract.ts";
 import { CompilePhases } from "../../src/update/compile-phases.ts";
 import { DatabaseConnectionLive } from "../../src/platform/db.ts";
-import { StructuredLoggerLive } from "../../src/platform/logging.ts";
+import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import {
   PipelineRunsService,
   PipelineRunsServiceLive,
@@ -92,7 +92,7 @@ const PhasesLive = Layer.effect(
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(AppConfigLive)),
   ClockLive,
-  StructuredLoggerLive,
+  JsonLoggerLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));
 const PhasesProvidedLive = PhasesLive.pipe(Layer.provideMerge(PipelineLive));

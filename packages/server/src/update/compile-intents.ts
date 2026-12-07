@@ -30,7 +30,6 @@ import {
   markIntentsSatisfied,
 } from "../runs/compile-intent-state.ts";
 import { CompilePhases } from "./compile-phases.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import {
   assignRunTask,
   isActiveRun,
@@ -40,6 +39,7 @@ import {
   unlessRunEnded,
 } from "../runs/pipeline-runs.ts";
 import { RECONCILER_PAGE, RECONCILE_EVERY } from "../platform/policy.ts";
+import { logError } from "../platform/logging.ts";
 
 const SATISFIED_PAGE = 200;
 
@@ -77,9 +77,8 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
             Effect.gen(function* () {
               const failure = phaseFailure(phase, Cause.squash(cause));
               const pipeline = yield* PipelineRunsService;
-              const logger = yield* StructuredLogger;
               const formatted = formatError(failure);
-              yield* logger.error("compile_workflow.phase_failed", {
+              yield* logError("compile_workflow.phase_failed", {
                 vault_id: payload.vaultId,
                 pipeline_run_id: payload.pipelineRunId,
                 intent_id: payload.intentId,
@@ -155,7 +154,6 @@ export const CompileIntentReconcilerLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const config = yield* AppConfig;
-    const logger = yield* StructuredLogger;
     const workflow = yield* workflowHandle(CompileWorkflow);
 
     const markSatisfied = (db: VaultDatabase) =>
@@ -242,7 +240,6 @@ export const CompileIntentReconcilerLive = Layer.effect(
       );
 
     const { dispatchBestEffort } = dispatcher({
-      logger,
       deferredEvent: "compile_dispatch_deferred",
       fields: (item: Dispatch) => ({ intent_id: item.intentId, vault_id: item.vaultId }),
       start: (item) => workflow.start(item),

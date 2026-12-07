@@ -27,7 +27,6 @@ import { writeArticles } from "./compile-write.ts";
 import { AppConfig } from "../platform/config.ts";
 import { EmbeddingsService } from "../platform/embeddings.ts";
 import { LanguageModel } from "../platform/llm.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { loadPrompt } from "../vaults/prompts.ts";
 import { ContentStorage } from "../platform/storage.ts";
@@ -63,7 +62,6 @@ export const makeThemesPipeline = Effect.gen(function* () {
   const db = (yield* VaultFiles).vault;
   const embeddings = yield* EmbeddingsService;
   const languageModel = yield* LanguageModel;
-  const logger = yield* StructuredLogger;
   const pipeline = yield* PipelineRunsService;
   const storage = yield* ContentStorage;
   const publisher = yield* makeArticlePublisher;
@@ -73,7 +71,7 @@ export const makeThemesPipeline = Effect.gen(function* () {
       embeddings.embed(texts, { vaultId, runId, eventType: "compile", phase }),
   });
   const runnerFor = (vaultId: Uuid, runId: Uuid) =>
-    makeAskRunner({ account, db: db(vaultId), languageModel, logger }, { vaultId, runId });
+    makeAskRunner({ account, db: db(vaultId), languageModel }, { vaultId, runId });
   const warn = (vaultId: Uuid, runId: Uuid, phase: string, failures: Failures, message: string) =>
     Effect.gen(function* () {
       if (failures.failed.length > 0)

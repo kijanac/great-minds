@@ -17,7 +17,6 @@ import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Option } from "effect";
 import { parseDocument } from "yaml";
 
-import { StructuredLogger } from "../platform/logging.ts";
 import { oneTotal, pageEnvelope } from "../platform/pagination.ts";
 import { ContentStorage, vaultOwner } from "../platform/storage.ts";
 import {
@@ -32,6 +31,7 @@ import {
 import { invalidConfig, readVaultConfig, VAULT_CONFIG_PATH } from "./vault-config.ts";
 import { openVault, setVaultName } from "./vault-state.ts";
 import { NewAccountSetup } from "../accounts/auth.ts";
+import { logError } from "../platform/logging.ts";
 
 type VaultsServiceShape = {
   readonly createVault: (
@@ -155,7 +155,6 @@ export const VaultsServiceLive = Layer.effect(
   Effect.gen(function* () {
     const vaultFiles = yield* VaultFiles;
     const storage = yield* ContentStorage;
-    const logger = yield* StructuredLogger;
 
     const applyConfigUpdate = (vaultId: Uuid, input: VaultConfigUpdate) =>
       Effect.gen(function* () {
@@ -208,13 +207,11 @@ export const VaultsServiceLive = Layer.effect(
           ownerId: userId,
         }).pipe(
           Effect.catchCause((cause) =>
-            logger
-              .error("vault_create_db_failed_after_storage_seed", {
-                vault_id: vaultId,
-                error: "Cause",
-                error_message: Cause.pretty(cause),
-              })
-              .pipe(Effect.andThen(Effect.failCause(cause))),
+            logError("vault_create_db_failed_after_storage_seed", {
+              vault_id: vaultId,
+              error: "Cause",
+              error_message: Cause.pretty(cause),
+            }).pipe(Effect.andThen(Effect.failCause(cause))),
           ),
         );
         return vaultResponse(created);

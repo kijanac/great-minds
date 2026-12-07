@@ -7,7 +7,7 @@ import { DatabaseFilesLive } from "./db.ts";
 import { EmbeddingsLive, type EmbeddingsService } from "./embeddings.ts";
 import { CostLookupLive, type CostLookupService } from "./llm-costs.ts";
 import { type LanguageModel, LanguageModelLive } from "./llm.ts";
-import { type StructuredLogger, StructuredLoggerLive } from "./logging.ts";
+import { JsonLoggerLive } from "./logging.ts";
 import { type Mailer, MailerLive } from "./mailer.ts";
 import { ParallelSearchLive, type ParallelSearchService } from "./parallel.ts";
 import { ProgressChangesLive } from "./progress-changes.ts";
@@ -27,7 +27,7 @@ export type PlatformOverrides = {
   readonly workflowEngine?: typeof WorkflowEngineLive;
   readonly clock?: Layer.Layer<ClockService>;
   readonly mailer?: Layer.Layer<Mailer>;
-  readonly logger?: Layer.Layer<StructuredLogger>;
+  readonly logger?: Layer.Layer<never>;
   readonly randomBytes?: Layer.Layer<RandomBytesService>;
   readonly languageModel?: Layer.Layer<LanguageModel>;
   readonly embeddings?: Layer.Layer<EmbeddingsService>;
@@ -43,7 +43,7 @@ export const makePlatformLive = (overrides: PlatformOverrides = {}) => {
     overrides.clock ?? ClockLive,
     overrides.randomBytes ?? RandomBytesLive,
   ).pipe(
-    Layer.provideMerge(overrides.logger ?? StructuredLoggerLive),
+    Layer.provideMerge(overrides.logger ?? JsonLoggerLive),
     Layer.provideMerge(overrides.config ?? AppConfigLive),
   );
   const StorageLive = Layer.mergeAll(

@@ -6,7 +6,7 @@ import * as Activity from "effect/workflow/Activity";
 
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
 import { DatabaseConnectionLive } from "../../src/platform/db.ts";
-import { StructuredLogger } from "../../src/platform/logging.ts";
+import { loggerTo } from "../../src/platform/logging.ts";
 import { PipelineRunsServiceLive } from "../../src/runs/pipeline-runs.ts";
 import { identifySourceMarkdown } from "../../src/sources/source-identity.ts";
 import { versionedSourceStorage } from "./source-documents.ts";
@@ -68,11 +68,7 @@ const config: AppConfigShape = testAppConfig({
 });
 
 const ConfigLive = Layer.succeed(AppConfig, config);
-const LoggerLive = Layer.succeed(StructuredLogger, {
-  info: () => Effect.void,
-  warn: () => Effect.void,
-  error: () => Effect.void,
-});
+const LoggerLive = loggerTo(() => undefined);
 const StorageLive = Layer.succeed(ContentStorage, {
   ...versionedSourceStorage(new Map()),
   listMarkdown: () => Effect.succeed([]),

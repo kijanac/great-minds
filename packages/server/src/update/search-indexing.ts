@@ -15,7 +15,6 @@ import { COMPILE_STEP_LABELS, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts
 import { AppConfig } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
 import { EmbeddingsService } from "../platform/embeddings.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import {
   markdownParagraphs,
   parseFrontmatter,
@@ -31,6 +30,7 @@ import { setSourceEtag, SourceDocumentsService } from "../sources/source-documen
 import { ContentStorage, READ_CONCURRENCY, vaultOwner } from "../platform/storage.ts";
 import { failedAttempts, recordFailure } from "./compile-cache.ts";
 import { SET_ASIDE_AFTER } from "./failure-ledger.ts";
+import { logWarn } from "../platform/logging.ts";
 
 export const SEARCH_WRITE_BATCH = 200;
 
@@ -93,7 +93,6 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
   const config = yield* AppConfig;
   const vaultFiles = yield* VaultFiles;
   const embeddings = yield* EmbeddingsService;
-  const logger = yield* StructuredLogger;
   const pipeline = yield* PipelineRunsService;
   const storage = yield* ContentStorage;
   const sourceRegistry = yield* SourceDocumentsService;
@@ -315,7 +314,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
             const details = errorDetails(result.failure.cause);
             const [piece] = group;
             if (piece === undefined) continue;
-            yield* logger.warn("search_index.embed_timeout", {
+            yield* logWarn("search_index.embed_timeout", {
               vault_id: vaultId,
               run_id: runId,
               scope,

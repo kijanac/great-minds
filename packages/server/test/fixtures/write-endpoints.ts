@@ -47,7 +47,7 @@ import {
 import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
 import { FileIngestBatches } from "../../src/sources/file-ingest-batches.ts";
-import { StructuredLogger, StructuredLoggerLive } from "../../src/platform/logging.ts";
+import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import { makeTestMailer } from "../../src/platform/mailer.ts";
 import { ProposalsService } from "../../src/sources/proposals.ts";
 import { makeTestRandomBytes } from "../../src/platform/random.ts";
@@ -112,7 +112,6 @@ export type TestServices =
   | ProposalsService
   | SessionsService
   | SourceDocumentsService
-  | StructuredLogger
   | WebSessionService
   | UrlIngestService
   | VaultDeletion;
@@ -176,7 +175,7 @@ export const buildTestState = async () => {
     config: configLayer,
     clock: clock.layer,
     mailer: mailer.layer,
-    logger: StructuredLoggerLive,
+    logger: JsonLoggerLive,
     randomBytes: random.layer,
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });

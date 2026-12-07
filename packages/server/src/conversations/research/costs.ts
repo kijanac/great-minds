@@ -4,8 +4,8 @@ import { Effect } from "effect";
 
 import { saveQueryCost } from "../../platform/cost-ledger.ts";
 import type { CostLookupService } from "../../platform/llm-costs.ts";
-import { type StructuredLogger } from "../../platform/logging.ts";
 import type { QueryExecutionState } from "./state.ts";
+import { logWarn, logError } from "../../platform/logging.ts";
 
 export const recordGeneration = (
   context: QueryExecutionState,
@@ -20,7 +20,6 @@ export const settleCosts = (
   deps: {
     readonly account: AccountDatabase["Service"];
     readonly costs: CostLookupService["Service"];
-    readonly logger: StructuredLogger["Service"];
   },
   context: QueryExecutionState,
 ) =>
@@ -34,7 +33,7 @@ export const settleCosts = (
           }),
           Effect.catchCause(
             unlessInterrupted((cause) =>
-              deps.logger.warn("query.cost_lookup_failed", {
+              logWarn("query.cost_lookup_failed", {
                 correlation_id: context.correlationId,
                 generation_id: generationId,
                 ...causeFields(cause),
@@ -54,7 +53,7 @@ export const settleCosts = (
     }).pipe(
       Effect.catchCause(
         unlessInterrupted((cause) =>
-          deps.logger.error("query.cost_write_failed", {
+          logError("query.cost_write_failed", {
             correlation_id: context.correlationId,
             ...causeFields(cause),
           }),

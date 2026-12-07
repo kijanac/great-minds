@@ -15,7 +15,7 @@ import { contentHash } from "../platform/crypto.ts";
 import { type Failures, SET_ASIDE_AFTER, sortedFailures } from "./failure-ledger.ts";
 import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import { type LanguageModel, type LlmMessage, stripJsonFence } from "../platform/llm.ts";
-import type { StructuredLogger } from "../platform/logging.ts";
+import { logWarn } from "../platform/logging.ts";
 
 export type AskRequest<A, I> = {
   readonly kind: string;
@@ -89,12 +89,11 @@ export const makeAskRunner = (
     readonly account: DatabaseHandle;
     readonly db: VaultDatabase;
     readonly languageModel: LanguageModel["Service"];
-    readonly logger: StructuredLogger["Service"];
   },
   scope: { readonly vaultId: Uuid; readonly runId: Uuid },
 ) =>
   Effect.gen(function* () {
-    const { account, db, languageModel, logger } = dependencies;
+    const { account, db, languageModel } = dependencies;
     const loaded = new Map<string, unknown>();
 
     const preloadKind = (kind: string) =>
@@ -222,7 +221,7 @@ export const makeAskRunner = (
       }).pipe(
         Effect.tapError((error) =>
           error._tag === "AskFailed"
-            ? logger.warn("ask_failed", {
+            ? logWarn("ask_failed", {
                 vault_id: scope.vaultId,
                 run_id: scope.runId,
                 kind: error.kind,

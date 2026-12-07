@@ -14,7 +14,6 @@ import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { deferOnFailure, reconcileVaults, reconcilerLoop } from "../platform/durable-operation.ts";
 import { bodyContentHash, fileContentHash } from "../platform/crypto.ts";
 import { parseFrontmatter, serializeFrontmatter } from "../platform/markdown.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import { dropIndexedPath, moveIndexedPath } from "./search-index.ts";
 import { sourceIdentityFromFrontmatter } from "./source-identity.ts";
 import { encodeSourceControl, readSourceControl } from "../platform/storage/source-control.ts";
@@ -358,7 +357,6 @@ const ingestSet = {
 const makeSourceDocuments = Effect.gen(function* () {
   const vaultFiles = yield* VaultFiles;
   const storage = yield* ContentStorage;
-  const logger = yield* StructuredLogger;
 
   const currentIncarnation = (vaultId: Uuid, source: SourceAdmission) =>
     vaultFiles
@@ -776,7 +774,6 @@ const makeSourceDocuments = Effect.gen(function* () {
 
   const deferred = (event: string, vaultId: Uuid, deletion: SourceIncarnationRow) =>
     deferOnFailure(
-      logger,
       event,
       { source_id: deletion.sourceId, incarnation_id: deletion.id, vault_id: vaultId },
       false,

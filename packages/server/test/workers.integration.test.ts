@@ -40,7 +40,7 @@ import { FileIngestBatches, FileIngestBatchesLive } from "../src/sources/file-in
 import { EmbeddingsService } from "../src/platform/embeddings.ts";
 import { JobsService, JobsServiceLive } from "../src/update/jobs.ts";
 import { LanguageModel, ModelProviderError } from "../src/platform/llm.ts";
-import { StructuredLogger } from "../src/platform/logging.ts";
+import { loggerTo } from "../src/platform/logging.ts";
 import {
   PipelineRunsService,
   PipelineRunsServiceLive,
@@ -189,11 +189,7 @@ const pauseStagedRead = (hash: FileFingerprint) => {
   return pause;
 };
 
-const TestLoggerLive = Layer.succeed(StructuredLogger, {
-  info: (event, fields) => Effect.sync(() => logEvents.push({ event, fields })),
-  warn: (event, fields) => Effect.sync(() => logEvents.push({ event, fields })),
-  error: (event, fields) => Effect.sync(() => logEvents.push({ event, fields })),
-});
+const TestLoggerLive = loggerTo(({ event, fields }) => logEvents.push({ event, fields }));
 
 const writeSourceFile = (path: string, content: string) => {
   if (writeDefects.has(path)) throw { _tag: "S3WriteDefect", detail: `write rejected for ${path}` };
@@ -383,7 +379,6 @@ const run = <A>(
     | FileIngestBatches
     | SourceDocumentsService
     | PipelineRunsService
-    | StructuredLogger
     | VaultAccessService
     | WorkflowEngine.WorkflowEngine
   >,

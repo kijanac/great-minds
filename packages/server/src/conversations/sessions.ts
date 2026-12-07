@@ -44,7 +44,6 @@ import { isPublished, projectSession, type PublishedExchange } from "./history/p
 import { historyPath, HistoryStore } from "./history/store.ts";
 import { IngestService } from "../sources/ingest.ts";
 import type { LlmMessage } from "../platform/llm.ts";
-import { StructuredLogger } from "../platform/logging.ts";
 import {
   buildSessionExchangeDocument,
   openingSentence,
@@ -66,6 +65,7 @@ import {
 import { deleteSessions } from "./session-state.ts";
 import { discardSessionShares } from "./share-state.ts";
 import { SMALL_FAN_OUT } from "../platform/policy.ts";
+import { logWarn } from "../platform/logging.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 type SessionReadError = Forbidden | NotFound | ServiceUnavailable;
@@ -160,7 +160,6 @@ const makeSessions = Effect.gen(function* () {
   const vaultFiles = yield* VaultFiles;
   const access = yield* VaultAccessService;
   const histories = yield* HistoryStore;
-  const logger = yield* StructuredLogger;
   const sourceDocuments = yield* SourceDocumentsService;
   const proposals = yield* ProposalsService;
   const ingest = yield* IngestService;
@@ -204,7 +203,7 @@ const makeSessions = Effect.gen(function* () {
       return file.history;
     }).pipe(
       Effect.tapError((error) =>
-        logger.warn("conversation_history_unavailable", {
+        logWarn("conversation_history_unavailable", {
           session_id: row.id,
           vault_id: row.vaultId,
           error_tag: error._tag,
