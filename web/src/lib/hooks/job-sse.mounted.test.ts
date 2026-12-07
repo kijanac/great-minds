@@ -17,7 +17,6 @@ const snapshot = (job_status: string, phase: string) =>
     warnings: [],
     track: [],
     outcome: null,
-    waiting_until: null,
     created_at: "2026-11-04T17:25:44.000Z",
     updated_at: null,
     completed_at: null,
