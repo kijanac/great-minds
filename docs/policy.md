@@ -41,11 +41,11 @@ Every limit, deadline, retry count and threshold in the server, with what kind o
 | `COST_LOOKUP_BACKOFF` | `100 millis` | `platform/llm-costs.ts` | retry policy | 2026-09-01 `ba20898f` |
 | `COST_LOOKUP_RETRIES` | `4` | `platform/llm-costs.ts` | retry policy | 2026-09-01 `ba20898f` |
 | `ERROR_BODY_LIMIT` | `500` | `platform/llm.ts` | display limit | 2026-07-10 `4f1a1eae` |
-| `RETRY_BACKOFF` | `2 seconds` | `platform/llm.ts` | retry policy | 2026-09-07 `7ad6b240` |
-| `maxRateLimitBackoffMs` | `60_000` | `platform/llm.ts` | retry policy | 2026-07-10 `4f1a1eae` |
-| `rateLimitRetries` | `6` | `platform/llm.ts` | retry policy | 2026-07-10 `4f1a1eae` |
+| `PROVIDER_BACKOFF` | `500 millis` | `platform/llm.ts` | retry policy (OpenAI/Anthropic SDK default) | 2026-12-07 |
+| `PROVIDER_BACKOFF_LIMIT` | `8 seconds` | `platform/llm.ts` | retry policy (SDK default) | 2026-12-07 |
+| `PROVIDER_RETRIES` | `2` | `platform/llm.ts` | retry policy (SDK default) | 2026-12-07 |
+| `PROVIDER_WAIT_LIMIT` | `60 seconds` | `platform/llm.ts` | longest Retry-After the client waits; longer waits move to the Update's durable wait (SDK default) | 2026-12-07 |
 | `streamChunkTimeoutMs` | `30_000` | `platform/llm.ts` | deadline | 2026-07-10 `4f1a1eae` |
-| `transientRetries` | `2` | `platform/llm.ts` | retry policy | 2026-10-22 `7fe1353b` |
 | `SEND_TIMEOUT` | `10 seconds` | `platform/mailer.ts` | deadline | 2026-07-09 `644b49f9` |
 | `OPENING_LIMIT` | `240` | `platform/markdown.ts` | display limit | 2026-11-04 `129f6303` |
 | `WEB_SEARCH_TIMEOUT_MS` | `20_000` | `platform/parallel.ts` | deadline | 2026-07-10 `4f1a1eae` |

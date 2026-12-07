@@ -9,7 +9,7 @@ import {
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { Array, Effect, Queue, Schema, Semaphore } from "effect";
+import { Array, Effect, Queue, Result, Schema, Semaphore } from "effect";
 
 import { append } from "../platform/collections.ts";
 import { facesByCentroid } from "./vector-faces.ts";
@@ -340,12 +340,16 @@ export const proposeTopics = (
               return ideaIds.length === 0 ? [] : [{ ...topic, ideaIds }];
             }),
           })),
-          Effect.mapError((error) => ({
-            documentId: document.id,
-            item: document.title ?? document.id,
-            reason: error.reason,
-          })),
-          Effect.result,
+          Effect.map(Result.succeed),
+          Effect.catchTag("AskFailed", (error) =>
+            Effect.succeed(
+              Result.fail({
+                documentId: document.id,
+                item: document.title ?? document.id,
+                reason: error.reason,
+              }),
+            ),
+          ),
           Effect.tap(() => tick),
         );
       },

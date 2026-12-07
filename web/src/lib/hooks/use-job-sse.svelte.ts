@@ -77,6 +77,9 @@ export function useJobSSE(
     get completedAt() {
       return snapshot?.completed_at ?? null;
     },
+    get waitingUntil() {
+      return snapshot?.waiting_until ?? null;
+    },
     get warned() {
       return (snapshot?.warnings.length ?? 0) > 0;
     },

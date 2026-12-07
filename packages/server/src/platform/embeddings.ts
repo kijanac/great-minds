@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import { Context, Data, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import { HttpClient } from "effect/http";
 
 import { AppConfig, optionalRedactedValue, resolveModel } from "./config.ts";
@@ -8,12 +8,9 @@ import { CostLedger, type CostScope } from "./cost-ledger.ts";
 import {
   ModelProviderError,
   priceCost,
-  providerRequest,
-  rateLimitRetry,
-  responseDetail,
-  RetryableModelError,
-  retryAfterOf,
-  transientRetry,
+  providerRetry,
+  type ProviderFailure,
+  sendToProvider,
 } from "./llm.ts";
 import { logWarn } from "./logging.ts";
 
@@ -23,18 +20,15 @@ type EmbeddingsShape = {
   readonly embed: (
     texts: readonly string[],
     scope?: CostScope,
-  ) => Effect.Effect<readonly (readonly number[])[], EmbeddingBatchFailed>;
+  ) => Effect.Effect<readonly (readonly number[])[], ProviderFailure>;
 };
 
 export class EmbeddingsService extends Context.Service<EmbeddingsService, EmbeddingsShape>()(
   "@great-minds/server/EmbeddingsService",
 ) {}
 
-export class EmbeddingBatchFailed extends Data.TaggedError("EmbeddingBatchFailed")<{
-  readonly message: string;
-  readonly timedOut: boolean;
-  readonly cause?: unknown;
-}> {}
+export const embeddingTimedOut = (error: ProviderFailure) =>
+  error._tag === "ModelProviderError" && error.timedOut === true;
 
 export const searchQueryInput = (query: string) =>
   `Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:${query}`;
@@ -158,34 +152,13 @@ export const EmbeddingsLive = Layer.effect(
     const embedGroup = (texts: readonly string[], key: string | undefined) =>
       Effect.gen(function* () {
         const json = yield* Effect.gen(function* () {
-          const response = yield* client
-            .execute(
-              providerRequest(
-                `${target.provider.url.replace(/\/$/, "")}/embeddings`,
-                key,
-                embeddingRequestBody(texts, target.model, routing),
-              ),
-            )
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ModelProviderError({
-                    message: "embedding provider request failed",
-                    cause,
-                    transient: true,
-                  }),
-              ),
-            );
-          if (response.status === 429)
-            return yield* new RetryableModelError({
-              message: `embedding provider rate limited request (${yield* responseDetail(response)})`,
-              retryAfter: retryAfterOf(response.headers),
-            });
-          if (response.status < 200 || response.status > 299)
-            return yield* new ModelProviderError({
-              message: `embedding provider returned ${yield* responseDetail(response)}`,
-              transient: response.status >= 500,
-            });
+          const response = yield* sendToProvider(
+            client,
+            "embedding provider",
+            `${target.provider.url.replace(/\/$/, "")}/embeddings`,
+            key,
+            embeddingRequestBody(texts, target.model, routing),
+          );
           return yield* response.json.pipe(
             Effect.mapError(
               (cause) =>
@@ -210,18 +183,7 @@ export const EmbeddingsLive = Layer.effect(
           }),
         );
         return yield* parseEmbeddingResponse(json, texts.length);
-      }).pipe(
-        Effect.retry(rateLimitRetry),
-        Effect.retry(transientRetry),
-        Effect.mapError(
-          (error) =>
-            new EmbeddingBatchFailed({
-              message: error.message,
-              timedOut: error._tag === "ModelProviderError" && error.timedOut === true,
-              cause: error,
-            }),
-        ),
-      );
+      }).pipe(Effect.retry(providerRetry));
     const record = (scope: CostScope | undefined, usage: EmbeddingUsage) => {
       const cost = usage.cost ?? priceCost(target.price, usage.promptTokens, 0);
       if (scope === undefined) return Effect.void;
@@ -241,12 +203,7 @@ export const EmbeddingsLive = Layer.effect(
     return {
       embed: (texts, scope) =>
         apiKey === undefined && target.provider.kind === "openrouter"
-          ? Effect.fail(
-              new EmbeddingBatchFailed({
-                message: "OpenRouter API key is not configured",
-                timedOut: false,
-              }),
-            )
+          ? Effect.fail(new ModelProviderError({ message: "OpenRouter API key is not configured" }))
           : Effect.forEach(sizedGroups(texts, config.embeddingRequestChars), (group) =>
               embedGroup(group, apiKey).pipe(
                 Effect.tap((result) => record(scope, result.usage)),

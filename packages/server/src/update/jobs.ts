@@ -51,6 +51,7 @@ const progressSnapshot = (
   track: runTrack(row),
   outcome: row.outcome,
   ...(row.error ? { error: row.error } : {}),
+  ...(row.waitingUntil ? { waiting_until: row.waitingUntil } : {}),
   created_at: row.createdAt,
   updated_at: row.updatedAt,
   completed_at: row.completedAt,

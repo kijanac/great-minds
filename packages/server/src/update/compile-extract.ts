@@ -16,7 +16,7 @@ import { Data, Effect, Option, Schema } from "effect";
 import { COMPILE_STEP_LABELS } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
 import { contentHash, promptContentHash } from "../platform/crypto.ts";
-import { EmbeddingsService } from "../platform/embeddings.ts";
+import { EmbeddingsService, embeddingTimedOut } from "../platform/embeddings.ts";
 import { LanguageModel, stripJsonFence } from "../platform/llm.ts";
 import { recordPrompt } from "../platform/llm-costs.ts";
 import { markdownParagraphs } from "../platform/markdown.ts";
@@ -359,6 +359,8 @@ export const makeCompileExtract = Effect.gen(function* () {
             );
             if (result._tag === "Success") {
               if (result.success !== undefined) ready.push({ document, card: result.success });
+            } else if (result.failure._tag === "ProviderRateLimited") {
+              return yield* result.failure;
             } else {
               unread.push(document.title ?? document.filePath);
               const details = errorDetails(result.failure);
@@ -420,8 +422,8 @@ export const makeCompileExtract = Effect.gen(function* () {
           ),
         );
         if (embedded._tag === "Failure") {
-          if (!embedded.failure.timedOut) return yield* Effect.fail(embedded.failure);
-          const details = errorDetails(embedded.failure.cause);
+          if (!embeddingTimedOut(embedded.failure)) return yield* embedded.failure;
+          const details = errorDetails(embedded.failure.cause ?? embedded.failure);
           yield* logWarn("embed_batch.timeout", {
             vault_id: vaultId,
             run_id: runId,

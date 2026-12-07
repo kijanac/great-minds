@@ -78,7 +78,7 @@ export const endActiveRuns = (
 ) =>
   tx
     .update(pipelineRuns)
-    .set({ status, error, completedAt: sql`now()`, updatedAt: sql`now()` })
+    .set({ status, error, waitingUntil: null, completedAt: sql`now()`, updatedAt: sql`now()` })
     .where(and(where, isActiveRun))
     .returning({ id: pipelineRuns.id });
 
@@ -127,6 +127,8 @@ type PipelineRunsServiceShape = {
     runId: Uuid,
     warning: PipelineWarning,
   ) => Effect.Effect<void>;
+  readonly waitUntil: (vaultId: Uuid, runId: Uuid, until: Date) => Effect.Effect<void>;
+  readonly endWait: (vaultId: Uuid, runId: Uuid, now: Date) => Effect.Effect<void>;
   readonly fail: (vaultId: Uuid, runId: Uuid, error: string) => Effect.Effect<void>;
   readonly complete: (vaultId: Uuid, runId: Uuid, stage?: PipelineStage) => Effect.Effect<void>;
   readonly runOfIntent: (
@@ -382,12 +384,21 @@ export const PipelineRunsServiceLive = Layer.effect(
         writeActive(vaultId, runId, {
           warnings: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.warnings}) where (value ->> 'phase', value ->> 'message') <> (${warning.phase}, ${warning.message}) order by key)), '$[#]', json(${JSON.stringify(warning)}))`,
         }),
+      waitUntil: (vaultId, runId, until) =>
+        writeActive(vaultId, runId, {
+          waitingUntil: sql`max(coalesce(${pipelineRuns.waitingUntil}, ''), ${until.toISOString()})`,
+        }),
+      endWait: (vaultId, runId, now) =>
+        writeActive(vaultId, runId, {
+          waitingUntil: sql`case when ${pipelineRuns.waitingUntil} <= ${now.toISOString()} then null else ${pipelineRuns.waitingUntil} end`,
+        }),
       fail: (vaultId, runId, error) =>
         endWithOutcome(vaultId, runId, runOrCompileGroup(runId), "failed", error),
       complete: (vaultId, runId, stage) =>
         writeActive(vaultId, runId, {
           ...(stage === undefined ? {} : stageWrite(stage)),
           status: "completed",
+          waitingUntil: null,
           completedAt: sql`now()`,
         }),
       runOfIntent: (vaultId, intentId) =>

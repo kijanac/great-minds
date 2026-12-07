@@ -16,7 +16,7 @@ import { makeCompileExtract } from "./compile-extract.ts";
 import { makeThemesPipeline } from "./compile-themes-pipeline.ts";
 import type { VaultConfigMalformed } from "../vaults/vault-config.ts";
 import { AppConfig } from "../platform/config.ts";
-import type { EmbeddingBatchFailed } from "../platform/embeddings.ts";
+import type { ProviderFailure } from "../platform/llm.ts";
 import { PipelineRunsService, progressSteps } from "../runs/pipeline-runs.ts";
 import type { StorageFileMissing } from "../platform/storage.ts";
 import { append } from "../platform/collections.ts";
@@ -25,7 +25,7 @@ import { makeRebuildSearchScope, SEARCH_WRITE_BATCH } from "./search-indexing.ts
 
 const compareText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
-type PhaseError = EmbeddingBatchFailed | StorageFileMissing | VaultConfigMalformed;
+type PhaseError = ProviderFailure | StorageFileMissing | VaultConfigMalformed;
 
 type CompilePhasesShape = {
   readonly ingest: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void, PhaseError>;

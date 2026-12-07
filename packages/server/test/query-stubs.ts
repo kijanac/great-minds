@@ -7,14 +7,14 @@ import {
   type CompleteInput,
   type LlmUsage,
   type ModelCompletion,
-  type ModelProviderError,
+  type ProviderFailure,
   type ModelStreamPart,
-  RetryableModelError,
+  ProviderRateLimited,
   type StreamChatInput,
 } from "../src/platform/llm.ts";
 import { ParallelSearchService, type ParallelSearchResult } from "../src/platform/parallel.ts";
 
-type ModelRequestError = RetryableModelError | ModelProviderError;
+type ModelRequestError = ProviderFailure;
 
 type StreamScript =
   | {
@@ -34,7 +34,7 @@ type StreamScript =
 type CompleteScript = ModelCompletion | Effect.Effect<ModelCompletion, ModelRequestError>;
 
 export const retryableModelError = (message = "rate limited") =>
-  new RetryableModelError({ message });
+  new ProviderRateLimited({ message });
 
 export const toolCallPart = (
   index: number,

@@ -6,6 +6,7 @@ import { Buffer } from "node:buffer";
 import { append } from "../platform/collections.ts";
 import type { ReasoningEffort } from "../platform/config.ts";
 import { type AskFailed, type AskRunner, orNoted, type Progress } from "./compile-asks.ts";
+import type { ProviderRateLimited } from "../platform/llm.ts";
 import { contentHash } from "../platform/crypto.ts";
 import type { ArticleContent } from "./compile-write.ts";
 import { replyFormat } from "./compile-themes.ts";
@@ -179,8 +180,11 @@ export const findLinks = (
     const failedQuestions = noFailures();
     const asking = yield* Semaphore.make(settings.concurrency);
     const embedding = yield* Semaphore.make(settings.embedConcurrency);
-    const counted = <A>(effect: Effect.Effect<A, AskFailed>, fallback: A, item: string) =>
-      effect.pipe(Semaphore.withPermit(asking), orNoted(failedQuestions, item, fallback));
+    const counted = <A>(
+      effect: Effect.Effect<A, AskFailed | ProviderRateLimited>,
+      fallback: A,
+      item: string,
+    ) => effect.pipe(Semaphore.withPermit(asking), orNoted(failedQuestions, item, fallback));
 
     let checkedCount = 0;
     let checkTotal = 0;

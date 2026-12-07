@@ -1,10 +1,13 @@
 import {
+  Clock,
   Context,
   Data,
+  DateTime,
   Duration,
   Effect,
   Layer,
   Option,
+  Random,
   Result,
   Schedule,
   Schema,
@@ -124,22 +127,21 @@ export type ModelCompletion = {
 };
 
 type LanguageModelShape = {
-  readonly streamChat: (
-    input: StreamChatInput,
-  ) => Stream.Stream<ModelStreamPart, RetryableModelError | ModelProviderError>;
-  readonly complete: (
-    input: CompleteInput,
-  ) => Effect.Effect<ModelCompletion, RetryableModelError | ModelProviderError>;
+  readonly streamChat: (input: StreamChatInput) => Stream.Stream<ModelStreamPart, ProviderFailure>;
+  readonly complete: (input: CompleteInput) => Effect.Effect<ModelCompletion, ProviderFailure>;
 };
 
 export class LanguageModel extends Context.Service<LanguageModel, LanguageModelShape>()(
   "@great-minds/server/LanguageModel",
 ) {}
 
-export class RetryableModelError extends Data.TaggedError("RetryableModelError")<{
-  readonly message: string;
-  readonly retryAfter?: Headers.RetryAfter;
-}> {}
+export class ProviderRateLimited extends Schema.TaggedError<ProviderRateLimited>()(
+  "ProviderRateLimited",
+  {
+    message: Schema.String,
+    until: Schema.optional(Schema.DateTimeUtcFromMillis),
+  },
+) {}
 
 export class ModelProviderError extends Data.TaggedError("ModelProviderError")<{
   readonly message: string;
@@ -153,47 +155,81 @@ export const stripJsonFence = (raw: string) =>
   raw.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "");
 
 const ERROR_BODY_LIMIT = 500;
-const RETRY_BACKOFF = "2 seconds";
 const streamChunkTimeoutMs = 30_000;
-const rateLimitRetries = 6;
-const maxRateLimitBackoffMs = 60_000;
-const transientRetries = 2;
+const PROVIDER_RETRIES = 2;
+const PROVIDER_BACKOFF = "500 millis";
+const PROVIDER_BACKOFF_LIMIT = Duration.seconds(8);
+export const PROVIDER_WAIT_LIMIT = Duration.seconds(60);
 
-export const rateLimitRetry = {
-  times: rateLimitRetries,
-  while: (error: RetryableModelError | ModelProviderError) => error._tag === "RetryableModelError",
-  schedule: Schedule.exponential(RETRY_BACKOFF).pipe(
+export type ProviderFailure = ProviderRateLimited | ModelProviderError;
+
+export const waitAsked = (error: ProviderFailure, now: number) =>
+  error._tag === "ProviderRateLimited" && error.until !== undefined
+    ? Duration.millis(Math.max(0, DateTime.toEpochMillis(error.until) - now))
+    : Duration.zero;
+
+export const providerRetry = {
+  times: PROVIDER_RETRIES,
+  while: (error: ProviderFailure) =>
+    error._tag === "ProviderRateLimited"
+      ? Effect.map(Clock.currentTimeMillis, (now) =>
+          Duration.isLessThanOrEqualTo(waitAsked(error, now), PROVIDER_WAIT_LIMIT),
+        )
+      : Effect.succeed(error.transient === true),
+  schedule: Schedule.exponential(PROVIDER_BACKOFF).pipe(
     Schedule.modifyDelay(
-      ({
-        input,
-        duration,
-        now,
-      }: Schedule.Metadata<Duration.Duration, RetryableModelError | ModelProviderError>) =>
-        Effect.succeed(
+      ({ input, duration, now }: Schedule.Metadata<Duration.Duration, ProviderFailure>) =>
+        Effect.map(Random.nextBetween(0.75, 1), (jitter) =>
           Duration.max(
-            input._tag === "RetryableModelError" && input.retryAfter !== undefined
-              ? Headers.retryAfterDelay(input.retryAfter, now)
-              : Duration.zero,
-            Duration.min(Duration.millis(maxRateLimitBackoffMs), duration),
+            waitAsked(input, now),
+            Duration.times(Duration.min(duration, PROVIDER_BACKOFF_LIMIT), jitter),
           ),
         ),
     ),
   ),
 };
 
-export const transientRetry = {
-  times: transientRetries,
-  while: (error: RetryableModelError | ModelProviderError) =>
-    error._tag === "ModelProviderError" && error.transient === true,
-  schedule: Schedule.exponential(RETRY_BACKOFF),
-};
+const rateLimited = (message: string, headers: Headers.Headers) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) => {
+    const retryAfter = Result.getOrUndefined(Headers.parseRetryAfter(headers["retry-after"] ?? ""));
+    const until =
+      retryAfter === undefined
+        ? undefined
+        : DateTime.makeUnsafe(now + Duration.toMillis(Headers.retryAfterDelay(retryAfter, now)));
+    return Effect.fail(new ProviderRateLimited({ message, until }));
+  });
 
-export const providerRequest = (url: string, apiKey: string | undefined, body: unknown) => {
-  const request = HttpClientRequest.post(url).pipe(
-    HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
-  );
-  return apiKey === undefined ? request : HttpClientRequest.bearerToken(request, apiKey);
-};
+export const sendToProvider = (
+  client: HttpClient.HttpClient,
+  label: string,
+  url: string,
+  apiKey: string | undefined,
+  body: unknown,
+) =>
+  Effect.gen(function* () {
+    const request = HttpClientRequest.post(url).pipe(
+      HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
+    );
+    const response = yield* client
+      .execute(apiKey === undefined ? request : HttpClientRequest.bearerToken(request, apiKey))
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ModelProviderError({ message: `${label} request failed`, cause, transient: true }),
+        ),
+      );
+    if (response.status === 429)
+      return yield* rateLimited(
+        `${label} rate limited request (${yield* responseDetail(response)})`,
+        response.headers,
+      );
+    if (response.status < 200 || response.status > 299)
+      return yield* new ModelProviderError({
+        message: `${label} returned ${yield* responseDetail(response)}`,
+        transient: response.status >= 500,
+      });
+    return response;
+  });
 
 const maybe = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
 
@@ -290,12 +326,7 @@ const usageFrom = (
   return { promptTokens, completionTokens, totalTokens, cachedTokens, cacheWriteTokens, cost };
 };
 
-export const retryAfterOf = (headers: Headers.Headers) => {
-  const value = headers["retry-after"];
-  return value === undefined ? undefined : Result.getOrUndefined(Headers.parseRetryAfter(value));
-};
-
-export const responseDetail = (response: HttpClientResponse.HttpClientResponse) =>
+const responseDetail = (response: HttpClientResponse.HttpClientResponse) =>
   response.text.pipe(
     Effect.match({
       onSuccess: (text) => text.slice(0, ERROR_BODY_LIMIT),
@@ -511,34 +542,13 @@ const makeLanguageModel = Effect.gen(function* () {
       if (apiKey === undefined && provider.kind === "openrouter") {
         return yield* new ModelProviderError({ message: "OpenRouter API key is not configured" });
       }
-      const response = yield* client
-        .execute(
-          providerRequest(`${provider.url.replace(/\/$/, "")}/chat/completions`, apiKey, body),
-        )
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ModelProviderError({
-                message: `model provider ${provider.name} request failed`,
-                cause,
-                transient: true,
-              }),
-          ),
-        );
-      if (response.status === 429) {
-        return yield* new RetryableModelError({
-          message: `model provider ${provider.name} rate limited request (${yield* responseDetail(response)})`,
-          retryAfter: retryAfterOf(response.headers),
-        });
-      }
-      if (response.status < 200 || response.status > 299) {
-        const detail = yield* responseDetail(response);
-        return yield* new ModelProviderError({
-          message: `model provider ${provider.name} returned ${detail}`,
-          transient: response.status >= 500,
-        });
-      }
-      return response;
+      return yield* sendToProvider(
+        client,
+        `model provider ${provider.name}`,
+        `${provider.url.replace(/\/$/, "")}/chat/completions`,
+        apiKey,
+        body,
+      );
     });
 
   const streamChat = (input: StreamChatInput) => {
@@ -586,7 +596,7 @@ const makeLanguageModel = Effect.gen(function* () {
           target.provider.kind === "openrouter" ? (completion.id ?? undefined) : undefined,
         usage: usageFrom(completion.usage, target.price),
       } satisfies ModelCompletion;
-    }).pipe(Effect.retry(rateLimitRetry), Effect.retry(transientRetry));
+    }).pipe(Effect.retry(providerRetry));
 
   return { streamChat, complete } satisfies LanguageModelShape;
 });
