@@ -37,7 +37,7 @@ describe("compile LLM request composition", () => {
 });
 
 describe("compile reasoning effort", () => {
-  it("sends the requested reasoning effort alongside the strict schema", () => {
+  it("sends the requested reasoning effort and the run's session alongside the strict schema", () => {
     expect(
       completionRequestBody({
         model: "z-ai/glm-5.3",
@@ -46,6 +46,7 @@ describe("compile reasoning effort", () => {
         reasoningEffort: "high",
         responseFormat: articleFormat,
         requestProfile: "compile",
+        sessionId: "compile-run-1",
       }),
     ).toEqual({
       model: "z-ai/glm-5.3",
@@ -53,6 +54,7 @@ describe("compile reasoning effort", () => {
       temperature: 0.3,
       reasoning: { effort: "high" },
       response_format: articleFormat,
+      session_id: "compile-run-1",
       usage: { include: true },
       provider: { require_parameters: true },
     });

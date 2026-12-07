@@ -61,14 +61,12 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
         const pending = new Map<number, (reply: Reply) => void>();
         let next = 0;
         let stopped: string | undefined;
+        const failed = (sql: string) =>
+          `Failed to execute statement on ${file.slice(file.lastIndexOf("/") + 1)}: ${sql.replace(/\s+/g, " ").slice(0, 160)}`;
         const send = (sql: string, params: ReadonlyArray<unknown>, mode: Mode, prepared: boolean) =>
           Effect.callback<unknown, SqlError>((done) => {
             if (stopped !== undefined) {
-              done(
-                Effect.fail(
-                  sqlError({ message: stopped }, "Failed to execute statement", "execute"),
-                ),
-              );
+              done(Effect.fail(sqlError({ message: stopped }, failed(sql), "execute")));
               return;
             }
             const id = next++;
@@ -76,7 +74,7 @@ const connect = (file: string, readonly: boolean, options: ConnectionOptions) =>
               done(
                 reply.ok
                   ? Effect.succeed(reply.result)
-                  : Effect.fail(sqlError(reply.error, "Failed to execute statement", "execute")),
+                  : Effect.fail(sqlError(reply.error, failed(sql), "execute")),
               ),
             );
             worker.postMessage({ id, sql, params: params.map(bindable), mode, prepared });

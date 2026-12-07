@@ -43,7 +43,8 @@ describe("run track", () => {
     const row = run({
       currentPhase: "render",
       stages: [
-        { phase: "ingest", steps: [step("index_sources", "completed")] },
+        { phase: "ingest", steps: [step("register_sources", "completed")] },
+        { phase: "index", steps: [step("index_sources", "completed")] },
         {
           phase: "extract",
           steps: [
@@ -81,7 +82,7 @@ describe("run track", () => {
     });
     expect(summary(row)).toEqual([
       ["search", "completed", "completed"],
-      ["reading", "completed", "completed,completed"],
+      ["reading", "completed", "completed,completed,completed"],
       ["topics", "completed", "completed"],
       ["articles", "completed", "completed,completed,completed"],
       ["writing", "running", "running"],
@@ -93,12 +94,32 @@ describe("run track", () => {
     expect(track[5]?.warnings.map((warning) => warning.count)).toEqual([3]);
   });
 
+  it("shows indexing and reading as running together", () => {
+    const row = run({
+      currentPhase: "extract",
+      stages: [
+        { phase: "ingest", steps: [step("register_sources", "completed")] },
+        { phase: "index", steps: [step("index_sources", "running", 40, 600)] },
+        {
+          phase: "extract",
+          steps: [step("extract_cards", "running", 10, 600), step("embed_ideas", "pending")],
+        },
+      ],
+    });
+    expect(summary(row).slice(0, 3)).toEqual([
+      ["search", "running", "running"],
+      ["reading", "running", "completed,running,pending"],
+      ["topics", "pending", "pending"],
+    ]);
+  });
+
   it("marks where a failed run stopped and leaves later stages unstarted", () => {
     const row = run({
       status: "failed",
       currentPhase: "extract",
       stages: [
-        { phase: "ingest", steps: [step("index_sources", "completed")] },
+        { phase: "ingest", steps: [step("register_sources", "completed")] },
+        { phase: "index", steps: [step("index_sources", "completed")] },
         {
           phase: "extract",
           steps: [step("extract_cards", "running", 10, 8355), step("embed_ideas", "pending")],
