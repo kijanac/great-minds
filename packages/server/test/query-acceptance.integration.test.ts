@@ -12,6 +12,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { loggerTo } from "../src/platform/logging.ts";
+import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ModelProviderError, parseChatStream } from "../src/platform/llm.ts";
 import { RepliesService, ReplyWorkflow } from "../src/conversations/replies.ts";
 import { openMcp } from "./fixtures/mcp.ts";
@@ -414,10 +415,13 @@ describe("accepting and retrying a reply", () => {
         {
           kind: "stream",
           stream: parseChatStream(
-            new Response(
-              `data: ${JSON.stringify({
-                choices: [{ delta: { content: partial }, finish_reason: null }],
-              })}\n\n`,
+            HttpClientResponse.fromWeb(
+              HttpClientRequest.get("http://provider.test"),
+              new Response(
+                `data: ${JSON.stringify({
+                  choices: [{ delta: { content: partial }, finish_reason: null }],
+                })}\n\n`,
+              ),
             ),
           ),
         },

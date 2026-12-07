@@ -1,6 +1,18 @@
-import { Context, Data, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
+import {
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { errorDetails } from "@great-minds/domain";
 import * as Sse from "effect/encoding/Sse";
+import { Headers, HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
 
 import {
   AppConfig,
@@ -10,7 +22,6 @@ import {
   type Provider,
   type ReasoningEffort,
 } from "./config.ts";
-import { scopedAbortSignal } from "./scoped-abort-signal.ts";
 
 export const LlmToolDefinitionSchema = Schema.Struct({
   type: Schema.Literal("function"),
@@ -127,7 +138,7 @@ export class LanguageModel extends Context.Service<LanguageModel, LanguageModelS
 
 export class RetryableModelError extends Data.TaggedError("RetryableModelError")<{
   readonly message: string;
-  readonly retryAfterMs?: number;
+  readonly retryAfter?: Headers.RetryAfter;
 }> {}
 
 export class ModelProviderError extends Data.TaggedError("ModelProviderError")<{
@@ -156,11 +167,14 @@ export const rateLimitRetry = {
       ({
         input,
         duration,
+        now,
       }: Schedule.Metadata<Duration.Duration, RetryableModelError | ModelProviderError>) =>
         Effect.succeed(
-          Math.max(
-            input._tag === "RetryableModelError" ? (input.retryAfterMs ?? 0) : 0,
-            Math.min(maxRateLimitBackoffMs, Duration.toMillis(duration)),
+          Duration.max(
+            input._tag === "RetryableModelError" && input.retryAfter !== undefined
+              ? Headers.retryAfterDelay(input.retryAfter, now)
+              : Duration.zero,
+            Duration.min(Duration.millis(maxRateLimitBackoffMs), duration),
           ),
         ),
     ),
@@ -174,10 +188,12 @@ export const transientRetry = {
   schedule: Schedule.exponential(RETRY_BACKOFF),
 };
 
-const providerHeaders = (apiKey: string | undefined) => ({
-  ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
-  "content-type": "application/json",
-});
+export const providerRequest = (url: string, apiKey: string | undefined, body: unknown) => {
+  const request = HttpClientRequest.post(url).pipe(
+    HttpClientRequest.bodyText(JSON.stringify(body), "application/json"),
+  );
+  return apiKey === undefined ? request : HttpClientRequest.bearerToken(request, apiKey);
+};
 
 const maybe = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
 
@@ -274,23 +290,24 @@ const usageFrom = (
   return { promptTokens, completionTokens, totalTokens, cachedTokens, cacheWriteTokens, cost };
 };
 
-export const retryAfterMs = (headers: Headers) => {
-  const seconds = Number.parseFloat(headers.get("retry-after") ?? "");
-  return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : undefined;
+export const retryAfterOf = (headers: Headers.Headers) => {
+  const value = headers["retry-after"];
+  return value === undefined ? undefined : Result.getOrUndefined(Headers.parseRetryAfter(value));
 };
 
-export const responseDetail = (response: Response) =>
-  Effect.tryPromise({
-    try: () => response.text(),
-    catch: (cause) => errorDetails(cause).message,
-  }).pipe(
+export const responseDetail = (response: HttpClientResponse.HttpClientResponse) =>
+  response.text.pipe(
     Effect.match({
       onSuccess: (text) => text.slice(0, ERROR_BODY_LIMIT),
-      onFailure: (reason) => `response body unreadable: ${reason}`,
+      onFailure: (error) => `response body unreadable: ${errorDetails(error).message}`,
     }),
     Effect.map((body) => {
-      const retryAfter = response.headers.get("retry-after");
-      return [String(response.status), retryAfter === null ? "" : `retry-after ${retryAfter}`, body]
+      const retryAfter = response.headers["retry-after"];
+      return [
+        String(response.status),
+        retryAfter === undefined ? "" : `retry-after ${retryAfter}`,
+        body,
+      ]
         .filter((part) => part !== "")
         .join(": ");
     }),
@@ -466,20 +483,12 @@ const requireFinishReason = (part: ModelStreamPart) =>
     : Effect.succeed(part);
 
 export const parseChatStream = (
-  response: Response,
+  response: HttpClientResponse.HttpClientResponse,
   price?: ModelPrice,
   keepGenerationId = true,
-): Stream.Stream<ModelStreamPart, ModelProviderError> => {
-  const body = response.body;
-  if (body === null) {
-    return Stream.fail(
-      new ModelProviderError({ message: "model provider returned no stream body" }),
-    );
-  }
-  return Stream.fromReadableStream({
-    evaluate: () => body,
-    onError: (cause) => new ModelProviderError({ message: "model stream failed", cause }),
-  }).pipe(
+): Stream.Stream<ModelStreamPart, ModelProviderError> =>
+  response.stream.pipe(
+    Stream.mapError((cause) => new ModelProviderError({ message: "model stream failed", cause })),
     Stream.timeoutOrElse({
       duration: streamChunkTimeoutMs,
       orElse: () => Stream.fail(new ModelProviderError({ message: "model stream stalled" })),
@@ -491,10 +500,10 @@ export const parseChatStream = (
     }),
     Stream.mapEffect(requireFinishReason),
   );
-};
 
 const makeLanguageModel = Effect.gen(function* () {
   const config = yield* AppConfig;
+  const client = yield* HttpClient.HttpClient;
 
   const openChat = (provider: Provider, body: unknown) =>
     Effect.gen(function* () {
@@ -502,29 +511,27 @@ const makeLanguageModel = Effect.gen(function* () {
       if (apiKey === undefined && provider.kind === "openrouter") {
         return yield* new ModelProviderError({ message: "OpenRouter API key is not configured" });
       }
-      const signal = yield* scopedAbortSignal;
-      const response = yield* Effect.tryPromise({
-        try: () =>
-          fetch(`${provider.url.replace(/\/$/, "")}/chat/completions`, {
-            method: "POST",
-            headers: providerHeaders(apiKey),
-            body: JSON.stringify(body),
-            signal,
-          }),
-        catch: (cause) =>
-          new ModelProviderError({
-            message: `model provider ${provider.name} request failed`,
-            cause,
-            transient: true,
-          }),
-      });
+      const response = yield* client
+        .execute(
+          providerRequest(`${provider.url.replace(/\/$/, "")}/chat/completions`, apiKey, body),
+        )
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ModelProviderError({
+                message: `model provider ${provider.name} request failed`,
+                cause,
+                transient: true,
+              }),
+          ),
+        );
       if (response.status === 429) {
         return yield* new RetryableModelError({
           message: `model provider ${provider.name} rate limited request (${yield* responseDetail(response)})`,
-          retryAfterMs: retryAfterMs(response.headers),
+          retryAfter: retryAfterOf(response.headers),
         });
       }
-      if (!response.ok) {
+      if (response.status < 200 || response.status > 299) {
         const detail = yield* responseDetail(response);
         return yield* new ModelProviderError({
           message: `model provider ${provider.name} returned ${detail}`,
@@ -552,15 +559,16 @@ const makeLanguageModel = Effect.gen(function* () {
         target.provider,
         completionRequestBody(input, target.provider, target.model),
       );
-      const payload = yield* Effect.tryPromise({
-        try: () => response.json(),
-        catch: (cause) =>
-          new ModelProviderError({
-            message: "model provider returned an unreadable completion",
-            cause,
-            transient: true,
-          }),
-      });
+      const payload = yield* response.json.pipe(
+        Effect.mapError(
+          (cause) =>
+            new ModelProviderError({
+              message: "model provider returned an unreadable completion",
+              cause,
+              transient: true,
+            }),
+        ),
+      );
       const completion = yield* decodeWireCompletion(payload).pipe(
         Effect.mapError(
           (error) =>
@@ -578,7 +586,7 @@ const makeLanguageModel = Effect.gen(function* () {
           target.provider.kind === "openrouter" ? (completion.id ?? undefined) : undefined,
         usage: usageFrom(completion.usage, target.price),
       } satisfies ModelCompletion;
-    }).pipe(Effect.scoped, Effect.retry(rateLimitRetry), Effect.retry(transientRetry));
+    }).pipe(Effect.retry(rateLimitRetry), Effect.retry(transientRetry));
 
   return { streamChat, complete } satisfies LanguageModelShape;
 });
