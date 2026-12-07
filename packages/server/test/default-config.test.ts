@@ -14,12 +14,8 @@ import { successorPickFormat } from "../src/update/compile-successors.ts";
 import { documentTopicsFormat, topicRelationFormat } from "../src/update/compile-themes.ts";
 import { articleFormat } from "../src/update/compile-write.ts";
 import { AppConfig, AppConfigLive } from "../src/platform/config.ts";
-import {
-  draftHintSystem,
-  retrievalCore,
-  webFactExtractionPrompt,
-  webSearchGuidance,
-} from "../src/conversations/query.ts";
+import { draftHintSystem, retrievalCore, webSearchGuidance } from "../src/conversations/query.ts";
+import { webFactExtractionPrompt } from "../src/conversations/research/tools/web-search.ts";
 import { defaultVaultConfigText } from "../src/vaults/vaults.ts";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");

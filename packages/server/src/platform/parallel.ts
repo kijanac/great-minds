@@ -1,7 +1,7 @@
-import { Context, Data, Effect, Layer, Schema } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { Context, Data, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { AppConfig, optionalRedactedValue } from "./config.ts";
+import { AppConfig } from "./config.ts";
 
 const WEB_SEARCH_TIMEOUT = "20 seconds";
 const MAX_RESULTS = 5;
@@ -17,7 +17,7 @@ export type ParallelSearchResult = {
 export type ParallelSearchInput = {
   readonly objective: string;
   readonly queries: readonly string[];
-  readonly afterDate?: string;
+  readonly afterDate?: string | undefined;
   readonly sessionId: string;
 };
 
@@ -36,7 +36,6 @@ export class ParallelSearchService extends Context.Service<
 export class ParallelSearchError extends Data.TaggedError("ParallelSearchError")<{
   readonly message: string;
   readonly cause?: unknown;
-  readonly issue?: Schema.SchemaError["issue"];
 }> {}
 
 const ParallelSearchResponse = Schema.Struct({
@@ -50,15 +49,9 @@ const ParallelSearchResponse = Schema.Struct({
   ),
 });
 
-const searchFailed = (cause: unknown) =>
-  new ParallelSearchError({ message: "Parallel search failed", cause });
+const decodeResponse = HttpClientResponse.schemaBodyJson(ParallelSearchResponse);
 
-export const searchRequestBody = ({
-  objective,
-  queries,
-  afterDate,
-  sessionId,
-}: ParallelSearchInput) => ({
+const requestBody = ({ objective, queries, afterDate, sessionId }: ParallelSearchInput) => ({
   mode: "advanced",
   objective,
   search_queries: queries,
@@ -70,56 +63,37 @@ export const searchRequestBody = ({
   },
 });
 
-export const ParallelSearchLive = Layer.effect(
-  ParallelSearchService,
-  Effect.gen(function* () {
-    const config = yield* AppConfig;
-    const client = yield* HttpClient.HttpClient;
-    const apiKey = optionalRedactedValue(config.parallelApiKey);
-    return {
-      hasApiKey: apiKey !== undefined,
+const searchFailed = (cause: { readonly message: string }) =>
+  new ParallelSearchError({ message: `Parallel search failed: ${cause.message}`, cause });
+
+const makeParallelSearch = Effect.gen(function* () {
+  const config = yield* AppConfig;
+  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+  return Option.match(config.parallelApiKey, {
+    onNone: (): ParallelSearchShape => ({
+      hasApiKey: false,
+      search: () =>
+        Effect.fail(new ParallelSearchError({ message: "Parallel API key is not configured" })),
+    }),
+    onSome: (apiKey): ParallelSearchShape => ({
+      hasApiKey: true,
       search: (input) =>
         Effect.gen(function* () {
-          if (apiKey === undefined)
-            return yield* new ParallelSearchError({
-              message: "Parallel API key is not configured",
-            });
-          const json = yield* Effect.gen(function* () {
-            const response = yield* client
-              .execute(
-                HttpClientRequest.post(config.parallelSearchUrl, {
-                  headers: { "x-api-key": apiKey },
-                }).pipe(HttpClientRequest.bodyJsonUnsafe(searchRequestBody(input))),
-              )
-              .pipe(Effect.mapError(searchFailed));
-            if (response.status < 200 || response.status > 299)
-              return yield* new ParallelSearchError({
-                message: `Parallel search returned ${response.status}`,
-              });
-            return yield* response.json.pipe(Effect.mapError(searchFailed));
-          }).pipe(
-            Effect.timeout(WEB_SEARCH_TIMEOUT),
-            Effect.catchTag("TimeoutError", (error) => Effect.fail(searchFailed(error))),
+          const response = yield* client.execute(
+            HttpClientRequest.post(config.parallelSearchUrl, {
+              headers: { "x-api-key": Redacted.value(apiKey) },
+            }).pipe(HttpClientRequest.bodyJsonUnsafe(requestBody(input))),
           );
-          const body = yield* Schema.decodeUnknownEffect(ParallelSearchResponse)(json).pipe(
-            Effect.mapError(
-              (error) =>
-                new ParallelSearchError({
-                  message: "Parallel search returned an invalid response",
-                  issue: error.issue,
-                }),
-            ),
-          );
+          const body = yield* decodeResponse(response);
           return body.results.map((result) => ({
-            title:
-              result.title !== undefined && result.title !== null && result.title.length > 0
-                ? result.title
-                : result.url,
+            title: result.title || result.url,
             url: result.url,
             publishDate: result.publish_date ?? null,
             excerpts: result.excerpts,
           }));
-        }),
-    } satisfies ParallelSearchShape;
-  }),
-);
+        }).pipe(Effect.timeout(WEB_SEARCH_TIMEOUT), Effect.mapError(searchFailed)),
+    }),
+  });
+});
+
+export const ParallelSearchLive = Layer.effect(ParallelSearchService, makeParallelSearch);
