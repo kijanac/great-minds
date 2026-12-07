@@ -50,7 +50,6 @@ import { FileIngestBatches } from "../../src/sources/file-ingest-batches.ts";
 import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import { makeTestMailer } from "../../src/platform/mailer.ts";
 import { ProposalsService } from "../../src/sources/proposals.ts";
-import { makeTestRandomBytes } from "../../src/platform/random.ts";
 import { startServer } from "../../src/server.ts";
 import { SessionsService } from "../../src/conversations/sessions.ts";
 import { SourceDocumentsService } from "../../src/sources/source-documents.ts";
@@ -62,6 +61,8 @@ import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { seedSources } from "./source-documents.ts";
 import { testAppConfig } from "./app-config.ts";
+import { asRecord } from "./responses.ts";
+export { asRecord } from "./responses.ts";
 
 export const initialTime = new Date("2026-07-10T12:00:00.000Z");
 export const decodeUuid = Schema.decodeUnknownSync(Uuid);
@@ -119,7 +120,6 @@ export type TestServices =
 export type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
   readonly clock: ReturnType<typeof makeTestClock>;
-  readonly random: ReturnType<typeof makeTestRandomBytes>;
   readonly mailer: ReturnType<typeof makeTestMailer>;
   readonly storageRoot: string;
 };
@@ -166,7 +166,6 @@ export const testConfig = (url: string, dataDir: string): AppConfigShape =>
 
 export const buildTestState = async () => {
   const clock = makeTestClock(initialTime);
-  const random = makeTestRandomBytes();
   const mailer = makeTestMailer();
   const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-write-storage-"));
   const configLayer = Layer.succeed(AppConfig, testConfig(databaseUrl(), storageRoot));
@@ -176,10 +175,9 @@ export const buildTestState = async () => {
     clock: clock.layer,
     mailer: mailer.layer,
     logger: JsonLoggerLive,
-    randomBytes: random.layer,
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });
-  return { started, clock, random, mailer, storageRoot } satisfies TestState;
+  return { started, clock, mailer, storageRoot } satisfies TestState;
 };
 
 export const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
@@ -643,13 +641,6 @@ export const waitForPipelineRun = async (
   throw new Error(`Timed out waiting for pipeline run ${runId}`);
 };
 
-export const asRecord = (value: unknown): Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("expected object response");
-  }
-  return value as Record<string, unknown>;
-};
-
 export const asArray = (value: unknown): Array<Record<string, unknown>> => {
   if (!Array.isArray(value)) {
     throw new Error("expected array response");
@@ -709,7 +700,6 @@ export const useWriteEndpoints = () => {
   beforeEach(async () => {
     const current = currentState();
     current.clock.set(initialTime);
-    current.random.reset();
     current.mailer.sent.length = 0;
     await resetDatabase();
     await resetStorage();

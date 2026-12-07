@@ -18,7 +18,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
   type Adapter,
@@ -105,6 +105,7 @@ export const OAuthLive = Layer.effect(
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
     const clock = yield* ClockService;
+    const runtimeClock = yield* Clock.Clock;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
     const origin = config.publicWebUrl.origin;
     const issuer = `${origin}${MOUNT}`;
@@ -326,7 +327,7 @@ export const OAuthLive = Layer.effect(
       if (request.method !== "POST" || !LIMITED_PATHS.has(url.split("?")[0] ?? "")) return false;
       const address = clientAddress(request, config.clientIpHeader);
       if (address === null) return false;
-      const now = Date.now();
+      const now = runtimeClock.currentTimeMillisUnsafe();
       const recent = (starts.get(address) ?? []).filter(
         (at) => now - at < STARTS_PER_ADDRESS.windowMs,
       );

@@ -21,7 +21,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, gt, inArray, lt, lte, or } from "drizzle-orm";
-import { Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { Clock, Context, Data, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import * as Activity from "effect/workflow/Activity";
 import * as DurableDeferred from "effect/workflow/DurableDeferred";
 import * as Workflow from "effect/workflow/Workflow";
@@ -615,9 +615,10 @@ export const RepliesServiceLive = Layer.effect(
                   accumulator.clearOnNextToken = false;
                 }
                 accumulator.answer += text;
-                if (Date.now() - lastFlushAt >= flushIntervalMs) {
+                const now = yield* Clock.currentTimeMillis;
+                if (now - lastFlushAt >= flushIntervalMs) {
                   yield* flushAccumulator(replyId, accumulator);
-                  lastFlushAt = Date.now();
+                  lastFlushAt = now;
                 }
               }),
             )

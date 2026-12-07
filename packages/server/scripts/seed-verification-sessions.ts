@@ -13,7 +13,6 @@ import { ClockLive } from "../src/platform/clock.ts";
 import { AppConfigLive } from "../src/platform/config.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
 import { JsonLoggerLive } from "../src/platform/logging.ts";
-import { RandomBytesLive } from "../src/platform/random.ts";
 import { sourceIdForKey } from "../src/sources/source-identity.ts";
 import { HistoryStoreLive } from "../src/conversations/history/store.ts";
 import { StorageBackendLive } from "../src/platform/storage.ts";
@@ -66,7 +65,6 @@ const spec = Schema.decodeUnknownSync(SeedSpec)(JSON.parse(await readStdin()));
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(AppConfigLive)),
   ClockLive,
-  RandomBytesLive,
   JsonLoggerLive,
 );
 const SeedLive = Layer.mergeAll(

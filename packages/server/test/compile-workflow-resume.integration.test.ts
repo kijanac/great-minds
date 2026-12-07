@@ -20,7 +20,10 @@ import { Effect } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { TestDatabaseLive } from "./fixtures/reply-history-database.ts";
+import {
+  replyHistoryTestDatabaseUrl,
+  TestDatabaseLive,
+} from "./fixtures/reply-history-database.ts";
 import { testDb } from "./fixtures/test-db.ts";
 import { waitForExit, waitForOutput } from "./fixtures/runner-process.ts";
 
@@ -34,11 +37,6 @@ const ids = {
   cancelRun: Uuid.make("30000000-0000-4000-8000-000000000006"),
 };
 
-const databaseUrl = () => {
-  const value = process.env.DATABASE_URL;
-  if (value === undefined || value.length === 0) throw new Error("DATABASE_URL is required");
-  return value;
-};
 const runSql = <A>(
   effect: Effect.Effect<A, unknown, SqlClient.SqlClient | AccountDatabase | VaultFiles>,
 ) => Effect.runPromise(effect.pipe(Effect.provide(TestDatabaseLive)));
@@ -102,7 +100,7 @@ const start = (
       cwd: fileURLToPath(new URL("../../..", import.meta.url)),
       env: {
         ...process.env,
-        DATABASE_URL: databaseUrl(),
+        DATABASE_URL: replyHistoryTestDatabaseUrl,
         JWT_SECRET: "compile-resume-secret",
         DATA_DIR: markerDir,
       },
