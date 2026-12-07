@@ -18,9 +18,8 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { admitReply, openReply } from "../reply-state.ts";
 import { openSession, recordSessionHistory } from "../session-state.ts";
-import { Context, Data, Effect, Layer, Result, Schema } from "effect";
+import { Context, Data, DateTime, Effect, Layer, Result, Schema } from "effect";
 
-import { ClockService } from "../../platform/clock.ts";
 import { v7 } from "uuid";
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../../platform/config.ts";
 import type { MemberGrant } from "../../vaults/vault-access.ts";
@@ -96,9 +95,8 @@ export const ReplyAdmissionLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
-    const clock = yield* ClockService;
     const config = yield* AppConfig;
-    return makeReplyAdmission(db, histories, clock, missingModelKey(config, config.queryModel));
+    return makeReplyAdmission(db, histories, missingModelKey(config, config.queryModel));
   }),
 );
 
@@ -171,7 +169,6 @@ const contextParentFor = (history: ConversationHistory) =>
 export const makeReplyAdmission = (
   db: AccountDatabase["Service"],
   histories: HistoryStoreShape,
-  clock: ClockService["Service"],
   missingKey: string | undefined,
 ) => {
   const readReply = (replyId: Uuid) =>
@@ -238,7 +235,7 @@ export const makeReplyAdmission = (
         if (parentReplyId !== null) context = { session_id: parent.id, reply_id: parentReplyId };
       }
       return {
-        created_at: HistoryTimestamp.make((yield* clock.now).toISOString()),
+        created_at: HistoryTimestamp.make((yield* DateTime.nowAsDate).toISOString()),
         anchor_reply_id: anchorReplyId,
         context,
       } satisfies NewConversation;
@@ -392,7 +389,7 @@ export const makeReplyAdmission = (
           } else {
             parentReplyId = history === null ? null : yield* contextParentFor(history);
           }
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const request = {
             command,
             mode: command.inline === true ? "btw" : "query",

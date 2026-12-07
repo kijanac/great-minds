@@ -1,6 +1,5 @@
 import { Layer } from "effect";
 
-import { ClockLive, type ClockService } from "./clock.ts";
 import { type AppConfig, AppConfigLive } from "./config.ts";
 import { CostLedgerLive } from "./cost-ledger.ts";
 import { DatabaseFilesLive } from "./db.ts";
@@ -26,7 +25,6 @@ import { WorkflowEngineLive } from "./workflow-engine.ts";
 export type PlatformOverrides = {
   readonly config?: Layer.Layer<AppConfig>;
   readonly workflowEngine?: typeof WorkflowEngineLive;
-  readonly clock?: Layer.Layer<ClockService>;
   readonly mailer?: Layer.Layer<Mailer>;
   readonly logger?: Layer.Layer<never>;
   readonly languageModel?: Layer.Layer<LanguageModel>;
@@ -40,7 +38,6 @@ export const makePlatformLive = (overrides: PlatformOverrides = {}) => {
     Layer.mergeAll(ProgressChangesLive, overrides.workflowEngine ?? WorkflowEngineLive).pipe(
       Layer.provideMerge(DatabaseFilesLive),
     ),
-    overrides.clock ?? ClockLive,
   ).pipe(
     Layer.provideMerge(overrides.logger ?? JsonLoggerLive),
     Layer.provideMerge(overrides.config ?? AppConfigLive),

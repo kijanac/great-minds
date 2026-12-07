@@ -34,7 +34,6 @@ import { makeArticlePublisher } from "../src/update/article-publisher.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/update/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
 import { DEFAULT_RENDER_MODEL } from "../src/platform/config.ts";
-import { ClockLive } from "../src/platform/clock.ts";
 import {
   bodyContentHash,
   contentHash,
@@ -152,7 +151,6 @@ const StorageLive = Layer.succeed(ContentStorage, {
 const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(ConfigLive)),
-  ClockLive,
   NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));

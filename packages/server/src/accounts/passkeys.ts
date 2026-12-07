@@ -25,9 +25,8 @@ import {
 } from "@great-minds/domain";
 import type { Email, PasskeyAuthentication, PasskeyRegistration } from "@great-minds/domain";
 import { and, desc, eq, isNull, lte, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Schema, Struct } from "effect";
+import { Context, DateTime, Effect, Layer, Schema, Struct } from "effect";
 
-import { ClockService } from "../platform/clock.ts";
 import { AppConfig } from "../platform/config.ts";
 import { logWarn } from "../platform/logging.ts";
 
@@ -91,7 +90,6 @@ const authenticationFailure = () => new Unauthorized({ detail: AUTHENTICATION_FA
 export const PasskeysServiceLive = Layer.effect(
   PasskeysService,
   Effect.gen(function* () {
-    const clock = yield* ClockService;
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
 
@@ -161,7 +159,7 @@ export const PasskeysServiceLive = Layer.effect(
     return {
       registrationOptions: (userId, email) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           yield* deleteExpiredChallenges(now);
           const credentials = yield* db.query((d) =>
             d
@@ -204,7 +202,7 @@ export const PasskeysServiceLive = Layer.effect(
         }),
       register: (userId, registration) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const response = registrationResponse(registration);
           const challenge = yield* consumeChallenge(
             response.response.clientDataJSON,
@@ -248,7 +246,7 @@ export const PasskeysServiceLive = Layer.effect(
         }),
       authenticationOptions: () =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           yield* deleteExpiredChallenges(now);
           const options = yield* Effect.tryPromise(() =>
             generateAuthenticationOptions({
@@ -265,7 +263,7 @@ export const PasskeysServiceLive = Layer.effect(
         }),
       verify: (authentication) =>
         Effect.gen(function* () {
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const response = authenticationResponse(authentication);
           const challenge = yield* consumeChallenge(
             response.response.clientDataJSON,

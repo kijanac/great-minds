@@ -9,7 +9,6 @@ import {
 } from "@great-minds/domain";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 
-import { ClockLive } from "../src/platform/clock.ts";
 import { AppConfigLive } from "../src/platform/config.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
 import { JsonLoggerLive } from "../src/platform/logging.ts";
@@ -65,7 +64,6 @@ if (outputPath === undefined)
 const spec = Schema.decodeUnknownSync(SeedSpec)(JSON.parse(await readStdin()));
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(AppConfigLive)),
-  ClockLive,
   JsonLoggerLive,
   NodeFilesLive,
 );

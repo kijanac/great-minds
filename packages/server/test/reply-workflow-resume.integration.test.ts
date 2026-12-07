@@ -95,12 +95,7 @@ const withReply = async (
         );
         const access = yield* VaultAccessService.pipe(Effect.provide(VaultAccessServiceLive));
         const histories = makeHistoryStore(yield* openLocalConditionalObjectStore(storageRoot));
-        const admission = makeReplyAdmission(
-          db.account,
-          histories,
-          { now: Effect.sync(() => new Date()) },
-          undefined,
-        );
+        const admission = makeReplyAdmission(db.account, histories, undefined);
         const grant = yield* access.requireMember(userId, vaultId);
         const input = Schema.decodeUnknownSync(CreateReplyRequest)({
           reply_id: replyId,

@@ -29,6 +29,7 @@ import {
   type DatabaseHandle,
 } from "@great-minds/database";
 import { testDb, type TestDb } from "./test-db.ts";
+import { elapseStoredTimes } from "./elapse.ts";
 import {
   CreateReplyRequest,
   Email,
@@ -44,7 +45,6 @@ import {
   seedConversationReply,
   type ConversationSeedServices,
 } from "../../scripts/lib/seed-conversation.ts";
-import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
 import { FileIngestBatches } from "../../src/sources/file-ingest-batches.ts";
 import { JsonLoggerLive } from "../../src/platform/logging.ts";
@@ -109,7 +109,6 @@ export type TestServices =
   | AppConfig
   | AccountDatabase
   | VaultFiles
-  | ClockService
   | FileIngestBatches
   | ProposalsService
   | SessionsService
@@ -120,7 +119,6 @@ export type TestServices =
 
 export type TestState = {
   readonly started: Awaited<ReturnType<typeof startServer>>;
-  readonly clock: ReturnType<typeof makeTestClock>;
   readonly mailer: ReturnType<typeof makeTestMailer>;
   readonly storageRoot: string;
 };
@@ -156,23 +154,23 @@ export const testConfig = (url: string, dataDir: string): AppConfigShape =>
   });
 
 export const buildTestState = async () => {
-  const clock = makeTestClock(initialTime);
   const mailer = makeTestMailer();
   const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-write-storage-"));
   const configLayer = Layer.succeed(AppConfig, testConfig(databaseUrl(), storageRoot));
   const appLayer = makeAppLayer({
     workflowEngine: TestWorkflowEngineLive,
     config: configLayer,
-    clock: clock.layer,
     mailer: mailer.layer,
     logger: JsonLoggerLive,
   });
   const started = await startServer({ layer: appLayer, host: "127.0.0.1", port: 0 });
-  return { started, clock, mailer, storageRoot } satisfies TestState;
+  return { started, mailer, storageRoot } satisfies TestState;
 };
 
 export const runDb = <A>(effect: Effect.Effect<A, unknown, TestServices>) =>
   currentState().started.runtime.runPromise(effect);
+
+export const elapse = (ms: number) => runDb(elapseStoredTimes(ms));
 
 export const EX_PROMOTE = decodeUuid("00000000-0000-4000-8000-000000000401");
 export const EX_PROPOSAL = decodeUuid("00000000-0000-4000-8000-000000000402");
@@ -690,7 +688,6 @@ export const useWriteEndpoints = () => {
 
   beforeEach(async () => {
     const current = currentState();
-    current.clock.set(initialTime);
     current.mailer.sent.length = 0;
     await resetDatabase();
     await resetStorage();

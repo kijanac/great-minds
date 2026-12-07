@@ -7,9 +7,8 @@ import type {
   SessionId,
   Uuid,
 } from "@great-minds/domain";
-import { Context, Effect, Layer } from "effect";
+import { Context, DateTime, Effect, Layer } from "effect";
 
-import { ClockService } from "../../platform/clock.ts";
 import { AppConfig } from "../../platform/config.ts";
 import { SessionsService } from "../sessions.ts";
 import { prepareSessionPublication } from "./markdown.ts";
@@ -48,7 +47,6 @@ const filenameOf = (title: string, extension: string) =>
 const makeSessionExports = Effect.gen(function* () {
   const sessions = yield* SessionsService;
   const config = yield* AppConfig;
-  const clock = yield* ClockService;
   const renderer = yield* PdfRenderer;
   return {
     export: (userId, vaultId, sessionId, request) =>
@@ -67,7 +65,11 @@ const makeSessionExports = Effect.gen(function* () {
         return {
           format: "pdf" as const,
           filename: filenameOf(publication.title, "pdf"),
-          pdf: yield* renderer.render(publication, request.paper ?? "a4", yield* clock.now),
+          pdf: yield* renderer.render(
+            publication,
+            request.paper ?? "a4",
+            yield* DateTime.nowAsDate,
+          ),
         };
       }),
   } satisfies SessionExportsServiceShape;

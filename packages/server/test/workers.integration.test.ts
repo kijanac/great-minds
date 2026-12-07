@@ -35,7 +35,6 @@ import {
 import { COMPILE_STEP_LABELS, phaseFailure } from "../src/update/compile-contract.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/update/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
-import { ClockLive } from "../src/platform/clock.ts";
 import { stagedFileToMarkdown } from "../src/platform/conversion.ts";
 import { rawFileHash } from "../src/platform/crypto.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
@@ -251,7 +250,6 @@ const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(ConfigLive)),
   TestLoggerLive,
-  ClockLive,
   NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));

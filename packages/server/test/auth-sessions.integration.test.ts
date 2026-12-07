@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { WebSessionService } from "../src/accounts/web-sessions.ts";
 import { issueSession } from "./fixtures/web-session.ts";
 import {
-  initialTime,
-  currentState,
   runDb,
   api,
   asRecord,
@@ -14,28 +12,32 @@ import {
   signIn,
   userByEmail,
   useAuth,
+  elapse,
 } from "./fixtures/auth.ts";
 
 describe("browser sessions", () => {
   useAuth();
 
   it("ends a browser session after 14 unused days or 30 days in all, and on sign-out", async () => {
-    const at = (days: number) =>
-      currentState().clock.set(new Date(initialTime.getTime() + days * 24 * 60 * 60 * 1000));
+    let elapsed = 0;
+    const at = async (days: number) => {
+      await elapse(days * 24 * 60 * 60 * 1000 - elapsed);
+      elapsed = days * 24 * 60 * 60 * 1000;
+    };
     const active = await signIn("active@example.com");
     const idle = await signIn("idle@example.com");
     const me = (credential: string) => api("GET", "/auth/me", undefined, credential);
 
-    at(13);
+    await at(13);
     expect((await me(active)).status).toBe(200);
-    at(15);
+    await at(15);
     expect((await me(active)).status).toBe(200);
     const unused = await me(idle);
     expect(unused.status).toBe(401);
     expect(unused.body).toMatchObject({ detail: "Your session has ended. Sign in again." });
-    at(28);
+    await at(28);
     expect((await me(active)).status).toBe(200);
-    at(31);
+    await at(31);
     expect((await me(active)).status).toBe(401);
     expect(await runDb(Effect.flatMap(WebSessionService, (sessions) => sessions.purgeOnce()))).toBe(
       2,
@@ -50,7 +52,7 @@ describe("browser sessions", () => {
 
   it("lists signed-in browsers and signs others out only after a fresh confirmation", async () => {
     const first = await signIn("browsers@example.com");
-    currentState().clock.set(new Date(initialTime.getTime() + 61 * 1000));
+    await elapse(61 * 1000);
     const second = await signIn("browsers@example.com");
     const user = await userByEmail("browsers@example.com");
     const third = await runDb(issueSession(user.id));
@@ -64,7 +66,7 @@ describe("browser sessions", () => {
       sessions.find((session) => !session.current && session.browser !== "Test browser")?.id,
     );
 
-    currentState().clock.set(new Date(initialTime.getTime() + 12 * 60 * 1000));
+    await elapse(12 * 60 * 1000 - 61 * 1000);
     const unconfirmed = await api("DELETE", `/auth/sessions/${firstId}`, undefined, second);
     expect(unconfirmed.status).toBe(403);
     expect(unconfirmed.body).toMatchObject({

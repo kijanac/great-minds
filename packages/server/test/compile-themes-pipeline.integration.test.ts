@@ -23,7 +23,6 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { ClockLive } from "../src/platform/clock.ts";
 import { CompilePhases, CompilePhasesLive } from "../src/update/compile-phases.ts";
 import { AppConfig, type AppConfigShape } from "../src/platform/config.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
@@ -168,7 +167,6 @@ const EmbeddingsLive = Layer.succeed(EmbeddingsService, {
 const LoggerLive = loggerTo(() => undefined);
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(Layer.succeed(AppConfig, config))),
-  ClockLive,
   NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));

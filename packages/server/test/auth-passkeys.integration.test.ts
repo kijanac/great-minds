@@ -42,6 +42,7 @@ describe("passkeys", () => {
       }),
     );
 
+    const before = Date.now();
     const authentication = await api("POST", "/auth/passkeys/options");
     expect(authentication.status).toBe(200);
     const authenticationOptions = asRecord(authentication.body);
@@ -84,22 +85,15 @@ describe("passkeys", () => {
     expect(challenges).not.toContainEqual(
       expect.objectContaining({ challenge: "expired-challenge" }),
     );
-    expect(challenges).toContainEqual(
-      expect.objectContaining({
-        challenge: authenticationChallenge,
-        kind: "authentication",
-        userId: null,
-        expiresAt: new Date(initialTime.getTime() + 2 * 60 * 1000),
-      }),
-    );
-    expect(challenges).toContainEqual(
-      expect.objectContaining({
-        challenge: registrationChallenge,
-        kind: "registration",
-        userId: user.id,
-        expiresAt: new Date(initialTime.getTime() + 2 * 60 * 1000),
-      }),
-    );
+    for (const [challenge, kind, userId] of [
+      [authenticationChallenge, "authentication", null],
+      [registrationChallenge, "registration", user.id],
+    ] as const) {
+      const row = challenges.find((candidate) => candidate.challenge === challenge);
+      expect(row).toMatchObject({ kind, userId });
+      expect(row!.expiresAt.getTime() - before).toBeGreaterThanOrEqual(2 * 60 * 1000);
+      expect(row!.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(2 * 60 * 1000);
+    }
 
     const unauthenticatedList = await api("GET", "/auth/passkeys");
     expect(unauthenticatedList.status).toBe(401);

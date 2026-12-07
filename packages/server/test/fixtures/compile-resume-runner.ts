@@ -5,7 +5,6 @@ import { Uuid } from "@great-minds/domain";
 import { Effect, Layer, Schema } from "effect";
 
 import { AppConfigLive } from "../../src/platform/config.ts";
-import { ClockLive } from "../../src/platform/clock.ts";
 import {
   makeCompileCanceller,
   CompileWorkflow,
@@ -91,7 +90,6 @@ const PhasesLive = Layer.effect(
 
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(AppConfigLive)),
-  ClockLive,
   JsonLoggerLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));

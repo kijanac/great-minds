@@ -18,7 +18,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
   type Adapter,
@@ -29,7 +29,6 @@ import Provider, {
 
 import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { clientAddress } from "../platform/client-address.ts";
-import { ClockService } from "../platform/clock.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
 import { AppConfig } from "../platform/config.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
@@ -104,7 +103,6 @@ export const OAuthLive = Layer.effect(
   Effect.gen(function* () {
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
-    const clock = yield* ClockService;
     const runtimeClock = yield* Clock.Clock;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
     const origin = config.publicWebUrl.origin;
@@ -159,7 +157,7 @@ export const OAuthLive = Layer.effect(
       const findWhere = (column: "id" | "userCode" | "uid", value: string) =>
         run(
           Effect.gen(function* () {
-            const now = yield* clock.now;
+            const now = yield* DateTime.nowAsDate;
             const rows = yield* db.query((d) =>
               d
                 .select({ payload: oauthRecords.payload, expiresAt: oauthRecords.expiresAt })
@@ -182,7 +180,7 @@ export const OAuthLive = Layer.effect(
                 grantId: payload.grantId ?? null,
                 userCode: payload.userCode ?? null,
                 uid: payload.uid ?? null,
-                expiresAt: expiryOf(yield* clock.now, expiresIn),
+                expiresAt: expiryOf(yield* DateTime.nowAsDate, expiresIn),
               };
               yield* db.write((d) =>
                 d
@@ -198,7 +196,7 @@ export const OAuthLive = Layer.effect(
         consume: (id) =>
           run(
             Effect.gen(function* () {
-              const now = Math.floor((yield* clock.now).getTime() / 1000);
+              const now = Math.floor((yield* DateTime.nowAsDate).getTime() / 1000);
               yield* db.write((d) =>
                 d
                   .update(oauthRecords)
@@ -553,7 +551,7 @@ export const OAuthLive = Layer.effect(
                   )
                   .limit(1),
               );
-        const now = yield* clock.now;
+        const now = yield* DateTime.nowAsDate;
         if (
           connection !== undefined &&
           (connection.lastUsedAt === null ||
@@ -644,7 +642,7 @@ export const OAuthLive = Layer.effect(
       });
 
     const purgeOnce = Effect.gen(function* () {
-      const now = yield* clock.now;
+      const now = yield* DateTime.nowAsDate;
       const cutoff = new Date(now.getTime() - RETENTION_HOURS * 60 * 60 * 1000);
       const purged = yield* db.write((d) =>
         d

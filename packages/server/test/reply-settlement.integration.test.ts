@@ -79,8 +79,8 @@ describe("durable settlement", () => {
             });
           expect((yield* storedHistory(f.objects, f.address))!.history.revision.last_seq).toBe(2);
           expect((yield* f.session()).historySeq).toBe(2);
-          f.setTime(new Date("2026-10-11T12:00:00.000Z"));
-          const restarted = makeReplySettlement(f.db, f.histories, f.clock);
+          yield* f.setTime(new Date("2026-10-11T12:00:00.000Z"));
+          const restarted = makeReplySettlement(f.db, f.histories);
           expect(yield* restarted.begin(f.replyId, interruption("failed"))).toBe(true);
           expect(yield* f.reply()).toEqual(frozen);
           yield* f.updateReply({ answer: "Late progress", sources: [], stopRequested: true });
@@ -207,7 +207,7 @@ describe("durable settlement", () => {
                   : storageBackendError("write", f.key, new Error(fault));
               }),
           };
-          const finalizer = makeReplySettlement(f.db, histories, f.clock);
+          const finalizer = makeReplySettlement(f.db, histories);
           yield* finalizer.begin(f.replyId, completion());
           const frozen = yield* f.reply();
           yield* expectFailure(
@@ -222,8 +222,8 @@ describe("durable settlement", () => {
           );
           const saved = yield* f.objects.getVersioned(f.key);
           failing = false;
-          f.setTime(new Date("2026-10-11T12:00:00.000Z"));
-          yield* makeReplySettlement(f.db, histories, f.clock).publish(f.replyId);
+          yield* f.setTime(new Date("2026-10-11T12:00:00.000Z"));
+          yield* makeReplySettlement(f.db, histories).publish(f.replyId);
           expect(writes).toBe(1);
           if (fault === "lost-ack") expect(yield* f.objects.getVersioned(f.key)).toEqual(saved);
           expect((yield* storedHistory(f.objects, f.address))!.history.records[2]).toEqual({
@@ -249,11 +249,7 @@ describe("durable settlement", () => {
           const before = yield* f.reply();
           const bytes = yield* f.objects.getVersioned(f.key);
           const fault = new Error(`${step} ${phase}`);
-          const broken = makeReplySettlement(
-            failTransactions(f.db, fault, phase),
-            f.histories,
-            f.clock,
-          );
+          const broken = makeReplySettlement(failTransactions(f.db, fault, phase), f.histories);
           expectDefect(
             yield* Effect.exit(
               step === "freeze" ? broken.begin(f.replyId, completion()) : broken.publish(f.replyId),
@@ -340,9 +336,7 @@ describe("durable settlement", () => {
               }),
           };
           expect(
-            failure(
-              yield* Effect.exit(makeReplySettlement(f.db, histories, f.clock).publish(f.replyId)),
-            ),
+            failure(yield* Effect.exit(makeReplySettlement(f.db, histories).publish(f.replyId))),
           ).toMatchObject({ _tag: "HistoryInvalid", reason: "history_receipt" });
           expect((yield* f.reply()).status).toBe("settling");
           expect((yield* storedHistory(f.objects, f.address))!.history.revision.last_seq).toBe(
@@ -409,7 +403,7 @@ describe("durable settlement", () => {
           yield* f.updateReply({ stopRequested: true });
           const before = yield* f.reply();
           yield* expectFailure(
-            makeReplySettlement(f.db, histories, f.clock).restoreRecorded(f.replyId),
+            makeReplySettlement(f.db, histories).restoreRecorded(f.replyId),
             "HistoryInvalid",
           );
           expect(yield* f.reply()).toEqual(before);

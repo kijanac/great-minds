@@ -12,13 +12,12 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Cause, Context, DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as client from "openid-client";
 
 import { AuthService } from "./auth.ts";
 import { reconcilerLoop } from "../platform/durable-operation.ts";
-import { ClockService } from "../platform/clock.ts";
 import { AppConfig, type OidcProvider } from "../platform/config.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
 import { OAuth } from "./oauth.ts";
@@ -66,7 +65,6 @@ export const OidcLive = Layer.effect(
     const auth = yield* AuthService;
     const sessions = yield* WebSessionService;
     const oauth = yield* OAuth;
-    const clock = yield* ClockService;
     const key = derive(config.jwtSecret, "great-minds/oidc-pending");
     const redirectUri = new URL(`${PATH}/callback`, config.publicWebUrl).href;
     const sessionCookie = sessionCookieName(config.publicWebUrl);
@@ -224,7 +222,7 @@ export const OidcLive = Layer.effect(
         nonce,
         ...(confirm === null ? {} : { prompt: "login", max_age: "0" }),
       });
-      const now = yield* clock.now;
+      const now = yield* DateTime.nowAsDate;
       const pending = seal(
         key,
         JSON.stringify({ state, nonce, verifier, next, confirm, at: now.getTime() }),
@@ -337,7 +335,7 @@ export const OidcLive = Layer.effect(
 
     const callback = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const now = yield* clock.now;
+      const now = yield* DateTime.nowAsDate;
       const sealed = request.cookies[PENDING_COOKIE];
       const pending = Option.fromUndefinedOr(sealed).pipe(
         Option.flatMap((cookie) => unseal(key, cookie)),

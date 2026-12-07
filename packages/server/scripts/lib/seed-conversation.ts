@@ -8,7 +8,6 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { ClockService } from "../../src/platform/clock.ts";
 import {
   acceptedRequestFor,
   makeReplyAdmission,
@@ -32,10 +31,9 @@ export const seedConversationReply = (
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
-    const clock = yield* ClockService;
     const access = yield* VaultAccessService;
-    const admission = makeReplyAdmission(db, histories, clock, undefined);
-    const settlement = makeReplySettlement(db, histories, clock);
+    const admission = makeReplyAdmission(db, histories, undefined);
+    const settlement = makeReplySettlement(db, histories);
     const response = yield* admission.accept(yield* access.requireMember(userId, vaultId), command);
     const rows = yield* db.query((d) =>
       d.select().from(replies).where(eq(replies.id, response.reply_id)),

@@ -26,7 +26,6 @@ import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { afterEach, assert, expect } from "vitest";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { makeAppLayer } from "../../src/app-layer.ts";
-import { ClockService, makeTestClock } from "../../src/platform/clock.ts";
 import { AppConfig, type AppConfigShape } from "../../src/platform/config.ts";
 import { JsonLoggerLive } from "../../src/platform/logging.ts";
 import { type LlmAssistantToolCall, type LlmMessage } from "../../src/platform/llm.ts";
@@ -81,7 +80,6 @@ export type TestServices =
   | AppConfig
   | AccountDatabase
   | VaultFiles
-  | ClockService
   | RepliesService
   | ReplyAdmission
   | ReplySettlement
@@ -190,7 +188,6 @@ export const insertUser = (userId: Uuid, email: string) =>
 
 export const startHarness = async (options: HarnessOptions) => {
   await resetWorkflowQueue();
-  const clock = makeTestClock(initialTime);
   const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-query-storage-"));
   const configLayer = Layer.succeed(
     AppConfig,
@@ -209,7 +206,6 @@ export const startHarness = async (options: HarnessOptions) => {
   const appLayer = makeAppLayer({
     workflowEngine: TestWorkflowEngineLive,
     config: configLayer,
-    clock: clock.layer,
     mailer: makeTestMailer().layer,
     logger: options.logger ?? JsonLoggerLive,
     languageModel: options.language.layer,
@@ -233,7 +229,6 @@ export const startLiveHarness = async () => {
   if (key === undefined || key.length === 0) {
     throw new Error("OPENROUTER_API_KEY is required when RUN_LIVE_LLM_SMOKE=1");
   }
-  const clock = makeTestClock(initialTime);
   const storageRoot = await mkdtemp(join(tmpdir(), "great-minds-query-live-storage-"));
   const configLayer = Layer.succeed(
     AppConfig,
@@ -246,7 +241,6 @@ export const startLiveHarness = async () => {
   const appLayer = makeAppLayer({
     workflowEngine: TestWorkflowEngineLive,
     config: configLayer,
-    clock: clock.layer,
     mailer: makeTestMailer().layer,
     logger: JsonLoggerLive,
     parallelSearch: makeDisabledParallelSearch(),

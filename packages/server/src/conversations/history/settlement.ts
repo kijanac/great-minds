@@ -1,9 +1,8 @@
 import { AccountDatabase, type TransactionClient, replies } from "@great-minds/database";
 import type { ThinkingSource, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
-import { Context, Data, Effect, Layer, Result, Schema } from "effect";
+import { Context, Data, DateTime, Effect, Layer, Result, Schema } from "effect";
 
-import { ClockService } from "../../platform/clock.ts";
 import { freezeSettlement, settleReply } from "../reply-state.ts";
 import { recordSessionHistory } from "../session-state.ts";
 import type { LlmMessage } from "../../platform/llm.ts";
@@ -71,8 +70,7 @@ export const ReplySettlementLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* AccountDatabase;
     const histories = yield* HistoryStore;
-    const clock = yield* ClockService;
-    return makeReplySettlement(db, histories, clock);
+    return makeReplySettlement(db, histories);
   }),
 );
 
@@ -132,7 +130,6 @@ export const stoppedMessages = (
 export const makeReplySettlement = (
   db: AccountDatabase["Service"],
   histories: HistoryStoreShape,
-  clock: ClockService["Service"],
 ) => {
   const projectRecorded = (
     tx: TransactionClient,
@@ -203,7 +200,7 @@ export const makeReplySettlement = (
           }
           if (row.status !== "running") return false;
           yield* acknowledgedReceipt(locked.session);
-          const now = yield* clock.now;
+          const now = yield* DateTime.nowAsDate;
           const stopped = row.stopRequested || result.status === "stopped";
           const answer = !stopped && result.status === "completed" ? result.answer : row.answer;
           const sources =
