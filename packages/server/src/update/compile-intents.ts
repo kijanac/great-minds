@@ -7,7 +7,7 @@ import {
 } from "@great-minds/database";
 import { formatError, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, or } from "drizzle-orm";
-import { Cause, Clock, Context, Duration, Effect, Layer, Schema } from "effect";
+import { Cause, Clock, Context, DateTime, Duration, Effect, Layer, Schema } from "effect";
 import * as DurableClock from "effect/workflow/DurableClock";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
@@ -93,6 +93,17 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
               }),
             });
             yield* DurableClock.sleep({ name, duration: Duration.millis(waitMs) });
+            yield* Activity.make({
+              name: `${name}-over`,
+              execute: Effect.gen(function* () {
+                const pipeline = yield* PipelineRunsService;
+                yield* pipeline.endWait(
+                  payload.vaultId,
+                  payload.pipelineRunId,
+                  yield* DateTime.nowAsDate,
+                );
+              }),
+            });
             return true;
           });
     return Activity.make({

@@ -1443,7 +1443,7 @@ describe("M4.2 durable workers", () => {
       status: "failed",
       currentPhase: "render",
       error: "Error: forced render seam",
-      waitingUntil: expect.any(Date),
+      waitingUntil: null,
     });
     expect(logEvents).toContainEqual({
       event: "compile_workflow.phase_failed",
