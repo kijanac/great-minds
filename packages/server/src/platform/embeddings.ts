@@ -12,7 +12,7 @@ import {
   rateLimitRetry,
   responseDetail,
   RetryableModelError,
-  retryAfterMs,
+  retryAfterOf,
   transientRetry,
 } from "./llm.ts";
 import { logWarn } from "./logging.ts";
@@ -179,7 +179,7 @@ export const EmbeddingsLive = Layer.effect(
           if (response.status === 429)
             return yield* new RetryableModelError({
               message: `embedding provider rate limited request (${yield* responseDetail(response)})`,
-              retryAfterMs: retryAfterMs(response.headers),
+              retryAfter: retryAfterOf(response.headers),
             });
           if (response.status < 200 || response.status > 299)
             return yield* new ModelProviderError({

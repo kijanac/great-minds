@@ -1,7 +1,18 @@
-import { Context, Data, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
+import {
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { errorDetails } from "@great-minds/domain";
 import * as Sse from "effect/encoding/Sse";
-import { type Headers, HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
+import { Headers, HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
 
 import {
   AppConfig,
@@ -127,7 +138,7 @@ export class LanguageModel extends Context.Service<LanguageModel, LanguageModelS
 
 export class RetryableModelError extends Data.TaggedError("RetryableModelError")<{
   readonly message: string;
-  readonly retryAfterMs?: number;
+  readonly retryAfter?: Headers.RetryAfter;
 }> {}
 
 export class ModelProviderError extends Data.TaggedError("ModelProviderError")<{
@@ -156,11 +167,14 @@ export const rateLimitRetry = {
       ({
         input,
         duration,
+        now,
       }: Schedule.Metadata<Duration.Duration, RetryableModelError | ModelProviderError>) =>
         Effect.succeed(
-          Math.max(
-            input._tag === "RetryableModelError" ? (input.retryAfterMs ?? 0) : 0,
-            Math.min(maxRateLimitBackoffMs, Duration.toMillis(duration)),
+          Duration.max(
+            input._tag === "RetryableModelError" && input.retryAfter !== undefined
+              ? Headers.retryAfterDelay(input.retryAfter, now)
+              : Duration.zero,
+            Duration.min(Duration.millis(maxRateLimitBackoffMs), duration),
           ),
         ),
     ),
@@ -276,9 +290,9 @@ const usageFrom = (
   return { promptTokens, completionTokens, totalTokens, cachedTokens, cacheWriteTokens, cost };
 };
 
-export const retryAfterMs = (headers: Headers.Headers) => {
-  const seconds = Number.parseFloat(headers["retry-after"] ?? "");
-  return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : undefined;
+export const retryAfterOf = (headers: Headers.Headers) => {
+  const value = headers["retry-after"];
+  return value === undefined ? undefined : Result.getOrUndefined(Headers.parseRetryAfter(value));
 };
 
 export const responseDetail = (response: HttpClientResponse.HttpClientResponse) =>
@@ -514,7 +528,7 @@ const makeLanguageModel = Effect.gen(function* () {
       if (response.status === 429) {
         return yield* new RetryableModelError({
           message: `model provider ${provider.name} rate limited request (${yield* responseDetail(response)})`,
-          retryAfterMs: retryAfterMs(response.headers),
+          retryAfter: retryAfterOf(response.headers),
         });
       }
       if (response.status < 200 || response.status > 299) {

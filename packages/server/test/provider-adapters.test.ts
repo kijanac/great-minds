@@ -167,6 +167,10 @@ describe("direct providers", () => {
   });
 });
 
+const completeTest = LanguageModel.use((model) =>
+  model.complete({ model: "test", messages: [], temperature: 0 }),
+);
+
 describe("provider adapters", () => {
   it.each([
     { kind: "stream", headersReceived: false },
@@ -264,10 +268,7 @@ describe("provider adapters", () => {
     vi.stubGlobal("fetch", fetch);
     await runtime.runPromise(
       Effect.gen(function* () {
-        const model = yield* LanguageModel;
-        const fiber = yield* Effect.forkChild(
-          model.complete({ model: "test", messages: [], temperature: 0 }),
-        );
+        const fiber = yield* Effect.forkChild(completeTest);
         yield* TestClock.adjust(0);
         for (const [index, delay] of [2_000, 4_000, 8_000, 16_000, 32_000, 60_000].entries()) {
           yield* TestClock.adjust(delay - 1);
@@ -292,10 +293,7 @@ describe("provider adapters", () => {
       vi.stubGlobal("fetch", fetch);
       await runtime.runPromise(
         Effect.gen(function* () {
-          const model = yield* LanguageModel;
-          const fiber = yield* Effect.forkChild(
-            model.complete({ model: "test", messages: [], temperature: 0 }),
-          );
+          const fiber = yield* Effect.forkChild(completeTest);
           yield* TestClock.adjust(119_999);
           expect(fetch).toHaveBeenCalledTimes(1);
           if (interrupted) {
@@ -322,10 +320,7 @@ describe("provider adapters", () => {
     vi.stubGlobal("fetch", fetch);
     await runtime.runPromise(
       Effect.gen(function* () {
-        const model = yield* LanguageModel;
-        const fiber = yield* Effect.forkChild(
-          model.complete({ model: "test", messages: [], temperature: 0 }),
-        );
+        const fiber = yield* Effect.forkChild(completeTest);
         yield* TestClock.adjust(0);
         expect(fetch).toHaveBeenCalledTimes(1);
         yield* TestClock.adjust(2_000);
@@ -387,7 +382,12 @@ describe("provider adapters", () => {
   it("waits out embedding rate limits like completions instead of failing the batch", async () => {
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(new Response("", { status: 429, headers: { "retry-after": "30" } }))
+      .mockResolvedValueOnce(
+        new Response("", {
+          status: 429,
+          headers: { "retry-after": new Date(30_000).toUTCString() },
+        }),
+      )
       .mockResolvedValueOnce(new Response("", { status: 429 }))
       .mockResolvedValueOnce(new Response("", { status: 429 }))
       .mockResolvedValueOnce(Response.json({ data: [{ index: 0, embedding: [1, 0] }] }));
