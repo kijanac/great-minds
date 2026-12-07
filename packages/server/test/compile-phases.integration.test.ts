@@ -22,6 +22,7 @@ import {
   type AccountDatabase,
   type VaultFiles,
 } from "@great-minds/database";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
@@ -57,7 +58,11 @@ import {
   SourceDocumentsServiceLive,
 } from "../src/sources/source-documents.ts";
 import { ContentStorage } from "../src/platform/storage.ts";
-import { seedSources, versionedSourceStorage } from "./fixtures/source-documents.ts";
+import {
+  type SeededSource,
+  seedSources,
+  versionedSourceStorage,
+} from "./fixtures/source-documents.ts";
 import {
   replyHistoryTestDatabaseUrl,
   runHistoryDatabase,
@@ -199,6 +204,41 @@ const run = <A>(
   >,
 ) => Effect.runPromise(effect.pipe(Effect.provide(TestLive)));
 
+const ingest = Effect.flatMap(CompilePhases, (phases) =>
+  Effect.andThen(phases.ingest(id.vault, id.run), phases.index(id.vault, id.run)),
+);
+
+const seedDocument = (filePath: string, fields: Partial<SeededSource> = {}) =>
+  Effect.flatMap(testDb, (db) =>
+    db
+      .vault(id.vault)
+      .transaction((tx) =>
+        seedSources(tx, {
+          id: id.source,
+          filePath,
+          fileHash: "file",
+          bodyHash: "body",
+          sourceType: "document",
+          ...fields,
+        }),
+      )
+      .pipe(Effect.orDie),
+  );
+
+const runWarnings = Effect.flatMap(testDb, (db) =>
+  db
+    .vault(id.vault)
+    .query((d) =>
+      d
+        .select({ warnings: pipelineRuns.warnings })
+        .from(pipelineRuns)
+        .where(eq(pipelineRuns.id, id.run)),
+    ),
+);
+
+const vaultRows = <Table extends SQLiteTable>(table: Table) =>
+  Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(table)));
+
 const seedBase = () =>
   run(
     Effect.gen(function* () {
@@ -334,6 +374,17 @@ describe("M4.3a deterministic compile phases", () => {
     derived_extras: {},
     ideas,
   });
+  const oneIdeaSource = async () => {
+    files.set("raw/docs/source.md", "# Source\n\nBody\n");
+    await insertSource(id.source, "raw/docs/source.md");
+    complete = async () => oneIdeaCard;
+  };
+  const oneIdeaCard = {
+    text: JSON.stringify(
+      fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
+    ),
+    finishReason: "stop",
+  } as const;
 
   it("records per-call extract provenance, prompt content, and the embedding model", async () => {
     const canonicalUrl = "https://example.com/source";
@@ -365,7 +416,7 @@ describe("M4.3a deterministic compile phases", () => {
           prompts: yield* db
             .vault(id.vault)
             .query((d) => d.select().from(prompts).where(eq(prompts.hash, promptHash))),
-          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
+          ideas: yield* vaultRows(ideas),
         };
       }),
     );
@@ -435,12 +486,11 @@ describe("M4.3a deterministic compile phases", () => {
     const state = () =>
       run(
         Effect.gen(function* () {
-          const db = yield* testDb;
           return {
-            cache: yield* db.vault(id.vault).query((d) => d.select().from(compileCacheEntries)),
-            ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
-            anchors: yield* db.vault(id.vault).query((d) => d.select().from(anchors)),
-            source: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
+            cache: yield* vaultRows(compileCacheEntries),
+            ideas: yield* vaultRows(ideas),
+            anchors: yield* vaultRows(anchors),
+            source: yield* vaultRows(sourceDocuments),
           };
         }),
       );
@@ -605,11 +655,10 @@ describe("M4.3a deterministic compile phases", () => {
 
     const extracted = await run(
       Effect.gen(function* () {
-        const db = yield* testDb;
         return {
-          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
-          anchors: yield* db.vault(id.vault).query((d) => d.select().from(anchors)),
-          docs: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
+          ideas: yield* vaultRows(ideas),
+          anchors: yield* vaultRows(anchors),
+          docs: yield* vaultRows(sourceDocuments),
         };
       }),
     );
@@ -692,23 +741,12 @@ describe("M4.3a deterministic compile phases", () => {
       ).rejects.toThrow();
       expect(calls).toBe(0);
       expect(files.get(path)).toBe(content);
-      expect(
-        await run(
-          Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
-        ),
-      ).toEqual([]);
+      expect(await run(vaultRows(ideas))).toEqual([]);
     },
   );
 
   it("fails extract loudly on a non-timeout embedding error", async () => {
-    files.set("raw/docs/source.md", "# Source\n\nBody\n");
-    await insertSource(id.source, "raw/docs/source.md");
-    complete = async () => ({
-      text: JSON.stringify(
-        fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
-      ),
-      finishReason: "stop",
-    });
+    await oneIdeaSource();
     embed = async () => {
       throw new Error("revoked credential");
     };
@@ -719,23 +757,14 @@ describe("M4.3a deterministic compile phases", () => {
   });
 
   it("skips only a timed-out embedding batch and logs its real error type", async () => {
-    files.set("raw/docs/source.md", "# Source\n\nBody\n");
-    await insertSource(id.source, "raw/docs/source.md");
-    complete = async () => ({
-      text: JSON.stringify(
-        fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
-      ),
-      finishReason: "stop",
-    });
+    await oneIdeaSource();
     embed = async () => {
       throw new DOMException("embedding timed out", "TimeoutError");
     };
 
     await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
 
-    const rows = await run(
-      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
-    );
+    const rows = await run(vaultRows(ideas));
     expect(rows).toEqual([]);
     expect(logEvents).toContainEqual({
       event: "embed_batch.timeout",
@@ -788,21 +817,12 @@ describe("M4.3a deterministic compile phases", () => {
   });
 
   it("drops an omitted embedding tail instead of inserting an empty vector", async () => {
-    files.set("raw/docs/source.md", "# Source\n\nBody\n");
-    await insertSource(id.source, "raw/docs/source.md");
-    complete = async () => ({
-      text: JSON.stringify(
-        fullCard([{ kind: "concept", label: "Idea", description: "Description", anchors: [] }]),
-      ),
-      finishReason: "stop",
-    });
+    await oneIdeaSource();
     embed = async () => [];
 
     await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
 
-    const rows = await run(
-      Effect.flatMap(testDb, (db) => db.vault(id.vault).query((d) => d.select().from(ideas))),
-    );
+    const rows = await run(vaultRows(ideas));
     expect(rows).toEqual([]);
   });
 
@@ -822,11 +842,7 @@ describe("M4.3a deterministic compile phases", () => {
       };
       await run(Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run)));
       expect(calls).toBe(1);
-      const cached = await run(
-        Effect.flatMap(testDb, (db) =>
-          db.vault(id.vault).query((d) => d.select().from(compileCacheEntries)),
-        ),
-      );
+      const cached = await run(vaultRows(compileCacheEntries));
       expect(cached.filter((row) => row.phase === "extract")).toHaveLength(
         kind === "fenced" ? 1 : 0,
       );
@@ -876,21 +892,8 @@ describe("M4.3a deterministic compile phases", () => {
     etags.set("raw/docs/source.md", "etag-one");
     await run(
       Effect.gen(function* () {
-        const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .transaction((tx) =>
-            seedSources(tx, {
-              id: id.source,
-              filePath: "raw/docs/source.md",
-              fileHash: "file",
-              bodyHash: "body",
-              sourceType: "document",
-            }),
-          )
-          .pipe(Effect.orDie);
-        const phases = yield* CompilePhases;
-        yield* phases.ingest(id.vault, id.run);
+        yield* seedDocument("raw/docs/source.md");
+        yield* ingest;
       }),
     );
     const rows = await run(
@@ -935,8 +938,61 @@ describe("M4.3a deterministic compile phases", () => {
     ]);
     expect(embeddingRequests).toEqual([rows.map((row) => row.body)]);
     embeddingRequests.length = 0;
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    await run(ingest);
     expect(embeddingRequests).toEqual([]);
+
+    files.set("raw/docs/source.md", content.replace("First paragraph", "Rewritten paragraph"));
+    etags.set("raw/docs/source.md", "etag-two");
+    const found = await run(
+      Effect.gen(function* () {
+        yield* ingest;
+        return yield* (yield* testDb)
+          .vault(id.vault)
+          .query((d) =>
+            d.all<{ readonly body: string }>(
+              sql`select s.body from search_fts f join search_index s on s.rowid = f.rowid where search_fts match 'rewritten'`,
+            ),
+          );
+      }),
+    );
+    expect(embeddingRequests).toEqual([["Heading\n\nRewritten paragraph"]]);
+    expect(found).toEqual([{ body: "Heading\n\nRewritten paragraph" }]);
+  });
+
+  it("ingest copies the stored vector for passage text already in the index instead of embedding it again", async () => {
+    const vectors = Effect.map(
+      vaultRows(searchIndex),
+      (rows) => new Map(rows.map((row) => [`${row.path}#${row.chunkIndex}`, row.embedding])),
+    );
+    const write = (path: string, source: Uuid, body: string) => {
+      files.set(path, `---\nsource_id: ${source}\nsource_incarnation: ${source}\n---\n${body}\n`);
+      etags.set(path, `etag-${path}`);
+    };
+    write("raw/docs/a.md", id.source, "Shared paragraph ^p0\n\nOnly in A ^p1");
+    await run(Effect.andThen(seedDocument("raw/docs/a.md"), ingest));
+    expect(embeddingRequests).toEqual([["Shared paragraph", "Only in A"]]);
+
+    embeddingRequests.length = 0;
+    write("raw/docs/b.md", id.sourceB, "Only in B ^p0\n\nShared paragraph ^p1\n\nOnly in B ^p2");
+    const stored = await run(
+      seedDocument("raw/docs/b.md", { id: id.sourceB }).pipe(
+        Effect.andThen(ingest),
+        Effect.andThen(vectors),
+      ),
+    );
+    expect(embeddingRequests).toEqual([["Only in B"]]);
+    expect(stored.get("raw/docs/b.md#1")).toEqual(stored.get("raw/docs/a.md#0"));
+    expect(stored.get("raw/docs/b.md#2")).toEqual(stored.get("raw/docs/b.md#0"));
+
+    embeddingRequests.length = 0;
+    await run(
+      Effect.flatMap(testDb, (db) =>
+        db
+          .vault(id.vault)
+          .write((d) => d.update(searchIndex).set({ embeddingModel: "older/model" })),
+      ).pipe(Effect.andThen(ingest)),
+    );
+    expect(embeddingRequests).toEqual([["Shared paragraph", "Only in A", "Only in B"]]);
   });
 
   it("ingest indexes every chunk of a document longer than one search write", async () => {
@@ -968,20 +1024,8 @@ describe("M4.3a deterministic compile phases", () => {
     const indexed = await run(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .transaction((tx) =>
-            seedSources(tx, {
-              id: id.source,
-              filePath: "raw/docs/long.md",
-              fileHash: "file",
-              bodyHash: "body",
-              sourceType: "document",
-            }),
-          )
-          .pipe(Effect.orDie);
-        const phases = yield* CompilePhases;
-        yield* phases.ingest(id.vault, id.run);
+        yield* seedDocument("raw/docs/long.md");
+        yield* ingest;
         return yield* db
           .vault(id.vault)
           .query((d) =>
@@ -1031,7 +1075,6 @@ describe("M4.3a deterministic compile phases", () => {
       }),
       finishReason: "stop",
     });
-    const ingest = Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run));
     const extract = Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run));
     const registry = () =>
       run(
@@ -1128,27 +1171,12 @@ describe("M4.3a deterministic compile phases", () => {
     const content = `---\nsource_id: ${id.source}\nsource_incarnation: ${id.source}\ntitle: Source title\n---\n# Heading\n\nBody\n`;
     files.set("raw/docs/source.md", content);
     etags.set("raw/docs/source.md", "etag-one");
-    await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .transaction((tx) =>
-            seedSources(tx, {
-              id: id.source,
-              filePath: "raw/docs/source.md",
-              fileHash: "file",
-              bodyHash: "body",
-              sourceType: "document",
-            }),
-          )
-          .pipe(Effect.orDie),
-      ),
-    );
+    await run(seedDocument("raw/docs/source.md"));
     embed = async () => {
       throw new DOMException("embedding timed out", "TimeoutError");
     };
 
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    await run(ingest);
 
     const indexed = () =>
       run(
@@ -1187,25 +1215,14 @@ describe("M4.3a deterministic compile phases", () => {
         error_type: "TimeoutError",
       }),
     });
-    const warnings = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({ warnings: pipelineRuns.warnings })
-              .from(pipelineRuns)
-              .where(eq(pipelineRuns.id, id.run)),
-          ),
-      ),
-    );
+    const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toEqual([
-      expect.objectContaining({ phase: "ingest", count: 1, items: ["raw/docs/source.md"] }),
+      expect.objectContaining({ phase: "index", count: 1, items: ["raw/docs/source.md"] }),
     ]);
 
     embed = defaultEmbed;
     embeddingRequests.length = 0;
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    await run(ingest);
     expect(embeddingRequests).toHaveLength(1);
     expect(await indexed()).toEqual([{ chunkIndex: -1 }, { chunkIndex: 0 }]);
     expect(await storedEtag()).toEqual([{ etag: "etag-one" }]);
@@ -1251,7 +1268,7 @@ describe("M4.3a deterministic compile phases", () => {
       return defaultEmbed(texts);
     };
 
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    await run(ingest);
 
     const indexedPaths = await run(
       Effect.flatMap(testDb, (db) =>
@@ -1266,20 +1283,9 @@ describe("M4.3a deterministic compile phases", () => {
       ),
     );
     expect(indexedPaths).toEqual([{ path: "raw/docs/fast.md" }]);
-    const warnings = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({ warnings: pipelineRuns.warnings })
-              .from(pipelineRuns)
-              .where(eq(pipelineRuns.id, id.run)),
-          ),
-      ),
-    );
+    const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toEqual([
-      expect.objectContaining({ phase: "ingest", count: 1, items: ["raw/docs/slow.md"] }),
+      expect.objectContaining({ phase: "index", count: 1, items: ["raw/docs/slow.md"] }),
     ]);
   });
 
@@ -1290,48 +1296,21 @@ describe("M4.3a deterministic compile phases", () => {
       `---\nsource_id: ${id.source}\nsource_incarnation: ${id.source}\ntitle: Slow\n---\n# Heading\n\nBody\n`,
     );
     etags.set(path, "etag-one");
-    await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .transaction((tx) =>
-            seedSources(tx, {
-              id: id.source,
-              filePath: path,
-              fileHash: "file",
-              bodyHash: "body",
-              sourceType: "document",
-            }),
-          )
-          .pipe(Effect.orDie),
-      ),
-    );
+    await run(seedDocument(path));
     let attempts = 0;
     embed = async () => {
       attempts += 1;
       throw new DOMException("embedding timed out", "TimeoutError");
     };
-    for (const _attempt of [0, 1, 2])
-      await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    for (const _attempt of [0, 1, 2]) await run(ingest);
     expect(attempts).toBe(3);
 
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    await run(ingest);
     expect(attempts).toBe(3);
-    const warnings = await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .query((d) =>
-            d
-              .select({ warnings: pipelineRuns.warnings })
-              .from(pipelineRuns)
-              .where(eq(pipelineRuns.id, id.run)),
-          ),
-      ),
-    );
+    const warnings = await run(runWarnings);
     expect(warnings[0]?.warnings).toContainEqual(
       expect.objectContaining({
-        phase: "ingest",
+        phase: "index",
         message: expect.stringContaining("set aside after 3 failed attempts"),
         items: [path],
       }),
@@ -1344,8 +1323,156 @@ describe("M4.3a deterministic compile phases", () => {
     etags.set(path, "etag-two");
     embed = defaultEmbed;
     embeddingRequests.length = 0;
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    await run(ingest);
     expect(embeddingRequests).toHaveLength(1);
+  });
+
+  describe("indexing alongside the rest of the Update", () => {
+    const path = "raw/docs/source.md";
+    const original = `---\nsource_id: ${id.source}\nsource_incarnation: ${id.source}\ntitle: Before\n---\n# Heading\n\nFirst paragraph.\n\nSecond paragraph.\n`;
+    const register = Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run));
+    const index = Effect.flatMap(CompilePhases, (phases) => phases.index(id.vault, id.run));
+    const extract = Effect.flatMap(CompilePhases, (phases) => phases.extract(id.vault, id.run));
+    const searchRows = () =>
+      run(
+        Effect.flatMap(testDb, (db) =>
+          db.vault(id.vault).query((d) =>
+            d
+              .select({
+                path: searchIndex.path,
+                chunkIndex: searchIndex.chunkIndex,
+                body: searchIndex.body,
+                contentHash: searchIndex.contentHash,
+              })
+              .from(searchIndex)
+              .orderBy(searchIndex.path, searchIndex.chunkIndex),
+          ),
+        ),
+      );
+    const storedEtag = () =>
+      run(
+        Effect.flatMap(testDb, (db) =>
+          db
+            .vault(id.vault)
+            .query((d) =>
+              d
+                .select({ etag: sourceDocuments.etag })
+                .from(sourceDocuments)
+                .where(eq(sourceDocuments.id, id.source)),
+            ),
+        ),
+      ).then((rows) => rows[0]?.etag);
+    const pausedIndexing = () => {
+      let release = () => {};
+      let reached = () => {};
+      const opened = new Promise<void>((resolve) => (release = resolve));
+      const embedding = new Promise<void>((resolve) => (reached = resolve));
+      let first = true;
+      embed = async (texts) => {
+        if (first) {
+          first = false;
+          reached();
+          await opened;
+        }
+        return defaultEmbed(texts);
+      };
+      const finished = run(index);
+      return { embedding, release, finished };
+    };
+    const setUp = async () => {
+      files.set(path, original);
+      etags.set(path, "etag-one");
+      await insertSource(id.source, path);
+      await run(register);
+    };
+
+    it("writes body passages while extraction rewrites the header, and records no file version", async () => {
+      await setUp();
+      complete = async () => ({
+        text: JSON.stringify({ ...fullCard([]), title: "After extraction" }),
+        finishReason: "stop",
+      });
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      await run(extract);
+      expect(parseFrontmatter(files.get(path) ?? "").frontmatter).toMatchObject({
+        title: "After extraction",
+      });
+      indexing.release();
+      await indexing.finished;
+
+      const alongside = await searchRows();
+      expect(alongside.filter((row) => row.chunkIndex >= 0).map((row) => row.body)).toEqual([
+        "Heading\n\nFirst paragraph.",
+        "Heading\n\nSecond paragraph.",
+      ]);
+      expect(await storedEtag()).toBeNull();
+
+      etags.set(path, "etag-two");
+      embeddingRequests.length = 0;
+      await run(ingest);
+      expect(embeddingRequests).toEqual([[expect.stringContaining("After extraction")]]);
+      const settled = await searchRows();
+      expect(settled.filter((row) => row.chunkIndex >= 0)).toEqual(
+        alongside.filter((row) => row.chunkIndex >= 0),
+      );
+      expect(await storedEtag()).toBe("etag-two");
+    });
+
+    it("writes nothing for a source moved while it was being indexed", async () => {
+      await setUp();
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      const moved = "raw/moved/source.md";
+      files.set(moved, files.get(path) ?? "");
+      files.delete(path);
+      etags.set(moved, "etag-moved");
+      await run(register);
+      indexing.release();
+      await indexing.finished;
+      expect(await searchRows()).toEqual([]);
+    });
+
+    it("writes nothing for a source deleted while it was being indexed", async () => {
+      await setUp();
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      expect(
+        await run(
+          Effect.flatMap(SourceDocumentsService, (sources) =>
+            sources.deleteSource(id.vault, id.source),
+          ),
+        ),
+      ).toBe(true);
+      indexing.release();
+      await indexing.finished;
+      expect(await searchRows()).toEqual([]);
+    });
+
+    it("gives a source deleted and re-imported mid-index none of the old copy's passages", async () => {
+      await setUp();
+      const indexing = pausedIndexing();
+      await indexing.embedding;
+      const replacement = await run(
+        Effect.gen(function* () {
+          const sources = yield* SourceDocumentsService;
+          yield* sources.deleteSource(id.vault, id.source);
+          const admission = yield* sources.admit(id.vault, id.source, path);
+          yield* sources.write(id.vault, admission, "# Heading\n\nReplacement body.\n", null);
+          return admission;
+        }),
+      );
+      indexing.release();
+      await indexing.finished;
+      expect(await searchRows()).toEqual([]);
+
+      etags.set(path, "etag-replacement");
+      await run(ingest);
+      const rows = await searchRows();
+      expect(rows.map((row) => row.body)).not.toContain("Heading\n\nFirst paragraph.");
+      expect(rows.map((row) => row.body)).toContain("Heading\n\nReplacement body.");
+      expect(replacement.incarnationId).not.toBe(id.source);
+    });
   });
 
   it("ingest fails loudly on a non-timeout embedding error", async () => {
@@ -1353,29 +1480,12 @@ describe("M4.3a deterministic compile phases", () => {
       "raw/docs/source.md",
       `---\nsource_id: ${id.source}\nsource_incarnation: ${id.source}\n---\n# Heading\n\nBody\n`,
     );
-    await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .transaction((tx) =>
-            seedSources(tx, {
-              id: id.source,
-              filePath: "raw/docs/source.md",
-              fileHash: "file",
-              bodyHash: "body",
-              sourceType: "document",
-            }),
-          )
-          .pipe(Effect.orDie),
-      ),
-    );
+    await run(seedDocument("raw/docs/source.md"));
     embed = async () => {
       throw new Error("revoked credential");
     };
 
-    await expect(
-      run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run))),
-    ).rejects.toThrow("revoked credential");
+    await expect(run(ingest)).rejects.toThrow("revoked credential");
   });
 
   it("reconciles a moved source path from immutable frontmatter identity", async () => {
@@ -1389,24 +1499,17 @@ describe("M4.3a deterministic compile phases", () => {
     const state = await run(
       Effect.gen(function* () {
         const db = yield* testDb;
-        yield* db
-          .vault(id.vault)
-          .transaction((tx) =>
-            seedSources(tx, {
-              id: id.source,
-              filePath: oldPath,
-              fileHash: "old-file-hash",
-              bodyHash: "old-body-hash",
-              clientHash: "a".repeat(64),
-              etag: "etag-original",
-              sourceType: "book",
-              title: "Original title",
-              precis: "Keep this derived precis",
-              tags: ["keep-this-tag"],
-              derivedExtras: { retained: "yes" },
-            }),
-          )
-          .pipe(Effect.orDie);
+        yield* seedDocument(oldPath, {
+          fileHash: "old-file-hash",
+          bodyHash: "old-body-hash",
+          clientHash: "a".repeat(64),
+          etag: "etag-original",
+          sourceType: "book",
+          title: "Original title",
+          precis: "Keep this derived precis",
+          tags: ["keep-this-tag"],
+          derivedExtras: { retained: "yes" },
+        });
         yield* db.vault(id.vault).write((d) =>
           d.insert(ideas).values({
             ideaId: id.ideaA,
@@ -1426,12 +1529,11 @@ describe("M4.3a deterministic compile phases", () => {
           }),
         );
 
-        const phases = yield* CompilePhases;
-        yield* phases.ingest(id.vault, id.run);
+        yield* ingest;
         return {
-          sources: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
-          ideas: yield* db.vault(id.vault).query((d) => d.select().from(ideas)),
-          search: yield* db.vault(id.vault).query((d) => d.select().from(searchIndex)),
+          sources: yield* vaultRows(sourceDocuments),
+          ideas: yield* vaultRows(ideas),
+          search: yield* vaultRows(searchIndex),
         };
       }),
     );
@@ -1454,6 +1556,17 @@ describe("M4.3a deterministic compile phases", () => {
     expect(state.ideas[0]?.documentId).toBe(id.source);
     expect(state.search.length).toBeGreaterThan(0);
     expect(new Set(state.search.map((row) => row.path))).toEqual(new Set([movedPath]));
+
+    const againPath = "raw/moved/again.md";
+    files.delete(movedPath);
+    files.set(againPath, content);
+    etags.set(againPath, "etag-again");
+    embeddingRequests.length = 0;
+    const moved = await run(Effect.andThen(ingest, vaultRows(searchIndex)));
+    expect(embeddingRequests).toEqual([]);
+    expect(moved.map((row) => [row.path, row.embedding])).toEqual(
+      state.search.map((row) => [againPath, row.embedding]),
+    );
   });
 
   it("sets aside a second storage path claiming a registered source's identity", async () => {
@@ -1463,36 +1576,18 @@ describe("M4.3a deterministic compile phases", () => {
     files.set(originalPath, content);
     files.set(duplicatePath, content);
     await run(
-      Effect.flatMap(testDb, (db) =>
-        db
-          .vault(id.vault)
-          .transaction((tx) =>
-            seedSources(tx, {
-              id: id.source,
-              filePath: originalPath,
-              fileHash: fileContentHash(content),
-              bodyHash: bodyContentHash("# Duplicate identity\n"),
-              sourceType: "document",
-            }),
-          )
-          .pipe(Effect.orDie),
-      ),
+      seedDocument(originalPath, {
+        fileHash: fileContentHash(content),
+        bodyHash: bodyContentHash("# Duplicate identity\n"),
+      }),
     );
 
-    await run(Effect.flatMap(CompilePhases, (phases) => phases.ingest(id.vault, id.run)));
+    await run(ingest);
     const state = await run(
       Effect.gen(function* () {
-        const db = yield* testDb;
         return {
-          sources: yield* db.vault(id.vault).query((d) => d.select().from(sourceDocuments)),
-          runs: yield* db
-            .vault(id.vault)
-            .query((d) =>
-              d
-                .select({ warnings: pipelineRuns.warnings })
-                .from(pipelineRuns)
-                .where(eq(pipelineRuns.id, id.run)),
-            ),
+          sources: yield* vaultRows(sourceDocuments),
+          runs: yield* runWarnings,
         };
       }),
     );
@@ -1527,11 +1622,10 @@ describe("M4.3a deterministic compile phases", () => {
     );
     const rows = await run(
       Effect.gen(function* () {
-        const db = yield* testDb;
         return {
-          membership: yield* db.vault(id.vault).query((d) => d.select().from(topicMembership)),
-          links: yield* db.vault(id.vault).query((d) => d.select().from(topicLinks)),
-          related: yield* db.vault(id.vault).query((d) => d.select().from(topicRelated)),
+          membership: yield* vaultRows(topicMembership),
+          links: yield* vaultRows(topicLinks),
+          related: yield* vaultRows(topicRelated),
         };
       }),
     );
@@ -1607,10 +1701,10 @@ describe("M4.3a deterministic compile phases", () => {
           { topicId: id.topicA, slug: "alpha", supersededBy: id.topicB },
           { topicId: id.topicC, slug: "no-file", supersededBy: null },
         ]);
-        expect(yield* db.vault(id.vault).query((d) => d.select().from(topicMembership))).toEqual([
+        expect(yield* vaultRows(topicMembership)).toEqual([
           { topicId: id.topicA, ideaId: id.ideaA },
         ]);
-        expect(yield* db.vault(id.vault).query((d) => d.select().from(topicLinks))).toEqual([
+        expect(yield* vaultRows(topicLinks)).toEqual([
           { sourceTopicId: id.topicB, targetTopicId: id.topicA },
         ]);
       }),

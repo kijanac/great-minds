@@ -71,6 +71,24 @@ const runRow = (runId: Uuid) =>
     ),
   );
 
+const indexJournaled = async () => {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const [row] = await runSql(
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql<{ replies: number }>`
+          select count(*) as replies from cluster_messages m
+          join cluster_replies r on r.request_id = m.id and r.kind = 0
+          where m.tag = 'activity' and m.payload like '%compile-phase-index%'`,
+      ),
+    );
+    if (Number(row?.replies ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("index phase result was never journaled");
+};
+
 const start = (
   mode: "pause" | "resume" | "cancel",
   intentId: string,
@@ -119,13 +137,17 @@ describe("M4.3a compile workflow durability", () => {
     );
   });
 
-  it("SIGKILL resume journals the completed ingest phase boundary", async () => {
+  it("SIGKILL resume journals the finished phases, including one that ran alongside another", async () => {
     await seedRun(ids.resumeRun, ids.resumeIntent);
     const markerDir = await mkdtemp(join(tmpdir(), "gm-compile-resume-"));
     try {
       const first = start("pause", ids.resumeIntent, ids.resumeRun, markerDir);
-      const firstOutput = await waitForOutput(first, "COMPILE extract started");
+      const firstOutput = await waitForOutput(first, [
+        "COMPILE extract started",
+        "COMPILE index executed",
+      ]);
       expect(firstOutput).toContain("COMPILE ingest executed");
+      await indexJournaled();
       first.kill("SIGKILL");
       await new Promise<void>((resolve) => first.once("exit", () => resolve()));
 
@@ -133,8 +155,12 @@ describe("M4.3a compile workflow durability", () => {
       const resumed = await waitForExit(second, 30_000);
       expect(resumed.code).toBe(0);
       expect(resumed.output).not.toContain("COMPILE ingest executed");
+      expect(resumed.output).not.toContain("COMPILE index executed");
+      expect(resumed.output).toContain("COMPILE extract started");
       expect(resumed.output).toContain("COMPILE result=Failure");
-      expect((await readdir(markerDir)).filter((entry) => entry === "ingest")).toHaveLength(1);
+      expect(
+        (await readdir(markerDir)).filter((entry) => entry === "ingest" || entry === "index"),
+      ).toHaveLength(2);
       const failureJson = /COMPILE failure=(\{.*\})/.exec(resumed.output)?.[1];
       expect(failureJson).toBeDefined();
       expect(JSON.parse(failureJson ?? "{}") as unknown).toEqual({

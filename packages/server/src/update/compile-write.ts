@@ -122,6 +122,7 @@ export const writeArticles = (
   dependencies: { readonly db: VaultDatabase; readonly runner: AskRunner },
   articles: readonly ArticleContent[],
   settings: WriterSettings,
+  onWritten: (article: PublishedArticle) => Effect.Effect<void> = () => Effect.void,
 ) =>
   Effect.gen(function* () {
     const { db, runner } = dependencies;
@@ -218,6 +219,7 @@ export const writeArticles = (
               markdown: withFootnotes(answer.body, numbered),
               tags: normalizeTags(answer.tags),
             })),
+            Effect.tap(onWritten),
             Effect.mapError((error) => ({ item: article.title, reason: error.reason })),
             Effect.result,
             Effect.tap(() =>

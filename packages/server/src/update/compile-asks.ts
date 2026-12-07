@@ -161,6 +161,7 @@ export const makeAskRunner = (
             reasoningEffort: request.reasoningEffort,
             responseFormat: request.responseFormat,
             requestProfile: "compile",
+            sessionId: `compile-${scope.runId}`,
           })
           .pipe(
             Effect.mapError(

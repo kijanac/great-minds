@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 
+import { documentLabels, labelled } from "../labels.ts";
 import { researchTool, type ToolResult } from "../tool.ts";
 
 const pending = ({ query }: { readonly query: string }) =>
@@ -23,9 +24,17 @@ export const searchContentTool = researchTool({
       if (results.length === 0) {
         return { content: `No results found for: ${query}`, source } satisfies ToolResult;
       }
+      const labels = yield* documentLabels(
+        env,
+        context,
+        results.map((row) => row.path),
+      );
+      const shown = new Set<string>();
       const parts = results.map((row) => {
         const heading = row.heading.length > 0 ? ` — ${row.heading}` : "";
-        return `### ${row.path} [chunk ${row.chunkIndex}]${heading}\n${row.body}`;
+        const label = shown.has(row.path) ? "" : labelled(labels, row.path);
+        shown.add(row.path);
+        return `### ${row.path} [chunk ${row.chunkIndex}]${heading}\n${label}${row.body}`;
       });
       return {
         content:
