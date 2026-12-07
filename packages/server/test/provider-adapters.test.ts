@@ -240,6 +240,30 @@ describe("provider adapters", () => {
     },
   );
 
+  it("asks OpenRouter to cache a reply's growing prompt and keep its rounds on one provider", async () => {
+    const fetch = vi.fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response('data: {"id":"gen-1","choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await runtime.runPromise(
+      Effect.flatMap(LanguageModel, (model) =>
+        model
+          .streamChat({
+            model: "test",
+            messages: [{ role: "user", content: "question" }],
+            tools: [],
+            sessionId: "q-reply-1",
+          })
+          .pipe(Stream.runDrain),
+      ),
+    );
+    expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({
+      cache_control: { type: "ephemeral" },
+      session_id: "q-reply-1",
+    });
+  });
+
   it("bounds completion retries with exponential backoff and a sixty-second cap", async () => {
     const fetch = vi.fn(async () => new Response("", { status: 429 }));
     vi.stubGlobal("fetch", fetch);

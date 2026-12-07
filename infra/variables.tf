@@ -10,19 +10,9 @@ variable "state_passphrase" {
 }
 
 variable "ssh_sources" {
-  description = "Addresses allowed to reach SSH. The gate only: releases are pulled, so nothing else connects in."
+  description = "Addresses allowed to reach SSH. None by default: deploys and setup are pulled, and administrators use the Exoscale console."
   type        = map(string)
-  default     = { gate = "2.31.60.10/32" }
-}
-
-variable "gate_public_key" {
-  description = "The gate's public key for this server (its great-minds target), installed at first boot only."
-  type        = string
-
-  validation {
-    condition     = can(regex("^ssh-(ed25519|rsa) ", var.gate_public_key))
-    error_message = "Use the gate's OpenSSH public key for the great-minds target."
-  }
+  default     = {}
 }
 
 variable "ssh_key" {

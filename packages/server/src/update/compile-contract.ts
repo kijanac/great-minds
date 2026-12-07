@@ -17,7 +17,6 @@ export const COMPILE_STAGES = {
 } as const;
 
 type PhaseDefinition = {
-  readonly needsTopics: boolean;
   readonly steps: Record<
     string,
     { readonly label: string; readonly stage: keyof typeof COMPILE_STAGES }
@@ -26,18 +25,20 @@ type PhaseDefinition = {
 
 export const COMPILE_PHASES = {
   ingest: {
-    needsTopics: false,
+    steps: {
+      register_sources: { label: "Checking for new and changed sources", stage: "reading" },
+    },
+  },
+  index: {
     steps: { index_sources: { label: "Making sources searchable", stage: "search" } },
   },
   extract: {
-    needsTopics: false,
     steps: {
       extract_cards: { label: "Reading sources", stage: "reading" },
       embed_ideas: { label: "Embedding new ideas", stage: "reading" },
     },
   },
   abstract: {
-    needsTopics: false,
     steps: {
       propose_topics: { label: "Finding each source's topics", stage: "topics" },
       group_topics: { label: "Grouping topics into themes", stage: "articles" },
@@ -45,11 +46,9 @@ export const COMPILE_PHASES = {
     },
   },
   derive: {
-    needsTopics: true,
     steps: { find_related: { label: "Relating articles", stage: "articles" } },
   },
   render: {
-    needsTopics: true,
     steps: {
       write_articles: { label: "Writing articles", stage: "writing" },
       link_articles: { label: "Linking articles", stage: "linking" },
@@ -57,7 +56,6 @@ export const COMPILE_PHASES = {
     },
   },
   publish: {
-    needsTopics: false,
     steps: { finalize_compile: { label: "Finishing", stage: "linking" } },
   },
 } as const satisfies Record<string, PhaseDefinition>;

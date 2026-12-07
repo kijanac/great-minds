@@ -47,7 +47,7 @@ describe("openrouter stream protocol", () => {
         'data: {"id":"gen-1","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}',
         'data: {"id":"gen-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_document","arguments":"{\\"pa"}}]},"finish_reason":null}]}',
         'data: {"id":"gen-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\\":1}"}}]},"finish_reason":"tool_calls"}]}',
-        'data: {"id":"gen-1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"cost":0.001}}',
+        'data: {"id":"gen-1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":{"cached_tokens":8,"cache_write_tokens":2},"cost":0.001}}',
         "data: [DONE]",
       ]),
     );
@@ -66,7 +66,14 @@ describe("openrouter stream protocol", () => {
         type: "finish",
         finishReason: "tool_calls",
         generationId: "gen-1",
-        usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15, cost: 0.001 },
+        usage: {
+          promptTokens: 10,
+          completionTokens: 5,
+          totalTokens: 15,
+          cachedTokens: 8,
+          cacheWriteTokens: 2,
+          cost: 0.001,
+        },
       },
     ]);
   });
