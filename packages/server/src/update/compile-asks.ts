@@ -6,9 +6,9 @@ import {
 } from "@great-minds/database";
 import { insertCost, ownerOf } from "../platform/cost-ledger.ts";
 import type { Uuid } from "@great-minds/domain";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { errorDetails } from "@great-minds/domain";
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Request, RequestResolver, Schema } from "effect";
 
 import type { ReasoningEffort } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
@@ -62,11 +62,15 @@ export const failuresOf = (
 
 export type Progress = (step: string, done: number, total: number) => Effect.Effect<void>;
 
+class SavedAnswer extends Request.TaggedClass("SavedAnswer")<
+  { readonly phase: string; readonly key: string },
+  unknown
+> {}
+
 export type AskRunner = {
   readonly ask: <A, I>(
     request: AskRequest<A, I>,
   ) => Effect.Effect<A, AskFailed | ProviderRateLimited>;
-  readonly preloadKind: (kind: string) => Effect.Effect<void>;
   readonly recall: <A, I>(
     kind: string,
     key: string,
@@ -101,35 +105,36 @@ export const makeAskRunner = (
 ) =>
   Effect.gen(function* () {
     const { account, db, languageModel } = dependencies;
-    const loaded = new Map<string, unknown>();
-
-    const preloadKind = (kind: string) =>
-      Effect.gen(function* () {
-        const phase = `ask:${kind}`;
-        const rows = yield* db.query((d) =>
-          d
-            .select({ cacheKey: compileCacheEntries.cacheKey, value: compileCacheEntries.value })
-            .from(compileCacheEntries)
-            .where(eq(compileCacheEntries.phase, phase)),
-        );
-        for (const row of rows) loaded.set(`${phase}\u0000${row.cacheKey}`, row.value);
-      });
+    const savedAnswers = RequestResolver.makeGrouped<SavedAnswer, string>({
+      key: (entry) => entry.request.phase,
+      resolver: (entries, phase) =>
+        Effect.gen(function* () {
+          const keys = JSON.stringify(entries.map((entry) => entry.request.key));
+          const rows = yield* db.query((d) =>
+            d
+              .select({ cacheKey: compileCacheEntries.cacheKey, value: compileCacheEntries.value })
+              .from(compileCacheEntries)
+              .where(
+                and(
+                  eq(compileCacheEntries.phase, phase),
+                  sql`${compileCacheEntries.cacheKey} in (select value from json_each(${keys}))`,
+                ),
+              ),
+          );
+          const found = new Map(rows.map((row) => [row.cacheKey, row.value]));
+          for (const entry of entries)
+            entry.completeUnsafe(Exit.succeed(found.get(entry.request.key)));
+        }),
+    });
 
     const saved = <A, I>(phase: string, key: string, answer: Schema.Codec<A, I>) =>
-      Effect.gen(function* () {
-        const preloaded = loaded.get(`${phase}\u0000${key}`);
-        if (preloaded !== undefined)
-          return yield* Schema.decodeUnknownEffect(answer)(preloaded).pipe(Effect.orDie);
-        const [row] = yield* db.query((d) =>
-          d
-            .select({ value: compileCacheEntries.value })
-            .from(compileCacheEntries)
-            .where(and(eq(compileCacheEntries.phase, phase), eq(compileCacheEntries.cacheKey, key)))
-            .limit(1),
-        );
-        if (row === undefined) return undefined;
-        return yield* Schema.decodeUnknownEffect(answer)(row.value).pipe(Effect.orDie);
-      });
+      Effect.request(new SavedAnswer({ phase, key }), savedAnswers).pipe(
+        Effect.flatMap((value) =>
+          value === undefined
+            ? Effect.succeed(undefined)
+            : Schema.decodeUnknownEffect(answer)(value).pipe(Effect.orDie),
+        ),
+      );
 
     const answerRow = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>
       Schema.encodeEffect(codec)(value).pipe(
@@ -242,7 +247,6 @@ export const makeAskRunner = (
 
     return {
       ask,
-      preloadKind,
       recall: (kind, key, codec) => saved(`ask:${kind}`, key, codec),
       keep,
     } satisfies AskRunner;

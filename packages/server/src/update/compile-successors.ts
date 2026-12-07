@@ -57,7 +57,6 @@ export const pickSuccessors = (
     for (const article of current)
       for (const ideaId of article.ideaIds) append(articlesOfIdea, ideaId, article.id);
     const currentById = new Map(current.map((article) => [article.id, article]));
-    yield* runner.preloadKind("pick_successor");
     const picked = yield* Effect.forEach(
       retired,
       (topic) =>
