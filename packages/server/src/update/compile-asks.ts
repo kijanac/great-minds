@@ -1,19 +1,17 @@
 import {
-  compileCacheEntries,
   type VaultDatabase,
   type TransactionClient,
   type DatabaseHandle,
 } from "@great-minds/database";
 import { insertCost, ownerOf } from "../platform/cost-ledger.ts";
 import type { Uuid } from "@great-minds/domain";
-import { and, eq, sql } from "drizzle-orm";
 import { errorDetails } from "@great-minds/domain";
-import { Effect, Exit, Request, RequestResolver, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import type { ReasoningEffort } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
 import { type Failures, SET_ASIDE_AFTER, sortedFailures } from "./failure-ledger.ts";
-import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
+import { makeCacheReader, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import {
   type LanguageModel,
   type LlmMessage,
@@ -62,11 +60,6 @@ export const failuresOf = (
 
 export type Progress = (step: string, done: number, total: number) => Effect.Effect<void>;
 
-class SavedAnswer extends Request.TaggedClass("SavedAnswer")<
-  { readonly phase: string; readonly key: string },
-  unknown
-> {}
-
 export type AskRunner = {
   readonly ask: <A, I>(
     request: AskRequest<A, I>,
@@ -105,36 +98,7 @@ export const makeAskRunner = (
 ) =>
   Effect.gen(function* () {
     const { account, db, languageModel } = dependencies;
-    const savedAnswers = RequestResolver.makeGrouped<SavedAnswer, string>({
-      key: (entry) => entry.request.phase,
-      resolver: (entries, phase) =>
-        Effect.gen(function* () {
-          const keys = JSON.stringify(entries.map((entry) => entry.request.key));
-          const rows = yield* db.query((d) =>
-            d
-              .select({ cacheKey: compileCacheEntries.cacheKey, value: compileCacheEntries.value })
-              .from(compileCacheEntries)
-              .where(
-                and(
-                  eq(compileCacheEntries.phase, phase),
-                  sql`${compileCacheEntries.cacheKey} in (select value from json_each(${keys}))`,
-                ),
-              ),
-          );
-          const found = new Map(rows.map((row) => [row.cacheKey, row.value]));
-          for (const entry of entries)
-            entry.completeUnsafe(Exit.succeed(found.get(entry.request.key)));
-        }),
-    });
-
-    const saved = <A, I>(phase: string, key: string, answer: Schema.Codec<A, I>) =>
-      Effect.request(new SavedAnswer({ phase, key }), savedAnswers).pipe(
-        Effect.flatMap((value) =>
-          value === undefined
-            ? Effect.succeed(undefined)
-            : Schema.decodeUnknownEffect(answer)(value).pipe(Effect.orDie),
-        ),
-      );
+    const cache = makeCacheReader(db);
 
     const answerRow = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>
       Schema.encodeEffect(codec)(value).pipe(
@@ -156,9 +120,9 @@ export const makeAskRunner = (
       Effect.gen(function* () {
         const phase = `ask:${request.kind}`;
         const key = askKey(request);
-        const reused = yield* saved(phase, key, request.answer);
+        const reused = yield* cache.read(phase, key, request.answer);
         if (reused !== undefined) return reused;
-        const attempts = yield* failedAttempts(db, phase, key);
+        const attempts = yield* cache.failedAttempts(phase, key);
         if (attempts >= SET_ASIDE_AFTER)
           return yield* new AskFailed({
             kind: request.kind,
@@ -247,7 +211,7 @@ export const makeAskRunner = (
 
     return {
       ask,
-      recall: (kind, key, codec) => saved(`ask:${kind}`, key, codec),
+      recall: (kind, key, codec) => cache.read(`ask:${kind}`, key, codec),
       keep,
     } satisfies AskRunner;
   });
