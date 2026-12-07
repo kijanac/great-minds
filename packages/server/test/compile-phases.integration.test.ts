@@ -52,6 +52,7 @@ import {
 import { loggerTo } from "../src/platform/logging.ts";
 import { parseFrontmatter, serializeFrontmatter } from "../src/platform/markdown.ts";
 import { PipelineRunsServiceLive } from "../src/runs/pipeline-runs.ts";
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import {
   SourceDocumentsService,
   SourceDocumentsServiceLive,
@@ -152,6 +153,7 @@ const ConfigLive = Layer.succeed(AppConfig, config);
 const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(ConfigLive)),
   ClockLive,
+  NodeFilesLive,
 );
 const PipelineLive = PipelineRunsServiceLive.pipe(Layer.provideMerge(BaseLive));
 const SourceDocumentsLive = SourceDocumentsServiceLive.pipe(

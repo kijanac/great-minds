@@ -40,6 +40,7 @@ import { ReplySettlement } from "../../src/conversations/history/settlement.ts";
 import { parseHistory } from "../../src/conversations/history/history.ts";
 import type { HistoryStoreShape } from "../../src/conversations/history/store.ts";
 import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history-database.ts";
+import { initialized } from "./initialized.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { seedSources } from "./source-documents.ts";
 import { WebSessionService } from "../../src/accounts/web-sessions.ts";
@@ -110,12 +111,7 @@ export type HarnessOptions = {
 
 let state: TestState | undefined;
 
-export const currentState = () => {
-  if (state === undefined) {
-    throw new Error("test state is not initialized");
-  }
-  return state;
-};
+export const currentState = () => initialized(state, "test state");
 
 export const databaseUrl = () => replyHistoryTestDatabaseUrl;
 

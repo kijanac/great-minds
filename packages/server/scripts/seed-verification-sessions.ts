@@ -13,6 +13,7 @@ import { ClockLive } from "../src/platform/clock.ts";
 import { AppConfigLive } from "../src/platform/config.ts";
 import { DatabaseConnectionLive } from "../src/platform/db.ts";
 import { JsonLoggerLive } from "../src/platform/logging.ts";
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import { sourceIdForKey } from "../src/sources/source-identity.ts";
 import { HistoryStoreLive } from "../src/conversations/history/store.ts";
 import { StorageBackendLive } from "../src/platform/storage.ts";
@@ -66,6 +67,7 @@ const BaseLive = Layer.mergeAll(
   DatabaseConnectionLive.pipe(Layer.provideMerge(AppConfigLive)),
   ClockLive,
   JsonLoggerLive,
+  NodeFilesLive,
 );
 const SeedLive = Layer.mergeAll(
   HistoryStoreLive.pipe(Layer.provide(StorageBackendLive), Layer.provideMerge(BaseLive)),

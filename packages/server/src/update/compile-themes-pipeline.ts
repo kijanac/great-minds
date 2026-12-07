@@ -28,7 +28,7 @@ import { AppConfig } from "../platform/config.ts";
 import { EmbeddingsService } from "../platform/embeddings.ts";
 import { LanguageModel } from "../platform/llm.ts";
 import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
-import { loadPrompt } from "../vaults/prompts.ts";
+import { makePromptLoader } from "../vaults/prompts.ts";
 import { ContentStorage } from "../platform/storage.ts";
 import { readVaultConfig } from "../vaults/vault-config.ts";
 import { type Failures, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
@@ -64,6 +64,7 @@ export const makeThemesPipeline = Effect.gen(function* () {
   const languageModel = yield* LanguageModel;
   const pipeline = yield* PipelineRunsService;
   const storage = yield* ContentStorage;
+  const loadPrompt = yield* makePromptLoader;
   const publisher = yield* makeArticlePublisher;
   const rebuildSearchScope = yield* makeRebuildSearchScope;
   const embeddingsFor = (vaultId: Uuid, runId: Uuid, phase: string) => ({
@@ -96,7 +97,7 @@ export const makeThemesPipeline = Effect.gen(function* () {
       const focus =
         hint === "" ? "" : ` Its editorial focus: ${/[.!?]$/.test(hint) ? hint : `${hint}.`}`;
       return (name: string) =>
-        loadPrompt(storage, vaultId, name).pipe(
+        loadPrompt(vaultId, name).pipe(
           Effect.map((text) => text.replaceAll("{vault_focus}", () => focus)),
         );
     });

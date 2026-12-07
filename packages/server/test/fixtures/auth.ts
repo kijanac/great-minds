@@ -28,6 +28,7 @@ import { VaultDeletion } from "../../src/deletion.ts";
 import { WebSessionService } from "../../src/accounts/web-sessions.ts";
 import { authHeaders, sessionCredential } from "./web-session.ts";
 import { replyHistoryTestDatabaseUrl, resetWorkflowQueue } from "./reply-history-database.ts";
+import { initialized } from "./initialized.ts";
 import { TestWorkflowEngineLive } from "./workflow-engine.ts";
 import { testAppConfig } from "./app-config.ts";
 import { asRecord } from "./responses.ts";
@@ -61,12 +62,7 @@ export type ApiResponse = {
 
 let state: TestState | undefined;
 
-export const currentState = () => {
-  if (state === undefined) {
-    throw new Error("test state is not initialized");
-  }
-  return state;
-};
+export const currentState = () => initialized(state, "test state");
 
 export const testConfig = (url: string, dataDir: string): AppConfigShape =>
   testAppConfig({
