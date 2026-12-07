@@ -209,7 +209,7 @@ export const SignInMethods = Schema.Struct({
   oidc: Schema.NullOr(Schema.Struct({ name: Schema.String })),
 });
 
-export const AccessState = Schema.Literals(["pending", "granted", "denied"]);
+export const AccessState = Schema.Literals(["pending", "granted"]);
 
 export const AccessEntry = Schema.Struct({
   id: Uuid,
@@ -217,10 +217,14 @@ export const AccessEntry = Schema.Struct({
   name: Schema.NullOr(Schema.String),
   email: Schema.NullOr(Schema.String),
   access: AccessState,
+  admin: Schema.Boolean,
   requested_at: IsoDateTime,
   decided_at: Schema.NullOr(IsoDateTime),
 });
 export type AccessEntry = typeof AccessEntry.Type;
+
+export const AccessRole = Schema.Struct({ admin: Schema.Boolean });
+export type AccessRole = typeof AccessRole.Type;
 
 export const AccessDecision = Schema.Struct({
   access: Schema.Literals(["granted", "denied"]),
@@ -381,6 +385,12 @@ export const AuthApi = HttpApiGroup.make("auth")
     HttpApiEndpoint.post("decideAccess", "/auth/access/:id", {
       params: { id: Uuid },
       payload: AccessDecision,
+      success: HttpApiSchema.NoContent,
+      error: [Forbidden, NotFound, Validation],
+    }).annotate(Requires, "account"),
+    HttpApiEndpoint.patch("setAccessRole", "/auth/access/:id", {
+      params: { id: Uuid },
+      payload: AccessRole,
       success: HttpApiSchema.NoContent,
       error: [Forbidden, NotFound, Validation],
     }).annotate(Requires, "account"),

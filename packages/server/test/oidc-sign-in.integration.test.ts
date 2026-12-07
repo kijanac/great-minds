@@ -208,9 +208,68 @@ describe("OIDC sign-in", () => {
     ).toBe(204);
     expect((await api("GET", "/auth/me", undefined, leaver.session)).status).toBe(401);
     expect((await api("GET", "/auth/me", undefined, key)).status).toBe(401);
+    expect(
+      asArray((await api("GET", "/auth/access", undefined, admin.session)).body)
+        .map(asRecord)
+        .some((row) => row.name === "Leaver"),
+    ).toBe(false);
     const back = await viaOidc({ sub: "leaver-sub", email: "leaver@example.com" });
-    expect(back.location).toBe("http://localhost:5173/login?access=denied");
+    expect(back.location).toBe("http://localhost:5173/login?access=pending");
     expect(back.session).toBeUndefined();
+    expect(
+      asArray((await api("GET", "/auth/access", undefined, admin.session)).body)
+        .map(asRecord)
+        .find((row) => row.name === "Leaver")?.access,
+    ).toBe("pending");
+  });
+
+  it("approving someone lets them ask, and admins share the admin role but can't drop their own", async () => {
+    const admin = await makeAdmin("admin@example.com");
+    const waiting = await viaOidc({ sub: "new-sub", email: "new@example.com", name: "Newcomer" });
+    expect(waiting.session).toBeUndefined();
+    const people = async (credential = admin.session) =>
+      asArray((await api("GET", "/auth/access", undefined, credential)).body).map(asRecord);
+    const idOf = async (name: string, credential = admin.session) =>
+      String((await people(credential)).find((entry) => entry.name === name)?.id);
+    const role = (id: string, makeAdmin: boolean, credential = admin.session) =>
+      api("PATCH", `/auth/access/${id}`, { admin: makeAdmin }, credential);
+    const me = async (credential: string) =>
+      asRecord((await api("GET", "/auth/me", undefined, credential)).body);
+
+    const newcomerId = await idOf("Newcomer");
+    expect((await role(newcomerId, true)).status).toBe(422);
+    expect(
+      (await api("POST", `/auth/access/${newcomerId}`, { access: "granted" }, admin.session))
+        .status,
+    ).toBe(204);
+    const newcomer = (await viaOidc({ sub: "new-sub", email: "new@example.com" })).session!;
+    expect(await me(newcomer)).toMatchObject({ can_use_models: true, admin: false });
+    expect((await people()).find((entry) => entry.name === "Newcomer")).toEqual(
+      expect.not.objectContaining({ sponsored: expect.anything() }),
+    );
+
+    expect((await role(newcomerId, true)).status).toBe(204);
+    expect((await me(newcomer)).admin).toBe(true);
+    expect((await people()).find((entry) => entry.name === "Newcomer")?.admin).toBe(true);
+
+    const adminId = await idOf("Admin");
+    expect((await role(adminId, false)).status).toBe(403);
+    expect((await me(admin.session)).admin).toBe(true);
+    expect((await role(adminId, false, newcomer)).status).toBe(204);
+    expect((await me(admin.session)).admin).toBe(false);
+    expect((await api("GET", "/auth/access", undefined, admin.session)).status).toBe(403);
+    expect((await role(newcomerId, false)).status).toBe(403);
+
+    expect(
+      (await api("POST", `/auth/access/${adminId}`, { access: "denied" }, newcomer)).status,
+    ).toBe(204);
+    await viaOidc({ sub: "admin-sub", email: "admin@example.com", name: "Admin" });
+    expect((await role(adminId, true, newcomer)).status).toBe(422);
+    expect(
+      (await api("POST", `/auth/access/${adminId}`, { access: "granted" }, newcomer)).status,
+    ).toBe(204);
+    const returned = await viaOidc({ sub: "admin-sub", email: "admin@example.com" });
+    expect(await me(returned.session!)).toMatchObject({ admin: false, can_use_models: true });
   });
 
   it("refuses a callback without its own pending sign-in", async () => {
@@ -287,7 +346,7 @@ describe("OIDC sign-in", () => {
     expect((await api("GET", "/auth/me", undefined, member.session)).status).toBe(401);
     expect((await api("GET", "/auth/me", undefined, key)).status).toBe(401);
     expect((await viaOidc({ sub: "member-sub", email: "member@example.com" })).location).toBe(
-      "http://localhost:5173/login?access=denied",
+      "http://localhost:5173/login?access=pending",
     );
 
     issuer.setStanding("admin-sub", "deleted");

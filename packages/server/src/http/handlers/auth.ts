@@ -157,6 +157,9 @@ export const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth
     .handle("decideAccess", ({ params, payload }) =>
       asUser(Oidc, (oidc, userId) => oidc.decide(userId, params.id, payload.access)),
     )
+    .handle("setAccessRole", ({ params, payload }) =>
+      asUser(Oidc, (oidc, userId) => oidc.setRole(userId, params.id, payload)),
+    )
     .handle("createSignInLink", () =>
       asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
     )

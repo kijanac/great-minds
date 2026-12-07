@@ -13,6 +13,7 @@ const person = (id: number, name: string, access: string) => ({
   name,
   email: `${name.toLowerCase()}@example.com`,
   access,
+  admin: false,
   requested_at: "2026-01-01T00:00:00Z",
   decided_at: null,
 });
@@ -70,19 +71,29 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("shows a change at once, and reports a failed save even after a later change", async () => {
-  await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("asked"));
+const hasButton = (name: string, label: string) =>
+  [...target.querySelectorAll("li")]
+    .filter((item) => item.textContent?.includes(name))
+    .some((item) =>
+      [...item.querySelectorAll("button")].some((button) => button.textContent?.trim() === label),
+    );
+const listed = (name: string) =>
+  [...target.querySelectorAll("li")].some((item) => item.textContent?.includes(name));
 
-  press("Dmitri", "let in");
+it("shows a change at once, and reports a failed save even after a later change", async () => {
+  await vi.waitFor(() => expect(hasButton("Dmitri", "approve")).toBe(true));
+
+  press("Dmitri", "approve");
   press("Elena", "decline");
-  expect(row("Dmitri").textContent).toContain("has access");
-  expect(row("Elena").textContent).toContain("removed");
+  expect(hasButton("Dmitri", "approve")).toBe(false);
+  expect(listed("Dmitri")).toBe(true);
+  expect(listed("Elena")).toBe(false);
 
   await settle(1, new Response(null, { status: 503 }));
-  people = [people[0]!, { ...people[1]!, access: "denied" }];
+  people = [people[0]!];
   await settle(2, new Response(null, { status: 204 }));
 
-  await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("asked"));
-  expect(row("Elena").textContent).toContain("removed");
+  await vi.waitFor(() => expect(hasButton("Dmitri", "approve")).toBe(true));
+  expect(listed("Elena")).toBe(false);
   expect(target.querySelector('[role="alert"]')?.textContent).toContain("503");
 });

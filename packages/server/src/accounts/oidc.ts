@@ -1,7 +1,8 @@
-import { AccountDatabase, oidcIdentities, users } from "@great-minds/database";
+import { AccountDatabase, oidcIdentities, serverAdmins, users } from "@great-minds/database";
 import {
   type AccessDecision,
   type AccessEntry,
+  type AccessRole,
   causeFields,
   Email,
   errorDetails,
@@ -10,6 +11,7 @@ import {
   NotFound,
   unlessInterrupted,
   Uuid,
+  Validation,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Cause, Context, DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -52,6 +54,11 @@ type OidcShape = {
     id: Uuid,
     access: AccessDecision["access"],
   ) => Effect.Effect<void, Forbidden | NotFound>;
+  readonly setRole: (
+    adminId: Uuid,
+    id: Uuid,
+    role: AccessRole,
+  ) => Effect.Effect<void, Forbidden | NotFound | Validation>;
   readonly recheckAll: Effect.Effect<number>;
 };
 
@@ -84,6 +91,7 @@ export const OidcLive = Layer.effect(
 
     const removeAccess = (userId: Uuid) =>
       Effect.gen(function* () {
+        yield* auth.setAdmin(userId, false);
         yield* sessions.endAll(userId);
         for (const apiKey of yield* auth.listApiKeys(userId))
           yield* auth
@@ -101,23 +109,31 @@ export const OidcLive = Layer.effect(
         const rows = yield* db
           .query((d) =>
             d
-              .select()
+              .select({ identity: oidcIdentities, admin: serverAdmins.userId })
               .from(oidcIdentities)
+              .leftJoin(serverAdmins, eq(serverAdmins.userId, oidcIdentities.userId))
               .orderBy(
                 desc(sql`${oidcIdentities.access} = 'pending'`),
                 desc(oidcIdentities.requestedAt),
               ),
           )
           .pipe(Effect.orDie);
-        return rows.map((row): AccessEntry => ({
-          id: row.id,
-          user_id: row.userId,
-          name: row.name,
-          email: row.email,
-          access: row.access,
-          requested_at: row.requestedAt,
-          decided_at: row.decidedAt,
-        }));
+        return rows.flatMap(({ identity, admin }): AccessEntry[] =>
+          identity.access === "denied"
+            ? []
+            : [
+                {
+                  id: identity.id,
+                  user_id: identity.userId,
+                  name: identity.name,
+                  email: identity.email,
+                  access: identity.access,
+                  admin: admin !== null,
+                  requested_at: identity.requestedAt,
+                  decided_at: identity.decidedAt,
+                },
+              ],
+        );
       });
 
     const decide = (adminId: Uuid, id: Uuid, access: AccessDecision["access"]) =>
@@ -137,7 +153,25 @@ export const OidcLive = Layer.effect(
               .where(eq(oidcIdentities.id, id)),
           )
           .pipe(Effect.orDie);
-        if (access === "denied" && row.userId !== null) yield* removeAccess(row.userId);
+        if (row.userId === null) return;
+        if (access === "denied") yield* removeAccess(row.userId);
+        else yield* auth.setSponsored(row.userId, true);
+      });
+
+    const setRole = (adminId: Uuid, id: Uuid, role: AccessRole) =>
+      Effect.gen(function* () {
+        yield* requireAdmin(adminId);
+        const [row] = yield* db
+          .query((d) => d.select().from(oidcIdentities).where(eq(oidcIdentities.id, id)).limit(1))
+          .pipe(Effect.orDie);
+        if (row === undefined) return yield* new NotFound({ detail: "No such person" });
+        if (row.access !== "granted" || row.userId === null)
+          return yield* new Validation({
+            detail: "They need to be approved and to have signed in once first.",
+          });
+        if (!role.admin && row.userId === adminId)
+          return yield* new Forbidden({ detail: "You can't remove your own admin role." });
+        yield* auth.setAdmin(row.userId, role.admin);
       });
 
     if (!config.signInMethods.has("oidc") || Option.isNone(config.oidc))
@@ -145,6 +179,7 @@ export const OidcLive = Layer.effect(
         routes: Layer.empty,
         list,
         decide,
+        setRole,
         recheckAll: Effect.succeed(0),
       } satisfies OidcShape;
     const provider: OidcProvider = config.oidc.value;
@@ -248,13 +283,20 @@ export const OidcLive = Layer.effect(
       Effect.gen(function* () {
         const [known] = yield* identityOf(subject);
         if (known !== undefined) {
-          yield* db.write((d) =>
+          const [updated] = yield* db.write((d) =>
             d
               .update(oidcIdentities)
-              .set({ email: email ?? known.email, name: name ?? known.name })
-              .where(eq(oidcIdentities.id, known.id)),
+              .set({
+                email: email ?? known.email,
+                name: name ?? known.name,
+                ...(known.access === "denied"
+                  ? { access: "pending", requestedAt: sql`now()`, decidedAt: null, decidedBy: null }
+                  : {}),
+              })
+              .where(eq(oidcIdentities.id, known.id))
+              .returning(),
           );
-          return known;
+          return updated ?? known;
         }
         const [matched] =
           email === null
@@ -321,7 +363,10 @@ export const OidcLive = Layer.effect(
               .returning({ userId: oidcIdentities.userId }),
           )
           .pipe(Effect.orDie);
-        if (linked?.userId != null) return linked.userId;
+        if (linked?.userId != null) {
+          yield* auth.setSponsored(linked.userId, true);
+          return linked.userId;
+        }
         const [current] = yield* db
           .query((d) =>
             d
@@ -501,7 +546,7 @@ export const OidcLive = Layer.effect(
       HttpRouter.add("GET", `${PATH}/start`, start),
       HttpRouter.add("GET", `${PATH}/callback`, callback),
     );
-    return { routes, list, decide, recheckAll } satisfies OidcShape;
+    return { routes, list, decide, setRole, recheckAll } satisfies OidcShape;
   }),
 );
 

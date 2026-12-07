@@ -226,25 +226,39 @@ server keeps each person's refresh token (sealed with a key derived from `JWT_SE
 every `OIDC_RECHECK_SECONDS` (default 900), refreshes it and calls that URL with the new
 access token. If the provider refuses the refresh (`invalid_grant`) or the URL answers
 `401` or `403`, the person is marked removed and their browser sessions, API keys and app
-connections end, as if an admin had removed them. Network errors and other responses
+connections end, as if an admin had removed them; if they sign in again they wait to
+be approved. Network errors and other responses
 leave access as it was and are tried again on the next round.
 
-Admins are set on the server with `great-minds users admin --email …`.
+The first admin is set on the server with `great-minds users admin --email …`; after that,
+admins can share the role from Settings.
 
 #### GET /v1/auth/access
 
 Auth: browser session of an admin.
 
-Lists everyone who has signed in with the provider: `id`, `name`, `email`,
-`access` (`pending`, `granted` or `denied`), `requested_at`, `decided_at`.
-Waiting people come first.
+Lists people waiting to join and people with access: `id`, `name`, `email`,
+`access` (`pending` or `granted`), `admin`, `requested_at`, `decided_at`.
+Waiting people come first. Declined and removed people are not listed.
 
 #### POST /v1/auth/access/:id
 
 Auth: browser session of an admin.
 
 Body `{"access": "granted" | "denied"}`. `204` on success; an admin cannot
-remove themselves.
+remove themselves. `granted` approves someone and sponsors them, so they can ask and add
+sources with this server's models. `denied` declines a request or removes someone: their
+sessions, API keys and app connections end and their admin role is cleared. If they sign
+in again they are listed as waiting to join.
+
+#### PATCH /v1/auth/access/:id
+
+Auth: browser session of an admin.
+
+Body `{"admin": boolean}`. The admin role lets someone manage people. `204` on success,
+`422` if the person hasn't been approved and signed in once, `403` if an admin tries to
+remove their own admin role. Sponsoring without approval stays on the command line
+(`great-minds users sponsor`).
 
 ### Email code flow
 
