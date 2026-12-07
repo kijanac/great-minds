@@ -1,9 +1,8 @@
-import fs from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
-
-import { Effect } from "effect";
+import { Effect, FileSystem, Layer } from "effect";
 
 import { makeHistoryStore } from "../../src/conversations/history/store.ts";
+import { NodeFilesLive } from "../../src/platform/node-files.ts";
+import { openLocalConditionalObjectStore } from "../../src/platform/storage/local-conditional-object-store.ts";
 import { attempt, authorId, header, sessionId, settlement } from "./conversation-history.ts";
 
 const [directory, phase, mode] = process.argv.slice(2);
@@ -22,16 +21,22 @@ const pause = () =>
     process.send(phase);
   });
 
-const rename = fs.rename;
-fs.rename = async (from, to) => {
-  if (phase === "before-rename") await pause();
-  await rename(from, to);
-  if (phase === "after-rename") await pause();
-};
-syncBuiltinESMExports();
+const PausingFilesLive = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    return FileSystem.FileSystem.of({
+      ...files,
+      rename: (from, to) =>
+        Effect.gen(function* () {
+          if (phase === "before-rename") yield* Effect.promise(pause);
+          yield* files.rename(from, to);
+          if (phase === "after-rename") yield* Effect.promise(pause);
+        }),
+    });
+  }),
+).pipe(Layer.provideMerge(NodeFilesLive));
 
-const { openLocalConditionalObjectStore } =
-  await import("../../src/platform/storage/local-conditional-object-store.ts");
 await Effect.runPromise(
   Effect.scoped(
     Effect.gen(function* () {
@@ -43,5 +48,5 @@ await Effect.runPromise(
       );
       throw new Error("Write completed without reaching the crash point");
     }),
-  ),
+  ).pipe(Effect.provide(PausingFilesLive)),
 );

@@ -10,8 +10,7 @@ import { Effect, Option, Schema } from "effect";
 import { Agent, fetch as socketFetch } from "undici";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
-import { failure } from "./fixtures/history-storage.ts";
+import { failure, openLocal } from "./fixtures/history-storage.ts";
 import {
   replyHistoryTestDatabaseUrl,
   resetWorkflowQueue,
@@ -345,16 +344,14 @@ describe("production process lifetime", () => {
     try {
       const url = await main.listening;
       expect((await fetch(`${url}/health`)).status).toBe(200);
-      const whileServing = await Effect.runPromise(
-        Effect.scoped(Effect.exit(openLocalConditionalObjectStore(dataDir))),
-      );
+      const whileServing = await Effect.runPromise(Effect.scoped(Effect.exit(openLocal(dataDir))));
       expect(failure(whileServing)).toMatchObject({ _tag: "LocalHistoryWriterBusy" });
 
       const exited = once(main.child, "exit");
       main.child.kill("SIGTERM");
       expect(await exited).toEqual([0, null]);
 
-      await Effect.runPromise(Effect.scoped(openLocalConditionalObjectStore(dataDir)));
+      await Effect.runPromise(Effect.scoped(openLocal(dataDir)));
       await expect(fetch(`${url}/health`)).rejects.toThrow();
     } finally {
       await main.stop();

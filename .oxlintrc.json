@@ -40,8 +40,7 @@
     },
     {
       "files": [
-        "packages/server/src/platform/storage/local-conditional-object-store.ts",
-        "packages/database/src/migrate.ts"
+        "packages/database/src/file-lock.ts"
       ],
       "rules": {
         "no-restricted-imports": "off"

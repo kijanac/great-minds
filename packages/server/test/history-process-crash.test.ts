@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import { parseHistory } from "../src/conversations/history/history.ts";
 import { makeHistoryStore } from "../src/conversations/history/store.ts";
-import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
 import {
   attempt,
   header,
@@ -17,7 +16,7 @@ import {
   settlement,
   authorId,
 } from "./fixtures/conversation-history.ts";
-import { failure } from "./fixtures/history-storage.ts";
+import { failure, openLocal } from "./fixtures/history-storage.ts";
 
 const address = { user_id: authorId, session_id: sessionId };
 const key = `users/${authorId}/conversations/${sessionId}.jsonl`;
@@ -69,7 +68,7 @@ describe("local history process-crash boundaries", () => {
             await Effect.runPromise(
               Effect.scoped(
                 Effect.gen(function* () {
-                  const objects = yield* openLocalConditionalObjectStore(directory);
+                  const objects = yield* openLocal(directory);
                   yield* makeHistoryStore(objects).commit(address, [header(), attempt()]);
                 }),
               ),
@@ -79,11 +78,11 @@ describe("local history process-crash boundaries", () => {
           try {
             await writer.ready;
             const beforeKill = await Effect.runPromise(
-              Effect.scoped(Effect.exit(openLocalConditionalObjectStore(directory))),
+              Effect.scoped(Effect.exit(openLocal(directory))),
             );
             expect(failure(beforeKill)).toMatchObject({ _tag: "LocalHistoryWriterBusy" });
             await writer.kill();
-            await Effect.runPromise(Effect.scoped(openLocalConditionalObjectStore(directory)));
+            await Effect.runPromise(Effect.scoped(openLocal(directory)));
             if (mode === "first" && phase === "before-rename") {
               await expect(readFile(join(directory, key))).rejects.toMatchObject({
                 code: "ENOENT",
@@ -99,7 +98,7 @@ describe("local history process-crash boundaries", () => {
             const recovered = await Effect.runPromise(
               Effect.scoped(
                 Effect.gen(function* () {
-                  const objects = yield* openLocalConditionalObjectStore(directory);
+                  const objects = yield* openLocal(directory);
                   return yield* makeHistoryStore(objects).commit(
                     address,
                     mode === "first" ? [header(), attempt()] : [settlement()],
