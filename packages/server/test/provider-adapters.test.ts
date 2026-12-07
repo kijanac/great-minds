@@ -1,7 +1,16 @@
-import { ConfigProvider, Effect, Exit, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import {
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  ManagedRuntime,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { AppConfigLive } from "../src/platform/config.ts";
 import { CostLedger, type CostEntry } from "../src/platform/cost-ledger.ts";
@@ -23,12 +32,14 @@ const LedgerLive = Layer.mergeAll(
   JsonLoggerLive,
 );
 
-const runtime = ManagedRuntime.make(
-  Layer.mergeAll(EmbeddingsLive, CostLookupLive, ParallelSearchLive, LanguageModelLive).pipe(
-    Layer.provide(HttpClientLive),
-    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, (input, init) => fetch(input, init))),
-    Layer.provide(LedgerLive),
-    Layer.provide(AppConfigLive),
+const providerDependencies = (env: Record<string, string>) =>
+  Layer.mergeAll(
+    HttpClientLive.pipe(
+      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, (input, init) => fetch(input, init))),
+    ),
+    LedgerLive,
+    AppConfigLive,
+  ).pipe(
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnv({
@@ -36,10 +47,30 @@ const runtime = ManagedRuntime.make(
             DATABASE_URL: "postgresql://great-minds.test/great_minds",
             JWT_SECRET: "provider-adapter-test-secret",
             OPENROUTER_API_KEY: "provider-test-key",
-            PARALLEL_API_KEY: "search-test-key",
+            ...env,
           },
         }),
       ),
+    ),
+  );
+
+const runtime = ManagedRuntime.make(
+  Layer.mergeAll(EmbeddingsLive, CostLookupLive, ParallelSearchLive, LanguageModelLive).pipe(
+    Layer.provide(providerDependencies({ PARALLEL_API_KEY: "search-test-key" })),
+  ),
+);
+const directRuntime = ManagedRuntime.make(
+  Layer.mergeAll(EmbeddingsLive, LanguageModelLive).pipe(
+    Layer.provide(
+      providerDependencies({
+        PROVIDERS: "moonshot,local",
+        PROVIDER_MOONSHOT_URL: "https://api.moonshot.test/v1",
+        PROVIDER_MOONSHOT_KEY: "moonshot-key",
+        PROVIDER_LOCAL_URL: "http://studio.test:8080/v1",
+        RENDER_MODEL: "moonshot:kimi-k3",
+        EMBEDDING_MODEL: "local:qwen3-embedding-8b",
+        MODEL_PRICES: "moonshot:kimi-k3=1/4,local:qwen3-embedding-8b=0/0",
+      }),
     ),
   ),
 );
@@ -47,34 +78,7 @@ const runtime = ManagedRuntime.make(
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-afterAll(() => runtime.dispose());
-
-const directRuntime = ManagedRuntime.make(
-  Layer.mergeAll(EmbeddingsLive, LanguageModelLive).pipe(
-    Layer.provide(LedgerLive),
-    Layer.provide(AppConfigLive),
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromEnv({
-          env: {
-            DATABASE_URL: "postgresql://great-minds.test/great_minds",
-            JWT_SECRET: "provider-adapter-test-secret",
-            OPENROUTER_API_KEY: "provider-test-key",
-            PROVIDERS: "moonshot,local",
-            PROVIDER_MOONSHOT_URL: "https://api.moonshot.test/v1",
-            PROVIDER_MOONSHOT_KEY: "moonshot-key",
-            PROVIDER_LOCAL_URL: "http://studio.test:8080/v1",
-            RENDER_MODEL: "moonshot:kimi-k3",
-            EMBEDDING_MODEL: "local:qwen3-embedding-8b",
-            MODEL_PRICES: "moonshot:kimi-k3=1/4,local:qwen3-embedding-8b=0/0",
-          },
-        }),
-      ),
-    ),
-  ),
-);
-
-afterAll(() => directRuntime.dispose());
+afterAll(() => Promise.all([runtime.dispose(), directRuntime.dispose()]));
 
 describe("direct providers", () => {
   it("sends a direct provider standard fields only, at its own address, priced from config", async () => {
@@ -98,7 +102,7 @@ describe("direct providers", () => {
       ),
     );
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe("https://api.moonshot.test/v1/chat/completions");
+    expect(String(url)).toBe("https://api.moonshot.test/v1/chat/completions");
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer moonshot-key");
     expect(JSON.parse(String(init.body))).toEqual({
       model: "kimi-k3",
@@ -162,7 +166,7 @@ describe("direct providers", () => {
       Effect.flatMap(EmbeddingsService, (embeddings) => embeddings.embed(["text"])),
     );
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe("http://studio.test:8080/v1/embeddings");
+    expect(String(url)).toBe("http://studio.test:8080/v1/embeddings");
     expect(new Headers(init.headers).has("authorization")).toBe(false);
     expect(JSON.parse(String(init.body))).toEqual({
       input: ["text"],
@@ -171,6 +175,10 @@ describe("direct providers", () => {
     });
   });
 });
+
+const completeTest = LanguageModel.use((model) =>
+  model.complete({ model: "test", messages: [], temperature: 0 }),
+);
 
 describe("provider adapters", () => {
   it.each([
@@ -264,25 +272,19 @@ describe("provider adapters", () => {
     });
   });
 
-  it("bounds completion retries with exponential backoff and a sixty-second cap", async () => {
+  it("retries a rate-limited completion twice, backing off from half a second with jitter", async () => {
     const fetch = vi.fn(async () => new Response("", { status: 429 }));
     vi.stubGlobal("fetch", fetch);
     await runtime.runPromise(
       Effect.gen(function* () {
-        const model = yield* LanguageModel;
-        const fiber = yield* Effect.forkChild(
-          model.complete({ model: "test", messages: [], temperature: 0 }),
-        );
-        yield* TestClock.adjust(0);
-        for (const [index, delay] of [2_000, 4_000, 8_000, 16_000, 32_000, 60_000].entries()) {
-          yield* TestClock.adjust(delay - 1);
-          expect(fetch).toHaveBeenCalledTimes(index + 1);
-          yield* TestClock.adjust(1);
-          expect(fetch).toHaveBeenCalledTimes(index + 2);
-        }
-        expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
+        const fiber = yield* Effect.forkChild(completeTest);
+        yield* TestClock.adjust(374);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        yield* TestClock.adjust(126);
+        expect(fetch).toHaveBeenCalledTimes(2);
         yield* TestClock.adjust("5 minutes");
-        expect(fetch).toHaveBeenCalledTimes(7);
+        expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
+        expect(fetch).toHaveBeenCalledTimes(3);
       }).pipe(Effect.provide(TestClock.layer())),
     );
   });
@@ -292,16 +294,13 @@ describe("provider adapters", () => {
     async (interrupted) => {
       const fetch = vi
         .fn()
-        .mockResolvedValueOnce(new Response("", { status: 429, headers: { "retry-after": "120" } }))
+        .mockResolvedValueOnce(new Response("", { status: 429, headers: { "retry-after": "45" } }))
         .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "Finished." } }] }));
       vi.stubGlobal("fetch", fetch);
       await runtime.runPromise(
         Effect.gen(function* () {
-          const model = yield* LanguageModel;
-          const fiber = yield* Effect.forkChild(
-            model.complete({ model: "test", messages: [], temperature: 0 }),
-          );
-          yield* TestClock.adjust(119_999);
+          const fiber = yield* Effect.forkChild(completeTest);
+          yield* TestClock.adjust(44_999);
           expect(fetch).toHaveBeenCalledTimes(1);
           if (interrupted) {
             yield* Fiber.interrupt(fiber);
@@ -327,15 +326,12 @@ describe("provider adapters", () => {
     vi.stubGlobal("fetch", fetch);
     await runtime.runPromise(
       Effect.gen(function* () {
-        const model = yield* LanguageModel;
-        const fiber = yield* Effect.forkChild(
-          model.complete({ model: "test", messages: [], temperature: 0 }),
-        );
+        const fiber = yield* Effect.forkChild(completeTest);
         yield* TestClock.adjust(0);
         expect(fetch).toHaveBeenCalledTimes(1);
-        yield* TestClock.adjust(2_000);
+        yield* TestClock.adjust(500);
         expect(fetch).toHaveBeenCalledTimes(2);
-        yield* TestClock.adjust(4_000);
+        yield* TestClock.adjust(1_000);
         expect(yield* Fiber.join(fiber)).toMatchObject({ text: "Recovered." });
         expect(fetch).toHaveBeenCalledTimes(3);
       }).pipe(Effect.provide(TestClock.layer())),
@@ -374,10 +370,7 @@ describe("provider adapters", () => {
       );
     vi.stubGlobal("fetch", fetch);
     const result = await runtime.runPromise(
-      Effect.gen(function* () {
-        const embeddings = yield* EmbeddingsService;
-        return yield* embeddings.embed(["alpha", "beta"]);
-      }),
+      Effect.flatMap(EmbeddingsService, (embeddings) => embeddings.embed(["alpha", "beta"])),
     );
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(result).toEqual([
@@ -392,32 +385,22 @@ describe("provider adapters", () => {
     });
   }, 10_000);
 
-  it("waits out embedding rate limits like completions instead of failing the batch", async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("", { status: 429, headers: { "retry-after": "30" } }))
-      .mockResolvedValueOnce(new Response("", { status: 429 }))
-      .mockResolvedValueOnce(new Response("", { status: 429 }))
-      .mockResolvedValueOnce(Response.json({ data: [{ index: 0, embedding: [1, 0] }] }));
-    vi.stubGlobal("fetch", fetch);
-    await runtime.runPromise(
-      Effect.gen(function* () {
-        const embeddings = yield* EmbeddingsService;
-        const fiber = yield* Effect.forkChild(embeddings.embed(["alpha"]));
-        yield* TestClock.adjust(29_999);
-        expect(fetch).toHaveBeenCalledTimes(1);
-        yield* TestClock.adjust(1);
-        expect(fetch).toHaveBeenCalledTimes(2);
-        yield* TestClock.adjust(4_000);
-        expect(fetch).toHaveBeenCalledTimes(3);
-        yield* TestClock.adjust(8_000);
-        expect(yield* Fiber.join(fiber)).toEqual([[1, 0]]);
-        expect(fetch).toHaveBeenCalledTimes(4);
-      }).pipe(Effect.provide(TestClock.layer())),
+  it("hands back a rate limit longer than a minute at once, with when to resume", async () => {
+    const fetch = vi.fn(
+      async () => new Response("", { status: 429, headers: { "retry-after": "120" } }),
     );
+    vi.stubGlobal("fetch", fetch);
+    const failure = await runtime.runPromise(
+      Effect.flip(EmbeddingsService.use((e) => e.embed(["alpha"]))).pipe(
+        Effect.provide(TestClock.layer()),
+      ),
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    assert(failure._tag === "ProviderRateLimited" && failure.until !== undefined);
+    expect(DateTime.toEpochMillis(failure.until)).toBe(120_000);
   });
 
-  it("waits at least its own backoff when the provider asks for a shorter wait", async () => {
+  it("waits at least as long as the provider asks before retrying", async () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(new Response("", { status: 429, headers: { "retry-after": "1" } }))
@@ -426,13 +409,12 @@ describe("provider adapters", () => {
     vi.stubGlobal("fetch", fetch);
     await runtime.runPromise(
       Effect.gen(function* () {
-        const embeddings = yield* EmbeddingsService;
-        const fiber = yield* Effect.forkChild(embeddings.embed(["alpha"]));
-        yield* TestClock.adjust(1_999);
+        const fiber = yield* Effect.forkChild(EmbeddingsService.use((e) => e.embed(["alpha"])));
+        yield* TestClock.adjust(999);
         expect(fetch).toHaveBeenCalledTimes(1);
         yield* TestClock.adjust(1);
         expect(fetch).toHaveBeenCalledTimes(2);
-        yield* TestClock.adjust(3_999);
+        yield* TestClock.adjust(999);
         expect(fetch).toHaveBeenCalledTimes(2);
         yield* TestClock.adjust(1);
         expect(yield* Fiber.join(fiber)).toEqual([[1, 0]]);

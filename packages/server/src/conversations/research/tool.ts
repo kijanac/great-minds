@@ -3,7 +3,7 @@ import type { QuerySourceData, Uuid } from "@great-minds/domain";
 import { Data, Effect, Schema } from "effect";
 
 import type { AppConfig } from "../../platform/config.ts";
-import type { EmbeddingBatchFailed } from "../../platform/embeddings.ts";
+import type { ProviderFailure } from "../../platform/llm.ts";
 import type { LanguageModel, LlmToolDefinition } from "../../platform/llm.ts";
 import type { ParallelSearchService } from "../../platform/parallel.ts";
 import type { SearchService } from "../../library/search.ts";
@@ -54,7 +54,7 @@ export const documentSource = (path: string) => ({
   title: null,
 });
 
-type ToolRun = Effect.Effect<ToolResult, ToolMiss | EmbeddingBatchFailed>;
+type ToolRun = Effect.Effect<ToolResult, ToolMiss | ProviderFailure>;
 
 export type PreparedTool = {
   readonly pending: QuerySourceData;

@@ -6,11 +6,13 @@
     running,
     startedAt,
     completedAt,
+    waitingUntil = null,
   }: {
     track: readonly RunStage[];
     running: boolean;
     startedAt: Date | null;
     completedAt: Date | null;
+    waitingUntil?: Date | null;
   } = $props();
 
   let opened = $state<string | null>(null);
@@ -83,6 +85,11 @@
     >
     <span>step {currentIndex + 1} of {track.length}</span>
   </div>
+  {#if waitingUntil && waitingUntil.getTime() > now}
+    <p class="-mt-5 mb-8 font-mono text-[length:var(--text-caption)] text-warm-dim" role="status">
+      Waiting for the model provider until {clock(waitingUntil)}
+    </p>
+  {/if}
 {/if}
 
 <ol class="grid gap-1.5" style:grid-template-columns={`repeat(${track.length}, minmax(0, 1fr))`}>

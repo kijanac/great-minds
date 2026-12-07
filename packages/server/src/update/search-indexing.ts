@@ -14,7 +14,7 @@ import { Effect } from "effect";
 import { COMPILE_STEP_LABELS, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
-import { EmbeddingsService } from "../platform/embeddings.ts";
+import { EmbeddingsService, embeddingTimedOut } from "../platform/embeddings.ts";
 import {
   markdownParagraphs,
   parseFrontmatter,
@@ -28,7 +28,7 @@ import {
 } from "../sources/search-index.ts";
 import { setSourceEtag, SourceDocumentsService } from "../sources/source-documents.ts";
 import { ContentStorage, READ_CONCURRENCY, vaultOwner } from "../platform/storage.ts";
-import { failedAttempts, recordFailure } from "./compile-cache.ts";
+import { makeCacheReader, recordFailure } from "./compile-cache.ts";
 import { SET_ASIDE_AFTER } from "./failure-ledger.ts";
 import { logWarn } from "../platform/logging.ts";
 
@@ -100,6 +100,7 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
   return (vaultId: Uuid, runId: Uuid, scope: "raw" | "wiki") =>
     Effect.gen(function* () {
       const prefix = `${scope}/`;
+      const cache = makeCacheReader(vaultFiles.vault(vaultId));
       const listed = (yield* storage.listMarkdown(vaultOwner(vaultId), scope)).filter(
         (file) => !file.path.slice(file.path.lastIndexOf("/") + 1).startsWith("_"),
       );
@@ -237,16 +238,17 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
             `chars=${config.embeddingRequestChars}`,
             `timeout=${config.embeddingTimeoutSeconds}`,
           );
+        const attempts = yield* Effect.forEach(
+          documents,
+          (document) =>
+            document.changed.length === 0
+              ? Effect.succeed(0)
+              : cache.failedAttempts("embed:search", failureKey(document)),
+          { concurrency: "unbounded" },
+        );
         const embeddable: Indexed[] = [];
-        for (const document of documents) {
-          if (
-            document.changed.length > 0 &&
-            (yield* failedAttempts(
-              vaultFiles.vault(vaultId),
-              "embed:search",
-              failureKey(document),
-            )) >= SET_ASIDE_AFTER
-          ) {
+        for (const [index, document] of documents.entries()) {
+          if ((attempts[index] ?? 0) >= SET_ASIDE_AFTER) {
             unindexed.add(document);
             setAsideSearch.push(document.file.path);
           } else embeddable.push(document);
@@ -300,7 +302,11 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
           (group) =>
             Effect.gen(function* () {
               const together = yield* embedPieces(group);
-              if (together._tag === "Success" || group.length === 1 || !together.failure.timedOut)
+              if (
+                together._tag === "Success" ||
+                group.length === 1 ||
+                !embeddingTimedOut(together.failure)
+              )
                 return [{ group, result: together }];
               return yield* Effect.forEach(group, (piece) =>
                 embedPieces([piece]).pipe(Effect.map((result) => ({ group: [piece], result }))),
@@ -310,8 +316,8 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
         );
         for (const { group, result } of embedded.flat()) {
           if (result._tag === "Failure") {
-            if (!result.failure.timedOut) return yield* Effect.fail(result.failure);
-            const details = errorDetails(result.failure.cause);
+            if (!embeddingTimedOut(result.failure)) return yield* result.failure;
+            const details = errorDetails(result.failure.cause ?? result.failure);
             const [piece] = group;
             if (piece === undefined) continue;
             yield* logWarn("search_index.embed_timeout", {

@@ -1,20 +1,23 @@
 import {
-  compileCacheEntries,
   type VaultDatabase,
   type TransactionClient,
   type DatabaseHandle,
 } from "@great-minds/database";
 import { insertCost, ownerOf } from "../platform/cost-ledger.ts";
 import type { Uuid } from "@great-minds/domain";
-import { and, eq } from "drizzle-orm";
 import { errorDetails } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
 import type { ReasoningEffort } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
 import { type Failures, SET_ASIDE_AFTER, sortedFailures } from "./failure-ledger.ts";
-import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
-import { type LanguageModel, type LlmMessage, stripJsonFence } from "../platform/llm.ts";
+import { makeCacheReader, recordFailure, saveCacheEntry } from "./compile-cache.ts";
+import {
+  type LanguageModel,
+  type LlmMessage,
+  type ProviderRateLimited,
+  stripJsonFence,
+} from "../platform/llm.ts";
 import { logWarn } from "../platform/logging.ts";
 
 export type AskRequest<A, I> = {
@@ -35,7 +38,7 @@ export class AskFailed extends Schema.TaggedError<AskFailed>()("AskFailed", {
 
 export const orNoted =
   <A>(failures: Failures, item: string, fallback: A) =>
-  (effect: Effect.Effect<A, AskFailed>) =>
+  (effect: Effect.Effect<A, AskFailed | ProviderRateLimited>) =>
     effect.pipe(
       Effect.catchTag("AskFailed", (error) =>
         Effect.sync(() => {
@@ -58,8 +61,9 @@ export const failuresOf = (
 export type Progress = (step: string, done: number, total: number) => Effect.Effect<void>;
 
 export type AskRunner = {
-  readonly ask: <A, I>(request: AskRequest<A, I>) => Effect.Effect<A, AskFailed>;
-  readonly preloadKind: (kind: string) => Effect.Effect<void>;
+  readonly ask: <A, I>(
+    request: AskRequest<A, I>,
+  ) => Effect.Effect<A, AskFailed | ProviderRateLimited>;
   readonly recall: <A, I>(
     kind: string,
     key: string,
@@ -94,35 +98,7 @@ export const makeAskRunner = (
 ) =>
   Effect.gen(function* () {
     const { account, db, languageModel } = dependencies;
-    const loaded = new Map<string, unknown>();
-
-    const preloadKind = (kind: string) =>
-      Effect.gen(function* () {
-        const phase = `ask:${kind}`;
-        const rows = yield* db.query((d) =>
-          d
-            .select({ cacheKey: compileCacheEntries.cacheKey, value: compileCacheEntries.value })
-            .from(compileCacheEntries)
-            .where(eq(compileCacheEntries.phase, phase)),
-        );
-        for (const row of rows) loaded.set(`${phase}\u0000${row.cacheKey}`, row.value);
-      });
-
-    const saved = <A, I>(phase: string, key: string, answer: Schema.Codec<A, I>) =>
-      Effect.gen(function* () {
-        const preloaded = loaded.get(`${phase}\u0000${key}`);
-        if (preloaded !== undefined)
-          return yield* Schema.decodeUnknownEffect(answer)(preloaded).pipe(Effect.orDie);
-        const [row] = yield* db.query((d) =>
-          d
-            .select({ value: compileCacheEntries.value })
-            .from(compileCacheEntries)
-            .where(and(eq(compileCacheEntries.phase, phase), eq(compileCacheEntries.cacheKey, key)))
-            .limit(1),
-        );
-        if (row === undefined) return undefined;
-        return yield* Schema.decodeUnknownEffect(answer)(row.value).pipe(Effect.orDie);
-      });
+    const cache = makeCacheReader(db);
 
     const answerRow = <A, I>(kind: string, key: string, codec: Schema.Codec<A, I>, value: A) =>
       Schema.encodeEffect(codec)(value).pipe(
@@ -144,9 +120,9 @@ export const makeAskRunner = (
       Effect.gen(function* () {
         const phase = `ask:${request.kind}`;
         const key = askKey(request);
-        const reused = yield* saved(phase, key, request.answer);
+        const reused = yield* cache.read(phase, key, request.answer);
         if (reused !== undefined) return reused;
-        const attempts = yield* failedAttempts(db, phase, key);
+        const attempts = yield* cache.failedAttempts(phase, key);
         if (attempts >= SET_ASIDE_AFTER)
           return yield* new AskFailed({
             kind: request.kind,
@@ -164,13 +140,14 @@ export const makeAskRunner = (
             sessionId: `compile-${scope.runId}`,
           })
           .pipe(
-            Effect.mapError(
-              (error) =>
+            Effect.catchTag("ModelProviderError", (error) =>
+              Effect.fail(
                 new AskFailed({
                   kind: request.kind,
                   reason: "provider",
                   message: errorDetails(error).message,
                 }),
+              ),
             ),
           );
         const outcome = yield* Effect.result(
@@ -234,8 +211,7 @@ export const makeAskRunner = (
 
     return {
       ask,
-      preloadKind,
-      recall: (kind, key, codec) => saved(`ask:${kind}`, key, codec),
+      recall: (kind, key, codec) => cache.read(`ask:${kind}`, key, codec),
       keep,
     } satisfies AskRunner;
   });

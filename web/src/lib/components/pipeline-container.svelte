@@ -464,6 +464,7 @@
           running={progress.running && fileBatch?.status !== "uploading"}
           startedAt={progress.startedAt}
           completedAt={progress.overallDone ? progress.completedAt : null}
+          waitingUntil={progress.waitingUntil}
         />
       {/if}
     </main>

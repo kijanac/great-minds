@@ -7,7 +7,7 @@ import {
 } from "@great-minds/database";
 import { passageId, type Uuid } from "@great-minds/domain";
 import { asc } from "drizzle-orm";
-import { Array, Effect, Schema } from "effect";
+import { Array, Effect, Result, Schema } from "effect";
 
 import { append } from "../platform/collections.ts";
 import { type AskRunner, failuresOf, type Progress } from "./compile-asks.ts";
@@ -171,7 +171,6 @@ export const writeArticles = (
     const anchorsOf = new Map<Uuid, (typeof anchorRows)[number][]>();
     for (const anchor of anchorRows) append(anchorsOf, anchor.ideaId, anchor);
     const sourceById = new Map(sourceRows.map((source) => [source.id, source]));
-    yield* runner.preloadKind("write_article");
 
     const prepare = (article: ArticleContent) => {
       const numbered: Numbered[] = [];
@@ -220,8 +219,10 @@ export const writeArticles = (
               tags: normalizeTags(answer.tags),
             })),
             Effect.tap(onWritten),
-            Effect.mapError((error) => ({ item: article.title, reason: error.reason })),
-            Effect.result,
+            Effect.map(Result.succeed),
+            Effect.catchTag("AskFailed", (error) =>
+              Effect.succeed(Result.fail({ item: article.title, reason: error.reason })),
+            ),
             Effect.tap(() =>
               Effect.suspend(() => {
                 writtenCount += 1;

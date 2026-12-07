@@ -9,7 +9,7 @@ import {
 } from "@great-minds/database";
 import { Uuid } from "@great-minds/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { Array, Effect, Queue, Schema, Semaphore } from "effect";
+import { Array, Effect, Queue, Result, Schema, Semaphore } from "effect";
 
 import { append } from "../platform/collections.ts";
 import { facesByCentroid } from "./vector-faces.ts";
@@ -313,7 +313,6 @@ export const proposeTopics = (
   Effect.gen(function* () {
     const { db, embeddings, runner } = dependencies;
     const { documents, ideasOf, claimsOf } = library;
-    yield* runner.preloadKind("propose_topics");
     const asking = documents.filter((document) => (ideasOf.get(document.id) ?? []).length > 0);
     let answeredCount = 0;
     const tick = Effect.suspend(() => {
@@ -340,12 +339,16 @@ export const proposeTopics = (
               return ideaIds.length === 0 ? [] : [{ ...topic, ideaIds }];
             }),
           })),
-          Effect.mapError((error) => ({
-            documentId: document.id,
-            item: document.title ?? document.id,
-            reason: error.reason,
-          })),
-          Effect.result,
+          Effect.map(Result.succeed),
+          Effect.catchTag("AskFailed", (error) =>
+            Effect.succeed(
+              Result.fail({
+                documentId: document.id,
+                item: document.title ?? document.id,
+                reason: error.reason,
+              }),
+            ),
+          ),
           Effect.tap(() => tick),
         );
       },
@@ -534,7 +537,6 @@ export const groupThemes = (
     const permits = yield* Semaphore.make(settings.concurrency);
     const proposalTitle = new Map(proposals.map((proposal) => [proposal.id, proposal.title]));
     const failedJudgments = noFailures();
-    yield* runner.preloadKind("same_topic");
     const judge = (pivot: Uuid, open: readonly Uuid[]) =>
       Effect.forEach(
         open,

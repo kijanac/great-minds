@@ -22,6 +22,7 @@ const run = (overrides: Partial<Row>): Row => ({
   warnings: [],
   outcome: null,
   error: null,
+  waitingUntil: null,
   compileIntentId: null,
   activeTaskId: null,
   activeTaskType: null,

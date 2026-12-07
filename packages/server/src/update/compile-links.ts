@@ -6,6 +6,7 @@ import { Buffer } from "node:buffer";
 import { append } from "../platform/collections.ts";
 import type { ReasoningEffort } from "../platform/config.ts";
 import { type AskFailed, type AskRunner, orNoted, type Progress } from "./compile-asks.ts";
+import type { ProviderRateLimited } from "../platform/llm.ts";
 import { contentHash } from "../platform/crypto.ts";
 import type { ArticleContent } from "./compile-write.ts";
 import { replyFormat } from "./compile-themes.ts";
@@ -172,15 +173,14 @@ export const findLinks = (
   Effect.gen(function* () {
     const { embeddings, runner } = dependencies;
     const articleById = new Map(catalogue.map((article) => [article.id, article]));
-    yield* runner.preloadKind("find_mentions");
-    yield* runner.preloadKind("pick_link_target");
-    yield* runner.preloadKind("check_link");
-    yield* runner.preloadKind("embed");
     const failedQuestions = noFailures();
     const asking = yield* Semaphore.make(settings.concurrency);
     const embedding = yield* Semaphore.make(settings.embedConcurrency);
-    const counted = <A>(effect: Effect.Effect<A, AskFailed>, fallback: A, item: string) =>
-      effect.pipe(Semaphore.withPermit(asking), orNoted(failedQuestions, item, fallback));
+    const counted = <A>(
+      effect: Effect.Effect<A, AskFailed | ProviderRateLimited>,
+      fallback: A,
+      item: string,
+    ) => effect.pipe(Semaphore.withPermit(asking), orNoted(failedQuestions, item, fallback));
 
     let checkedCount = 0;
     let checkTotal = 0;
@@ -200,13 +200,13 @@ export const findLinks = (
     const embedAll = (inputs: readonly string[]) =>
       Effect.gen(function* () {
         const keys = inputs.map((input) => contentHash(settings.embeddingModel, input));
-        const out: (Float32Array | undefined)[] = [];
-        const missing: number[] = [];
-        for (const [index, key] of keys.entries()) {
-          const saved = yield* runner.recall("embed", key, Schema.String);
-          if (saved === undefined) missing.push(index);
-          out[index] = saved === undefined ? undefined : fromBase64(saved);
-        }
+        const recalled = yield* Effect.forEach(
+          keys,
+          (key) => runner.recall("embed", key, Schema.String),
+          { concurrency: "unbounded" },
+        );
+        const out = recalled.map((saved) => (saved === undefined ? undefined : fromBase64(saved)));
+        const missing = recalled.flatMap((saved, index) => (saved === undefined ? [index] : []));
         for (let offset = 0; offset < missing.length; offset += EMBEDDING_BATCH) {
           const batch = missing.slice(offset, offset + EMBEDDING_BATCH);
           const vectors = yield* embeddings

@@ -137,8 +137,6 @@ export const buildArticles = (
 
     const permits = yield* Semaphore.make(settings.concurrency);
     const failedQuestions = noFailures();
-    yield* runner.preloadKind("same_entry");
-    yield* runner.preloadKind("place_in_article");
     const sameEntry = (pivot: Uuid, candidate: Uuid) =>
       runner
         .ask({

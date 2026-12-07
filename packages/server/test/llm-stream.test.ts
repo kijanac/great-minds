@@ -1,8 +1,12 @@
 import { Cause, Effect, Exit, Fiber, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import { assert, describe, expect, it } from "vitest";
 
 import { parseChatStream, type ModelStreamPart } from "../src/platform/llm.ts";
+
+const provided = (response: Response) =>
+  HttpClientResponse.fromWeb(HttpClientRequest.get("http://provider.test"), response);
 
 const sseResponse = (blocks: readonly string[], newline = "\n") =>
   new Response(
@@ -13,10 +17,10 @@ const sseResponse = (blocks: readonly string[], newline = "\n") =>
   );
 
 const collect = (response: Response) =>
-  Effect.runPromise(Stream.runCollect(parseChatStream(response)));
+  Effect.runPromise(Stream.runCollect(parseChatStream(provided(response))));
 
 const recordParts = (response: Response, parts: ModelStreamPart[]) =>
-  Stream.runForEach(parseChatStream(response), (part) =>
+  Stream.runForEach(parseChatStream(provided(response)), (part) =>
     Effect.sync(() => {
       parts.push(part);
     }),
@@ -87,7 +91,7 @@ describe("openrouter stream protocol", () => {
     ]);
     const parts = await Effect.runPromise(
       Stream.runCollect(
-        parseChatStream(response, { inputPerMillion: 1, outputPerMillion: 4 }, false),
+        parseChatStream(provided(response), { inputPerMillion: 1, outputPerMillion: 4 }, false),
       ),
     );
     expect(parts).toEqual([
