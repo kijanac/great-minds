@@ -63,6 +63,7 @@ const settings = {
   checkPrompt: await prompt("check_link"),
   embeddingModel: "qwen/qwen3-embedding-8b",
   concurrency: 4,
+  embedConcurrency: 1,
   progress: () => Effect.void,
 };
 
@@ -103,7 +104,21 @@ const embeddings = {
 };
 const logger = { info: () => Effect.void, warn: () => Effect.void, error: () => Effect.void };
 
-const link = (runId: Uuid) =>
+const otherBody = [
+  "# Liquidationism",
+  "",
+  "After the 1903 split the liquidators argued for a legal party alone.",
+  "",
+].join("\n");
+const texts = [
+  { id: id.split, title: "The 1903 split", body },
+  { id: id.liquidators, title: "Liquidationism", body: otherBody },
+];
+
+const link = (
+  runId: Uuid,
+  stream: Stream.Stream<(typeof texts)[number]> = Stream.make(texts[0]!),
+) =>
   runHistoryDatabase(
     Effect.gen(function* () {
       const db = yield* testDb;
@@ -111,12 +126,7 @@ const link = (runId: Uuid) =>
         { account: db.account, db: db.vault(id.vault), languageModel, logger },
         { vaultId: id.vault, runId },
       );
-      return yield* findLinks(
-        { embeddings, runner },
-        catalogue,
-        [{ id: id.split, title: "The 1903 split", body }],
-        settings,
-      );
+      return yield* findLinks({ embeddings, runner }, catalogue, stream, settings);
     }),
   );
 
@@ -170,6 +180,19 @@ describe("links between articles", () => {
     const again = await link(id.rerun);
     expect(calls).toHaveLength(0);
     expect(again.linksOf).toEqual(first.linksOf);
+  });
+
+  it("gives the same links whatever order the written articles arrive in", async () => {
+    const inOrder = await link(id.run, Stream.fromIterable(texts));
+    const late = Stream.fromIterable([...texts].reverse()).pipe(
+      Stream.mapEffect((text) =>
+        Effect.as(Effect.sleep(text.id === id.split ? "30 millis" : "0 millis"), text),
+      ),
+    );
+    const reversed = await link(id.rerun, late);
+    expect([...reversed.linksOf.keys()]).toEqual([...inOrder.linksOf.keys()]);
+    expect(reversed.linksOf).toEqual(inOrder.linksOf);
+    expect(reversed.mentions).toBe(inOrder.mentions);
   });
 
   it("inserts links into the prose only, at the first mention, for live targets", () => {
