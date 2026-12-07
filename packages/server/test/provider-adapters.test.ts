@@ -1,4 +1,5 @@
 import { ConfigProvider, Effect, Exit, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +7,7 @@ import { AppConfigLive } from "../src/platform/config.ts";
 import { CostLedger, type CostEntry } from "../src/platform/cost-ledger.ts";
 import { EmbeddingsLive, EmbeddingsService } from "../src/platform/embeddings.ts";
 import { JsonLoggerLive } from "../src/platform/logging.ts";
+import { HttpClientLive } from "../src/platform/http.ts";
 import { CostLookupLive, CostLookupService } from "../src/platform/llm-costs.ts";
 import { LanguageModel, LanguageModelLive } from "../src/platform/llm.ts";
 import { ParallelSearchLive, ParallelSearchService } from "../src/platform/parallel.ts";
@@ -23,6 +25,8 @@ const LedgerLive = Layer.mergeAll(
 
 const runtime = ManagedRuntime.make(
   Layer.mergeAll(EmbeddingsLive, CostLookupLive, ParallelSearchLive, LanguageModelLive).pipe(
+    Layer.provide(HttpClientLive),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, (input, init) => fetch(input, init))),
     Layer.provide(LedgerLive),
     Layer.provide(AppConfigLive),
     Layer.provide(

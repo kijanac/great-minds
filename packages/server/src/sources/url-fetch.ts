@@ -1,55 +1,59 @@
+import { STATUS_CODES } from "node:http";
+
 import { BadRequest, errorDetails } from "@great-minds/domain";
 import { Effect } from "effect";
+import { HttpClientRequest } from "effect/http";
 
 import { htmlToMarkdown, pdfToMarkdown } from "../platform/conversion.ts";
-import { fetchAnyUrl, fetchPublicUrl, responseBytesCapped } from "../platform/public-fetch.ts";
-import { scopedAbortSignal } from "../platform/scoped-abort-signal.ts";
+import { bytesCapped, makeUrlClient } from "../platform/public-fetch.ts";
 import type { CanonicalSourceUrl } from "./source-identity.ts";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-const urlResponseContentType = (contentTypeHeader: string | null) =>
+const urlResponseContentType = (contentTypeHeader: string | undefined) =>
   contentTypeHeader?.split(";", 1)[0]?.trim().toLowerCase() ?? "text/html";
 
 const isSupportedUrlContentType = (contentType: string) =>
   contentType === "text/html" || contentType === "text/plain" || contentType === "application/pdf";
 
 const MAX_URL_RESPONSE_BYTES = 25 * 1024 * 1024;
-const URL_FETCH_TIMEOUT_MS = 30_000;
+const URL_FETCH_TIMEOUT = "30 seconds";
+
+const fetchFailed = (error: unknown) =>
+  new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` });
 
 export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: boolean) =>
   Effect.gen(function* () {
-    const fetchUrl = allowPrivateUrlFetch ? fetchAnyUrl : fetchPublicUrl;
-    const signal = yield* scopedAbortSignal;
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        fetchUrl(url, {
-          redirect: "follow",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(URL_FETCH_TIMEOUT_MS)]),
-          headers: { "User-Agent": USER_AGENT },
-        }),
-      catch: (error) =>
-        new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
-    });
-    if (!response.ok) {
-      return yield* new BadRequest({
-        detail: `Failed to fetch URL: HTTP ${response.status} ${response.statusText}`,
-      });
-    }
-    const contentType = urlResponseContentType(response.headers.get("content-type"));
-    if (!isSupportedUrlContentType(contentType)) {
-      return yield* new BadRequest({
-        detail: `Unsupported URL content-type: ${contentType}`,
-      });
-    }
-    const body = yield* responseBytesCapped(response, MAX_URL_RESPONSE_BYTES).pipe(
-      Effect.mapError(
-        (error) =>
-          new BadRequest({ detail: `Failed to fetch URL: ${errorDetails(error).message}` }),
-      ),
+    const client = yield* makeUrlClient(allowPrivateUrlFetch);
+    const fetched = yield* Effect.gen(function* () {
+      const response = yield* client
+        .execute(
+          HttpClientRequest.get(url, { headers: { "user-agent": USER_AGENT, accept: "*/*" } }),
+        )
+        .pipe(Effect.mapError(fetchFailed));
+      if (response.status < 200 || response.status > 299) {
+        return yield* new BadRequest({
+          detail:
+            `Failed to fetch URL: HTTP ${response.status} ${STATUS_CODES[response.status] ?? ""}`.trimEnd(),
+        });
+      }
+      const contentType = urlResponseContentType(response.headers["content-type"]);
+      if (!isSupportedUrlContentType(contentType)) {
+        return yield* new BadRequest({
+          detail: `Unsupported URL content-type: ${contentType}`,
+        });
+      }
+      const body = yield* bytesCapped(response.stream, MAX_URL_RESPONSE_BYTES).pipe(
+        Effect.mapError(fetchFailed),
+      );
+      return { contentType, body };
+    }).pipe(
+      Effect.timeout(URL_FETCH_TIMEOUT),
+      Effect.catchTag("TimeoutError", (error) => Effect.fail(fetchFailed(error))),
     );
+    const { contentType, body } = fetched;
     if (contentType === "application/pdf") {
       const converted = yield* Effect.tryPromise({
         try: () => pdfToMarkdown(body),
@@ -67,4 +71,4 @@ export const fetchUrlMarkdown = (url: CanonicalSourceUrl, allowPrivateUrlFetch: 
     }
     const converted = yield* Effect.promise(() => htmlToMarkdown(text, url));
     return { url, ...converted };
-  }).pipe(Effect.scoped);
+  });

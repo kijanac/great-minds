@@ -4,6 +4,7 @@ import { ClockLive, type ClockService } from "./clock.ts";
 import { type AppConfig, AppConfigLive } from "./config.ts";
 import { CostLedgerLive } from "./cost-ledger.ts";
 import { DatabaseFilesLive } from "./db.ts";
+import { HttpClientLive } from "./http.ts";
 import { NodeFilesLive } from "./node-files.ts";
 import { EmbeddingsLive, type EmbeddingsService } from "./embeddings.ts";
 import { CostLookupLive, type CostLookupService } from "./llm-costs.ts";
@@ -58,7 +59,7 @@ export const makePlatformLive = (overrides: PlatformOverrides = {}) => {
     overrides.embeddings ?? EmbeddingsLive.pipe(Layer.provide(CostLedgerLive)),
     overrides.costLookup ?? CostLookupLive,
     overrides.parallelSearch ?? ParallelSearchLive,
-  ).pipe(Layer.provideMerge(RuntimeLive));
+  ).pipe(Layer.provide(HttpClientLive), Layer.provideMerge(RuntimeLive));
 };
 
 export const PlatformLoopsLive = StorageMaintenanceLoopLive;
