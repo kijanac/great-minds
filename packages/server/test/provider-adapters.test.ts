@@ -533,7 +533,13 @@ describe("provider adapters", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("asks Parallel's v1 search with the agent's objective, queries and date, never the user's question", async () => {
+  it("asks Parallel's v1 search with the agent's objective, queries and date, never the user's question, and drops repeated headlines", async () => {
+    const story = (outlet: string, title: string) => ({
+      url: `https://${outlet}.test/story`,
+      title,
+      publish_date: "2026-12-03",
+      excerpts: [`${outlet} excerpt.`],
+    });
     const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({
         results: [
@@ -543,6 +549,11 @@ describe("provider adapters", () => {
             publish_date: "2026-11-20",
             excerpts: ["An excerpt."],
           },
+          story("ctpost", "Cromwell approves 6-month data center moratorium"),
+          story("ctinsider", "Cromwell approves 6-month data center moratorium | CT Insider"),
+          story("nhregister", "Cromwell Approves 6-Month Data Center Moratorium."),
+          story("ctmirror", "Cromwell enacts six month moratorium on data centers"),
+          ...["b", "c", "d", "e"].map((outlet) => story(outlet, `Story ${outlet}`)),
         ],
       }),
     );
@@ -563,18 +574,23 @@ describe("provider adapters", () => {
       mode: "advanced",
       objective: "Find figures on the subject.",
       search_queries: ["subject figures"],
-      max_chars_total: 7500,
+      max_chars_total: 15000,
       session_id: "q-reply-1",
-      advanced_settings: { max_results: 5, source_policy: { after_date: "2026-11-01" } },
+      advanced_settings: { max_results: 10, source_policy: { after_date: "2026-11-01" } },
     });
-    expect(results).toEqual([
-      {
-        title: "https://example.test/a",
-        url: "https://example.test/a",
-        publishDate: "2026-11-20",
-        excerpts: ["An excerpt."],
-      },
+    expect(results.map((result) => result.url)).toEqual([
+      "https://example.test/a",
+      "https://ctpost.test/story",
+      "https://ctmirror.test/story",
+      "https://b.test/story",
+      "https://c.test/story",
     ]);
+    expect(results[0]).toEqual({
+      title: "https://example.test/a",
+      url: "https://example.test/a",
+      publishDate: "2026-11-20",
+      excerpts: ["An excerpt."],
+    });
   });
 
   it("aborts the provider request when search is interrupted", async () => {

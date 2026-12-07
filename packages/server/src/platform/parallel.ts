@@ -4,8 +4,9 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { AppConfig } from "./config.ts";
 
 const WEB_SEARCH_TIMEOUT = "20 seconds";
-const MAX_RESULTS = 5;
-const MAX_CHARS_TOTAL = 7_500;
+const REQUESTED_RESULTS = 10;
+const RETURNED_RESULTS = 5;
+const MAX_CHARS_TOTAL = 15_000;
 
 export type ParallelSearchResult = {
   readonly title: string;
@@ -58,10 +59,27 @@ const requestBody = ({ objective, queries, afterDate, sessionId }: ParallelSearc
   max_chars_total: MAX_CHARS_TOTAL,
   session_id: sessionId,
   advanced_settings: {
-    max_results: MAX_RESULTS,
+    max_results: REQUESTED_RESULTS,
     ...(afterDate === undefined ? {} : { source_policy: { after_date: afterDate } }),
   },
 });
+
+const headline = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/\s[|–—-]\s[^|–—]*$/u, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+const distinctHeadlines = (results: readonly ParallelSearchResult[]) => {
+  const seen = new Set<string>();
+  return results.filter((result) => {
+    const key = headline(result.title);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
 
 const searchFailed = (cause: { readonly message: string }) =>
   new ParallelSearchError({ message: `Parallel search failed: ${cause.message}`, cause });
@@ -85,12 +103,13 @@ const makeParallelSearch = Effect.gen(function* () {
             }).pipe(HttpClientRequest.bodyJsonUnsafe(requestBody(input))),
           );
           const body = yield* decodeResponse(response);
-          return body.results.map((result) => ({
+          const results = body.results.map((result) => ({
             title: result.title || result.url,
             url: result.url,
             publishDate: result.publish_date ?? null,
             excerpts: result.excerpts,
           }));
+          return distinctHeadlines(results).slice(0, RETURNED_RESULTS);
         }).pipe(Effect.timeout(WEB_SEARCH_TIMEOUT), Effect.mapError(searchFailed)),
     }),
   });
