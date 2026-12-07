@@ -1,0 +1,1 @@
+CREATE INDEX `ix_search_index_content_hash` ON `search_index` (`content_hash`);

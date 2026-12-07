@@ -18,7 +18,7 @@ import {
   requestSourceDeletion,
 } from "#lib/api/sources.ts";
 import { requestCompile } from "#lib/api/jobs.ts";
-import { fetchAllWikiArticles, fetchWikiArticles } from "#lib/api/wiki.ts";
+import { fetchWikiArticles, fetchWikiContents } from "#lib/api/wiki.ts";
 import { usePanelContent } from "#lib/hooks/use-panel-content.svelte.ts";
 import { activeVault, useVaultDetail } from "#lib/hooks/use-vault.svelte.ts";
 import type { SourceRef } from "#lib/types.ts";
@@ -27,7 +27,6 @@ const PAGE_SIZE = 50;
 export const LIBRARY_ALL = "all";
 export const LIBRARY_ARTICLES = "articles";
 export const LIBRARY_SOURCES = "sources";
-const START_HERE = 8;
 
 export function invalidateSourceLists(queryClient: QueryClient, vaultId: Uuid | null) {
   return Promise.all(
@@ -86,11 +85,8 @@ export function useLibrary(
   const contents = createQuery(() => ({
     queryKey: ["vault", activeVault.id, "library-contents"],
     queryFn: async () => {
-      const [all, linked] = await Promise.all([
-        fetchAllWikiArticles(),
-        fetchWikiArticles({ sort: "linked", limit: START_HERE }),
-      ]);
-      return { all, startHere: linked.items };
+      const contents = await fetchWikiContents();
+      return { all: contents.articles, startHere: contents.start_here };
     },
     enabled: !!activeVault.id && showContents,
   }));

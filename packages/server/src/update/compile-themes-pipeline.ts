@@ -8,13 +8,13 @@ import {
 } from "@great-minds/database";
 import type { Uuid } from "@great-minds/domain";
 import { inArray } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Cause, Effect, Option, Queue, Stream } from "effect";
 
 import { makeArticlePublisher } from "./article-publisher.ts";
 import { buildArticles } from "./compile-articles.ts";
 import { makeAskRunner } from "./compile-asks.ts";
 import { COMPILE_STEP_LABELS, topicContentHash, type ValidatedTopic } from "./compile-contract.ts";
-import { findLinks, withLinks } from "./compile-links.ts";
+import { type ArticleText, findLinks, withLinks } from "./compile-links.ts";
 import { pickSuccessors } from "./compile-successors.ts";
 import {
   groupThemes,
@@ -257,51 +257,63 @@ export const makeThemesPipeline = Effect.gen(function* () {
       const prompt = yield* promptsFor(vaultId);
       const steps = progressStepper(pipeline, vaultId, runId, "render", COMPILE_STEP_LABELS.render);
       yield* steps.start("write_articles");
-      const written = yield* writeArticles(
-        { db: db(vaultId), runner },
-        validated.map((topic) => ({
-          id: topic.topicId,
-          title: topic.title,
-          description: topic.description,
-          ideaIds: topic.subsumedIdeaIds,
-        })),
-        {
-          model: config.renderModel,
-          prompt: yield* prompt("write_article"),
-          temperature: Option.getOrUndefined(config.renderTemperature),
-          reasoningEffort: Option.getOrUndefined(config.renderReasoningEffort),
-          concurrency: config.compileWriteConcurrency,
-          progress: steps.progress,
-        },
-      );
-      yield* steps.start("link_articles");
       const titleOf = new Map(validated.map((topic) => [topic.topicId, topic.title]));
-      const linked = yield* findLinks(
-        { embeddings: embeddingsFor(vaultId, runId, "embed:links"), runner },
-        validated.map((topic) => ({
-          id: topic.topicId,
-          title: topic.title,
-          description: topic.description,
-        })),
-        written.articles.map((article) => ({
-          id: article.id,
-          title: titleOf.get(article.id) ?? article.id,
-          body: article.markdown,
-        })),
-        {
-          pickModel: config.mapModel,
-          checkModel: config.reduceModel,
-          pickTemperature: Option.getOrUndefined(config.mapTemperature),
-          checkTemperature: Option.getOrUndefined(config.reduceTemperature),
-          pickReasoningEffort: Option.getOrUndefined(config.mapReasoningEffort),
-          checkReasoningEffort: Option.getOrUndefined(config.reduceReasoningEffort),
-          mentionPrompt: yield* prompt("find_mentions"),
-          pickPrompt: yield* prompt("pick_link_target"),
-          checkPrompt: yield* prompt("check_link"),
-          embeddingModel: config.embeddingModel,
-          concurrency: config.compileEnrichConcurrency,
-          progress: steps.progress,
-        },
+      const fresh = yield* Queue.unbounded<ArticleText, Cause.Done>();
+      yield* steps.alongside("link_articles");
+      const [written, linked] = yield* Effect.all(
+        [
+          writeArticles(
+            { db: db(vaultId), runner },
+            validated.map((topic) => ({
+              id: topic.topicId,
+              title: topic.title,
+              description: topic.description,
+              ideaIds: topic.subsumedIdeaIds,
+            })),
+            {
+              model: config.renderModel,
+              prompt: yield* prompt("write_article"),
+              temperature: Option.getOrUndefined(config.renderTemperature),
+              reasoningEffort: Option.getOrUndefined(config.renderReasoningEffort),
+              concurrency: config.compileWriteConcurrency,
+              progress: steps.progress,
+            },
+            (article) =>
+              Queue.offer(fresh, {
+                id: article.id,
+                title: titleOf.get(article.id) ?? article.id,
+                body: article.markdown,
+              }).pipe(Effect.asVoid),
+          ).pipe(
+            Effect.tap(() => steps.done("write_articles")),
+            Effect.ensuring(Queue.end(fresh)),
+          ),
+          findLinks(
+            { embeddings: embeddingsFor(vaultId, runId, "embed:links"), runner },
+            validated.map((topic) => ({
+              id: topic.topicId,
+              title: topic.title,
+              description: topic.description,
+            })),
+            Stream.fromQueue(fresh),
+            {
+              pickModel: config.mapModel,
+              checkModel: config.reduceModel,
+              pickTemperature: Option.getOrUndefined(config.mapTemperature),
+              checkTemperature: Option.getOrUndefined(config.reduceTemperature),
+              pickReasoningEffort: Option.getOrUndefined(config.mapReasoningEffort),
+              checkReasoningEffort: Option.getOrUndefined(config.reduceReasoningEffort),
+              mentionPrompt: yield* prompt("find_mentions"),
+              pickPrompt: yield* prompt("pick_link_target"),
+              checkPrompt: yield* prompt("check_link"),
+              embeddingModel: config.embeddingModel,
+              concurrency: config.compileEnrichConcurrency,
+              embedConcurrency: config.compileEmbedConcurrency,
+              progress: steps.progress,
+            },
+          ),
+        ],
+        { concurrency: "unbounded" },
       );
       yield* steps.start("index_articles");
       const topicById = new Map(validated.map((topic) => [topic.topicId, topic]));

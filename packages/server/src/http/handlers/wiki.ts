@@ -8,6 +8,9 @@ export const WikiHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "wiki
     .handle("listWikiArticles", ({ params, query }) =>
       asMember(WikiService, params.vault_id, (wiki, grant) => wiki.listArticles(grant, query)),
     )
+    .handle("getWikiContents", ({ params }) =>
+      asMember(WikiService, params.vault_id, (wiki, grant) => wiki.contents(grant)),
+    )
     .handle("listRecentWikiArticles", ({ params, query }) =>
       asMember(WikiService, params.vault_id, (wiki, grant) => wiki.listRecent(grant, query)),
     ),

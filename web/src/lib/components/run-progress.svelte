@@ -23,9 +23,9 @@
   });
 
   const currentIndex = $derived.by(() => {
-    const live = track.findIndex(
-      (stage) => stage.status === "running" || stage.status === "failed",
-    );
+    const failed = track.findIndex((stage) => stage.status === "failed");
+    if (failed !== -1) return failed;
+    const live = track.findLastIndex((stage) => stage.status === "running");
     if (live !== -1) return live;
     const pending = track.findIndex((stage) => stage.status === "pending");
     return pending === -1 ? track.length - 1 : pending;

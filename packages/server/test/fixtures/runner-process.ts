@@ -3,16 +3,20 @@ import type { Readable } from "node:stream";
 
 export type Runner = ChildProcessByStdio<null, Readable, Readable>;
 
-export const waitForOutput = (child: Runner, marker: string, timeoutMs = 20_000) =>
+export const waitForOutput = (
+  child: Runner,
+  marker: string | readonly string[],
+  timeoutMs = 20_000,
+) =>
   new Promise<string>((resolve, reject) => {
     let output = "";
     const timeout = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(new Error(`Timed out waiting for ${marker}. Output:\n${output}`));
+      reject(new Error(`Timed out waiting for ${String(marker)}. Output:\n${output}`));
     }, timeoutMs);
     const onData = (chunk: Buffer) => {
       output += chunk.toString("utf8");
-      if (output.includes(marker)) {
+      if ((typeof marker === "string" ? [marker] : marker).every((m) => output.includes(m))) {
         clearTimeout(timeout);
         resolve(output);
       }

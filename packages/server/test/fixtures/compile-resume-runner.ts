@@ -51,6 +51,10 @@ const PhasesLive = Layer.effect(
         marker("ingest", { flag: "wx" }).pipe(
           Effect.tap(() => Effect.sync(() => console.log("COMPILE ingest executed"))),
         ),
+      index: () =>
+        marker("index", { flag: "wx" }).pipe(
+          Effect.tap(() => Effect.sync(() => console.log("COMPILE index executed"))),
+        ),
       extract: (_vaultId, pipelineRunId) =>
         marker("extract-started").pipe(
           Effect.tap(() => Effect.sync(() => console.log("COMPILE extract started"))),

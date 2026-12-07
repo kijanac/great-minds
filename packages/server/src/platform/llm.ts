@@ -61,6 +61,8 @@ export type LlmUsage = {
   readonly promptTokens?: number;
   readonly completionTokens?: number;
   readonly totalTokens?: number;
+  readonly cachedTokens?: number;
+  readonly cacheWriteTokens?: number;
   readonly cost?: number;
 };
 
@@ -88,6 +90,7 @@ export type StreamChatInput = {
   readonly model: string;
   readonly messages: readonly LlmMessage[];
   readonly tools: readonly LlmToolDefinition[];
+  readonly sessionId?: string;
   readonly temperature?: number;
   readonly reasoningEffort?: ReasoningEffort;
 };
@@ -99,6 +102,7 @@ export type CompleteInput = {
   readonly reasoningEffort?: ReasoningEffort;
   readonly responseFormat?: "json_object" | Record<string, unknown>;
   readonly requestProfile?: "default" | "compile";
+  readonly sessionId?: string;
 };
 
 export type ModelCompletion = {
@@ -181,6 +185,12 @@ const WireUsage = Schema.Struct({
   prompt_tokens: maybe(Schema.Number),
   completion_tokens: maybe(Schema.Number),
   total_tokens: maybe(Schema.Number),
+  prompt_tokens_details: maybe(
+    Schema.Struct({
+      cached_tokens: maybe(Schema.Number),
+      cache_write_tokens: maybe(Schema.Number),
+    }),
+  ),
   cost: maybe(Schema.Number),
 });
 
@@ -250,6 +260,8 @@ const usageFrom = (
   const promptTokens = usage.prompt_tokens ?? undefined;
   const completionTokens = usage.completion_tokens ?? undefined;
   const totalTokens = usage.total_tokens ?? undefined;
+  const cachedTokens = usage.prompt_tokens_details?.cached_tokens ?? undefined;
+  const cacheWriteTokens = usage.prompt_tokens_details?.cache_write_tokens ?? undefined;
   const cost = usage.cost ?? priceCost(price, promptTokens, completionTokens);
   if (
     promptTokens === undefined &&
@@ -259,7 +271,7 @@ const usageFrom = (
   ) {
     return undefined;
   }
-  return { promptTokens, completionTokens, totalTokens, cost };
+  return { promptTokens, completionTokens, totalTokens, cachedTokens, cacheWriteTokens, cost };
 };
 
 export const retryAfterMs = (headers: Headers) => {
@@ -307,7 +319,12 @@ const streamRequestBody = (provider: Provider, model: string, input: StreamChatI
   stream: true,
   stream_options: { include_usage: true },
   ...(provider.kind === "openrouter"
-    ? { usage: { include: true }, provider: { allow_fallbacks: true, sort: "throughput" } }
+    ? {
+        usage: { include: true },
+        provider: { allow_fallbacks: true, sort: "throughput" },
+        cache_control: { type: "ephemeral" },
+        ...(input.sessionId === undefined ? {} : { session_id: input.sessionId }),
+      }
     : {}),
 });
 
@@ -328,15 +345,18 @@ export const completionRequestBody = (
     response_format: responseFormat,
   };
   if (provider.kind === "openai") return { ...common, stream: false };
+  const session = input.sessionId === undefined ? {} : { session_id: input.sessionId };
   if (input.requestProfile === "compile") {
     return {
       ...common,
+      ...session,
       usage: { include: true },
       provider: { require_parameters: true },
     };
   }
   return {
     ...common,
+    ...session,
     stream: false,
     usage: { include: true },
     provider: {
