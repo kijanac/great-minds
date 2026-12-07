@@ -533,6 +533,50 @@ describe("provider adapters", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("asks Parallel's v1 search with the agent's objective, queries and date, never the user's question", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({
+        results: [
+          {
+            url: "https://example.test/a",
+            title: null,
+            publish_date: "2026-11-20",
+            excerpts: ["An excerpt."],
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const results = await runtime.runPromise(
+      Effect.flatMap(ParallelSearchService, (search) =>
+        search.search({
+          objective: "Find figures on the subject.",
+          queries: ["subject figures"],
+          afterDate: "2026-11-01",
+          sessionId: "q-reply-1",
+        }),
+      ),
+    );
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.parallel.ai/v1/search");
+    expect(JSON.parse(String(init.body))).toEqual({
+      mode: "advanced",
+      objective: "Find figures on the subject.",
+      search_queries: ["subject figures"],
+      max_chars_total: 7500,
+      session_id: "q-reply-1",
+      advanced_settings: { max_results: 5, source_policy: { after_date: "2026-11-01" } },
+    });
+    expect(results).toEqual([
+      {
+        title: "https://example.test/a",
+        url: "https://example.test/a",
+        publishDate: "2026-11-20",
+        excerpts: ["An excerpt."],
+      },
+    ]);
+  });
+
   it("aborts the provider request when search is interrupted", async () => {
     let started!: () => void;
     const searching = new Promise<void>((resolve) => {
@@ -558,7 +602,11 @@ describe("provider adapters", () => {
     const result = runtime.runPromiseExit(
       Effect.gen(function* () {
         const search = yield* ParallelSearchService;
-        return yield* search.search({ question: "question", query: "query" });
+        return yield* search.search({
+          objective: "objective",
+          queries: ["query"],
+          sessionId: "session",
+        });
       }),
       { signal: controller.signal },
     );

@@ -20,8 +20,16 @@ const WebFactExtraction = Schema.Struct({
   ),
 });
 
-const pending = ({ query }: { readonly query: string }) =>
-  ({ type: "search", query, scope: "web", title: null }) as const;
+type WebSearchArgs = {
+  readonly objective: string;
+  readonly queries: readonly string[];
+  readonly after_date?: string;
+};
+
+const label = ({ queries }: WebSearchArgs) => queries.join("; ");
+
+const pending = (args: WebSearchArgs) =>
+  ({ type: "search", query: label(args), scope: "web", title: null }) as const;
 
 const extractWebFacts = (
   env: ToolEnv,
@@ -79,15 +87,32 @@ export const webSearchTool = researchTool({
   description:
     "Search the open web for facts the knowledge base does not contain — recent events, dates, figures, names. Use ONLY after the knowledge base has come up empty on a factual point; the knowledge base remains the source for analysis and interpretation. Results are EXTERNAL: cite them as [title](url) and make clear they are from the web, not the knowledge base.",
   args: Schema.Struct({
-    query: Schema.NonEmptyString.annotate({ description: "Web search query" }),
+    objective: Schema.NonEmptyString.annotate({
+      description:
+        "One or two sentences naming the facts to find and any time period, written as a search goal. Do not paste the user's message.",
+    }),
+    queries: Schema.Array(Schema.NonEmptyString)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(3))
+      .annotate({ description: "One to three short keyword queries, three to six words each" }),
+    after_date: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)).annotate({
+        description: "Only pages published on or after this date (YYYY-MM-DD), for recent events",
+      }),
+    ),
   }),
   available: (vault) => vault.webSearch,
   pending,
-  run: (env, context, { query }) =>
+  run: (env, context, args) =>
     Effect.gen(function* () {
-      const source = yield* env.sources.resolve(context.vaultId, pending({ query }));
+      const query = label(args);
+      const source = yield* env.sources.resolve(context.vaultId, pending(args));
       return yield* Effect.gen(function* () {
-        const results = yield* env.parallel.search({ question: context.typedQuestion, query });
+        const results = yield* env.parallel.search({
+          objective: args.objective,
+          queries: args.queries,
+          ...(args.after_date === undefined ? {} : { afterDate: args.after_date }),
+          sessionId: context.correlationId,
+        });
         const found = source.type === "search" ? { ...source, results: results.length } : source;
         if (results.length === 0) {
           return {
@@ -108,7 +133,8 @@ export const webSearchTool = researchTool({
             extracted.length > 0
               ? extracted.map((fact) => `- ${fact}`).join("\n")
               : "(no extractable facts)";
-          return `### ${result.title}\n${result.url}\n${body}`;
+          const published = result.publishDate === null ? "" : ` (published ${result.publishDate})`;
+          return `### ${result.title}${published}\n${result.url}\n${body}`;
         });
         return {
           content:

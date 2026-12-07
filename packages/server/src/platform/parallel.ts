@@ -4,16 +4,21 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { AppConfig, optionalRedactedValue } from "./config.ts";
 
 const WEB_SEARCH_TIMEOUT = "20 seconds";
+const MAX_RESULTS = 5;
+const MAX_CHARS_TOTAL = 7_500;
 
 export type ParallelSearchResult = {
   readonly title: string;
   readonly url: string;
+  readonly publishDate: string | null;
   readonly excerpts: readonly string[];
 };
 
-type ParallelSearchInput = {
-  readonly question: string;
-  readonly query: string;
+export type ParallelSearchInput = {
+  readonly objective: string;
+  readonly queries: readonly string[];
+  readonly afterDate?: string;
+  readonly sessionId: string;
 };
 
 type ParallelSearchShape = {
@@ -38,7 +43,8 @@ const ParallelSearchResponse = Schema.Struct({
   results: Schema.Array(
     Schema.Struct({
       url: Schema.String,
-      title: Schema.optionalKey(Schema.String),
+      title: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      publish_date: Schema.optionalKey(Schema.NullOr(Schema.String)),
       excerpts: Schema.Array(Schema.String),
     }),
   ),
@@ -46,6 +52,23 @@ const ParallelSearchResponse = Schema.Struct({
 
 const searchFailed = (cause: unknown) =>
   new ParallelSearchError({ message: "Parallel search failed", cause });
+
+export const searchRequestBody = ({
+  objective,
+  queries,
+  afterDate,
+  sessionId,
+}: ParallelSearchInput) => ({
+  mode: "advanced",
+  objective,
+  search_queries: queries,
+  max_chars_total: MAX_CHARS_TOTAL,
+  session_id: sessionId,
+  advanced_settings: {
+    max_results: MAX_RESULTS,
+    ...(afterDate === undefined ? {} : { source_policy: { after_date: afterDate } }),
+  },
+});
 
 export const ParallelSearchLive = Layer.effect(
   ParallelSearchService,
@@ -55,29 +78,18 @@ export const ParallelSearchLive = Layer.effect(
     const apiKey = optionalRedactedValue(config.parallelApiKey);
     return {
       hasApiKey: apiKey !== undefined,
-      search: ({ question, query }) =>
+      search: (input) =>
         Effect.gen(function* () {
           if (apiKey === undefined)
             return yield* new ParallelSearchError({
               message: "Parallel API key is not configured",
             });
-          const objective =
-            "Find concrete facts — events, dates, figures, named people and " +
-            "organizations, and what people concretely said or did — relevant " +
-            `to this question: ${question}`;
           const json = yield* Effect.gen(function* () {
             const response = yield* client
               .execute(
                 HttpClientRequest.post(config.parallelSearchUrl, {
-                  headers: { "x-api-key": apiKey, "parallel-beta": "search-extract-2025-10-10" },
-                }).pipe(
-                  HttpClientRequest.bodyJsonUnsafe({
-                    objective,
-                    search_queries: [query],
-                    max_results: 5,
-                    max_chars_per_result: 1500,
-                  }),
-                ),
+                  headers: { "x-api-key": apiKey },
+                }).pipe(HttpClientRequest.bodyJsonUnsafe(searchRequestBody(input))),
               )
               .pipe(Effect.mapError(searchFailed));
             if (response.status < 200 || response.status > 299)
@@ -100,8 +112,11 @@ export const ParallelSearchLive = Layer.effect(
           );
           return body.results.map((result) => ({
             title:
-              result.title !== undefined && result.title.length > 0 ? result.title : result.url,
+              result.title !== undefined && result.title !== null && result.title.length > 0
+                ? result.title
+                : result.url,
             url: result.url,
+            publishDate: result.publish_date ?? null,
             excerpts: result.excerpts,
           }));
         }),

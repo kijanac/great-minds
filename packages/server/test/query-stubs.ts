@@ -12,7 +12,11 @@ import {
   RetryableModelError,
   type StreamChatInput,
 } from "../src/platform/llm.ts";
-import { ParallelSearchService, type ParallelSearchResult } from "../src/platform/parallel.ts";
+import {
+  type ParallelSearchInput,
+  ParallelSearchService,
+  type ParallelSearchResult,
+} from "../src/platform/parallel.ts";
 
 type ModelRequestError = RetryableModelError | ModelProviderError;
 
@@ -145,12 +149,12 @@ export const makeEmbeddings = (vectors: ReadonlyMap<string, readonly number[]>) 
 };
 
 export const makeParallelSearch = (results: readonly ParallelSearchResult[] = []) => {
-  const calls: { question: string; query: string }[] = [];
+  const calls: ParallelSearchInput[] = [];
   return {
     calls,
     layer: Layer.succeed(ParallelSearchService, {
       hasApiKey: true,
-      search: (input: { question: string; query: string }) =>
+      search: (input: ParallelSearchInput) =>
         Effect.sync(() => {
           calls.push(input);
           return results;
