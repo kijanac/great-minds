@@ -5,11 +5,8 @@ import { type Forbidden, type SearchHit, ServiceUnavailable, type Uuid } from "@
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
-import {
-  type EmbeddingFailure,
-  EmbeddingsService,
-  searchQueryInput,
-} from "../platform/embeddings.ts";
+import { EmbeddingsService, searchQueryInput } from "../platform/embeddings.ts";
+import type { ProviderFailure } from "../platform/llm.ts";
 import { ContentStorage } from "../platform/storage.ts";
 import { type MemberGrant } from "../vaults/vault-access.ts";
 import { withFootnoteNotes } from "./wiki-footnotes.ts";
@@ -39,7 +36,7 @@ type SearchServiceShape = {
     scope: SearchScope,
     query: string,
     path?: string,
-  ) => Effect.Effect<readonly Passage[], EmbeddingFailure>;
+  ) => Effect.Effect<readonly Passage[], ProviderFailure>;
   readonly search: (
     grant: MemberGrant,
     query: string,

@@ -127,12 +127,8 @@ export type ModelCompletion = {
 };
 
 type LanguageModelShape = {
-  readonly streamChat: (
-    input: StreamChatInput,
-  ) => Stream.Stream<ModelStreamPart, ProviderRateLimited | ModelProviderError>;
-  readonly complete: (
-    input: CompleteInput,
-  ) => Effect.Effect<ModelCompletion, ProviderRateLimited | ModelProviderError>;
+  readonly streamChat: (input: StreamChatInput) => Stream.Stream<ModelStreamPart, ProviderFailure>;
+  readonly complete: (input: CompleteInput) => Effect.Effect<ModelCompletion, ProviderFailure>;
 };
 
 export class LanguageModel extends Context.Service<LanguageModel, LanguageModelShape>()(
@@ -165,16 +161,16 @@ const PROVIDER_BACKOFF = "500 millis";
 const PROVIDER_BACKOFF_LIMIT = Duration.seconds(8);
 export const PROVIDER_WAIT_LIMIT = Duration.seconds(60);
 
-type ProviderAttemptError = ProviderRateLimited | ModelProviderError;
+export type ProviderFailure = ProviderRateLimited | ModelProviderError;
 
-export const waitAsked = (error: ProviderAttemptError, now: number) =>
+export const waitAsked = (error: ProviderFailure, now: number) =>
   error._tag === "ProviderRateLimited" && error.until !== undefined
     ? Duration.millis(Math.max(0, DateTime.toEpochMillis(error.until) - now))
     : Duration.zero;
 
 export const providerRetry = {
   times: PROVIDER_RETRIES,
-  while: (error: ProviderAttemptError) =>
+  while: (error: ProviderFailure) =>
     error._tag === "ProviderRateLimited"
       ? Effect.map(Clock.currentTimeMillis, (now) =>
           Duration.isLessThanOrEqualTo(waitAsked(error, now), PROVIDER_WAIT_LIMIT),
@@ -182,7 +178,7 @@ export const providerRetry = {
       : Effect.succeed(error.transient === true),
   schedule: Schedule.exponential(PROVIDER_BACKOFF).pipe(
     Schedule.modifyDelay(
-      ({ input, duration, now }: Schedule.Metadata<Duration.Duration, ProviderAttemptError>) =>
+      ({ input, duration, now }: Schedule.Metadata<Duration.Duration, ProviderFailure>) =>
         Effect.map(Random.nextBetween(0.75, 1), (jitter) =>
           Duration.max(
             waitAsked(input, now),

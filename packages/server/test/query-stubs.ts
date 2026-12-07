@@ -7,14 +7,14 @@ import {
   type CompleteInput,
   type LlmUsage,
   type ModelCompletion,
-  type ModelProviderError,
+  type ProviderFailure,
   type ModelStreamPart,
   ProviderRateLimited,
   type StreamChatInput,
 } from "../src/platform/llm.ts";
 import { ParallelSearchService, type ParallelSearchResult } from "../src/platform/parallel.ts";
 
-type ModelRequestError = ProviderRateLimited | ModelProviderError;
+type ModelRequestError = ProviderFailure;
 
 type StreamScript =
   | {

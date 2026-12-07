@@ -9,7 +9,7 @@ import {
   ModelProviderError,
   priceCost,
   providerRetry,
-  ProviderRateLimited,
+  type ProviderFailure,
   sendToProvider,
 } from "./llm.ts";
 import { logWarn } from "./logging.ts";
@@ -20,16 +20,14 @@ type EmbeddingsShape = {
   readonly embed: (
     texts: readonly string[],
     scope?: CostScope,
-  ) => Effect.Effect<readonly (readonly number[])[], EmbeddingFailure>;
+  ) => Effect.Effect<readonly (readonly number[])[], ProviderFailure>;
 };
 
 export class EmbeddingsService extends Context.Service<EmbeddingsService, EmbeddingsShape>()(
   "@great-minds/server/EmbeddingsService",
 ) {}
 
-export type EmbeddingFailure = ModelProviderError | ProviderRateLimited;
-
-export const embeddingTimedOut = (error: EmbeddingFailure) =>
+export const embeddingTimedOut = (error: ProviderFailure) =>
   error._tag === "ModelProviderError" && error.timedOut === true;
 
 export const searchQueryInput = (query: string) =>

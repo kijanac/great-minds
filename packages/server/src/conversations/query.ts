@@ -16,14 +16,9 @@ import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Stream } from "
 
 import { AppConfig, missingModelKey, notConfiguredDetail } from "../platform/config.ts";
 import { promptContentHash } from "../platform/crypto.ts";
-import type { EmbeddingFailure } from "../platform/embeddings.ts";
+import type { ProviderFailure } from "../platform/llm.ts";
 import { CostLookupService, recordPrompt } from "../platform/llm-costs.ts";
-import {
-  LanguageModel,
-  type LlmMessage,
-  type ModelProviderError,
-  type ProviderRateLimited,
-} from "../platform/llm.ts";
+import { LanguageModel, type LlmMessage } from "../platform/llm.ts";
 import { ParallelSearchService } from "../platform/parallel.ts";
 import { makePromptLoader } from "../vaults/prompts.ts";
 import { recordGeneration, settleCosts } from "./research/costs.ts";
@@ -75,7 +70,7 @@ type QueryServiceShape = {
   readonly runTool: (
     state: QueryExecutionState,
     toolCall: QueryPreparedToolCall,
-  ) => Effect.Effect<QuerySourceData | undefined, EmbeddingFailure>;
+  ) => Effect.Effect<QuerySourceData | undefined, ProviderFailure>;
   readonly finalizeExecution: (state: QueryExecutionState) => Effect.Effect<void>;
   readonly draftHint: (
     userId: Uuid,
@@ -289,7 +284,7 @@ export const QueryServiceLive = Layer.effect(
     const modelRoundFailed = (
       context: QueryExecutionState,
       model: string,
-      error: ProviderRateLimited | ModelProviderError,
+      error: ProviderFailure,
     ): Effect.Effect<QueryModelAttemptResult> =>
       Effect.gen(function* () {
         const transient = error._tag === "ProviderRateLimited" || error.transient === true;
