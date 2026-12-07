@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { Email, type FileFingerprint, Uuid } from "@great-minds/domain";
 import { eq, inArray } from "drizzle-orm";
-import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -41,7 +41,7 @@ import { DatabaseConnectionLive } from "../src/platform/db.ts";
 import { FileIngestBatches, FileIngestBatchesLive } from "../src/sources/file-ingest-batches.ts";
 import { EmbeddingsService } from "../src/platform/embeddings.ts";
 import { JobsService, JobsServiceLive } from "../src/update/jobs.ts";
-import { LanguageModel, ModelProviderError } from "../src/platform/llm.ts";
+import { LanguageModel, ModelProviderError, ProviderRateLimited } from "../src/platform/llm.ts";
 import { loggerTo } from "../src/platform/logging.ts";
 import {
   PipelineRunsService,
@@ -317,6 +317,7 @@ const RenderFailurePhasesLive = Layer.effect(
   CompilePhases,
   Effect.gen(function* () {
     const pipeline = yield* PipelineRunsService;
+    let renders = 0;
     return {
       ingest: () => Effect.void,
       index: () => Effect.void,
@@ -334,6 +335,11 @@ const RenderFailurePhasesLive = Layer.effect(
       derive: () => Effect.void,
       render: (_vaultId, runId) =>
         Effect.gen(function* () {
+          if (renders++ === 0)
+            return yield* new ProviderRateLimited({
+              message: "slow down",
+              until: DateTime.add(yield* DateTime.now, { seconds: 1 }),
+            });
           yield* pipeline.updateProgress(
             id.vault,
             runId,
@@ -1389,7 +1395,7 @@ describe("M4.2 durable workers", () => {
     ]);
   }, 30_000);
 
-  it("preserves the last render progress snapshot when a later phase seam fails", async () => {
+  it("waits out a rate-limited phase, reruns it, and keeps the last render progress when it then fails", async () => {
     await run(
       Effect.gen(function* () {
         const db = yield* testDb;
@@ -1437,6 +1443,7 @@ describe("M4.2 durable workers", () => {
       status: "failed",
       currentPhase: "render",
       error: "Error: forced render seam",
+      waitingUntil: expect.any(Date),
     });
     expect(logEvents).toContainEqual({
       event: "compile_workflow.phase_failed",

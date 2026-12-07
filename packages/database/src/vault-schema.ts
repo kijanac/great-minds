@@ -124,6 +124,7 @@ export const pipelineRuns = defineTable(
       .notNull(),
     outcome: json("outcome").$type<RunOutcome>(),
     error: text("error"),
+    waitingUntil: instant("waiting_until"),
     compileIntentId: uuidColumn("compile_intent_id"),
     activeTaskId: uuidColumn("active_task_id"),
     activeTaskType: text("active_task_type"),

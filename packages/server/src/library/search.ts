@@ -6,7 +6,7 @@ import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import {
-  type EmbeddingBatchFailed,
+  type EmbeddingFailure,
   EmbeddingsService,
   searchQueryInput,
 } from "../platform/embeddings.ts";
@@ -39,7 +39,7 @@ type SearchServiceShape = {
     scope: SearchScope,
     query: string,
     path?: string,
-  ) => Effect.Effect<readonly Passage[], EmbeddingBatchFailed>;
+  ) => Effect.Effect<readonly Passage[], EmbeddingFailure>;
   readonly search: (
     grant: MemberGrant,
     query: string,

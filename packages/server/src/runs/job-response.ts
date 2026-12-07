@@ -34,6 +34,7 @@ export const jobResponse = (
   stages: row.stages,
   warnings: row.warnings,
   error: row.error,
+  waiting_until: row.waitingUntil,
   created_at: row.createdAt,
   updated_at: row.updatedAt,
   completed_at: row.completedAt,

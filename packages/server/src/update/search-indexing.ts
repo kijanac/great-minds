@@ -14,7 +14,7 @@ import { Effect } from "effect";
 import { COMPILE_STEP_LABELS, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
-import { EmbeddingsService } from "../platform/embeddings.ts";
+import { EmbeddingsService, embeddingTimedOut } from "../platform/embeddings.ts";
 import {
   markdownParagraphs,
   parseFrontmatter,
@@ -300,7 +300,11 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
           (group) =>
             Effect.gen(function* () {
               const together = yield* embedPieces(group);
-              if (together._tag === "Success" || group.length === 1 || !together.failure.timedOut)
+              if (
+                together._tag === "Success" ||
+                group.length === 1 ||
+                !embeddingTimedOut(together.failure)
+              )
                 return [{ group, result: together }];
               return yield* Effect.forEach(group, (piece) =>
                 embedPieces([piece]).pipe(Effect.map((result) => ({ group: [piece], result }))),
@@ -310,8 +314,8 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
         );
         for (const { group, result } of embedded.flat()) {
           if (result._tag === "Failure") {
-            if (!result.failure.timedOut) return yield* Effect.fail(result.failure);
-            const details = errorDetails(result.failure.cause);
+            if (!embeddingTimedOut(result.failure)) return yield* result.failure;
+            const details = errorDetails(result.failure.cause ?? result.failure);
             const [piece] = group;
             if (piece === undefined) continue;
             yield* logWarn("search_index.embed_timeout", {

@@ -127,6 +127,7 @@ type PipelineRunsServiceShape = {
     runId: Uuid,
     warning: PipelineWarning,
   ) => Effect.Effect<void>;
+  readonly waitUntil: (vaultId: Uuid, runId: Uuid, until: Date) => Effect.Effect<void>;
   readonly fail: (vaultId: Uuid, runId: Uuid, error: string) => Effect.Effect<void>;
   readonly complete: (vaultId: Uuid, runId: Uuid, stage?: PipelineStage) => Effect.Effect<void>;
   readonly runOfIntent: (
@@ -382,6 +383,7 @@ export const PipelineRunsServiceLive = Layer.effect(
         writeActive(vaultId, runId, {
           warnings: sql`json_insert((select json_group_array(json(value)) from (select value from json_each(${pipelineRuns.warnings}) where (value ->> 'phase', value ->> 'message') <> (${warning.phase}, ${warning.message}) order by key)), '$[#]', json(${JSON.stringify(warning)}))`,
         }),
+      waitUntil: (vaultId, runId, until) => writeActive(vaultId, runId, { waitingUntil: until }),
       fail: (vaultId, runId, error) =>
         endWithOutcome(vaultId, runId, runOrCompileGroup(runId), "failed", error),
       complete: (vaultId, runId, stage) =>

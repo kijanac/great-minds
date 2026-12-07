@@ -7,7 +7,8 @@ import {
 } from "@great-minds/database";
 import { formatError, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, or } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Schema } from "effect";
+import { Cause, Clock, Context, Duration, Effect, Layer, Schema } from "effect";
+import * as DurableClock from "effect/workflow/DurableClock";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
 
@@ -39,7 +40,8 @@ import {
   unlessRunEnded,
 } from "../runs/pipeline-runs.ts";
 import { RECONCILER_PAGE, RECONCILE_EVERY } from "../platform/policy.ts";
-import { logError } from "../platform/logging.ts";
+import { logError, logWarn } from "../platform/logging.ts";
+import { PROVIDER_WAIT_LIMIT, ProviderRateLimited, waitAsked } from "../platform/llm.ts";
 
 const SATISFIED_PAGE = 200;
 
@@ -59,11 +61,44 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
     phase: CompilePhase,
     success: Success,
     execute: Effect.Effect<Success["Type"], E, R>,
-  ) =>
-    Activity.make({
+  ) => {
+    let waits = 0;
+    const waitOut = (error: CompilePhaseFailed | RunNotActive | ProviderRateLimited) =>
+      error._tag !== "ProviderRateLimited"
+        ? Effect.succeed(false)
+        : Effect.gen(function* () {
+            const name = `${phase}-rate-limit-${++waits}`;
+            const waitMs = yield* Activity.make({
+              name,
+              success: Schema.Number,
+              execute: Effect.gen(function* () {
+                const now = yield* Clock.currentTimeMillis;
+                const ms = Duration.toMillis(
+                  error.until === undefined ? PROVIDER_WAIT_LIMIT : waitAsked(error, now),
+                );
+                yield* logWarn("compile_workflow.rate_limited", {
+                  vault_id: payload.vaultId,
+                  pipeline_run_id: payload.pipelineRunId,
+                  step: phase,
+                  wait_ms: ms,
+                  error_message: error.message,
+                });
+                const pipeline = yield* PipelineRunsService;
+                yield* pipeline.waitUntil(
+                  payload.vaultId,
+                  payload.pipelineRunId,
+                  new Date(now + ms),
+                );
+                return ms;
+              }),
+            });
+            yield* DurableClock.sleep({ name, duration: Duration.millis(waitMs) });
+            return true;
+          });
+    return Activity.make({
       name: `compile-phase-${phase}`,
       success,
-      error: Schema.Union([CompilePhaseFailed, RunNotActive]),
+      error: Schema.Union([CompilePhaseFailed, RunNotActive, ProviderRateLimited]),
       // Cancellation guard before each phase's side effects: engine
       // interruption is cooperative, so a cancelled run must also stop at
       // the next phase boundary.
@@ -75,7 +110,9 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
         Effect.catchCause(
           unlessRunEnded(payload.pipelineRunId, (cause) =>
             Effect.gen(function* () {
-              const failure = phaseFailure(phase, Cause.squash(cause));
+              const squashed = Cause.squash(cause);
+              if (squashed instanceof ProviderRateLimited) return yield* squashed;
+              const failure = phaseFailure(phase, squashed);
               const pipeline = yield* PipelineRunsService;
               const formatted = formatError(failure);
               yield* logError("compile_workflow.phase_failed", {
@@ -92,7 +129,11 @@ export const CompileWorkflowLive = CompileWorkflow.toLayer((payload) => {
           ),
         ),
       ),
-    });
+    }).pipe(
+      Activity.retry({ while: waitOut }),
+      Effect.catchTag("ProviderRateLimited", (error) => Effect.die(error)),
+    );
+  };
 
   const phases = Effect.gen(function* () {
     const service = yield* CompilePhases;

@@ -14,7 +14,12 @@ import type { ReasoningEffort } from "../platform/config.ts";
 import { contentHash } from "../platform/crypto.ts";
 import { type Failures, SET_ASIDE_AFTER, sortedFailures } from "./failure-ledger.ts";
 import { failedAttempts, recordFailure, saveCacheEntry } from "./compile-cache.ts";
-import { type LanguageModel, type LlmMessage, stripJsonFence } from "../platform/llm.ts";
+import {
+  type LanguageModel,
+  type LlmMessage,
+  type ProviderRateLimited,
+  stripJsonFence,
+} from "../platform/llm.ts";
 import { logWarn } from "../platform/logging.ts";
 
 export type AskRequest<A, I> = {
@@ -35,7 +40,7 @@ export class AskFailed extends Schema.TaggedError<AskFailed>()("AskFailed", {
 
 export const orNoted =
   <A>(failures: Failures, item: string, fallback: A) =>
-  (effect: Effect.Effect<A, AskFailed>) =>
+  (effect: Effect.Effect<A, AskFailed | ProviderRateLimited>) =>
     effect.pipe(
       Effect.catchTag("AskFailed", (error) =>
         Effect.sync(() => {
@@ -58,7 +63,9 @@ export const failuresOf = (
 export type Progress = (step: string, done: number, total: number) => Effect.Effect<void>;
 
 export type AskRunner = {
-  readonly ask: <A, I>(request: AskRequest<A, I>) => Effect.Effect<A, AskFailed>;
+  readonly ask: <A, I>(
+    request: AskRequest<A, I>,
+  ) => Effect.Effect<A, AskFailed | ProviderRateLimited>;
   readonly preloadKind: (kind: string) => Effect.Effect<void>;
   readonly recall: <A, I>(
     kind: string,
@@ -164,13 +171,14 @@ export const makeAskRunner = (
             sessionId: `compile-${scope.runId}`,
           })
           .pipe(
-            Effect.mapError(
-              (error) =>
+            Effect.catchTag("ModelProviderError", (error) =>
+              Effect.fail(
                 new AskFailed({
                   kind: request.kind,
                   reason: "provider",
                   message: errorDetails(error).message,
                 }),
+              ),
             ),
           );
         const outcome = yield* Effect.result(
