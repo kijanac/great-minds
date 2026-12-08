@@ -61,7 +61,7 @@ export type VaultDatabase = DatabaseHandle & {
 
 export const drizzleOn = (client: SqlClient.SqlClient) =>
   SqliteDrizzle.makeWithDefaults().pipe(
-    Effect.provideService(SqliteClient, client as SqliteClient),
+    Effect.provideService(SqliteClient, client as unknown as SqliteClient),
   );
 
 export const makeDatabaseHandle = (writer: SqlClient.SqlClient, readers: ReaderPool) =>
