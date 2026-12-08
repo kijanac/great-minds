@@ -117,9 +117,6 @@ importers:
       effect:
         specifier: 4.2.0
         version: 4.2.0
-      fs-native-extensions:
-        specifier: 1.5.3
-        version: 1.5.3
       github-slugger:
         specifier: 2.0.0
         version: 2.0.0

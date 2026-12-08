@@ -28,12 +28,6 @@ export const storageBackendError = (
   });
 };
 
-export const hasCode = (error: unknown, code: string) =>
-  typeof error === "object" && error !== null && "code" in error && error.code === code;
-
-export const tryFs = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: (error) => error });
-
 export type ObjectEntry = {
   readonly key: string;
   readonly etag: string | null;

@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 import { makeReplyAdmission } from "../src/conversations/history/admission.ts";
 import { parseHistory } from "../src/conversations/history/history.ts";
 import { makeHistoryStore } from "../src/conversations/history/store.ts";
-import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
+import { openLocal } from "./fixtures/history-storage.ts";
 import { VaultAccessService, VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
 import {
   replyHistoryTestDatabaseUrl,
@@ -94,7 +94,7 @@ const withReply = async (
           }),
         );
         const access = yield* VaultAccessService.pipe(Effect.provide(VaultAccessServiceLive));
-        const histories = makeHistoryStore(yield* openLocalConditionalObjectStore(storageRoot));
+        const histories = makeHistoryStore(yield* openLocal(storageRoot));
         const admission = makeReplyAdmission(db.account, histories, undefined);
         const grant = yield* access.requireMember(userId, vaultId);
         const input = Schema.decodeUnknownSync(CreateReplyRequest)({
