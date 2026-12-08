@@ -20,10 +20,9 @@ import {
   type ReplySettlementResult,
 } from "../../src/conversations/history/settlement.ts";
 import { makeHistoryStore, type HistoryStoreShape } from "../../src/conversations/history/store.ts";
-import { openLocalConditionalObjectStore } from "../../src/platform/storage/local-conditional-object-store.ts";
 import { VaultAccessService, VaultAccessServiceLive } from "../../src/vaults/vault-access.ts";
 import { completion, timestamp } from "./conversation-history.ts";
-import { temporaryDirectory } from "./history-storage.ts";
+import { openLocal, temporaryDirectory } from "./history-storage.ts";
 import { runHistoryDatabase } from "./reply-history-database.ts";
 
 export const command = (overrides: Partial<CreateReplyRequest> = {}): CreateReplyRequest =>
@@ -40,7 +39,7 @@ const setup = Effect.gen(function* () {
   const db = files.account;
   const access = yield* VaultAccessService;
   const directory = yield* temporaryDirectory;
-  const objects = yield* openLocalConditionalObjectStore(directory);
+  const objects = yield* openLocal(directory);
   const histories = makeHistoryStore(objects);
   const userId = Uuid.make(randomUUID());
   const memberId = Uuid.make(randomUUID());

@@ -1,13 +1,13 @@
-import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
-import { Context, Data, Effect, FileSystem, Layer, Path, Semaphore } from "effect";
+import { Context, Data, Effect, Exit, FileSystem, Layer, Path, Scope, Semaphore } from "effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { AccountDatabase, drizzleOn, makeDatabaseHandle } from "./client.ts";
+import { holdFileLock } from "./file-lock.ts";
 import { makeReaderPool, makeWriter, type ReaderPool } from "./sqlite-client.ts";
 
 const migrationsRoot = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -37,7 +37,7 @@ export class ForeignKeyViolations extends Data.TaggedError("ForeignKeyViolations
   override readonly message = `migration left ${this.rows.length} foreign key violation(s)`;
 }
 
-const heldLocks = new Map<string, { readonly handle: fs.promises.FileHandle; users: number }>();
+const heldLocks = new Map<string, { readonly scope: Scope.Closeable; users: number }>();
 const lockTurn = Semaphore.makeUnsafe(1);
 
 const acquireLock = (file: string) =>
@@ -48,19 +48,16 @@ const acquireLock = (file: string) =>
         held.users += 1;
         return;
       }
-      const { tryLock } = yield* Effect.promise(() => import("fs-native-extensions"));
-      const handle = yield* Effect.promise(() =>
-        fs.promises.open(
-          `${file}.lock`,
-          fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
-          0o600,
-        ),
+      const scope = yield* Scope.make();
+      const locked = yield* holdFileLock(`${file}.lock`).pipe(
+        Effect.provideService(Scope.Scope, scope),
+        Effect.orDie,
       );
-      if (!tryLock(handle.fd)) {
-        yield* Effect.promise(() => handle.close());
+      if (!locked) {
+        yield* Scope.close(scope, Exit.void);
         return yield* new DatabaseFileBusy({ file });
       }
-      heldLocks.set(file, { handle, users: 1 });
+      heldLocks.set(file, { scope, users: 1 });
     }),
   );
 
@@ -72,7 +69,7 @@ const releaseLock = (file: string) =>
       held.users -= 1;
       if (held.users > 0) return;
       heldLocks.delete(file);
-      yield* Effect.promise(() => held.handle.close());
+      yield* Scope.close(held.scope, Exit.void);
     }),
   );
 
