@@ -79,7 +79,9 @@
     </p>
   </div>
 {:else if share}
-  <article class="mx-auto max-w-[740px] px-4 pt-6 pb-20 select-text md:px-10 md:pt-10">
+  <article
+    class="shared-publication mx-auto max-w-[740px] px-4 pt-6 pb-20 select-text md:px-10 md:pt-10"
+  >
     <header class="mb-10">
       <h1 class="text-[length:var(--text-title)] font-bold text-foreground">
         {title}
@@ -117,3 +119,9 @@
     />
   </article>
 {/if}
+
+<style>
+  :global(html):has(.shared-publication) {
+    overflow-y: auto;
+  }
+</style>
