@@ -70,8 +70,8 @@ importers:
         specifier: 1.2.0
         version: 1.2.0
       drizzle-orm:
-        specifier: 1.0.0-rc.5-169397b
-        version: 1.0.0-rc.5-169397b(@effect/sql-pg@4.1.2(effect@4.2.0))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0))(effect@4.2.0)(pg@8.23.0)(zod@3.25.76)
+        specifier: 1.0.0-rc.6
+        version: 1.0.0-rc.6(@effect/sql-pg@4.1.2(effect@4.2.0))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0))(effect@4.2.0)(pg@8.23.0)(zod@3.25.76)
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -109,8 +109,8 @@ importers:
         specifier: 0.19.6
         version: 0.19.6
       drizzle-orm:
-        specifier: 1.0.0-rc.5-169397b
-        version: 1.0.0-rc.5-169397b(@effect/sql-pg@4.1.2(effect@4.2.0))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0))(effect@4.2.0)(pg@8.23.0)(zod@3.25.76)
+        specifier: 1.0.0-rc.6
+        version: 1.0.0-rc.6(@effect/sql-pg@4.1.2(effect@4.2.0))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0))(effect@4.2.0)(pg@8.23.0)(zod@3.25.76)
       effect:
         specifier: 4.2.0
         version: 4.2.0
@@ -2091,21 +2091,23 @@ packages:
     resolution: {integrity: sha512-TSg7sK1finOxdo48O9mDfyMY3lhi/aHCVIil5TFhthyq/H/89H/3nwX5V9Gdp7HYMUGFHyWJD5iowSn98l0elw==}
     hasBin: true
 
-  drizzle-orm@1.0.0-rc.5-169397b:
-    resolution: {integrity: sha512-xf5TudQhFplMMzjwgmMY5f64Sqbv4iwXxdTHBHqvLMt+SHyY8rAYhzNLQchEkDxiqMclTS/txPEOg5pdQy0Tcw==}
+  drizzle-orm@1.0.0-rc.6:
+    resolution: {integrity: sha512-z/2UDIuD/IbA862MbficiLc0BZodaWoXqSrv3Opdi1k0lx5oK4iX+rayJ1RwHbwFvvDGJpVP2mTYwxefar1xEg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@aws-sdk/client-rds-data': '>=3'
+      '@aws/aurora-dsql-node-postgres-connector': '>=0.1.9'
+      '@aws/aurora-dsql-postgresjs-connector': '>=0.3.0'
       '@cloudflare/workers-types': '>=4'
-      '@drizzle-team/minipg': '>=0.3.2'
-      '@effect/sql-d1': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-libsql': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-mysql2': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-pg': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-pglite': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-sqlite-bun': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-sqlite-do': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-sqlite-node': '>=4.0.0-beta.105 || >=4.0.0'
-      '@effect/sql-sqlite-wasm': '>=4.0.0-beta.105 || >=4.0.0'
+      '@effect/sql-d1': '>=4.0.0'
+      '@effect/sql-libsql': '>=4.0.0'
+      '@effect/sql-mysql2': '>=4.0.0'
+      '@effect/sql-pg': '>=4.0.0'
+      '@effect/sql-pglite': '>=4.0.0'
+      '@effect/sql-sqlite-bun': '>=4.0.0'
+      '@effect/sql-sqlite-do': '>=4.0.0'
+      '@effect/sql-sqlite-node': '>=4.0.0'
+      '@effect/sql-sqlite-wasm': '>=4.0.0'
       '@electric-sql/pglite': '>=0.2.0'
       '@libsql/client': '>=0.10.0'
       '@libsql/client-wasm': '>=0.10.0'
@@ -2122,18 +2124,17 @@ packages:
       '@tursodatabase/serverless': '>=1.4.0'
       '@tursodatabase/sync': '>=0.7.1'
       '@types/better-sqlite3': '*'
-      '@types/mssql': ^9.1.4
+      '@types/mssql': '>=9.1.11'
       '@types/pg': '*'
       '@types/sql.js': '*'
-      '@upstash/redis': '>=1.34.7'
       '@vercel/postgres': '>=0.8.0'
       '@xata.io/client': '*'
       arktype: '>=2.0.0'
       better-sqlite3: '>=9.3.0'
       bun-types: '*'
-      effect: '>=4.0.0-beta.105 || >=4.0.0'
+      effect: '>=4.0.0'
       expo-sqlite: '>=14.0.0'
-      mssql: ^11.0.1
+      mssql: '>=11.0.1'
       mysql2: '>=2'
       pg: '>=8'
       postgres: '>=3'
@@ -2145,9 +2146,11 @@ packages:
     peerDependenciesMeta:
       '@aws-sdk/client-rds-data':
         optional: true
-      '@cloudflare/workers-types':
+      '@aws/aurora-dsql-node-postgres-connector':
         optional: true
-      '@drizzle-team/minipg':
+      '@aws/aurora-dsql-postgresjs-connector':
+        optional: true
+      '@cloudflare/workers-types':
         optional: true
       '@effect/sql-d1':
         optional: true
@@ -2204,8 +2207,6 @@ packages:
       '@types/pg':
         optional: true
       '@types/sql.js':
-        optional: true
-      '@upstash/redis':
         optional: true
       '@vercel/postgres':
         optional: true
@@ -4979,7 +4980,7 @@ snapshots:
       get-tsconfig: 4.14.0
       jiti: 2.7.0
 
-  drizzle-orm@1.0.0-rc.5-169397b(@effect/sql-pg@4.1.2(effect@4.2.0))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0))(effect@4.2.0)(pg@8.23.0)(zod@3.25.76):
+  drizzle-orm@1.0.0-rc.6(@effect/sql-pg@4.1.2(effect@4.2.0))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0))(effect@4.2.0)(pg@8.23.0)(zod@3.25.76):
     optionalDependencies:
       '@effect/sql-pg': 4.1.2(effect@4.2.0)
       '@effect/sql-sqlite-node': 4.2.0(effect@4.2.0)
