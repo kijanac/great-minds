@@ -13,6 +13,7 @@ import { append } from "../platform/collections.ts";
 import { type AskRunner, failuresOf, type Progress } from "./compile-asks.ts";
 import type { ReasoningEffort } from "../platform/config.ts";
 import { replyFormat } from "./compile-themes.ts";
+import { spelledTags } from "../sources/tag-spelling.ts";
 
 const ArticleBody = Schema.String.pipe(
   Schema.check(
@@ -77,12 +78,6 @@ const sourceLabel = (source: Source) => {
   const date = source.publishedDate?.trim() ?? "";
   return date.length > 0 ? `${title} (${date})` : title;
 };
-
-const normalizeTags = (tags: readonly string[]) => [
-  ...new Set(
-    tags.map((tag) => tag.trim().toLowerCase().replaceAll(" ", "-")).filter((tag) => tag !== ""),
-  ),
-];
 
 export const withFootnotes = (body: string, numbered: readonly Numbered[]) => {
   const byNumber = new Map(
@@ -216,7 +211,7 @@ export const writeArticles = (
             Effect.map((answer): PublishedArticle => ({
               id: article.id,
               markdown: withFootnotes(answer.body, numbered),
-              tags: normalizeTags(answer.tags),
+              tags: spelledTags(answer.tags),
             })),
             Effect.tap(onWritten),
             Effect.map(Result.succeed),
