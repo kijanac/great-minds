@@ -7,7 +7,7 @@ import {
 } from "@great-minds/database";
 import { formatError, Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, or } from "drizzle-orm";
-import { Cause, Clock, Context, DateTime, Duration, Effect, Layer, Schema } from "effect";
+import { Cause, Clock, Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import * as DurableClock from "effect/workflow/DurableClock";
 import * as Activity from "effect/workflow/Activity";
 import * as Workflow from "effect/workflow/Workflow";
@@ -178,8 +178,8 @@ export const makeCompileCanceller = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* pipeline.cancelCompileIntent(vaultId, intentId);
       const run = yield* pipeline.runOfIntent(vaultId, intentId);
-      if (run === undefined) return;
-      yield* workflow.interrupt({ intentId, vaultId, pipelineRunId: run.id });
+      if (Option.isSome(run))
+        yield* workflow.interrupt({ intentId, vaultId, pipelineRunId: run.value.id });
     });
 });
 

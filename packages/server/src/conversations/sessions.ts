@@ -217,8 +217,8 @@ const makeSessions = Effect.gen(function* () {
     Effect.gen(function* () {
       const scope = yield* access.membership(userId, vaultId);
       const row = yield* ownedSession(userId, vaultId, sessionId);
-      if (row !== undefined) return { row, member: scope !== null };
-      if (scope === null)
+      if (row !== undefined) return { row, member: Option.isSome(scope) };
+      if (Option.isNone(scope))
         return yield* new Forbidden({ detail: "Only vault members can perform this action" });
       return yield* new NotFound({ detail: "Session not found" });
     });
@@ -490,23 +490,23 @@ const makeSessions = Effect.gen(function* () {
         const dest = sessionExchangePath(exchangeId, sourceId);
         if (role === "owner") {
           const existing = yield* sourceDocuments.getById(vaultId, sourceId);
-          if (existing !== undefined)
+          if (Option.isSome(existing))
             return {
               mode: "ingested" as const,
-              path: existing.filePath,
-              title: existing.title,
+              path: existing.value.filePath,
+              title: existing.value.title,
               document_id: sourceId,
               proposal_id: null,
             };
         } else {
           const existing = yield* proposals.findPendingForDest(vaultId, dest);
-          if (existing !== undefined)
+          if (Option.isSome(existing))
             return {
               mode: "proposed" as const,
               path: dest,
-              title: existing.title,
+              title: existing.value.title,
               document_id: null,
-              proposal_id: existing.id,
+              proposal_id: existing.value.id,
             };
         }
         const history = yield* loadHistory(row);

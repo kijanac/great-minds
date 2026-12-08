@@ -9,7 +9,7 @@ import {
 import { errorDetails, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQLiteInsertValue } from "drizzle-orm/sqlite-core";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { COMPILE_STEP_LABELS, UNSEARCHABLE_MESSAGE } from "./compile-contract.ts";
 import { AppConfig } from "../platform/config.ts";
@@ -195,7 +195,9 @@ export const makeRebuildSearchScope = Effect.gen(function* () {
           stale,
           (file) =>
             file.kind === "source"
-              ? sourceRegistry.readCurrent(vaultId, file.source)
+              ? sourceRegistry
+                  .readCurrent(vaultId, file.source)
+                  .pipe(Effect.map(Option.getOrUndefined))
               : storage
                   .readText(vaultOwner(vaultId), file.path)
                   .pipe(Effect.map((content) => ({ markdown: parseFrontmatter(content) }))),

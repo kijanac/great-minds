@@ -326,9 +326,9 @@ export const makeCompileExtract = Effect.gen(function* () {
                     return undefined;
                   }
                   const source = yield* sourceRegistry.readCurrent(vaultId, document);
-                  if (source === undefined) return;
+                  if (Option.isNone(source)) return;
                   cached = {
-                    sourceCard: yield* extractCard(document, source.markdown.body, cacheKey),
+                    sourceCard: yield* extractCard(document, source.value.markdown.body, cacheKey),
                   };
                 }
                 if (cached.sourceCard.documentId !== document.id)

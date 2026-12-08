@@ -9,7 +9,7 @@ import {
 } from "@great-minds/database";
 import { Conflict, type FileFingerprint, SessionId, type Uuid } from "@great-minds/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, type SQL, sql } from "drizzle-orm";
-import { Context, Data, Effect, Layer, Option, Schema } from "effect";
+import { Array, Context, Data, Effect, Layer, Option, Schema } from "effect";
 
 import { deferOnFailure, reconcileVaults, reconcilerLoop } from "../platform/durable-operation.ts";
 import { bodyContentHash, fileContentHash } from "../platform/crypto.ts";
@@ -61,7 +61,7 @@ type SourceDocumentsServiceShape = {
     vaultId: Uuid,
     source: SourceBody,
   ) => Effect.Effect<
-    { readonly markdown: SourceMarkdown; readonly fileHash: string } | undefined,
+    Option.Option<{ readonly markdown: SourceMarkdown; readonly fileHash: string }>,
     StorageFileMissing
   >;
   readonly rewrite: <R>(
@@ -84,7 +84,10 @@ type SourceDocumentsServiceShape = {
     vaultId: Uuid,
     clientHashes: readonly FileFingerprint[],
   ) => Effect.Effect<readonly FileFingerprint[]>;
-  readonly getById: (vaultId: Uuid, sourceId: Uuid) => Effect.Effect<SourceDocumentRow | undefined>;
+  readonly getById: (
+    vaultId: Uuid,
+    sourceId: Uuid,
+  ) => Effect.Effect<Option.Option<SourceDocumentRow>>;
   readonly titlesByPath: (
     vaultId: Uuid,
     filePaths: readonly string[],
@@ -483,10 +486,11 @@ const makeSourceDocuments = Effect.gen(function* () {
             .from(sourceDocuments)
             .where(eq(sourceDocuments.id, source.id));
           const current = registered[0];
+          const previous = Option.getOrUndefined(before);
           if (
-            current?.fileHash !== before?.fileHash ||
-            current?.incarnationId !== before?.incarnationId ||
-            current?.filePath !== before?.filePath
+            current?.fileHash !== previous?.fileHash ||
+            current?.incarnationId !== previous?.incarnationId ||
+            current?.filePath !== previous?.filePath
           ) {
             return yield* sourceChanged();
           }
@@ -808,7 +812,7 @@ const makeSourceDocuments = Effect.gen(function* () {
       .query((tx) =>
         tx.select().from(sourceDocuments).where(eq(sourceDocuments.id, sourceId)).limit(1),
       )
-      .pipe(Effect.map((rows) => rows[0]));
+      .pipe(Effect.map(Array.head));
 
   return {
     admit: (vaultId, sourceId, filePath) =>
@@ -819,9 +823,10 @@ const makeSourceDocuments = Effect.gen(function* () {
     readCurrent: (vaultId, source) =>
       readSnapshot(vaultId, source).pipe(
         Effect.map((snapshot) =>
-          snapshot === undefined
-            ? undefined
-            : { markdown: snapshot.parsed, fileHash: fileContentHash(snapshot.file.content) },
+          Option.map(Option.fromUndefinedOr(snapshot), ({ file, parsed }) => ({
+            markdown: parsed,
+            fileHash: fileContentHash(file.content),
+          })),
         ),
       ),
     rewrite,

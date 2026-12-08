@@ -10,7 +10,7 @@ import {
   newUuid,
 } from "@great-minds/domain";
 import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { Array, Context, DateTime, Effect, Layer, Option } from "effect";
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { reconcilerLoop } from "../platform/durable-operation.ts";
@@ -72,7 +72,7 @@ type WebSessionServiceShape = {
   ) => Effect.Effect<void, Forbidden | NotFound>;
   readonly revokeOthers: (userId: Uuid, current: Uuid | null) => Effect.Effect<void, Forbidden>;
   readonly confirm: (sessionId: Uuid) => Effect.Effect<void>;
-  readonly owner: (sessionId: Uuid) => Effect.Effect<Uuid | null>;
+  readonly owner: (sessionId: Uuid) => Effect.Effect<Option.Option<Uuid>>;
   readonly endAll: (userId: Uuid) => Effect.Effect<void>;
   readonly purgeOnce: () => Effect.Effect<number>;
   readonly setCookie: (
@@ -255,7 +255,7 @@ export const WebSessionServiceLive = Layer.effect(
               .limit(1),
           )
           .pipe(
-            Effect.map((rows) => rows[0]?.userId ?? null),
+            Effect.map((rows) => Option.map(Array.head(rows), (row) => row.userId)),
             Effect.orDie,
           ),
       endAll: (userId) =>

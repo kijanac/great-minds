@@ -1,5 +1,5 @@
 import { type VaultDatabase, prompts } from "@great-minds/database";
-import { Context, Data, Effect, Layer, Schedule, Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, Schedule, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { AppConfig, optionalRedactedValue } from "./config.ts";
@@ -11,7 +11,9 @@ export const recordPrompt = (db: VaultDatabase, hash: string, content: string) =
   db.write((d) => d.insert(prompts).values({ hash, content }).onConflictDoNothing());
 
 type CostLookupShape = {
-  readonly lookupGenerationCost: (generationId: string) => Effect.Effect<number | null, unknown>;
+  readonly lookupGenerationCost: (
+    generationId: string,
+  ) => Effect.Effect<Option.Option<number>, unknown>;
 };
 
 export class CostLookupService extends Context.Service<CostLookupService, CostLookupShape>()(
@@ -37,9 +39,7 @@ export const CostLookupLive = Layer.effect(
     const apiKey = optionalRedactedValue(config.openRouterApiKey);
     return {
       lookupGenerationCost: (generationId) => {
-        if (apiKey === undefined || generationId.length === 0) {
-          return Effect.succeed(null);
-        }
+        if (apiKey === undefined || generationId.length === 0) return Effect.succeed(Option.none());
         return Effect.gen(function* () {
           const response = yield* client.execute(
             HttpClientRequest.get(`${config.openRouterApiUrl.replace(/\/$/, "")}/generation`, {
@@ -48,19 +48,19 @@ export const CostLookupLive = Layer.effect(
           );
           if (response.status >= 200 && response.status < 300) {
             const body = yield* decodeGenerationCost(yield* response.json);
-            return body.data.total_cost;
+            return Option.some(body.data.total_cost);
           }
           if (retryableStatuses.has(response.status)) {
             return yield* new RetryableGenerationStatus({ status: response.status });
           }
-          return null;
+          return Option.none();
         }).pipe(
           Effect.retry({
             schedule: Schedule.exponential(COST_LOOKUP_BACKOFF),
             times: COST_LOOKUP_RETRIES,
             while: (error) => error instanceof RetryableGenerationStatus,
           }),
-          Effect.catchTag("RetryableGenerationStatus", () => Effect.succeed(null)),
+          Effect.catchTag("RetryableGenerationStatus", () => Effect.succeed(Option.none())),
         );
       },
     } satisfies CostLookupShape;

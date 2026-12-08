@@ -13,7 +13,7 @@ import {
   type Validation,
 } from "@great-minds/domain";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 
 import { sourceSummary } from "./document-metadata.ts";
 import { querySourceRows, sourceTextCondition, tagCondition } from "./source-query.ts";
@@ -123,10 +123,8 @@ export const SourcesServiceLive = Layer.effect(
             return yield* new Forbidden({ detail: "Only editors can request source deletion" });
           }
           const source = yield* sourceDocumentsWrite.getById(vaultId, sourceId);
-          if (source === undefined) {
-            return yield* new NotFound({ detail: "Source not found" });
-          }
-          return yield* proposals.createSourceDeletionRequest(vaultId, userId, source);
+          if (Option.isNone(source)) return yield* new NotFound({ detail: "Source not found" });
+          return yield* proposals.createSourceDeletionRequest(vaultId, userId, source.value);
         }),
     } satisfies SourcesServiceShape;
   }),
