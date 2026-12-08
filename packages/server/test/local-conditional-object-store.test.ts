@@ -1,9 +1,10 @@
 import * as fs from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, PlatformError, Scope } from "effect";
+import { beforeEach, describe, expect, it } from "vitest";
 
+import { NodeFilesLive } from "../src/platform/node-files.ts";
 import { openLocalConditionalObjectStore } from "../src/platform/storage/local-conditional-object-store.ts";
 import type { ConditionalObjectStore } from "../src/platform/storage/object-store.ts";
 import {
@@ -13,15 +14,46 @@ import {
   temporaryDirectory,
 } from "./fixtures/history-storage.ts";
 
-vi.mock("node:fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, rename: vi.fn(actual.rename), open: vi.fn(actual.open) };
-});
-
-const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 const key = "sessions/test.jsonl";
 const encode = (text: string) => new TextEncoder().encode(text);
-const diskFailure = () => Object.assign(new Error("Injected disk failure"), { code: "EIO" });
+const diskFailure = () =>
+  PlatformError.systemError({ _tag: "Unknown", module: "test", method: "disk" });
+type Rename = (from: string, to: string) => Effect.Effect<void, PlatformError.PlatformError>;
+const faults = {
+  renames: 0,
+  rename: undefined as Rename | undefined,
+  failSync: (_: string) => false,
+};
+
+const FaultyFilesLive = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    return FileSystem.FileSystem.of({
+      ...files,
+      rename: (from, to) =>
+        Effect.suspend(() => {
+          const once = faults.rename;
+          faults.rename = undefined;
+          faults.renames += 1;
+          return once?.(from, to) ?? files.rename(from, to);
+        }),
+      open: (path, options) =>
+        Effect.map(files.open(path, options), (file) =>
+          faults.failSync(path)
+            ? Object.create(file, { sync: { value: Effect.fail(diskFailure()) } })
+            : file,
+        ),
+    });
+  }),
+).pipe(Layer.provideMerge(NodeFilesLive));
+
+const open = (directory: string) =>
+  openLocalConditionalObjectStore(directory).pipe(Effect.provide(FaultyFilesLive));
+
+const inDirectory = <Value, Error>(
+  use: (directory: string) => Effect.Effect<Value, Error, Scope.Scope>,
+) => Effect.runPromise(Effect.scoped(Effect.flatMap(temporaryDirectory, use)));
 
 const withLocal = <Value, Error>(
   use: (
@@ -29,19 +61,9 @@ const withLocal = <Value, Error>(
     directory: string,
   ) => Effect.Effect<Value, Error, Scope.Scope>,
 ) =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const directory = yield* temporaryDirectory;
-        return yield* use(yield* openLocalConditionalObjectStore(directory), directory);
-      }),
-    ),
-  );
+  inDirectory((directory) => Effect.flatMap(open(directory), (objects) => use(objects, directory)));
 
-beforeEach(() => {
-  vi.mocked(fs.rename).mockReset().mockImplementation(actual.rename);
-  vi.mocked(fs.open).mockReset().mockImplementation(actual.open);
-});
+beforeEach(() => Object.assign(faults, { renames: 0, rename: undefined, failSync: () => false }));
 
 describe("local history writer ownership", () => {
   it("rejects another owner through the real path or a symlink even when the lock is old", () =>
@@ -50,86 +72,78 @@ describe("local history writer ownership", () => {
         yield* Effect.promise(() =>
           fs.utimes(join(directory, ".conversation-history.lock"), new Date(0), new Date(0)),
         );
-        expect(
-          failure(yield* Effect.exit(openLocalConditionalObjectStore(directory))),
-        ).toMatchObject({ _tag: "LocalHistoryWriterBusy" });
+        expect(failure(yield* Effect.exit(open(directory)))).toMatchObject({
+          _tag: "LocalHistoryWriterBusy",
+        });
         const alias = join(directory, "alias");
         yield* Effect.promise(() => fs.symlink(directory, alias, "dir"));
-        expect(failure(yield* Effect.exit(openLocalConditionalObjectStore(alias)))).toMatchObject({
+        expect(failure(yield* Effect.exit(open(alias)))).toMatchObject({
           _tag: "LocalHistoryWriterBusy",
         });
       }),
     ));
 
   it("rejects a symlink in place of the writer lock", () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const directory = yield* temporaryDirectory;
-          const target = join(directory, "not-a-lock");
-          yield* Effect.promise(() => fs.writeFile(target, "unchanged"));
-          yield* Effect.promise(() =>
-            fs.symlink(target, join(directory, ".conversation-history.lock")),
-          );
-          expect(
-            failure(yield* Effect.exit(openLocalConditionalObjectStore(directory))),
-          ).toMatchObject({ _tag: "StorageBackendError" });
-          expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("unchanged");
-        }),
-      ),
+    inDirectory((directory) =>
+      Effect.gen(function* () {
+        const target = join(directory, "not-a-lock");
+        yield* Effect.promise(() => fs.writeFile(target, "unchanged"));
+        yield* Effect.promise(() =>
+          fs.symlink(target, join(directory, ".conversation-history.lock")),
+        );
+        expect(failure(yield* Effect.exit(open(directory)))).toMatchObject({
+          _tag: "StorageBackendError",
+        });
+        expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("unchanged");
+      }),
     ));
 
   it("finishes an in-flight replacement before cancellation can release ownership", () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const directory = yield* temporaryDirectory;
-          const ownedScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
-            Scope.close(scope, Exit.succeed(undefined)),
+    inDirectory((directory) =>
+      Effect.gen(function* () {
+        const ownedScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.succeed(undefined)),
+        );
+        const objects = yield* open(directory).pipe(Effect.provideService(Scope.Scope, ownedScope));
+        const lock = join(directory, ".conversation-history.lock");
+        const inode = (yield* Effect.promise(() => fs.stat(lock))).ino;
+        yield* objects.putIfVersion(key, null, encode("old\n"));
+        const old = yield* objects.getVersioned(key);
+        const reached = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        faults.rename = (from, to) =>
+          Deferred.succeed(reached, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(Effect.promise(() => fs.rename(from, to))),
           );
-          const objects = yield* openLocalConditionalObjectStore(directory).pipe(
-            Effect.provideService(Scope.Scope, ownedScope),
+        const writer = yield* Effect.forkChild(
+          objects.putIfVersion(key, old.version, encode("new\n")),
+        );
+        yield* Deferred.await(reached);
+        writer.interruptUnsafe();
+        const closing = yield* Effect.forkChild(Scope.close(ownedScope, Exit.succeed(undefined)));
+        try {
+          expectBytes(
+            yield* Effect.promise(() => fs.readFile(join(directory, key))),
+            encode("old\n"),
           );
-          const lock = join(directory, ".conversation-history.lock");
-          const inode = (yield* Effect.promise(() => fs.stat(lock))).ino;
-          yield* objects.putIfVersion(key, null, encode("old\n"));
-          const old = yield* objects.getVersioned(key);
-          const reached = yield* Deferred.make<void>();
-          const release = yield* Deferred.make<void>();
-          vi.mocked(fs.rename).mockImplementationOnce(async (from, to) => {
-            await Effect.runPromise(Deferred.succeed(reached, undefined));
-            await Effect.runPromise(Deferred.await(release));
-            return actual.rename(from, to);
+          expect(failure(yield* Effect.exit(open(directory)))).toMatchObject({
+            _tag: "LocalHistoryWriterBusy",
           });
-          const writer = yield* Effect.forkChild(
-            objects.putIfVersion(key, old.version, encode("new\n")),
-          );
-          yield* Deferred.await(reached);
-          writer.interruptUnsafe();
-          const closing = yield* Effect.forkChild(Scope.close(ownedScope, Exit.succeed(undefined)));
-          try {
-            expectBytes(
-              yield* Effect.promise(() => actual.readFile(join(directory, key))),
-              encode("old\n"),
-            );
-            expect(
-              failure(yield* Effect.exit(openLocalConditionalObjectStore(directory))),
-            ).toMatchObject({ _tag: "LocalHistoryWriterBusy" });
-          } finally {
-            yield* Deferred.succeed(release, undefined);
-          }
-          yield* Fiber.await(writer);
-          yield* Fiber.join(closing);
-          yield* expectFailure(objects.getVersioned(key), "StorageBackendError");
-          yield* expectFailure(
-            objects.putIfVersion(key, old.version, encode("wrong\n")),
-            "StorageBackendError",
-          );
-          const reopened = yield* openLocalConditionalObjectStore(directory);
-          expectBytes((yield* reopened.getVersioned(key)).bytes, encode("new\n"));
-          expect((yield* Effect.promise(() => fs.stat(lock))).ino).toBe(inode);
-        }),
-      ),
+        } finally {
+          yield* Deferred.succeed(release, undefined);
+        }
+        yield* Fiber.await(writer);
+        yield* Fiber.join(closing);
+        yield* expectFailure(objects.getVersioned(key), "StorageBackendError");
+        yield* expectFailure(
+          objects.putIfVersion(key, old.version, encode("wrong\n")),
+          "StorageBackendError",
+        );
+        const reopened = yield* open(directory);
+        expectBytes((yield* reopened.getVersioned(key)).bytes, encode("new\n"));
+        expect((yield* Effect.promise(() => fs.stat(lock))).ino).toBe(inode);
+      }),
     ));
 });
 
@@ -144,7 +158,7 @@ describe("local history file replacement", () => {
             yield* objects.putIfVersion(key, null, encode("old\n"));
             version = (yield* objects.getVersioned(key)).version;
           }
-          vi.mocked(fs.rename).mockRejectedValueOnce(diskFailure());
+          faults.rename = () => Effect.fail(diskFailure());
           const exit = yield* Effect.exit(objects.putIfVersion(key, version, encode("new\n")));
           expect(failure(exit)).toMatchObject({ _tag: "StorageBackendError", operation: "write" });
           if (phase === "replacement")
@@ -163,18 +177,7 @@ describe("local history file replacement", () => {
     withLocal((objects, directory) =>
       Effect.gen(function* () {
         let rootFlushes = 0;
-        vi.mocked(fs.open).mockImplementation(async (path, flags, mode) => {
-          const handle = await actual.open(path, flags, mode);
-          if (path === directory) {
-            const sync = handle.sync.bind(handle);
-            vi.spyOn(handle, "sync").mockImplementation(async () => {
-              rootFlushes += 1;
-              if (rootFlushes === 1) throw diskFailure();
-              await sync();
-            });
-          }
-          return handle;
-        });
+        faults.failSync = (path) => path === directory && ++rootFlushes === 1;
         expect(
           failure(yield* Effect.exit(objects.putIfVersion(key, null, encode("new\n")))),
         ).toMatchObject({ _tag: "StorageBackendError" });
@@ -192,17 +195,12 @@ describe("local history file replacement", () => {
       Effect.gen(function* () {
         yield* objects.putIfVersion(key, null, encode("old\n"));
         const old = yield* objects.getVersioned(key);
-        vi.mocked(fs.rename).mockClear();
-        vi.mocked(fs.open).mockImplementation(async (path, flags, mode) => {
-          const handle = await actual.open(path, flags, mode);
-          if (typeof path === "string" && path.endsWith(".tmp"))
-            vi.spyOn(handle, "sync").mockRejectedValueOnce(diskFailure());
-          return handle;
-        });
+        faults.renames = 0;
+        faults.failSync = (path) => path.endsWith(".tmp");
         expect(
           failure(yield* Effect.exit(objects.putIfVersion(key, old.version, encode("new\n")))),
         ).toMatchObject({ _tag: "StorageBackendError" });
-        expect(fs.rename).not.toHaveBeenCalled();
+        expect(faults.renames).toBe(0);
         expectBytes((yield* objects.getVersioned(key)).bytes, encode("old\n"));
         expect(yield* Effect.promise(() => fs.readdir(join(directory, "sessions")))).toEqual([
           "test.jsonl",
@@ -216,23 +214,19 @@ describe("local history file replacement", () => {
         yield* objects.putIfVersion(key, null, encode("old\n"));
         const old = yield* objects.getVersioned(key);
         const parent = dirname(join(directory, key));
-        vi.mocked(fs.open).mockImplementation(async (path, flags, mode) => {
-          const handle = await actual.open(path, flags, mode);
-          if (path === parent) vi.spyOn(handle, "sync").mockRejectedValue(diskFailure());
-          return handle;
-        });
+        faults.failSync = (path) => path === parent;
         expect(
           failure(yield* Effect.exit(objects.putIfVersion(key, old.version, encode("new\n")))),
         ).toMatchObject({ _tag: "StorageBackendError", operation: "write" });
         expectBytes(
-          yield* Effect.promise(() => actual.readFile(join(directory, key))),
+          yield* Effect.promise(() => fs.readFile(join(directory, key))),
           encode("new\n"),
         );
         expect(failure(yield* Effect.exit(objects.getVersioned(key)))).toMatchObject({
           _tag: "StorageBackendError",
           operation: "read",
         });
-        vi.mocked(fs.open).mockImplementation(actual.open);
+        faults.failSync = () => false;
         expectBytes((yield* objects.getVersioned(key)).bytes, encode("new\n"));
       }),
     ));
