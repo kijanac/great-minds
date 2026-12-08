@@ -7,7 +7,6 @@
     "test:history-settlement": "node --experimental-strip-types packages/server/test/run-history-settlement.ts"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.67.5",
     "@types/node": "26.6.6",
     "drizzle-kit": "1.0.0-rc.5-ab785fc",
     "oxfmt": "0.77.0",
