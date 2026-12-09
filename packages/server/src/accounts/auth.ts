@@ -3,6 +3,7 @@ import {
   authCodes,
   AccountDatabase,
   localOwner as localOwnerRow,
+  oidcIdentities,
   serverAdmins,
   signInLinks,
   type TransactionClient,
@@ -34,7 +35,14 @@ import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateApiKey, generateAuthCode, generateSecret, sha256Hex } from "../platform/crypto.ts";
 import { Mailer } from "../platform/mailer.ts";
-import { createAnonymousUser, findOrCreateUser, setUserSponsored } from "./user-state.ts";
+import {
+  accountIdentity,
+  accountModelAccess,
+  activeAccount,
+  createAnonymousUser,
+  findOrCreateUser,
+  setUserSponsored,
+} from "./user-state.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
 
 type ApiKeyRow = typeof apiKeys.$inferSelect;
@@ -59,7 +67,6 @@ type AuthServiceShape = {
     grant?: KeyGrant,
   ) => Effect.Effect<ApiKeyWithSecret>;
   readonly ensureUser: (email: Email) => Effect.Effect<Uuid, Unauthorized>;
-  readonly createUser: Effect.Effect<Uuid>;
   readonly isAdmin: (userId: Uuid) => Effect.Effect<boolean>;
   readonly setAdmin: (userId: Uuid, admin: boolean) => Effect.Effect<void>;
   readonly localOwner: Effect.Effect<AuthContext, Unauthorized>;
@@ -67,7 +74,7 @@ type AuthServiceShape = {
     email: Option.Option<Email>,
   ) => Effect.Effect<LocalOwnerChange, Unauthorized>;
   readonly findUser: (email: Email) => Effect.Effect<Option.Option<Uuid>>;
-  readonly setSponsored: (userId: Uuid, sponsored: boolean) => Effect.Effect<void>;
+  readonly setSponsored: (userId: Uuid, sponsored: boolean) => Effect.Effect<void, Forbidden>;
   readonly listUsers: () => Effect.Effect<
     ReadonlyArray<{
       readonly email: string | null;
@@ -240,17 +247,18 @@ export const AuthServiceLive = Layer.effect(
               vaultIds: apiKeys.vaultIds,
               canAsk: apiKeys.canAsk,
               canChange: apiKeys.canChange,
-              sponsored: users.sponsored,
+              canUseModels: accountModelAccess,
               expiresAt: apiKeys.expiresAt,
               lastUsedAt: apiKeys.lastUsedAt,
             })
             .from(users)
             .innerJoin(apiKeys, eq(apiKeys.userId, users.id))
+            .leftJoin(oidcIdentities, accountIdentity)
             .where(
               and(
                 eq(apiKeys.keyHash, sha256Hex(rawKey)),
                 eq(apiKeys.revoked, false),
-                isNull(users.deletedAt),
+                activeAccount,
               ),
             )
             .limit(1),
@@ -538,7 +546,7 @@ export const AuthServiceLive = Layer.effect(
               user_id: apiKeyUser.id,
               email: apiKeyUser.email,
               credential_kind: "api_key",
-              sponsored: apiKeyUser.sponsored,
+              can_use_models: apiKeyUser.canUseModels,
               key_id: apiKeyUser.keyId,
               session_id: null,
               scope: {
@@ -556,10 +564,11 @@ export const AuthServiceLive = Layer.effect(
         const rows = yield* db
           .query((d) =>
             d
-              .select({ id: users.id, email: users.email, sponsored: users.sponsored })
+              .select({ id: users.id, email: users.email, canUseModels: accountModelAccess })
               .from(localOwnerRow)
               .innerJoin(users, eq(users.id, localOwnerRow.userId))
-              .where(isNull(users.deletedAt)),
+              .leftJoin(oidcIdentities, accountIdentity)
+              .where(activeAccount),
           )
           .pipe(Effect.orDie);
         const owner = rows[0];
@@ -571,7 +580,7 @@ export const AuthServiceLive = Layer.effect(
           user_id: owner.id,
           email: owner.email,
           credential_kind: "local",
-          sponsored: owner.sponsored,
+          can_use_models: owner.canUseModels,
           key_id: null,
           session_id: null,
           scope: null,
@@ -607,7 +616,6 @@ export const AuthServiceLive = Layer.effect(
           );
           return { userId, replaced: Option.fromNullishOr(replaced[0]) };
         }),
-      createUser: createUserWithoutEmail,
       isAdmin: (userId) =>
         db
           .query((d) =>
@@ -630,7 +638,14 @@ export const AuthServiceLive = Layer.effect(
           )
           .pipe(Effect.asVoid, Effect.orDie),
       setSponsored: (userId, sponsored) =>
-        db.write((d) => setUserSponsored(d, userId, sponsored)).pipe(Effect.asVoid, Effect.orDie),
+        Effect.gen(function* () {
+          const [changed] = yield* db.write((d) => setUserSponsored(d, userId, sponsored));
+          if (changed === undefined)
+            return yield* new Forbidden({
+              detail:
+                "Model access for an account linked to a sign-in provider follows server approval in Settings → People.",
+            });
+        }),
       listUsers: () =>
         db
           .query((d) =>
@@ -718,6 +733,6 @@ export const keyRefusal = (current: AuthContext, permission: Permission) => {
 };
 
 export const modelRefusal = (current: AuthContext) =>
-  current.sponsored
+  current.can_use_models
     ? undefined
     : "This account isn't sponsored to use this server's models. Ask the person who runs this Great Minds server to sponsor it.";

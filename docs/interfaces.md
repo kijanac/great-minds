@@ -36,7 +36,7 @@ Article browsing supports `contains`, `tag`, `run` (Update id), and `sort` (`tit
 
 CLI article, source, session and run lists accept `--limit` and `--offset`; the default limit is 20. Human output shows how to request the next page; JSON includes `pagination`. `gm vaults` already reads all accessible vault pages. MCP vault, article and session lists accept numeric `limit` and `offset`, defaulting to 50 and 0, and return the API's `items`/`pagination` envelope. A zero limit on those MCP lists returns counts without items; metadata source queries require a positive limit. These reading lists can be traversed beyond their first page.
 
-Chunk indices are inclusive and refer to the indexed document, not source line numbers. The common service clamps negative starts and limits each request to 100 chunks. Links include outgoing, incoming and related live wiki articles. Search may use the server's embedding model and requires a sponsored account, even though it does not change content; ordinary reads do not call models.
+Chunk indices are inclusive and refer to the indexed document, not source line numbers. The common service clamps negative starts and limits each request to 100 chunks. Links include outgoing, incoming and related live wiki articles. Search may use the server's embedding model and requires permission to use server models, even though it does not change content; ordinary reads do not call models.
 
 ## Updates and uploads
 
@@ -51,7 +51,7 @@ Chunk indices are inclusive and refer to the indexed document, not source line n
 
 Job lists share the domain's status filters and pagination. MCP start/retry operations return the accepted job immediately rather than holding a tool call open until the work finishes. CLI update/retry commands reuse the existing progress stream. Cancellation requests do not assert that work was cancelled: completed/missing jobs are unchanged. MCP returns the requested `job_id`; use `read_job` for its state.
 
-Only failed/cancelled URL imports have a retry operation. A retry has a new UUID (`next_job_id` in MCP); reuse that UUID if repeating the same retry after losing its response. The CLI generates and prints one before submitting unless `--job-id` supplies it. File uploads retain their existing batch recovery, while `start_update`/`gm update` start new work and must not be blindly repeated after an uncertain response. Starting/retrying paid work requires sponsorship; cancellation does not. All three require vault ownership and the key's change permission.
+Only failed/cancelled URL imports have a retry operation. A retry has a new UUID (`next_job_id` in MCP); reuse that UUID if repeating the same retry after losing its response. The CLI generates and prints one before submitting unless `--job-id` supplies it. File uploads retain their existing batch recovery, while `start_update`/`gm update` start new work and must not be blindly repeated after an uncertain response. Starting/retrying paid work requires permission to use server models; cancellation does not. All three require vault ownership and the key's change permission.
 
 ## Conversation controls
 
@@ -63,7 +63,7 @@ Only failed/cancelled URL imports have a retry operation. A retry has a new UUID
 
 `gm ask` and reply retries print accepted reply/session IDs to stderr before following the answer. JSON stdout remains the final reply snapshot. Stop receipts acknowledge a request, not a stopped outcome; a settled reply is unchanged. Retrying is only for failed replies, not stopped replies or disconnected streams. The CLI prints the replacement UUID before submission; MCP requires `next_reply_id`. After a lost acceptance response, repeat the same predecessor/replacement pair. The CLI follows the existing reply stream; MCP returns accepted identities immediately, with progress available through `read_session`.
 
-Promotion copies a completed/stopped nonempty answer verbatim with citations and origin: owners ingest, editors propose. Inspect the returned `mode` before claiming publication. Repeats reuse an existing source or pending proposal. Get exchange IDs from `exchange_id` in `gm session <id> --json` or `read_session`. All actions retain private-conversation ownership; retry and promotion require sponsorship, while stop does not.
+Promotion copies a completed/stopped nonempty answer verbatim with citations and origin: owners ingest, editors propose. Inspect the returned `mode` before claiming publication. Repeats reuse an existing source or pending proposal. Get exchange IDs from `exchange_id` in `gm session <id> --json` or `read_session`. All actions retain private-conversation ownership; retry and promotion require permission to use server models, while stop does not.
 
 ## Ingestion and personal references
 
@@ -77,7 +77,7 @@ Promotion copies a completed/stopped nonempty answer verbatim with citations and
 | Rename/delete a reference | `gm reference rename <id> <title>`, `gm reference delete <id>` | `rename_reference`, `delete_reference` |
 | Add a reference to a vault | `gm reference promote <refs/path.md>` | `promote_reference` |
 
-Personal references belong to the signed-in account, not a selected vault. Saving one fetches its public URL but does not start an Update; repeat saves reuse the existing reference. Renaming changes only its title (empty CLI title / MCP null clears it). Deletion has no undo and does not remove copies already promoted into vaults. Promotion requires vault ownership and sponsorship and reuses an existing promoted copy. All adapters retain the API's existing personal-reference permissions.
+Personal references belong to the signed-in account, not a selected vault. Saving one fetches its public URL but does not start an Update; repeat saves reuse the existing reference. Renaming changes only its title (empty CLI title / MCP null clears it). Deletion has no undo and does not remove copies already promoted into vaults. Promotion requires vault ownership and permission to use server models and reuses an existing promoted copy. All adapters retain the API's existing personal-reference permissions.
 
 URL imports use a caller-chosen `job_id` in MCP; the CLI generates and prints it unless supplied. Reuse it only for the same URL/origin request after a lost response. Markdown imports create a new source on every call and return its identity/path, with normal server metadata and paragraph anchors; do not blindly retry them. Neither transport gains access to private-network URLs. MCP does not read file paths on the caller's computer; use `gm add` for local files.
 

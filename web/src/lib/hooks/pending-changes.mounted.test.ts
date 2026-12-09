@@ -70,19 +70,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("shows a change at once, and reports a failed save even after a later change", async () => {
-  await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("asked"));
+it("shows pending decisions without granting access early, and retains a failed save", async () => {
+  await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("Approve"));
 
-  press("Dmitri", "let in");
-  press("Elena", "decline");
-  expect(row("Dmitri").textContent).toContain("has access");
-  expect(row("Elena").textContent).toContain("removed");
+  press("Dmitri", "Approve");
+  press("Elena", "Decline");
+  expect(row("Dmitri").textContent).toContain("Approving…");
+  expect(row("Elena").textContent).toContain("Declining…");
+  expect(row("Dmitri").querySelector("[aria-expanded]")).toBeNull();
 
   await settle(1, new Response(null, { status: 503 }));
   people = [people[0]!, { ...people[1]!, access: "denied" }];
   await settle(2, new Response(null, { status: 204 }));
 
-  await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("asked"));
-  expect(row("Elena").textContent).toContain("removed");
+  await vi.waitFor(() => expect(row("Elena").textContent).toContain("no server access"));
+  expect(row("Dmitri").textContent).toContain("Approve");
   expect(target.querySelector('[role="alert"]')?.textContent).toContain("503");
 });

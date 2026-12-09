@@ -9,7 +9,7 @@ import { Effect, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { AuthService, modelRefusal } from "../../accounts/auth.ts";
+import { AuthService } from "../../accounts/auth.ts";
 import { clientAddress } from "../../platform/client-address.ts";
 import { AppConfig, type SignInMethod } from "../../platform/config.ts";
 import { Mailer } from "../../platform/mailer.ts";
@@ -212,7 +212,7 @@ export const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth
           user_id: current.user_id,
           email: current.email,
           admin: yield* auth.isAdmin(current.user_id),
-          can_use_models: modelRefusal(current) === undefined,
+          can_use_models: current.can_use_models,
           key:
             current.key_id === null || current.scope === null
               ? null

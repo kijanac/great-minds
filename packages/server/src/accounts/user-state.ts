@@ -1,9 +1,22 @@
-import { type DrizzleClient, type TransactionClient, users } from "@great-minds/database";
+import {
+  type DrizzleClient,
+  oidcIdentities,
+  type TransactionClient,
+  users,
+} from "@great-minds/database";
 import { type Email, newUuid, type Uuid } from "@great-minds/domain";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 type Writer = DrizzleClient | TransactionClient;
+
+export const accountIdentity = eq(oidcIdentities.userId, users.id);
+export const activeAccount = and(
+  isNull(users.deletedAt),
+  or(isNull(oidcIdentities.id), eq(oidcIdentities.access, "granted")),
+);
+export const accountModelAccess =
+  sql`coalesce(${oidcIdentities.access} = 'granted', ${users.sponsored})`.mapWith(Boolean);
 
 export const findOrCreateUser = (client: Writer, email: Email) =>
   Effect.gen(function* () {
@@ -21,7 +34,18 @@ export const createAnonymousUser = (client: Writer, userId: Uuid) =>
   client.insert(users).values({ id: userId, email: null });
 
 export const setUserSponsored = (client: Writer, userId: Uuid, sponsored: boolean) =>
-  client.update(users).set({ sponsored }).where(eq(users.id, userId));
+  client
+    .update(users)
+    .set({ sponsored })
+    .where(
+      and(
+        eq(users.id, userId),
+        notExists(
+          client.select({ id: oidcIdentities.id }).from(oidcIdentities).where(accountIdentity),
+        ),
+      ),
+    )
+    .returning({ id: users.id });
 
 export const markUserDeleted = (client: Writer, userId: Uuid) =>
   client

@@ -6,6 +6,7 @@ import {
   oauthConnections,
   oauthRecords,
   oauthSigningKeys,
+  oidcIdentities,
   users,
 } from "@great-minds/database";
 import {
@@ -17,7 +18,7 @@ import {
   Unauthorized,
   Uuid,
 } from "@great-minds/domain";
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import Provider, {
@@ -33,6 +34,7 @@ import { derive, seal, unseal } from "../platform/crypto.ts";
 import { AppConfig } from "../platform/config.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
 import { logWarn } from "../platform/logging.ts";
+import { accountIdentity, accountModelAccess, activeAccount } from "./user-state.ts";
 
 const MOUNT = "/v1/oauth";
 const API_PATH = "/v1";
@@ -219,9 +221,10 @@ export const OAuthLive = Layer.effect(
         ? db
             .query((d) =>
               d
-                .select({ id: users.id, email: users.email, sponsored: users.sponsored })
+                .select({ id: users.id, email: users.email, canUseModels: accountModelAccess })
                 .from(users)
-                .where(and(eq(users.id, id), isNull(users.deletedAt)))
+                .leftJoin(oidcIdentities, accountIdentity)
+                .where(and(eq(users.id, id), activeAccount))
                 .limit(1),
             )
             .pipe(Effect.map((rows) => Option.fromNullishOr(rows[0])))
@@ -567,7 +570,7 @@ export const OAuthLive = Layer.effect(
           user_id: user.value.id,
           email: user.value.email,
           credential_kind: "oauth",
-          sponsored: user.value.sponsored,
+          can_use_models: user.value.canUseModels,
           key_id: null,
           session_id: null,
           scope: {
