@@ -2718,8 +2718,11 @@ Response: `200` with a `SharedShareDetail`, a union discriminated by
 | --- | --- | --- |
 | `subject_kind` | `"session"` | Discriminator. |
 | `title` | string | Session title. |
-| `markdown` | string | The conversation as export renders it: completed and stopped exchanges, the passage it is about, and attached side notes. Vault links are absolute and need vault access. No failed partials, research trace, raw context, or generation internals. |
+| `markdown` | string | Completed and stopped exchanges, the passage the conversation is about, and attached side notes. Vault links are absolute and need vault access. No failed partials, raw context, or generation internals. |
 | `created_at` | ISO 8601 | Creation time. |
+| `research_traces` | array, optional | The recorded research steps for completed or stopped answers with research activity. Includes search terms, document titles, read ranges, and the notes shown in Workbook. |
+
+Each trace contains `heading_index` (the zero-based index among top-level Markdown headings), `sources` (the recorded steps), and `cited_sections` (pairs of a document key and its cited passage indexes). `stopped_before_answer` is present and `true` only if the reply stopped before writing an answer. Document keys are local to the trace, not vault paths, and `document_id` is always null. A trace does not include retrieved document text or grant access to sources. Existing session links resolve the current saved trace without needing to be recreated.
 
 **`subject_kind: "reference"`**:
 

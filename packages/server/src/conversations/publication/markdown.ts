@@ -6,11 +6,12 @@ import {
   type SessionOrigin,
   type SessionOverview,
   type SessionResponse,
+  type SharedResearchTrace,
   type Uuid,
 } from "@great-minds/domain";
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 import GithubSlugger from "github-slugger";
-import type { Heading, Paragraph, Root } from "mdast";
+import type { Heading, Paragraph, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -19,11 +20,13 @@ import { unified } from "unified";
 import { visit } from "unist-util-visit";
 
 import { isPublished } from "../history/presentation.ts";
+import { publishResearch, type PublicationResearch } from "./research.ts";
 
 export interface PublicationSection {
   readonly exchanges: readonly {
     readonly query: string | null;
     readonly answer: string | null;
+    readonly research?: PublicationResearch | undefined;
   }[];
   readonly origin: SessionOrigin | null;
 }
@@ -37,6 +40,7 @@ export interface Publication {
   readonly title: string;
   readonly tree: Root;
   readonly markdown: string;
+  readonly researchTraces?: readonly [SharedResearchTrace, ...SharedResearchTrace[]];
 }
 
 const markdown = unified()
@@ -77,20 +81,27 @@ export const compilePublication = (
   links: PublicationLinks,
 ): Publication => {
   const tree: Root = { type: "root", children: [] };
+  const researchTraces: SharedResearchTrace[] = [];
   const slugger = new GithubSlugger();
   const title = sections[0]?.exchanges[0]?.query || "Conversation";
+  let headingCount = 0;
   let questionNumber = 0;
   let privateLinks = false;
   let attachedNotes = false;
+  const append = (node: RootContent) => {
+    tree.children.push(node);
+    if (node.type === "heading") headingCount++;
+  };
   const addHeading = (node: Heading) => {
     const id = slugger.slug(toString(node));
     node.data = { hProperties: { id } };
     return id;
   };
-  const pushHeading = (depth: Heading["depth"], value: string) => {
+  const pushHeading = (depth: Heading["depth"], value: string, research?: PublicationResearch) => {
     const node = heading(depth, value);
     addHeading(node);
-    tree.children.push(node);
+    if (research !== undefined) researchTraces.push({ heading_index: headingCount, ...research });
+    append(node);
   };
 
   if (sections[0]?.exchanges[0]?.query == null) pushHeading(1, title);
@@ -102,13 +113,13 @@ export const compilePublication = (
     }
     for (const [index, exchange] of section.exchanges.entries()) {
       const depth = sectionIndex > 0 ? 3 : index === 0 ? 1 : 2;
-      if (exchange.query !== null) pushHeading(depth, exchange.query);
+      if (exchange.query !== null) pushHeading(depth, exchange.query, exchange.research);
       const passage = index === 0 ? (section.origin?.passage ?? null) : null;
       if (passage !== null) {
         if (passage.context.length > 0)
-          tree.children.push({ type: "blockquote", children: [paragraph(passage.context)] });
+          append({ type: "blockquote", children: [paragraph(passage.context)] });
         if (passage.quote !== passage.context)
-          tree.children.push(paragraph(`Selected passage: ${passage.quote}`));
+          append(paragraph(`Selected passage: ${passage.quote}`));
       }
       if (exchange.answer === null) continue;
       const answer = markdown.parse(exchange.answer);
@@ -173,21 +184,30 @@ export const compilePublication = (
           }
         }
       });
-      tree.children.push(...answer.children);
+      answer.children.forEach(append);
     }
   }
-  if (privateLinks)
-    tree.children.push(paragraph("Links to Great Minds require access to the original vault."));
-  return { title, tree, markdown: markdown.stringify(tree) };
+  if (privateLinks) append(paragraph("Links to Great Minds require access to the original vault."));
+  return {
+    title,
+    tree,
+    markdown: markdown.stringify(tree),
+    ...(Arr.isArrayNonEmpty(researchTraces) ? { researchTraces } : {}),
+  };
 };
 
 export const sharedSessionPublication = (session: SessionResponse, links: PublicationLinks) =>
   compilePublication(
-    [session, ...session.threads].flatMap((part) =>
-      part.availability === "available"
-        ? [{ origin: part.session.origin, exchanges: part.exchanges.filter(isPublished) }]
-        : [],
-    ),
+    [session, ...session.threads]
+      .filter((part) => part.availability === "available")
+      .map((part) => ({
+        origin: part.session.origin,
+        exchanges: part.exchanges.filter(isPublished).map((exchange) => ({
+          query: exchange.query,
+          answer: exchange.answer,
+          research: publishResearch(exchange),
+        })),
+      })),
     links,
   );
 

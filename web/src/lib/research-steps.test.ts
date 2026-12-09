@@ -1,4 +1,4 @@
-import { citationsOf, Uuid } from "@great-minds/domain";
+import { citationsOf, citedSectionsOf, Uuid } from "@great-minds/domain";
 import { expect, it } from "vitest";
 
 import {
@@ -52,8 +52,9 @@ const sources = [
 ];
 const answer = "He argued [it](raw/against.md#^p10), as [the article](wiki/tactics.md) says.";
 const citations = citationsOf(answer);
+const cited = citedSectionsOf(answer);
 const read = (list: readonly SourceRef[], label: string) =>
-  researchRounds(list, answer)
+  researchRounds(list, cited)
     .flatMap((round) => round.steps)
     .find((step): step is ReadStep => step.kind === "read" && step.source.label === label);
 
@@ -65,7 +66,7 @@ it("groups each round, merges a repeat read into its document and marks what was
     pending: true,
     ranges: [{ start: 20, end: 21 }],
   });
-  const rounds = researchRounds([...sources, pendingRepeat], answer);
+  const rounds = researchRounds([...sources, pendingRepeat], cited);
   expect(rounds.map((round) => [round.note, round.steps.map((step) => step.kind)])).toEqual([
     [note, ["search", "read"]],
     [null, ["read"]],

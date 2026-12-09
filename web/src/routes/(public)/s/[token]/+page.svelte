@@ -4,6 +4,7 @@
 
   import { resolveShare } from "#lib/api/shares.ts";
   import AnswerBlock from "#lib/components/answer-block.svelte";
+  import ResearchTrace from "#lib/components/research-trace.svelte";
   import { newUuid } from "@great-minds/client";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { ThreadLike } from "#lib/types.ts";
@@ -17,6 +18,11 @@
   }));
 
   const share = $derived(query.data?.status === "ok" ? query.data.share : null);
+  const traces = $derived(
+    share?.subject_kind === "session" && share.research_traces
+      ? new Map(share.research_traces.map((trace) => [trace.heading_index, trace]))
+      : null,
+  );
   const title = $derived(
     share?.title ??
       (share?.subject_kind === "session" ? "Shared conversation" : "Shared reference"),
@@ -104,11 +110,16 @@
         </p>
       {/if}
     </header>
+    {#snippet showResearch(headingIndex: number)}
+      {@const trace = traces?.get(headingIndex)}
+      {#if trace}<ResearchTrace {trace} />{/if}
+    {/snippet}
     <AnswerBlock
       text={share.markdown}
       exchangeId={shareExchangeId}
       btws={threads}
       streaming={false}
+      afterHeading={traces ? showResearch : undefined}
       variant="article"
       blockRefs
       marginFootnotes={false}

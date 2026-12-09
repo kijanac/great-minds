@@ -7,6 +7,7 @@ import { AuthMiddleware, Requires } from "./access.ts";
 import { Forbidden, NotFound, ServiceUnavailable, Validation } from "./errors.ts";
 import { Passage } from "./passages.ts";
 import { IsoDateTime, Uuid } from "./primitives.ts";
+import { ThinkingSource } from "./research.ts";
 
 export const ShareSubjectKind = Schema.Literals(["session", "reference"]);
 export type ShareSubjectKind = typeof ShareSubjectKind.Type;
@@ -36,11 +37,25 @@ export const ShareOverview = Schema.Struct({
 });
 export type ShareOverview = typeof ShareOverview.Type;
 
+const SharedResearchSource = Schema.Struct({
+  ...ThinkingSource.fields,
+  document_id: Schema.Null,
+});
+
+export const SharedResearchTrace = Schema.Struct({
+  heading_index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  stopped_before_answer: Schema.optionalKey(Schema.Literal(true)),
+  sources: Schema.NonEmptyArray(SharedResearchSource),
+  cited_sections: Schema.ReadonlyMap(Schema.String, Schema.ReadonlySet(Schema.Int)),
+});
+export type SharedResearchTrace = typeof SharedResearchTrace.Type;
+
 export const SharedSessionDetail = Schema.Struct({
   subject_kind: Schema.Literal("session"),
   title: Schema.String,
   markdown: Schema.String,
   created_at: IsoDateTime,
+  research_traces: Schema.optionalKey(Schema.NonEmptyArray(SharedResearchTrace)),
 });
 export type SharedSessionDetail = typeof SharedSessionDetail.Type;
 

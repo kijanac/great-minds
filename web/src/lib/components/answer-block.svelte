@@ -23,6 +23,7 @@
     text,
     documentTitle = null,
     header,
+    afterHeading,
     exchangeId,
     btws,
     streaming,
@@ -44,6 +45,7 @@
     citations?: readonly Citation[];
     documentTitle?: string | null;
     header?: Snippet<[showTitle: boolean]>;
+    afterHeading?: Snippet<[index: number]>;
     exchangeId: Uuid;
     btws: ThreadLike[];
     streaming: boolean;
@@ -93,6 +95,13 @@
       : parseSettled(displayText),
   );
   const fullTree = $derived(fullParsed.tree);
+  const headingAtBlock = $derived.by(() => {
+    if (!afterHeading) return;
+    let headingCount = 0;
+    return fullTree.children?.map((node) =>
+      /^h[1-6]$/.test(node.tagName ?? "") ? headingCount++ : undefined,
+    );
+  });
   const leadingTitle = $derived.by(() => {
     const first = fullTree.children?.[0];
     return (
@@ -377,8 +386,10 @@
       {:else}
         {#each fullTree.children ?? [] as node, index (blockKey(node, index))}
           {@const offset = node.position?.start?.offset}
+          {@const headingIndex = headingAtBlock?.[index]}
           {@render blockNode(node)}
           {#if index === 0 && leadingTitle}{@render header?.(false)}{/if}
+          {#if headingIndex !== undefined}{@render afterHeading?.(headingIndex)}{/if}
           {#if offset != null}
             {#each threadsAt.get(offset) ?? [] as btw (btw.id)}
               <BtwThread

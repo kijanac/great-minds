@@ -220,14 +220,18 @@ export const SharesServiceLive = Layer.effect(
                 Effect.fail(new NotFound({ detail: "Share not found" })),
               ),
             );
+            const publication = sharedSessionPublication(shared, {
+              webUrl: config.publicWebUrl,
+              vaultId: session.vaultId,
+            });
             return {
               subject_kind: "session" as const,
               title: session.query,
-              markdown: sharedSessionPublication(shared, {
-                webUrl: config.publicWebUrl,
-                vaultId: session.vaultId,
-              }).markdown,
+              markdown: publication.markdown,
               created_at: session.createdAt,
+              ...(publication.researchTraces === undefined
+                ? {}
+                : { research_traces: publication.researchTraces }),
             };
           }
 

@@ -31,7 +31,12 @@ const sessionRow = (sessionId: SessionId) =>
     ),
   ).then((rows) => rows[0]!);
 
-const createSession = (idempotencyKey: string, query: string, answer: string) =>
+const createSession = (
+  idempotencyKey: string,
+  query: string,
+  answer: string,
+  content: Omit<Parameters<typeof seedConversationReply>[3], "answer"> = {},
+) =>
   runDb(
     Effect.gen(function* () {
       const response = yield* seedConversationReply(
@@ -43,7 +48,7 @@ const createSession = (idempotencyKey: string, query: string, answer: string) =>
           question: query,
           session: { kind: "new", idempotency_key: idempotencyKey },
         }),
-        { answer },
+        { answer, ...content },
       );
       return response.session_id;
     }),
@@ -89,6 +94,83 @@ describe("share links", () => {
     });
     expect(resolved.headers.get("x-robots-tag")).toBe("noindex");
     expect(resolved.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it("resolves saved research on a session link without publishing context or document addresses", async () => {
+    const { aliceToken } = currentFixture();
+    const readPath = "raw/commission-ledger.md";
+    const otherPath = "raw/restricted/working-notes.md";
+    const documentId = decodeUuid("00000000-0000-4000-8000-000000000910");
+    const query = "How were readings entered?";
+    const answer = `The ledger records each reading [in order](${readPath}#^p2).`;
+    const sessionId = await createSession("share-research-key", query, answer, {
+      sources: [
+        {
+          type: "search",
+          label: "daily readings",
+          scope: "kb",
+          title: "Working Notes",
+          path: otherPath,
+          document_id: null,
+          thinking: "I’ll compare the notes with the ledger.",
+          round: 1,
+          results: 2,
+          hits: [{ path: otherPath, title: "Working Notes", chunks: [1, 4] }],
+        },
+        {
+          type: "raw",
+          label: readPath,
+          scope: null,
+          title: "Commission Ledger",
+          path: null,
+          document_id: documentId,
+          thinking: null,
+          round: 2,
+          chunks: 8,
+          ranges: [{ start: 2, end: 4 }],
+        },
+      ],
+      messages: [
+        { role: "system", content: "INTERNAL_SYSTEM_PROMPT" },
+        { role: "user", content: query },
+        { role: "assistant", content: answer, reasoning_content: "PROVIDER_REASONING" },
+      ],
+    });
+    const share = await api("POST", "/shares", aliceToken, {
+      subject_kind: "session",
+      subject_id: sessionId,
+    });
+    expect(share.status).toBe(201);
+    const resolved = await api("GET", `/public/shares/${String(asRecord(share.body).token)}`);
+    expect(resolved.status).toBe(200);
+    const detail = asRecord(resolved.body);
+    expect(detail.markdown).toContain("The ledger records each reading");
+    expect(detail.research_traces).toMatchObject([
+      {
+        heading_index: 0,
+        sources: [
+          {
+            type: "search",
+            label: "daily readings",
+            path: "document-1",
+            thinking: "I’ll compare the notes with the ledger.",
+            hits: [{ path: "document-1", title: "Working Notes", chunks: [1, 4] }],
+          },
+          {
+            type: "raw",
+            label: "document-2",
+            title: "Commission Ledger",
+            document_id: null,
+            ranges: [{ start: 2, end: 4 }],
+          },
+        ],
+        cited_sections: [["document-2", [2]]],
+      },
+    ]);
+    const wire = JSON.stringify(resolved.body);
+    for (const hidden of [otherPath, documentId, "INTERNAL_SYSTEM_PROMPT", "PROVIDER_REASONING"])
+      expect(wire).not.toContain(hidden);
+    expect((await api("GET", `/vaults/${id.vault}/raw/sources/${documentId}`)).status).toBe(401);
   });
 
   it("creates a reference share and resolves title, origin, and markdown", async () => {
@@ -287,6 +369,17 @@ describe("share links", () => {
                 question: "What does the quote mean?",
                 answer: "The quote anchors the first claim.",
                 timestamp: "2026-07-11T09:05:00.000Z",
+                sources: [
+                  {
+                    type: "search",
+                    label: "secret source",
+                    document_id: null,
+                    title: null,
+                    scope: "kb",
+                    path: null,
+                    thinking: "internal reasoning",
+                  },
+                ],
               },
               {
                 replyId: "00000000-0000-4000-8000-000000000712",

@@ -2,13 +2,13 @@
 
 ## Summary
 
-Great Minds can create/revoke bearer-link shares for a creator's saved research [session](../glossary.md#research-sessions) or personal [reference](../glossary.md#content-and-the-library), and can export the current session through the browser print dialog or as downloaded Markdown. Share links are live views, not frozen snapshots: each recipient load resolves the current session sidecar or current reference metadata/body and, when enabled, all current anchored personal-reference notes. Revocation makes future token resolution return not found but cannot retract content already loaded/copied.
+Great Minds can create/revoke bearer-link shares for a creator's saved research [session](../glossary.md#research-sessions) or personal [reference](../glossary.md#content-and-the-library), and can export the current session through the browser print dialog or as downloaded Markdown. Share links are live views, not frozen snapshots: each recipient load resolves the current saved conversation or current reference metadata/body and, when enabled, all current anchored personal-reference notes. Revocation makes future token resolution return not found but cannot retract content already loaded/copied.
 
 Session Markdown export is a point-in-time server file; PDF export prints current client-rendered state. Their included content differs: Markdown includes source labels and all persisted BTW text but no session origin, while print includes visible origin/current prose and omits the Thinking evidence section; collapsed BTW cards can be omitted from print.
 
 ## The simple case
 
-A saved session header shows a Share icon. The owner opens it, sees **Share session** and **anyone with this link can read it**, chooses **create share link**, then copies the displayed `/s/{token}` URL. Reopening the dialog returns that active link. Choosing **revoke link** immediately invalidates it; creating again mints a different token.
+A saved session header shows a Share icon. The owner opens **Share session**, which explains that anyone with the link can read the conversation and its research steps, chooses **create share link**, then copies the displayed `/s/{token}` URL. Reopening the dialog returns that active link. Choosing **revoke link** immediately invalidates it; creating again mints a different token.
 
 A personal reference has the same dialog. Before creation, **include your notes** is checked by default. With it on, the public view receives the article and every anchored personal note for that reference (across the creator's vaults), with note questions/answers but without note evidence. With it off, Great Minds excludes notes and strips hidden paragraph anchors.
 
@@ -103,14 +103,11 @@ A share row stores identity/policy/token, not frozen content. Every public resol
 
 A session share returns:
 
-- title/creation time from the session overview;
-- current server Markdown sidecar;
-- each latest main exchange in original turn position;
-- main Thinking source labels as blockquotes;
-- main questions and answers;
-- each latest BTW thread after its parent answer, with a quote shortened after 60 characters and side questions/answers.
+- the title and creation time;
+- completed and stopped questions and answers, the passage the conversation is about, and attached notes;
+- a collapsed research trace with each answer that has one. Opening it shows the recorded searches, reads, and notes, with the same grouping as in Workbook. Trace document titles are not links into the vault.
 
-It omits session origin metadata, detailed evidence attributes/ranges/titles, BTW evidence, stored reply errors, and local UI state. Creating a share while a reply is pending can expose an empty pending answer; later recipient reloads see final/follow-up/BTW changes. Future accepted session turns are automatically shared without another owner confirmation.
+The share omits pending and failed replies, raw model context, and generation internals. Vault links in the prose still require vault access. The same link shows new saved answers and their traces on reload; there is no need to make a new link.
 
 A reference share returns current reference title/origin/author/published and current stored Markdown body. Rename is reflected on next recipient load. With annotations enabled, it also queries every creator-owned session across all vaults whose origin has this personal path, personal scope, and a nonnull anchor. It includes anchor quote/context/block offset, session creation time, and every main exchange's clean question/answer. It strips evidence/thinking and excludes unanchored conversations/session BTW events.
 
@@ -187,7 +184,7 @@ Print finishes according to browser dialog choice; Great Minds receives no saved
 
 ## Edge cases
 
-- Session Share appears during a running reply; the live token can reveal empty then completed/future content on reload.
+- Session Share appears during a running reply; the live token shows saved completed or stopped answers and their traces, not the running reply.
 - Session include-annotations field is stored true but has no payload effect or UI choice.
 - Reference **include your notes** means all anchored personal-origin note sessions across all vaults, not only notes created under the currently active vault.
 - Reference annotations omit evidence but can still contain model/user prose that reveals sensitive context.

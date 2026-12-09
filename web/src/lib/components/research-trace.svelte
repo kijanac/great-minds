@@ -1,5 +1,6 @@
 <script lang="ts">
   import { plural } from "@great-minds/client";
+  import { citedSectionsOf, type SharedResearchTrace } from "@great-minds/domain";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { untrack } from "svelte";
 
@@ -14,23 +15,28 @@
   import type { Exchange, SourceRef } from "#lib/types.ts";
   import { displayTitle, sectionLabel } from "#lib/utils.ts";
 
-  let {
-    exchange,
-    compact = false,
-    onOpen,
-  }: {
-    exchange: Exchange;
-    compact?: boolean;
-    onOpen?: (source: SourceRef) => void;
-  } = $props();
+  let props: { compact?: boolean } & (
+    | {
+        exchange: Pick<Exchange, "sources" | "answer" | "status" | "startedAt">;
+        trace?: never;
+        onOpen?: (source: SourceRef) => void;
+      }
+    | { exchange?: never; trace: SharedResearchTrace; onOpen?: never }
+  ) = $props();
 
-  const rounds = $derived(researchRounds(exchange.sources, exchange.answer));
+  const compact = $derived(props.compact ?? false);
+  const onOpen = $derived(props.onOpen);
+  const rounds = $derived(
+    props.exchange
+      ? researchRounds(props.exchange.sources, citedSectionsOf(props.exchange.answer))
+      : researchRounds(props.trace.sources, props.trace.cited_sections),
+  );
   const steps = $derived(rounds.flatMap((round) => round.steps));
   const reads = $derived(
     steps.filter((step): step is ReadStep => step.kind === "read" && !step.pending),
   );
-  const running = $derived(exchange.status === "running");
-  const answering = $derived(answerText(exchange) !== "");
+  const running = $derived(props.exchange?.status === "running");
+  const answering = $derived(props.exchange !== undefined && answerText(props.exchange) !== "");
   const busy = $derived(
     steps.some((step) => step.pending || (step.kind === "read" && step.fetching.size > 0)),
   );
@@ -60,8 +66,9 @@
     return () => clearInterval(timer);
   });
   const clock = $derived.by(() => {
-    if (exchange.startedAt === undefined) return null;
-    const seconds = Math.max(0, Math.floor((now - exchange.startedAt.getTime()) / 1000));
+    const startedAt = props.exchange?.startedAt;
+    if (startedAt === undefined) return null;
+    const seconds = Math.max(0, Math.floor((now - startedAt.getTime()) / 1000));
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   });
 
@@ -134,8 +141,10 @@
 
   const articles = $derived(reads.filter((step) => step.source.type === "article").length);
   const summary = $derived.by(() => {
-    if (exchange.status === "stopped" && !answering)
-      return `Stopped after ${plural(steps.length, "step")}`;
+    const stoppedBeforeAnswer = props.exchange
+      ? props.exchange.status === "stopped" && !answering
+      : props.trace.stopped_before_answer;
+    if (stoppedBeforeAnswer) return `Stopped after ${plural(steps.length, "step")}`;
     if (reads.length === 0) return "Answered without reading the library";
     const parts = [
       articles > 0 ? plural(articles, "article") : null,
@@ -167,7 +176,7 @@
 {#snippet row(step: ResearchStep)}
   {@const now = active(step)}
   <li
-    class="step relative animate-[slide-up_0.42s_cubic-bezier(0.25,1,0.5,1)_both] py-1"
+    class="step relative animate-[slide-up_0.42s_cubic-bezier(0.25,1,0.5,1)_both] py-1 [overflow-wrap:anywhere]"
     data-kind={step.kind}
     data-state={step.pending ? "pending" : now ? "active" : "done"}
   >
@@ -279,6 +288,7 @@
 
     {#if steps.length > 0}
       <div
+        inert={folded}
         class={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${folded ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
       >
         <div class="min-h-0 overflow-hidden">
