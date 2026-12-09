@@ -36,7 +36,7 @@ The principal scoped routes are:
 
 | Route | User-facing state it owns |
 | --- | --- |
-| `/` | home: the ask box (questions, and links to open as readings); optional one-time `q` and `origin` launch parameters; `list=conversations` or `list=readings` opens the account's list across every vault in place; the find text is not in the URL |
+| `/` | home: the ask box (questions, and links to open as readings); optional one-time `q`, `origin`, and `origin_scope` launch parameters; `list=conversations` or `list=readings` opens the account's list across every vault in place; the find text is not in the URL |
 | `/sessions/{id}` | one durable research session and its running/completed replies; optional `vault` names the vault it searches |
 | `/library` | the active vault's library; `type`, `q`, and `tag` are URL state |
 | `/doc/{path}` | one vault source or article, plus optional block hash |
@@ -150,7 +150,6 @@ The theme is separate browser state. It defaults to dark when no recognized valu
 
 - Verify focus return after closing an article preview with Escape, the backdrop, and the close button at each responsive layout. The panel closes, but explicit trigger-focus restoration is not apparent.
 - Verify browser scroll restoration for Back from full reader to library and session pages; the app preserves library scroll during filter replacement but does not define all route-return cases.
-- Asking from a personal `/refs/…` reader passes only `q` and `origin` to home. The session constructor hard-codes that launch origin as vault-scoped, so the saved origin link and query context can resolve the `refs/…` path against the wrong storage scope. This appears to be a bug rather than a documentation choice.
 - Verify what bare `/pipeline` should show if durable drift leaves more than one active run. It currently treats any count other than exactly one as **No active job**.
 - Verify the stale-route experience when another tab switches the active vault while this tab is on a session, document, health, or run route. The current route is not forced home.
 - Readers collapse every non-success response into not found, hiding distinctions such as forbidden, invalid path, and transient server failure. Decide whether that is intentional user-facing simplification.
