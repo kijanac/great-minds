@@ -14,6 +14,7 @@
   import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import { SETTINGS_ACTION_CLASS, SETTINGS_EMPTY_CLASS } from "#lib/control-styles.ts";
+  import { auth } from "#lib/auth.svelte.ts";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
   import { useSignInMethods } from "#lib/hooks/use-sign-in-methods.svelte.ts";
   import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
@@ -21,8 +22,12 @@
 
   const vaults = useVaults();
   const list = $derived(vaults.data ?? []);
-  const me = useMe();
+  // Admin rights can change while this account is already signed in.
+  const me = useMe({ refreshOnMount: true });
   const methods = useSignInMethods();
+  const ownedVaults = $derived(
+    vaults.isError ? null : vaults.data?.filter((vault) => vault.owner_id === auth.userId),
+  );
 </script>
 
 <svelte:head>
@@ -91,7 +96,7 @@
       </SettingsSection>
 
       {#if me.admin && methods.data?.oidc}
-        <AccessSection />
+        <AccessSection {ownedVaults} />
       {/if}
       {#if methods.data?.passkey !== false}
         <PasskeysSection />

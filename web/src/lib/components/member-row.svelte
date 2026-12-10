@@ -1,60 +1,37 @@
 <script lang="ts">
-  import { AssignableMemberRole, type MemberWithEmail } from "@great-minds/domain";
-  import X from "@lucide/svelte/icons/x";
-  import { Schema } from "effect";
+  import type { AssignableMemberRole, MemberRole } from "@great-minds/domain";
 
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import * as Select from "#lib/components/ui/select/index.ts";
-  import { SELECT_CONTENT_CLASS, SELECT_ITEM_CLASS } from "#lib/control-styles.ts";
+  import MemberRoleMenu from "#lib/components/member-role-menu.svelte";
 
-  let {
-    member,
-    onChangeRole,
+  const {
+    name,
+    detail,
+    role,
+    saving,
+    disabled,
+    onChooseRole,
     onRemove,
   }: {
-    member: MemberWithEmail;
-    onChangeRole: (role: AssignableMemberRole) => void;
-    onRemove: () => void;
+    name: string;
+    detail?: string;
+    role?: MemberRole;
+    saving?: "add" | "change" | "remove";
+    disabled: boolean;
+    onChooseRole: (role: AssignableMemberRole) => void;
+    onRemove?: () => void;
   } = $props();
-
-  const isAssignableRole = Schema.is(AssignableMemberRole);
-  const name = $derived(member.email ?? "local account");
 </script>
 
-<div class="grid grid-cols-[minmax(0,1fr)_6rem_2rem] items-center gap-2 py-2">
-  <span class="min-w-0 font-serif text-[length:var(--text-small)] break-all text-warm">{name}</span>
-  {#if member.role === "owner"}
-    <span
-      class="flex h-8 items-center pl-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
+<li class="flex min-h-11 items-center gap-2 py-1">
+  <span class="min-w-0 flex-1 wrap-anywhere">
+    <span class="block font-serif text-small text-warm">{name}</span>
+    {#if detail}<span class="block font-mono text-chrome text-warm-ghost">{detail}</span>{/if}
+  </span>
+  {#if role === "owner"}
+    <span class="w-24 shrink-0 px-2 font-mono text-chrome tracking-[0.06em] text-warm-ghost"
       >owner</span
     >
   {:else}
-    <Select.Root
-      type="single"
-      value={member.role}
-      onValueChange={(role) => isAssignableRole(role) && onChangeRole(role)}
-    >
-      <Select.Trigger
-        size="sm"
-        aria-label={`Role for ${name}`}
-        class="h-8 w-24 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
-      >
-        {member.role}
-      </Select.Trigger>
-      <Select.Content class={SELECT_CONTENT_CLASS}>
-        {#each AssignableMemberRole.literals as role (role)}
-          <Select.Item value={role} label={role} class={SELECT_ITEM_CLASS}>{role}</Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
-    <Button
-      variant="ghost"
-      size="icon"
-      onclick={onRemove}
-      aria-label={`remove ${name}`}
-      class="text-warm-ghost hover:bg-destructive/10 hover:text-destructive"
-    >
-      <X size={14} />
-    </Button>
+    <MemberRoleMenu {name} {role} {saving} {disabled} onChoose={onChooseRole} {onRemove} />
   {/if}
-</div>
+</li>

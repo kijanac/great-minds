@@ -209,11 +209,21 @@ client's redirect URI.
 (authorization code flow with PKCE, state and nonce, kept in a short-lived
 sealed cookie); `GET /v1/auth/oidc/callback` checks the ID token and redirects
 to `next` with a session cookie. A person is identified by the provider's
-`sub`. The first time someone signs in, their verified email is matched to an
-existing account; if none matches, they are recorded as waiting and land on
-`/login?access=pending` until an admin lets them in. Removing someone ends
-their browser sessions, API keys and app connections, and later sign-ins land
-on `/login?access=denied`.
+`sub`. New identities land on `/login?access=pending` until a server admin
+approves them. An existing user row does not grant admission. The exception is
+an unlinked account already made an admin by the server operator, matched by
+verified email to bootstrap the People screen. Existing granted identities keep
+access.
+
+Approval links or creates the account immediately. A verified email can link
+an existing active account only if it is not already linked to another identity.
+Approval includes use of the server's models without a separate sponsorship
+step. Unlinked accounts (including operator-provisioned accounts) retain their
+existing model permissions. Credential scopes and vault roles still apply.
+
+Removing someone ends their browser sessions, sign-in links, API keys and app
+connections. Later sign-ins land on `/login?access=denied`. Their vault roles
+remain; reapproval restores access to those vaults, not the ended credentials.
 
 `GET /v1/auth/oidc/start?confirm=1` confirms the current browser instead of
 signing in (the provider is asked to sign the person in again), as the email
@@ -229,14 +239,16 @@ access token. If the provider refuses the refresh (`invalid_grant`) or the URL a
 connections end, as if an admin had removed them. Network errors and other responses
 leave access as it was and are tried again on the next round.
 
-Admins are set on the server with `great-minds users admin --email …`.
+Bootstrap the first admin with `great-minds users admin --email …`. After
+that, admins can change the server role for approved accounts in Settings → People.
 
 #### GET /v1/auth/access
 
 Auth: browser session of an admin.
 
-Lists everyone who has signed in with the provider: `id`, `name`, `email`,
-`access` (`pending`, `granted` or `denied`), `requested_at`, `decided_at`.
+Lists identities seen from the provider: `id`, `user_id` (null if not linked),
+`name`, `email`, `access` (`pending`, `granted` or `denied`), `requested_at`,
+`decided_at`, and `admin: true` for approved server admins (omitted otherwise).
 Waiting people come first.
 
 #### POST /v1/auth/access/:id
@@ -244,7 +256,19 @@ Waiting people come first.
 Auth: browser session of an admin.
 
 Body `{"access": "granted" | "denied"}`. `204` on success; an admin cannot
-remove themselves.
+remove themselves. Approval makes the account available immediately for a vault
+owner to add. It does not create a vault membership. An approved person who
+signs in without any vaults still gets a personal vault. Removing access also
+removes any server admin role.
+
+#### PATCH /v1/auth/access/:id
+
+Auth: browser session of an admin.
+
+Body `{"admin": boolean}`. Sets or clears the server admin role on an approved,
+linked account. Returns `204`; `422` if the account is not eligible. Admins can’t
+remove their own admin role (`403`). Changing this role does not change sign-in,
+model access, or vault grants.
 
 ### Email code flow
 
@@ -1125,30 +1149,40 @@ Response: `200` with a `MemberPage` (standard page envelope). Each item is a
 | Field | Type | Description |
 | --- | --- | --- |
 | `user_id` | `Uuid` | Member's user id. |
-| `email` | `Email` | Member's email. |
+| `email` | `Email` or null | Member's account email. |
+| `name` | string, optional | Display name from the sign-in provider, when known. |
 | `role` | `"owner"` \| `"editor"` \| `"viewer"` | Member's role. |
 
 Errors: `403 Forbidden`, `422 Validation`.
 
+#### GET /v1/vaults/:vault_id/member-candidates
+
+Auth: vault owner using a browser session or local access.
+
+Lists existing accounts eligible to join this vault, excluding its current
+members. On an OIDC server these are approved accounts; on other servers an
+exact `email` lookup is required instead of listing all accounts. `email` is a
+filter, not an invitation. The standard `limit` and `offset` apply.
+
+Response: `200` with a page of `MemberAccount` items (`user_id`, `email`, and
+optional `name`). Errors: `403 Forbidden`, `422 Validation`.
+
 #### POST /v1/vaults/:vault_id/members
 
-Auth: required.
+Auth: vault owner using a browser session or local access. Server admin alone
+is insufficient.
 
-Invites a user to the vault by email. The invited role defaults to `viewer`.
+Adds an existing eligible account. It does not create or admit an account,
+send mail, or change an existing member's role. The same grant is shown in
+**Settings → People** for admins who own the vault and in **Vault → Members**.
 
-Path parameters: `vault_id` (`Uuid`).
-
-Request body (`MembershipInvite`):
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `email` | `Email` | yes | Email of the user to invite. |
-| `role` | `"editor"` \| `"viewer"` | no | Invited role. `owner` cannot be granted by invitation. Defaults to `"editor"`. |
+Request body (`MembershipAdd`): `user_id` (`Uuid`) and `role` (`"editor"` or
+`"viewer"`), both required. The former email payload is no longer accepted.
 
 Response: `201 Created` with a `MemberWithEmail`.
 
-Errors: `400 BadRequest` (the invited account is being deleted),
-`403 Forbidden`, `422 Validation`.
+Errors: `400 BadRequest` (account is not eligible), `403 Forbidden`,
+`422 Validation`.
 
 #### PUT /v1/vaults/:vault_id/members/:member_user_id
 
@@ -1191,8 +1225,8 @@ Transfers vault ownership to another member. The previous owner becomes an
 fail with `403` because their caller is no longer the owner. Transfers are
 also ordered against vault and account deletion (see
 [account deletion](#delete-v1authme)): a vault that is being deleted cannot be
-transferred (`403`), and ownership cannot pass to an account that is being
-deleted (`400`).
+transferred (`403`), and ownership can pass only to a member who still has
+server access (`400` otherwise).
 
 Path parameters: `vault_id` (`Uuid`).
 
@@ -1204,8 +1238,8 @@ Request body (`OwnershipTransfer`):
 
 Response: `204 No Content`.
 
-Errors: `400 BadRequest` (the new owner is the caller, not a member, or an
-account being deleted), `403 Forbidden` (not the owner, or the vault is being
+Errors: `400 BadRequest` (the new owner is the caller, not a member, or no
+longer has server access), `403 Forbidden` (not the owner, or the vault is being
 deleted), `422 Validation`.
 
 #### DELETE /v1/vaults/:vault_id
@@ -2163,7 +2197,7 @@ Errors: `400 BadRequest`, `403 Forbidden`, `404 NotFound`, `422 Validation`.
 
 #### GET /v1/vaults/:vault_id/search
 
-Auth: required; read access to the vault and sponsorship for server models.
+Auth: required; read access to the vault and permission to use server models.
 
 Query parameters: `q` (required, 1–2000 characters) and optional `path` to restrict retrieval to one document. Returns an array of `SearchHit` objects: `path`, `chunk_index`, `heading`, `text`, and `score`. This retrieves passages rather than generating a prose answer and may invoke the embedding model.
 
@@ -2951,6 +2985,7 @@ Every error body has the same shape:
 | GET | `/v1/vaults/:vault_id/config` | required | vaults |
 | PATCH | `/v1/vaults/:vault_id/config` | required | vaults |
 | GET | `/v1/vaults/:vault_id/members` | required | vaults |
+| GET | `/v1/vaults/:vault_id/member-candidates` | required | vaults |
 | POST | `/v1/vaults/:vault_id/members` | required | vaults |
 | PUT | `/v1/vaults/:vault_id/members/:member_user_id` | required | vaults |
 | DELETE | `/v1/vaults/:vault_id/members/:member_user_id` | required | vaults |
