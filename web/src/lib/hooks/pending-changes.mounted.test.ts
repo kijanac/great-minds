@@ -71,19 +71,30 @@ afterEach(async () => {
 });
 
 it("shows pending decisions without granting access early, and retains a failed save", async () => {
-  await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("Approve"));
+  await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("requested"));
+  expect(row("Dmitri").textContent).not.toContain("Approve");
 
+  row("Dmitri").querySelector("button")?.click();
+  flushSync();
   press("Dmitri", "Approve");
-  press("Elena", "Decline");
   expect(row("Dmitri").textContent).toContain("Approving…");
+  expect(row("Dmitri").textContent).toContain("requested");
+  expect(row("Dmitri").textContent).not.toContain("Add to vault");
+
+  row("Elena").querySelector("button")?.click();
+  flushSync();
+  press("Elena", "Decline");
   expect(row("Elena").textContent).toContain("Declining…");
-  expect(row("Dmitri").querySelector("[aria-expanded]")).toBeNull();
+  expect(row("Dmitri").querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
+  expect(row("Dmitri").querySelector("button")?.textContent).toContain("Approving…");
 
   await settle(1, new Response(null, { status: 503 }));
   people = [people[0]!, { ...people[1]!, access: "denied" }];
   await settle(2, new Response(null, { status: 204 }));
 
-  await vi.waitFor(() => expect(row("Elena").textContent).toContain("no server access"));
+  await vi.waitFor(() => expect(row("Elena").textContent).toContain("no access"));
+  row("Dmitri").querySelector("button")?.click();
+  flushSync();
   expect(row("Dmitri").textContent).toContain("Approve");
   expect(target.querySelector('[role="alert"]')?.textContent).toContain("503");
 });

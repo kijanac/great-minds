@@ -1,9 +1,11 @@
 <script lang="ts">
   import { errorMessage } from "@great-minds/client";
   import { Email, type Uuid } from "@great-minds/domain";
+  import Plus from "@lucide/svelte/icons/plus";
+  import X from "@lucide/svelte/icons/x";
   import { createQuery } from "@tanstack/svelte-query";
   import { Option, Schema } from "effect";
-  import Plus from "@lucide/svelte/icons/plus";
+  import { tick } from "svelte";
 
   import AddVaultMembership from "#lib/components/add-vault-membership.svelte";
   import MemberRow from "#lib/components/member-row.svelte";
@@ -13,11 +15,7 @@
   import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
-  import {
-    SETTINGS_ACTION_CLASS,
-    SETTINGS_EMPTY_CLASS,
-    SETTINGS_LIST_CLASS,
-  } from "#lib/control-styles.ts";
+  import { SETTINGS_ACTION_CLASS, SETTINGS_LIST_CLASS } from "#lib/control-styles.ts";
   import { useSignInMethods } from "#lib/hooks/use-sign-in-methods.svelte.ts";
   import {
     useChangeMembership,
@@ -33,118 +31,161 @@
   const change = useChangeMembership();
   const transfer = useTransferOwnership(() => vaultId);
   const emailFrom = Schema.decodeUnknownOption(Email);
-  let adding = $state(false);
+  const emailId = $props.id();
+  let browse = $state(false);
+  let findByEmail = $state(false);
   let address = $state("");
   let lookup = $state<Email>();
+  let roster = $state<HTMLUListElement>();
   const candidates = useMemberCandidates(
     () => vaultId,
     () => lookup,
-    () => adding && (managed || lookup !== undefined),
+    () => (managed ? browse : lookup !== undefined),
   );
   const choices = $derived(
     (candidates.data ?? []).map((person) => ({
       id: person.user_id,
-      label:
-        person.name === undefined
-          ? (person.email ?? "Unnamed account")
-          : [person.name, person.email].filter(Boolean).join(" · "),
+      label: person.name ?? person.email ?? "Unnamed account",
+      detail: person.name ? (person.email ?? undefined) : undefined,
     })),
   );
+  const adding = $derived(change.isPending && change.variables.action === "add");
+  const actionClass = `${SETTINGS_ACTION_CLASS} min-h-11 font-normal`;
+
+  async function restoreFocus() {
+    await tick();
+    if (document.activeElement === document.body) roster?.focus({ preventScroll: true });
+  }
+
+  function closeLookup() {
+    findByEmail = false;
+    address = "";
+    lookup = undefined;
+    void restoreFocus();
+  }
 </script>
 
 <SettingsSection title="Members">
   {#snippet action()}
-    <VaultOwnershipTransfer members={members.data ?? []} onTransfer={transfer} />
+    {#if members.data?.some((member) => member.role !== "owner")}
+      <VaultOwnershipTransfer members={members.data} onTransfer={transfer} />
+    {/if}
   {/snippet}
   {#if members.isError}
     <ErrorState message="Couldn’t load vault members." onRetry={() => void members.refetch()} />
   {:else if members.isPending}
     <Skeleton class="h-10 w-full bg-ink-raised" />
   {:else}
-    <div class={`${SETTINGS_LIST_CLASS} mb-4`}>
+    <ul bind:this={roster} tabindex="-1" aria-label="Members" class={SETTINGS_LIST_CLASS}>
       {#each members.data as member (member.user_id)}
         <MemberRow
           name={member.name ?? member.email ?? "Local account"}
-          detail={member.name !== undefined ? (member.email ?? undefined) : undefined}
+          detail={member.name ? (member.email ?? undefined) : undefined}
           role={member.role}
           disabled={change.isPending}
-          saving={change.isPending &&
-          change.variables.userId === member.user_id &&
-          change.variables.action !== "add"
+          saving={change.isPending && change.variables.userId === member.user_id
             ? change.variables.action
             : undefined}
-          onChangeRole={(role) =>
+          onChooseRole={(role) =>
             change.mutate({ vaultId, userId: member.user_id, action: "change", role })}
-          onRemove={() => change.mutate({ vaultId, userId: member.user_id, action: "remove" })}
+          onRemove={() =>
+            change.mutate(
+              { vaultId, userId: member.user_id, action: "remove" },
+              { onSuccess: restoreFocus },
+            )}
         />
       {/each}
-    </div>
-    {#if adding}
-      {#if methods.isError}
-        <ErrorState
-          message="Couldn’t load sign-in settings."
-          onRetry={() => void methods.refetch()}
-        />
-      {:else if methods.isPending}
-        <Skeleton class="h-9 w-full bg-ink-raised" />
-      {:else}
-        {#if !managed}
-          <form
-            class="mb-2 flex gap-2"
-            onsubmit={(event) => {
-              event.preventDefault();
-              lookup = Option.getOrUndefined(emailFrom(address.trim().toLowerCase()));
-            }}
-          >
-            <Input
-              type="email"
-              required
-              bind:value={address}
-              aria-label="Find an existing account by email"
-              placeholder="Their account email"
-              class="h-9 min-w-0 font-mono text-chrome"
-            />
-            <Button type="submit" size="sm" variant="outline" class="font-mono text-chrome"
-              >Find person</Button
-            >
-          </form>
-        {/if}
-        {#if candidates.isError}
-          <ErrorState message="Couldn’t load people." onRetry={() => void candidates.refetch()} />
-        {:else if candidates.isLoading}
-          <Skeleton class="h-9 w-full bg-ink-raised" />
-        {:else if choices.length > 0}
-          <AddVaultMembership
-            {choices}
-            label="Person"
+    </ul>
+    {#if methods.isError}
+      <ErrorState
+        message="Couldn’t load sign-in settings."
+        onRetry={() => void methods.refetch()}
+      />
+    {:else if methods.isPending}
+      <Skeleton class="mt-2 h-7 w-28 bg-ink-raised" />
+    {:else if managed}
+      <AddVaultMembership
+        {choices}
+        label="Add person"
+        disabled={change.isPending}
+        {adding}
+        loading={candidates.isPending || (candidates.isFetching && candidates.data === undefined)}
+        onOpen={() => (browse = true)}
+        onRetry={candidates.isError ? () => void candidates.refetch() : undefined}
+        onAdd={(userId, role, reset) =>
+          change.mutate({ vaultId, userId, action: "add", role }, { onSuccess: reset })}
+      />
+    {:else if findByEmail}
+      <form
+        class="mt-2 flex flex-wrap items-end gap-x-2 gap-y-1"
+        onsubmit={(event) => {
+          event.preventDefault();
+          lookup = Option.getOrUndefined(emailFrom(address.trim().toLowerCase()));
+        }}
+      >
+        <label for={emailId} class="min-w-32 flex-1 font-mono text-chrome text-warm-ghost">
+          Account email
+          <Input
+            id={emailId}
+            type="email"
+            required
+            bind:value={address}
             disabled={change.isPending}
-            adding={change.isPending && change.variables.action === "add"}
-            onAdd={(userId, role) =>
+            oninput={() => (lookup = undefined)}
+            class="mt-1 h-11 min-w-0 font-mono text-small"
+          />
+        </label>
+        <Button
+          type="submit"
+          variant="ghost"
+          class={actionClass}
+          disabled={candidates.isFetching || change.isPending}
+        >
+          {candidates.isFetching ? "Finding…" : "Find"}
+        </Button>
+        <Button
+          variant="ghost"
+          class={`${actionClass} w-11`}
+          aria-label="Close account lookup"
+          disabled={change.isPending}
+          onclick={closeLookup}
+        >
+          <X class="size-3.5" />
+        </Button>
+      </form>
+      {#if candidates.isError}
+        <ErrorState
+          message="Couldn’t find the account."
+          onRetry={() => void candidates.refetch()}
+        />
+      {:else if choices[0]}
+        {@const person = choices[0]}
+        <ul aria-label="Matching account">
+          <MemberRow
+            name={person.label}
+            detail={person.detail}
+            disabled={change.isPending}
+            saving={adding ? "add" : undefined}
+            onChooseRole={(role) =>
               change.mutate(
-                { vaultId, userId, action: "add", role },
-                { onSuccess: () => (adding = false) },
+                { vaultId, userId: person.id, action: "add", role },
+                { onSuccess: closeLookup },
               )}
           />
-        {:else if managed || lookup !== undefined}
-          <p class={SETTINGS_EMPTY_CLASS}>
-            {managed
-              ? "No one else with server access to add."
-              : "No account to add with that email."}
-          </p>
-        {/if}
+        </ul>
+      {:else if lookup && candidates.isSuccess}
+        <p class="py-2 font-mono text-chrome text-warm-ghost">No account to add with that email.</p>
       {/if}
-      <Button
-        variant="ghost"
-        class={SETTINGS_ACTION_CLASS}
-        disabled={change.isPending}
-        onclick={() => (adding = false)}>Cancel</Button
-      >
     {:else}
       <Button
         variant="ghost"
-        class={SETTINGS_ACTION_CLASS}
+        class={`${actionClass} -ml-2`}
         disabled={change.isPending}
-        onclick={() => (adding = true)}
+        onclick={async () => {
+          findByEmail = true;
+          await tick();
+          document.getElementById(emailId)?.focus();
+        }}
       >
         <Plus class="size-3" /> Add person
       </Button>
@@ -152,7 +193,7 @@
   {/if}
   {#if change.isError}
     <p role="alert" class="mt-2 text-small text-destructive">
-      {errorMessage(change.error, "Couldn’t save this membership.")}
+      {errorMessage(change.error, "Couldn’t save vault access.")}
     </p>
   {/if}
 </SettingsSection>

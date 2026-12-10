@@ -95,7 +95,7 @@
       </SettingsSection>
 
       {#if me.admin && methods.data?.oidc}
-        <AccessSection {ownedVaults} provider={methods.data.oidc.name} />
+        <AccessSection {ownedVaults} />
       {/if}
       {#if methods.data?.passkey !== false}
         <PasskeysSection />

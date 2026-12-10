@@ -10,6 +10,7 @@
     POPOVER_SURFACE_CLASS,
     SELECT_CONTENT_CLASS,
     SELECT_ITEM_CLASS,
+    SETTINGS_ACTION_CLASS,
   } from "#lib/control-styles.ts";
 
   let {
@@ -58,7 +59,7 @@
         {...props}
         variant="ghost"
         disabled={candidates.length === 0}
-        class="h-auto rounded-sm px-2 py-2 font-mono text-[length:var(--text-chrome)] text-gold hover:bg-ink-raised hover:text-gold-hover"
+        class={`${SETTINGS_ACTION_CLASS} min-h-11 font-normal`}
       >
         transfer ownership…
       </Button>
@@ -70,8 +71,7 @@
         >Transfer ownership?</AlertDialog.Title
       >
       <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
-        Choose a member to become the owner of this vault. You will become an editor and lose owner
-        privileges. Only the new owner can transfer it back.
+        You’ll become an editor. Only the new owner can transfer it back.
       </AlertDialog.Description>
     </AlertDialog.Header>
     <Select.Root type="single" bind:value={selectedId} disabled={transferring}>

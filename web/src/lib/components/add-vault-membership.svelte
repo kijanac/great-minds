@@ -1,59 +1,123 @@
 <script lang="ts">
   import type { AssignableMemberRole, Uuid } from "@great-minds/domain";
-  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Plus from "@lucide/svelte/icons/plus";
+  import { tick } from "svelte";
 
-  import MemberRoleSelect from "#lib/components/member-role-select.svelte";
+  import MemberRoleMenu from "#lib/components/member-role-menu.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
+  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
+  import {
+    MENU_ITEM_CLASS,
+    POPOVER_SURFACE_CLASS,
+    SETTINGS_ACTION_CLASS,
+  } from "#lib/control-styles.ts";
 
   const {
     choices,
     label,
     disabled,
     adding,
+    loading,
+    onOpen,
+    onRetry,
     onAdd,
   }: {
-    choices: readonly { id: Uuid; label: string }[];
-    label: "Person" | "Vault";
+    choices: readonly { id: Uuid; label: string; detail?: string }[];
+    label: "Add person" | "Add to vault";
     disabled: boolean;
     adding: boolean;
-    onAdd: (id: Uuid, role: AssignableMemberRole) => void;
+    loading?: boolean;
+    onOpen?: () => void;
+    onRetry?: () => void;
+    onAdd: (id: Uuid, role: AssignableMemberRole, reset: () => void) => void;
   } = $props();
-  let selected = $state("");
-  let role = $state<AssignableMemberRole>("viewer");
+  let selected = $state<Uuid | null>(null);
+  let trigger = $state<HTMLElement | null>(null);
   const target = $derived(choices.find((choice) => choice.id === selected));
+  const itemClass = `${MENU_ITEM_CLASS} min-h-11 px-3 tracking-[0.04em]`;
+
+  async function reset() {
+    selected = null;
+    await tick();
+    if (document.activeElement === document.body) trigger?.focus({ preventScroll: true });
+  }
 </script>
 
-<form
-  class="flex flex-wrap items-center gap-2"
-  onsubmit={(event) => {
-    event.preventDefault();
-    if (!disabled && target !== undefined) onAdd(target.id, role);
-  }}
->
-  <select
-    aria-label={label}
-    bind:value={selected}
-    {disabled}
-    class="h-9 min-w-32 flex-1 truncate rounded-sm border border-ink-border bg-ink px-2 font-mono text-chrome text-warm focus-visible:ring-1 focus-visible:ring-gold-dim"
+<div class="flex items-center gap-2">
+  <DropdownMenu.Root
+    onOpenChange={(open) => {
+      if (open) onOpen?.();
+    }}
   >
-    <option value="" disabled>Choose {label === "Person" ? "a person" : "a vault"}…</option>
-    {#each choices as choice (choice.id)}
-      <option value={choice.id}>{choice.label}</option>
-    {/each}
-  </select>
-  <MemberRoleSelect
-    {role}
-    label="Role for new membership"
-    {disabled}
-    onChange={(value) => (role = value)}
-  />
-  <Button
-    type="submit"
-    size="sm"
-    disabled={disabled || target === undefined}
-    class="font-mono text-chrome"
-  >
-    {#if adding}<LoaderCircle class="size-3 animate-spin motion-reduce:animate-none" />{/if}
-    {adding ? "Adding…" : "Add"}
-  </Button>
-</form>
+    <DropdownMenu.Trigger bind:ref={trigger} {disabled}>
+      {#snippet child({ props })}
+        <Button
+          {...props}
+          variant="ghost"
+          class={`${SETTINGS_ACTION_CLASS} -ml-2 min-h-11 font-normal ${target ? "min-w-0 flex-1 justify-between text-left" : ""}`}
+        >
+          {#if target}
+            <span class="min-w-0">
+              <span class="block truncate font-serif text-small tracking-normal text-warm"
+                >{target.label}</span
+              >
+              {#if target.detail}<span class="block truncate text-warm-ghost">{target.detail}</span
+                >{/if}
+            </span>
+            <ChevronDown class="size-3" />
+          {:else}
+            <Plus class="size-3" /> {label}
+          {/if}
+        </Button>
+      {/snippet}
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content
+      class={`${POPOVER_SURFACE_CLASS} w-68 max-w-[calc(100vw-2rem)] motion-reduce:animate-none`}
+    >
+      {#if loading}
+        <p role="status" class="p-3 font-mono text-chrome text-warm-ghost">Loading…</p>
+      {:else if onRetry}
+        <DropdownMenu.Item
+          class={itemClass}
+          onSelect={(event) => {
+            event.preventDefault();
+            onRetry?.();
+          }}
+        >
+          Retry loading people
+        </DropdownMenu.Item>
+      {:else if choices.length === 0}
+        <p class="p-3 font-mono text-chrome text-warm-ghost">No one else to add.</p>
+      {:else}
+        {#if target}
+          <DropdownMenu.Item class={itemClass} onSelect={() => (selected = null)}>
+            Clear selection
+          </DropdownMenu.Item>
+        {/if}
+        {#each choices as choice (choice.id)}
+          <DropdownMenu.Item
+            class={itemClass}
+            textValue={choice.label}
+            onSelect={() => (selected = choice.id)}
+          >
+            <span class="min-w-0 wrap-anywhere">
+              <span class="block font-serif text-small tracking-normal text-warm"
+                >{choice.label}</span
+              >
+              {#if choice.detail}<span class="block text-warm-ghost">{choice.detail}</span>{/if}
+            </span>
+          </DropdownMenu.Item>
+        {/each}
+      {/if}
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
+  {#if target}
+    <MemberRoleMenu
+      name={target.label}
+      {disabled}
+      saving={adding ? "add" : undefined}
+      onChoose={(role) => onAdd(target.id, role, () => void reset())}
+    />
+  {/if}
+</div>
