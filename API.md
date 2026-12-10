@@ -239,7 +239,8 @@ access token. If the provider refuses the refresh (`invalid_grant`) or the URL a
 connections end, as if an admin had removed them. Network errors and other responses
 leave access as it was and are tried again on the next round.
 
-Admins are set on the server with `great-minds users admin --email …`.
+Bootstrap the first admin with `great-minds users admin --email …`. After
+that, admins can change the server role for approved accounts in Settings → People.
 
 #### GET /v1/auth/access
 
@@ -247,7 +248,8 @@ Auth: browser session of an admin.
 
 Lists identities seen from the provider: `id`, `user_id` (null if not linked),
 `name`, `email`, `access` (`pending`, `granted` or `denied`), `requested_at`,
-`decided_at`. Waiting people come first.
+`decided_at`, and `admin: true` for approved server admins (omitted otherwise).
+Waiting people come first.
 
 #### POST /v1/auth/access/:id
 
@@ -258,6 +260,15 @@ remove themselves. Approval makes the account available immediately for a vault
 owner to add. It does not create a vault membership. An approved person who
 signs in without any vaults still gets a personal vault. Removing access also
 removes any server admin role.
+
+#### PATCH /v1/auth/access/:id
+
+Auth: browser session of an admin.
+
+Body `{"admin": boolean}`. Sets or clears the server admin role on an approved,
+linked account. Returns `204`; `422` if the account is not eligible. Admins can’t
+remove their own admin role (`403`). Changing this role does not change sign-in,
+model access, or vault grants.
 
 ### Email code flow
 

@@ -157,6 +157,15 @@ export const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth
     .handle("decideAccess", ({ params, payload }) =>
       asUser(Oidc, (oidc, userId) => oidc.decide(userId, params.id, payload.access)),
     )
+    .handle("setAccessAdmin", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const current = yield* CurrentAuth;
+        if (current.session_id === null)
+          return yield* new Forbidden({ detail: "Sign in to Great Minds in a browser first." });
+        const oidc = yield* Oidc;
+        yield* oidc.setAdmin(current.user_id, params.id, payload.admin);
+      }),
+    )
     .handle("createSignInLink", () =>
       asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
     )

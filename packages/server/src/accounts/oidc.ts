@@ -17,6 +17,7 @@ import {
   NotFound,
   unlessInterrupted,
   Uuid,
+  Validation,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Cause, Context, DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -90,6 +91,11 @@ type OidcShape = {
     id: Uuid,
     access: AccessDecision["access"],
   ) => Effect.Effect<void, Forbidden | NotFound>;
+  readonly setAdmin: (
+    adminId: Uuid,
+    id: Uuid,
+    admin: boolean,
+  ) => Effect.Effect<void, Forbidden | NotFound | Validation>;
   readonly recheckAll: Effect.Effect<number>;
 };
 
@@ -139,26 +145,28 @@ export const OidcLive = Layer.effect(
     const list = (adminId: Uuid) =>
       Effect.gen(function* () {
         yield* requireAdmin(adminId);
-        const rows = yield* db
-          .query((d) =>
-            d
-              .select()
-              .from(oidcIdentities)
-              .orderBy(
-                desc(sql`${oidcIdentities.access} = 'pending'`),
-                desc(oidcIdentities.requestedAt),
-              ),
-          )
-          .pipe(Effect.orDie);
-        return rows.map((row): AccessEntry => ({
-          id: row.id,
-          user_id: row.userId,
-          name: row.name,
-          email: row.email,
-          access: row.access,
-          requested_at: row.requestedAt,
-          decided_at: row.decidedAt,
-        }));
+        const rows = yield* db.query((d) =>
+          d
+            .select({
+              id: oidcIdentities.id,
+              user_id: oidcIdentities.userId,
+              name: oidcIdentities.name,
+              email: oidcIdentities.email,
+              access: oidcIdentities.access,
+              requested_at: oidcIdentities.requestedAt,
+              decided_at: oidcIdentities.decidedAt,
+              adminId: serverAdmins.userId,
+            })
+            .from(oidcIdentities)
+            .leftJoin(serverAdmins, eq(serverAdmins.userId, oidcIdentities.userId))
+            .orderBy(
+              desc(sql`${oidcIdentities.access} = 'pending'`),
+              desc(oidcIdentities.requestedAt),
+            ),
+        );
+        return rows.map(({ adminId, ...entry }): AccessEntry =>
+          entry.access === "granted" && adminId !== null ? { ...entry, admin: true } : entry,
+        );
       });
 
     const deny = (tx: TransactionClient, id: Uuid, adminId: Uuid | null) =>
@@ -190,11 +198,30 @@ export const OidcLive = Layer.effect(
         }),
       );
 
+    const setAdmin = (adminId: Uuid, id: Uuid, admin: boolean) =>
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          yield* requireAdmin(adminId);
+          const [row] = yield* tx
+            .select({ access: oidcIdentities.access, userId: users.id })
+            .from(oidcIdentities)
+            .leftJoin(users, and(accountIdentity, isNull(users.deletedAt)))
+            .where(eq(oidcIdentities.id, id));
+          if (row === undefined) return yield* new NotFound({ detail: "No such person" });
+          if (row.access !== "granted" || row.userId === null)
+            return yield* new Validation({ detail: "Only approved accounts can be admins." });
+          if (!admin && row.userId === adminId)
+            return yield* new Forbidden({ detail: "You can't remove your own admin role." });
+          yield* auth.setAdmin(row.userId, admin);
+        }),
+      );
+
     if (!config.signInMethods.has("oidc") || Option.isNone(config.oidc))
       return {
         routes: Layer.empty,
         list,
         decide,
+        setAdmin,
         recheckAll: Effect.succeed(0),
       } satisfies OidcShape;
     const provider: OidcProvider = config.oidc.value;
@@ -505,7 +532,7 @@ export const OidcLive = Layer.effect(
       HttpRouter.add("GET", `${PATH}/start`, start),
       HttpRouter.add("GET", `${PATH}/callback`, callback),
     );
-    return { routes, list, decide, recheckAll } satisfies OidcShape;
+    return { routes, list, decide, setAdmin, recheckAll } satisfies OidcShape;
   }),
 );
 

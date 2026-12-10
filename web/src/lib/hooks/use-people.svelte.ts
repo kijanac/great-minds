@@ -1,8 +1,14 @@
-import type { AccessDecision, Uuid } from "@great-minds/domain";
+import type { Uuid } from "@great-minds/domain";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 
 import { api, run } from "#lib/api/app.ts";
 import { usePendingChanges } from "#lib/hooks/use-pending-changes.svelte.ts";
+
+export type ServerAction = "make-admin" | "remove-admin" | "remove-access";
+export type PeopleAction = "approve" | "decline" | ServerAction;
+
+const isAdminAction = (action: PeopleAction) =>
+  action === "make-admin" || action === "remove-admin";
 
 export function usePeople() {
   const client = useQueryClient();
@@ -10,18 +16,35 @@ export function usePeople() {
     queryKey: ["access"],
     queryFn: ({ signal }) => run(api.auth.listAccess(), { signal }),
   }));
-  const decisions = usePendingChanges<AccessDecision & { readonly id: Uuid }>({
-    name: "access-decision",
-    save: ({ id, access }) => run(api.auth.decideAccess({ params: { id }, payload: { access } })),
-    refresh: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: ["access"] }),
+  const changes = usePendingChanges<{ readonly id: Uuid; readonly action: PeopleAction }>({
+    name: "people-change",
+    save: ({ id, action }) =>
+      isAdminAction(action)
+        ? run(
+            api.auth.setAccessAdmin({
+              params: { id },
+              payload: { admin: action === "make-admin" },
+            }),
+          )
+        : run(
+            api.auth.decideAccess({
+              params: { id },
+              payload: { access: action === "approve" ? "granted" : "denied" },
+            }),
+          ),
+    refresh: ({ action }) => {
+      const refreshPeople = client.invalidateQueries({ queryKey: ["access"] });
+      if (isAdminAction(action)) return refreshPeople;
+      return Promise.all([
+        refreshPeople,
         client.invalidateQueries({
           predicate: ({ queryKey }) =>
             queryKey[0] === "vault" && queryKey[2] === "member-candidates",
         }),
-      ]),
-    failure: () => "Couldn’t change server access.",
+      ]);
+    },
+    failure: ({ action }) =>
+      isAdminAction(action) ? "Couldn’t change the admin role." : "Couldn’t change server access.",
   });
-  return { people, decisions };
+  return { people, changes };
 }

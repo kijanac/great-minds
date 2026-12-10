@@ -7,12 +7,13 @@ import Fixture from "./pending-changes-fixture.svelte";
 
 const uuid = (value: number) =>
   Uuid.make(`00000000-0000-4000-8000-${String(value).padStart(12, "0")}`);
-const person = (id: number, name: string, access: string) => ({
+const person = (id: number, name: string, access: string, admin?: true) => ({
   id: uuid(id),
   user_id: uuid(id + 100),
   name,
   email: `${name.toLowerCase()}@example.com`,
   access,
+  admin,
   requested_at: "2026-01-01T00:00:00Z",
   decided_at: null,
 });
@@ -22,7 +23,7 @@ const json = (value: unknown) =>
 let target: HTMLDivElement;
 let dispose: () => Promise<void>;
 let people: ReturnType<typeof person>[];
-let saves: { id: string; settle: (response: Response) => void }[];
+let saves: { id: string; method: string; body: unknown; settle: (response: Response) => void }[];
 
 const row = (name: string) => {
   const found = [...target.querySelectorAll("li")].find((item) => item.textContent?.includes(name));
@@ -37,15 +38,29 @@ const press = (name: string, label: string) => {
   button.click();
   flushSync();
 };
+const toggle = (name: string) => {
+  row(name).querySelector("button")?.click();
+  flushSync();
+};
 const settle = async (id: number, response: Response) => {
   await vi.waitFor(() => expect(saves.some((save) => save.id === uuid(id))).toBe(true));
-  saves.find((save) => save.id === uuid(id))?.settle(response);
+  const save = saves.splice(
+    saves.findIndex((entry) => entry.id === uuid(id)),
+    1,
+  )[0]!;
+  save.settle(response);
+  return save;
 };
 
 beforeEach(() => {
   target = document.createElement("div");
   document.body.append(target);
-  people = [person(1, "Dmitri", "pending"), person(2, "Elena", "pending")];
+  people = [
+    person(1, "Dmitri", "pending"),
+    person(2, "Elena", "pending"),
+    person(3, "Jules", "granted"),
+    { ...person(4, "Mara", "granted", true), user_id: uuid(900) },
+  ];
   saves = [];
   auth.isAuthenticated = true;
   auth.userId = uuid(900);
@@ -54,9 +69,15 @@ beforeEach(() => {
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
       location.origin,
     );
-    if (init?.method !== "POST") return json(people);
+    const method = init?.method ?? "GET";
+    if (method === "GET") return json(people);
     return new Promise<Response>((resolve) =>
-      saves.push({ id: url.pathname.split("/").at(-1) ?? "", settle: resolve }),
+      saves.push({
+        id: url.pathname.split("/").at(-1) ?? "",
+        method,
+        body: JSON.parse(String(init?.body)) as unknown,
+        settle: resolve,
+      }),
     );
   });
   const component = mount(Fixture, { target });
@@ -74,15 +95,13 @@ it("shows pending decisions without granting access early, and retains a failed 
   await vi.waitFor(() => expect(row("Dmitri").textContent).toContain("requested"));
   expect(row("Dmitri").textContent).not.toContain("Approve");
 
-  row("Dmitri").querySelector("button")?.click();
-  flushSync();
+  toggle("Dmitri");
   press("Dmitri", "Approve");
   expect(row("Dmitri").textContent).toContain("Approving…");
   expect(row("Dmitri").textContent).toContain("requested");
   expect(row("Dmitri").textContent).not.toContain("Add to vault");
 
-  row("Elena").querySelector("button")?.click();
-  flushSync();
+  toggle("Elena");
   press("Elena", "Decline");
   expect(row("Elena").textContent).toContain("Declining…");
   expect(row("Dmitri").querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
@@ -93,8 +112,57 @@ it("shows pending decisions without granting access early, and retains a failed 
   await settle(2, new Response(null, { status: 204 }));
 
   await vi.waitFor(() => expect(row("Elena").textContent).toContain("no access"));
-  row("Dmitri").querySelector("button")?.click();
-  flushSync();
+  toggle("Dmitri");
   expect(row("Dmitri").textContent).toContain("Approve");
   expect(target.querySelector('[role="alert"]')?.textContent).toContain("503");
+});
+
+it("confirms admin changes in the expanded row and only updates the role after the server saves it", async () => {
+  await vi.waitFor(() => expect(row("Jules").textContent).not.toContain("Make admin"));
+  toggle("Mara");
+  expect(row("Mara").textContent).toContain("admin");
+  expect(row("Mara").textContent).not.toContain("Remove as admin");
+  toggle("Jules");
+  press("Jules", "Make admin…");
+  await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe("Cancel"));
+  expect(saves).toHaveLength(0);
+  press("Jules", "Cancel");
+  await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe("Make admin…"));
+
+  press("Jules", "Make admin…");
+  press("Jules", "Make admin");
+  expect(row("Jules").textContent).toContain("Making admin…");
+  expect(row("Jules").textContent).not.toContain("Remove as admin");
+  toggle("Mara");
+  expect(row("Jules").querySelector("button")?.textContent).toContain("Making admin…");
+  expect(await settle(3, new Response(null, { status: 503 }))).toMatchObject({
+    method: "PATCH",
+    body: { admin: true },
+  });
+  await vi.waitFor(() =>
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain("503"),
+  );
+  await vi.waitFor(() => expect(row("Jules").textContent).not.toContain("Making admin…"));
+
+  toggle("Jules");
+  press("Jules", "Make admin…");
+  press("Jules", "Make admin");
+  people = people.map((entry) => (entry.id === uuid(3) ? { ...entry, admin: true } : entry));
+  await settle(3, new Response(null, { status: 204 }));
+  await vi.waitFor(() => {
+    expect(row("Jules").querySelector("button")?.textContent?.trim().endsWith("admin")).toBe(true);
+    expect(row("Jules").textContent).toContain("Remove as admin…");
+    expect(row("Jules").textContent).not.toContain("Making admin…");
+  });
+
+  press("Jules", "Remove as admin…");
+  expect(row("Jules").textContent).toContain("They keep server access and vault roles.");
+  press("Jules", "Remove as admin");
+  people = people.map((entry) => (entry.id === uuid(3) ? { ...entry, admin: undefined } : entry));
+  expect(await settle(3, new Response(null, { status: 204 }))).toMatchObject({
+    method: "PATCH",
+    body: { admin: false },
+  });
+  await vi.waitFor(() => expect(row("Jules").textContent).toContain("Make admin…"));
+  expect(row("Jules").querySelector("button")?.textContent).not.toContain("no access");
 });

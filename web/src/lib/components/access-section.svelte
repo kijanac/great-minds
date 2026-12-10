@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Uuid, Vault } from "@great-minds/domain";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { tick } from "svelte";
 
+  import PersonServerActions from "#lib/components/person-server-actions.svelte";
   import PersonVaults from "#lib/components/person-vaults.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -14,22 +14,26 @@
     SETTINGS_EMPTY_CLASS,
     SETTINGS_LIST_CLASS,
   } from "#lib/control-styles.ts";
-  import { usePeople } from "#lib/hooks/use-people.svelte.ts";
+  import { type PeopleAction, usePeople } from "#lib/hooks/use-people.svelte.ts";
 
   const { ownedVaults }: { ownedVaults?: readonly Vault[] | null } = $props();
-  const { people, decisions } = usePeople();
+  const { people, changes } = usePeople();
   const listId = $props.id();
   let expanded = $state<Uuid | null>(null);
-  let removing = $state(false);
-  const pending = $derived(new Map(decisions.pending.map(({ id, access }) => [id, access])));
+  const pending = $derived(new Map(changes.pending.map(({ id, action }) => [id, action])));
   const actionClass = `${SETTINGS_ACTION_CLASS} min-h-11 font-normal`;
-  const focus = (id: string) => document.getElementById(id)?.focus({ preventScroll: true });
+  const progress = {
+    approve: "Approving…",
+    decline: "Declining…",
+    "make-admin": "Making admin…",
+    "remove-admin": "Removing admin…",
+    "remove-access": "Removing…",
+  } satisfies Record<PeopleAction, string>;
 
-  function decide(id: Uuid, access: "granted" | "denied") {
+  function apply(id: Uuid, action: PeopleAction) {
     if (pending.has(id)) return;
-    if (access === "granted") removing = false;
-    focus(`${listId}-${id}`);
-    decisions.apply({ id, access });
+    document.getElementById(`${listId}-${id}`)?.focus({ preventScroll: true });
+    changes.apply({ id, action });
   }
 </script>
 
@@ -45,22 +49,16 @@
       {#each people.data as entry (entry.id)}
         {@const saving = pending.get(entry.id)}
         {@const open = expanded === entry.id}
-        {@const activity =
-          saving === undefined || saving === entry.access
-            ? null
-            : saving === "granted"
-              ? "Approving…"
-              : entry.access === "pending"
-                ? "Declining…"
-                : "Removing…"}
         {@const status =
-          !open && activity
-            ? activity
+          !open && saving !== undefined
+            ? progress[saving]
             : entry.access === "pending"
               ? "requested"
               : entry.access === "denied"
                 ? "no access"
-                : null}
+                : entry.admin
+                  ? "admin"
+                  : null}
         {@const id = `${listId}-${entry.id}`}
         {@const self = entry.user_id !== null && entry.user_id === auth.userId}
         <li>
@@ -69,10 +67,7 @@
             {id}
             aria-expanded={open}
             aria-controls={`${id}-details`}
-            onclick={() => {
-              expanded = open ? null : entry.id;
-              removing = false;
-            }}
+            onclick={() => (expanded = open ? null : entry.id)}
             class="group flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-sm py-2.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-gold-dim"
           >
             <span class="min-w-0 flex-1 wrap-anywhere">
@@ -101,18 +96,18 @@
                     variant="ghost"
                     class={`${actionClass} text-gold`}
                     disabled={saving !== undefined}
-                    onclick={() => decide(entry.id, "granted")}
+                    onclick={() => apply(entry.id, "approve")}
                   >
-                    {saving === "granted" ? activity : "Approve"}
+                    {saving === "approve" ? progress.approve : "Approve"}
                   </Button>
                   {#if entry.access === "pending"}
                     <Button
                       variant="ghost"
                       class={actionClass}
                       disabled={saving !== undefined}
-                      onclick={() => decide(entry.id, "denied")}
+                      onclick={() => apply(entry.id, "decline")}
                     >
-                      {saving === "denied" ? activity : "Decline"}
+                      {saving === "decline" ? progress.decline : "Decline"}
                     </Button>
                   {/if}
                 </div>
@@ -134,45 +129,17 @@
                     />{/key}
                 {/if}
                 {#if !self}
-                  {#if removing}
-                    <p class="mt-1 font-mono text-chrome text-warm-dim">
-                      Signs them out. Vault roles are kept.
-                    </p>
-                  {/if}
-                  <div class="-ml-2 flex flex-wrap items-center gap-1">
-                    <Button
-                      id={`${id}-remove`}
-                      variant="ghost"
-                      class={`${actionClass} ${removing ? "text-destructive hover:text-destructive" : ""}`}
-                      disabled={saving !== undefined}
-                      onclick={async () => {
-                        if (removing) decide(entry.id, "denied");
-                        else {
-                          removing = true;
-                          await tick();
-                          focus(`${id}-cancel`);
-                        }
-                      }}
-                    >
-                      {saving === "denied"
-                        ? activity
-                        : removing
-                          ? "Remove server access"
-                          : "Remove server access…"}
-                    </Button>
-                    {#if removing}
-                      <Button
-                        id={`${id}-cancel`}
-                        variant="ghost"
-                        class={actionClass}
-                        disabled={saving !== undefined}
-                        onclick={() => {
-                          removing = false;
-                          focus(`${id}-remove`);
-                        }}>Cancel</Button
-                      >
-                    {/if}
-                  </div>
+                  <PersonServerActions
+                    adminAction={entry.user_id === null
+                      ? null
+                      : entry.admin
+                        ? "remove-admin"
+                        : "make-admin"}
+                    pending={saving === undefined
+                      ? null
+                      : { action: saving, message: progress[saving] }}
+                    onChange={(action) => apply(entry.id, action)}
+                  />
                 {/if}
               {/if}
             {/if}
@@ -181,7 +148,7 @@
       {/each}
     </ul>
   {/if}
-  {#if decisions.error}
-    <p role="alert" class="mt-2 text-small text-destructive">{decisions.error}</p>
+  {#if changes.error}
+    <p role="alert" class="mt-2 text-small text-destructive">{changes.error}</p>
   {/if}
 </SettingsSection>

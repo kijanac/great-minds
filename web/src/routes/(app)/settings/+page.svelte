@@ -22,7 +22,8 @@
 
   const vaults = useVaults();
   const list = $derived(vaults.data ?? []);
-  const me = useMe();
+  // Admin rights can change while this account is already signed in.
+  const me = useMe({ refreshOnMount: true });
   const methods = useSignInMethods();
   const ownedVaults = $derived(
     vaults.isError ? null : vaults.data?.filter((vault) => vault.owner_id === auth.userId),

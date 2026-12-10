@@ -275,6 +275,64 @@ describe("OIDC sign-in", () => {
     ).toBe(403);
   });
 
+  it("changes the server admin role for approved accounts without changing vault grants or sign-in", async () => {
+    const admin = await makeAdmin("admin@example.com");
+    const person = { sub: "member-sub", email: "member@example.com", name: "Member" };
+    await viaOidc(person);
+    const entry = await accessEntry(person.name, admin.session);
+    const path = `/auth/access/${entry.id}`;
+    const promote = { admin: true };
+    const demote = { admin: false };
+    expect((await api("PATCH", path, promote, admin.session)).status).toBe(422);
+
+    const memberId = await approve(person.name, admin.session);
+    const member = await viaOidc(person);
+    const me = () => api("GET", "/auth/me", undefined, member.session);
+    expect((await me()).body).toMatchObject({ admin: false, can_use_models: true });
+    expect((await api("PATCH", path, promote, member.session)).status).toBe(403);
+    const adminKey = asString(
+      asRecord((await api("POST", "/auth/api-keys", { label: "admin script" }, admin.session)).body)
+        .raw_key,
+      "raw key",
+    );
+    expect((await api("PATCH", path, promote, adminKey)).status).toBe(403);
+    expect((await api("PATCH", path, { admin: "true" }, admin.session)).status).toBe(422);
+    expect(
+      (await api("PATCH", path, promote, admin.session, { "sec-fetch-site": "cross-site" })).status,
+    ).toBe(403);
+
+    expect((await api("PATCH", path, promote, admin.session)).status).toBe(204);
+    expect((await accessEntry(person.name, admin.session)).admin).toBe(true);
+    expect((await me()).body).toMatchObject({ admin: true, can_use_models: true });
+    expect((await api("GET", "/auth/access", undefined, member.session)).status).toBe(200);
+    expect((await api("PATCH", path, demote, member.session)).status).toBe(403);
+
+    const [vault] = await ownedVaults(admin.userId);
+    const vaultPath = `/vaults/${vault?.id}`;
+    expect((await api("GET", vaultPath, undefined, member.session)).status).toBe(403);
+    expect(
+      (
+        await api(
+          "POST",
+          `${vaultPath}/members`,
+          { user_id: memberId, role: "viewer" },
+          admin.session,
+        )
+      ).status,
+    ).toBe(201);
+    expect(
+      (await api("GET", `${vaultPath}/member-candidates`, undefined, member.session)).status,
+    ).toBe(403);
+
+    expect((await api("PATCH", path, demote, admin.session)).status).toBe(204);
+    expect((await accessEntry(person.name, admin.session)).admin).toBeUndefined();
+    expect((await me()).body).toMatchObject({ admin: false, can_use_models: true });
+    expect((await api("GET", "/auth/access", undefined, member.session)).status).toBe(403);
+    expect((await api("GET", vaultPath, undefined, member.session)).body).toMatchObject({
+      role: "viewer",
+    });
+  });
+
   it("removing someone revokes credentials and reapproval doesn’t restore them", async () => {
     const admin = await makeAdmin("admin@example.com");
     const person = { sub: "leaver-sub", email: "leaver@example.com", name: "Leaver" };
@@ -289,9 +347,10 @@ describe("OIDC sign-in", () => {
       "link",
     );
     const entry = await accessEntry(person.name, admin.session);
-    expect(
-      (await api("POST", `/auth/access/${entry.id}`, { access: "denied" }, admin.session)).status,
-    ).toBe(204);
+    const path = `/auth/access/${entry.id}`;
+    expect((await api("PATCH", path, { admin: true }, admin.session)).status).toBe(204);
+    expect((await api("POST", path, { access: "denied" }, admin.session)).status).toBe(204);
+    expect((await api("PATCH", path, { admin: true }, admin.session)).status).toBe(422);
     expect((await api("GET", "/auth/me", undefined, leaver.session)).status).toBe(401);
     expect((await api("GET", "/auth/me", undefined, key)).status).toBe(401);
     const back = await viaOidc({ sub: "leaver-sub", email: "leaver@example.com" });
@@ -300,7 +359,11 @@ describe("OIDC sign-in", () => {
     await approve(person.name, admin.session);
     expect((await api("GET", "/auth/me", undefined, key)).status).toBe(401);
     expect((await api("POST", "/auth/links/redeem", { code })).status).toBe(401);
-    expect((await viaOidc(person)).session).toBeDefined();
+    const reapproved = await viaOidc(person);
+    expect((await api("GET", "/auth/me", undefined, reapproved.session)).body).toMatchObject({
+      admin: false,
+      can_use_models: true,
+    });
   });
 
   it("refuses a callback without its own pending sign-in", async () => {
