@@ -25,6 +25,17 @@ let dispose: () => Promise<void>;
 let people: ReturnType<typeof person>[];
 let saves: { id: string; method: string; body: unknown; settle: (response: Response) => void }[];
 
+const group = () => target.querySelector("details");
+const names = (label: string) =>
+  [...target.querySelectorAll(`ul[aria-label="${label}"] > li > button span span:first-child`)].map(
+    (name) => name.textContent?.trim(),
+  );
+const roster = () => names("Active people and requests");
+const denied = () => names("People without access");
+const setAccess = (id: number, access: string) => {
+  people = people.map((entry) => (entry.id === uuid(id) ? { ...entry, access } : entry));
+};
+
 const row = (name: string) => {
   const found = [...target.querySelectorAll("li")].find((item) => item.textContent?.includes(name));
   if (found === undefined) throw new Error(`Missing row: ${name}`);
@@ -60,6 +71,8 @@ beforeEach(() => {
     person(2, "Elena", "pending"),
     person(3, "Jules", "granted"),
     { ...person(4, "Mara", "granted", true), user_id: uuid(900) },
+    person(5, "Ada", "granted"),
+    person(6, "Inez", "denied"),
   ];
   saves = [];
   auth.isAuthenticated = true;
@@ -108,10 +121,15 @@ it("shows pending decisions without granting access early, and retains a failed 
   expect(row("Dmitri").querySelector("button")?.textContent).toContain("Approving…");
 
   await settle(1, new Response(null, { status: 503 }));
-  people = [people[0]!, { ...people[1]!, access: "denied" }];
+  setAccess(2, "denied");
   await settle(2, new Response(null, { status: 204 }));
 
-  await vi.waitFor(() => expect(row("Elena").textContent).toContain("no access"));
+  await vi.waitFor(() => {
+    expect(roster()).not.toContain("Elena");
+    expect(denied()).toEqual(["Elena", "Inez"]);
+    expect(group()?.open).toBe(false);
+    expect(document.activeElement).toBe(group()?.querySelector("summary"));
+  });
   toggle("Dmitri");
   expect(row("Dmitri").textContent).toContain("Approve");
   expect(target.querySelector('[role="alert"]')?.textContent).toContain("503");
@@ -164,5 +182,33 @@ it("confirms admin changes in the expanded row and only updates the role after t
     body: { admin: false },
   });
   await vi.waitFor(() => expect(row("Jules").textContent).toContain("Make admin…"));
-  expect(row("Jules").querySelector("button")?.textContent).not.toContain("no access");
+  expect(roster()).toContain("Jules");
+});
+
+it("sorts the roster and lets an admin reapprove someone from the collapsed No access group", async () => {
+  await vi.waitFor(() => expect(roster()).toEqual(["Dmitri", "Elena", "Mara", "Ada", "Jules"]));
+  expect(denied()).toEqual(["Inez"]);
+  expect(group()?.open).toBe(false);
+  const summary = group()!.querySelector("summary")!;
+  summary.click();
+  expect(group()?.open).toBe(true);
+  toggle("Inez");
+  press("Inez", "Approve");
+  expect(row("Inez").textContent).toContain("Approving…");
+  expect(roster()).not.toContain("Inez");
+
+  summary.focus();
+  summary.click();
+  expect(group()?.open).toBe(false);
+  expect(summary.textContent).toContain("Approving…");
+  setAccess(6, "granted");
+  expect(await settle(6, new Response(null, { status: 204 }))).toMatchObject({
+    method: "POST",
+    body: { access: "granted" },
+  });
+  await vi.waitFor(() => {
+    expect(group()).toBeNull();
+    expect(roster()).toEqual(["Dmitri", "Elena", "Mara", "Ada", "Inez", "Jules"]);
+    expect(document.activeElement).toBe(row("Inez").querySelector("button"));
+  });
 });
