@@ -1,26 +1,13 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import type { AssignableMemberRole, Uuid } from "@great-minds/domain";
+  import type { Uuid } from "@great-minds/domain";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { errorMessage } from "@great-minds/client";
-  import {
-    assignableRoles,
-    deleteVault,
-    getVaultConfig,
-    inviteMember,
-    isAssignableRole,
-    listMembers,
-    removeMember,
-    transferOwnership,
-    updateMemberRole,
-    updateVaultConfig,
-  } from "#lib/api/vaults.ts";
-  import { usePendingChanges } from "#lib/hooks/use-pending-changes.svelte.ts";
+  import { deleteVault, getVaultConfig, updateVaultConfig } from "#lib/api/vaults.ts";
   import { switchVault, useRenameVault, useVaultDetail } from "#lib/hooks/use-vault.svelte.ts";
   import VaultTitle from "#lib/components/vault-title.svelte";
-  import VaultOwnershipTransfer from "#lib/components/vault-ownership-transfer.svelte";
-  import MemberRow from "#lib/components/member-row.svelte";
+  import VaultMembersSection from "#lib/components/vault-members-section.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
   import ProposalsSection from "#lib/components/proposals-section.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
@@ -28,25 +15,15 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
-  import * as Select from "#lib/components/ui/select/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
   import VaultConfigForm, {
     type VaultConfigFormSubmit,
   } from "#lib/components/vault-config-form.svelte";
-  import {
-    DIALOG_DESCRIPTION_CLASS,
-    POPOVER_SURFACE_CLASS,
-    SELECT_CONTENT_CLASS,
-    SELECT_ITEM_CLASS,
-  } from "#lib/control-styles.ts";
+  import { DIALOG_DESCRIPTION_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
 
   const { vaultId }: { vaultId: Uuid } = $props();
   const queryClient = useQueryClient();
 
-  let email = $state("");
-  let inviteRole = $state<AssignableMemberRole>("editor");
-  let invitePending = $state(false);
-  let membersError = $state<string | null>(null);
   let savePending = $state(false);
   let saveError = $state<string | null>(null);
   let deleteOpen = $state(false);
@@ -57,74 +34,11 @@
   const vault = useVaultDetail(() => vaultId);
   const rename = useRenameVault();
   const isOwner = $derived(vault.data?.role === "owner");
-  const members = createQuery(() => ({
-    queryKey: ["vault", vaultId, "members"],
-    queryFn: () => listMembers(vaultId),
-    enabled: isOwner,
-  }));
   const config = createQuery(() => ({
     queryKey: ["vault", vaultId, "config"],
     queryFn: () => getVaultConfig(vaultId),
   }));
-  const loading = $derived(vault.isLoading || members.isLoading || config.isLoading);
-
-  function refreshMembers(id: Uuid = vaultId) {
-    return Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["vault", id, "members"] }),
-      queryClient.invalidateQueries({ queryKey: ["vault", id, "detail"] }),
-    ]);
-  }
-
-  type MemberChange = {
-    readonly vaultId: Uuid;
-    readonly memberId: Uuid;
-    readonly role: AssignableMemberRole | "removed";
-  };
-  const memberChanges = usePendingChanges<MemberChange>({
-    name: "member-change",
-    save: (change) =>
-      change.role === "removed"
-        ? removeMember(change.vaultId, change.memberId)
-        : updateMemberRole(change.vaultId, change.memberId, change.role),
-    refresh: (change) => refreshMembers(change.vaultId),
-    failure: (change) =>
-      change.role === "removed" ? "Couldn’t remove this member." : "Couldn’t change this role.",
-  });
-  const shownMembers = $derived.by(() => {
-    const latest = new Map(
-      memberChanges.pending
-        .filter((change) => change.vaultId === vaultId)
-        .map((change) => [change.memberId, change.role]),
-    );
-    return (members.data ?? []).flatMap((member) => {
-      const role = latest.get(member.user_id);
-      if (role === undefined) return [member];
-      return role === "removed" ? [] : [{ ...member, role }];
-    });
-  });
-
-  const changeMember = (memberId: Uuid, role: MemberChange["role"]) => {
-    membersError = null;
-    memberChanges.apply({ vaultId, memberId, role });
-  };
-  const membersProblem = $derived(membersError ?? memberChanges.error);
-
-  async function submitInvite(event: SubmitEvent) {
-    event.preventDefault();
-    const address = email.trim();
-    if (!address || invitePending) return;
-    invitePending = true;
-    membersError = null;
-    try {
-      await inviteMember(vaultId, address, inviteRole);
-      email = "";
-      await refreshMembers();
-    } catch (error) {
-      membersError = errorMessage(error, "Couldn’t send this invite.");
-    } finally {
-      invitePending = false;
-    }
-  }
+  const loading = $derived(vault.isLoading || config.isLoading);
 
   async function saveConfig(data: VaultConfigFormSubmit) {
     savePending = true;
@@ -141,12 +55,6 @@
     } finally {
       savePending = false;
     }
-  }
-
-  async function transfer(memberId: Uuid) {
-    await transferOwnership(vaultId, memberId);
-    await refreshMembers();
-    await queryClient.invalidateQueries({ queryKey: ["vaults"] });
   }
 
   async function confirmDelete() {
@@ -210,66 +118,7 @@
 
   <div class="flex flex-col gap-14">
     {#if isOwner}
-      <SettingsSection title="Members">
-        {#snippet action()}
-          <VaultOwnershipTransfer members={shownMembers} onTransfer={transfer} />
-        {/snippet}
-        <div class="mb-4 divide-y divide-ink-subtle border-y border-ink-subtle">
-          {#each shownMembers as member (member.user_id)}
-            <MemberRow
-              {member}
-              onChangeRole={(role) => changeMember(member.user_id, role)}
-              onRemove={() => changeMember(member.user_id, "removed")}
-            />
-          {/each}
-        </div>
-
-        <form onsubmit={submitInvite} class="flex items-center gap-3">
-          <Input
-            type="email"
-            bind:value={email}
-            placeholder="invite by email"
-            disabled={invitePending}
-            class="h-8 rounded-sm border-ink-border bg-transparent px-3 font-mono text-[length:var(--text-small)] text-warm caret-gold placeholder:text-warm-ghost focus-visible:border-gold-dim focus-visible:ring-0 dark:bg-transparent"
-          />
-          <Select.Root
-            type="single"
-            value={inviteRole}
-            onValueChange={(role) => {
-              if (isAssignableRole(role)) inviteRole = role;
-            }}
-          >
-            <Select.Trigger
-              size="sm"
-              class="h-8 w-24 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost"
-            >
-              {inviteRole}
-            </Select.Trigger>
-            <Select.Content class={SELECT_CONTENT_CLASS}>
-              {#each assignableRoles as role (role)}
-                <Select.Item value={role} label={role} class={SELECT_ITEM_CLASS}>
-                  {role}
-                </Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-          <span class="shrink-0 font-mono text-[length:var(--text-chrome)] text-warm-ghost">
-            ↵
-          </span>
-        </form>
-        {#if membersProblem}
-          <Alert
-            variant="destructive"
-            class="mt-3 rounded-sm border-destructive/30 bg-destructive/5"
-          >
-            <AlertDescription
-              class="font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-destructive"
-            >
-              {membersProblem}
-            </AlertDescription>
-          </Alert>
-        {/if}
-      </SettingsSection>
+      {#key vaultId}<VaultMembersSection {vaultId} />{/key}
     {/if}
 
     {#if config.data}

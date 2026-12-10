@@ -45,8 +45,11 @@ export const VaultHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "vau
     .handle("listVaultMembers", ({ params, query }) =>
       asOwner(VaultMembers, params.vault_id, (members, grant) => members.list(grant, query)),
     )
-    .handle("inviteVaultMember", ({ params, payload }) =>
-      asOwner(VaultMembers, params.vault_id, (members, grant) => members.invite(grant, payload)),
+    .handle("listMemberCandidates", ({ params, query }) =>
+      asOwner(VaultMembers, params.vault_id, (members, grant) => members.candidates(grant, query)),
+    )
+    .handle("addVaultMember", ({ params, payload }) =>
+      asOwner(VaultMembers, params.vault_id, (members, grant) => members.add(grant, payload)),
     )
     .handle("updateVaultMember", ({ params, payload }) =>
       asOwner(VaultMembers, params.vault_id, (members, grant) =>
