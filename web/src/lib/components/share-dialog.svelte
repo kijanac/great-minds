@@ -149,7 +149,9 @@
         {subjectKind === "reference" ? "Share reference" : "Share session"}
       </AlertDialog.Title>
       <AlertDialog.Description class={DIALOG_DESCRIPTION_CLASS}>
-        Anyone with this link can read it.
+        {subjectKind === "session"
+          ? "Anyone with this link can read the conversation, including its research steps."
+          : "Anyone with this link can read it."}
       </AlertDialog.Description>
     </AlertDialog.Header>
 

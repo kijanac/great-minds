@@ -9,7 +9,7 @@ import { Effect, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { AuthService, modelRefusal } from "../../accounts/auth.ts";
+import { AuthService } from "../../accounts/auth.ts";
 import { clientAddress } from "../../platform/client-address.ts";
 import { AppConfig, type SignInMethod } from "../../platform/config.ts";
 import { Mailer } from "../../platform/mailer.ts";
@@ -157,6 +157,15 @@ export const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth
     .handle("decideAccess", ({ params, payload }) =>
       asUser(Oidc, (oidc, userId) => oidc.decide(userId, params.id, payload.access)),
     )
+    .handle("setAccessAdmin", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const current = yield* CurrentAuth;
+        if (current.session_id === null)
+          return yield* new Forbidden({ detail: "Sign in to Great Minds in a browser first." });
+        const oidc = yield* Oidc;
+        yield* oidc.setAdmin(current.user_id, params.id, payload.admin);
+      }),
+    )
     .handle("createSignInLink", () =>
       asUser(AuthService, (auth, userId) => auth.createSignInLink(userId)),
     )
@@ -212,7 +221,7 @@ export const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth
           user_id: current.user_id,
           email: current.email,
           admin: yield* auth.isAdmin(current.user_id),
-          can_use_models: modelRefusal(current) === undefined,
+          can_use_models: current.can_use_models,
           key:
             current.key_id === null || current.scope === null
               ? null

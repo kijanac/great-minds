@@ -245,8 +245,8 @@ const sponsorCommand = (sponsored: boolean) =>
   ).pipe(
     Command.withDescription(
       sponsored
-        ? "Let a user's actions use this server's models (asking, search, Updates, adding documents)"
-        : "Stop a user's actions from using this server's models",
+        ? "Let an account not managed in People use this server's models"
+        : "Stop an account not managed in People from using this server's models",
     ),
   );
 

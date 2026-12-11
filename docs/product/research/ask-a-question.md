@@ -37,7 +37,7 @@ Above the input, the active-vault control opens the library and the adjacent swi
 
 When the focused input is empty and recent sessions have loaded, Great Minds opens a dropdown with the first three newest-updated sessions. Each row shows its first question and relative update time. **all sessions** navigates to the full list. Holding the dropdown open does not create or modify a session.
 
-A launch URL can prefill the question with `/?q={question}` and optionally `origin={document path}`. After component creation, Great Minds automatically submits that initial question without waiting for another click. Reader-launched questions use this path.
+A launch URL can prefill the question with `/?q={question}`. Reader-launched questions also pass the document path and scope as `origin` and `origin_scope`. Great Minds automatically submits the initial question after the page initializes.
 
 ### Leave without acting
 
@@ -69,7 +69,7 @@ This document owns only the submission handoff. After server acceptance, the que
 
 By default, the research prompt directs Great Minds to orient with synthesized articles, use structured source metadata when appropriate, search the vault's indexed source and article content, inspect specific documents and chunk ranges, verify claims, and cite supporting paths. Open-web search is not enabled in the default vault query configuration; when a vault explicitly enables it, it is for external factual gaps after vault research, not the source of the vault's analysis.
 
-A document-origin question can provide special context on the first turn. An unanchored reader query names the origin path so Great Minds can read that document. An anchored document-note question additionally composes the surrounding passage and highlighted quote for generation while storing the user's clean question in the session.
+A document-origin question can provide special context on the first turn. An unanchored reader query carries the origin path and scope so Great Minds can read from the vault or the owner's personal readings as appropriate. An anchored document-note question additionally composes the surrounding passage and highlighted quote for generation while storing the user's clean question in the session.
 
 The accepted [pending exchange](../foundations/research-session-model.md#begin) is the durable boundary. Closing the page after that point does not unsend the question. Snapshot and reconnection behavior belongs to [streamed answer and evidence](streamed-answer-and-evidence.md).
 
@@ -148,7 +148,6 @@ If the server accepted the request but the response was lost, the pending sessio
 - Verify focus movement and announcement during the centered-input-to-header crossfade, especially for keyboard and screen-reader users.
 - Pre-acceptance errors remove the visible question without an inline explanation. This should likely be treated as a bug; verify provider-missing, 403, network, and 500 cases.
 - At the pinned baseline, a lost create response followed by retry can duplicate reply work even though session creation is idempotent. Post-baseline commit `fc68057` requires a browser-minted reply ID, returns the original acceptance for an exact request replay, conflicts on mismatched reuse, and retains the question with **Couldn’t start this reply. Try again** when acceptance is not acknowledged.
-- Reader-launched personal references currently provide an `origin` path without preserving personal scope in the home launch. This is the navigation-foundation bug and can make the question search for a `refs/…` path in vault storage.
 - Verify whether web search is exposed or configurable anywhere in the scoped owner surface. The server default is off and the current visible query bar gives no scope signal.
 - Post-baseline commit `ed55674` dispatches each accepted reply through `ReplyGeneration` using the persisted reply request as its outbox. Commit `0ca82b4` checkpoints every completed model/tool turn and resumes from the durable cursor. A restart between turns continues generation; a restart during an external call with no saved response fails explicitly instead of repeating that call. The browser's versioned snapshot/reconnect contract is unchanged.
 - There is no Stop or draft-persistence affordance. Confirm that the intended contract is “submission is durable; leave the page if you no longer want to watch.”
