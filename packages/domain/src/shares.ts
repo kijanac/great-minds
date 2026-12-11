@@ -40,22 +40,33 @@ export type ShareOverview = typeof ShareOverview.Type;
 const SharedResearchSource = Schema.Struct({
   ...ThinkingSource.fields,
   document_id: Schema.Null,
+  cited: Schema.optionalKey(Schema.Array(Schema.Int)),
 });
 
-export const SharedResearchTrace = Schema.Struct({
-  heading_index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  stopped_before_answer: Schema.optionalKey(Schema.Literal(true)),
-  sources: Schema.NonEmptyArray(SharedResearchSource),
-  cited_sections: Schema.ReadonlyMap(Schema.String, Schema.ReadonlySet(Schema.Int)),
+const SharedTurn = Schema.Struct({
+  query: Schema.String,
+  answer: Schema.String,
+  status: Schema.Literals(["completed", "stopped"]),
+  sources: Schema.Array(SharedResearchSource),
+  anchor: Schema.String,
+  heading_ids: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  excerpt: Schema.optionalKey(Schema.String),
+  note: Schema.optionalKey(Schema.Literal(true)),
 });
-export type SharedResearchTrace = typeof SharedResearchTrace.Type;
+export type SharedTurn = typeof SharedTurn.Type;
 
 export const SharedSessionDetail = Schema.Struct({
   subject_kind: Schema.Literal("session"),
   title: Schema.String,
   markdown: Schema.String,
   created_at: IsoDateTime,
-  research_traces: Schema.optionalKey(Schema.NonEmptyArray(SharedResearchTrace)),
+  reading: Schema.optionalKey(
+    Schema.Struct({
+      turns: Schema.NonEmptyArray(SharedTurn),
+      notes_anchor: Schema.NullOr(Schema.String),
+      requires_vault: Schema.Boolean,
+    }),
+  ),
 });
 export type SharedSessionDetail = typeof SharedSessionDetail.Type;
 

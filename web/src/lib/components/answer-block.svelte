@@ -23,10 +23,9 @@
     text,
     documentTitle = null,
     header,
-    afterHeading,
     exchangeId,
-    btws,
-    streaming,
+    btws = [],
+    streaming = false,
     panelDocked = false,
     onSelection,
     onBtwDismiss,
@@ -34,6 +33,7 @@
     variant = "answer",
     marginFootnotes = true,
     blockRefs = false,
+    headingIds,
     readOnly = false,
     expandedThreads = null,
     onToggleThread,
@@ -45,10 +45,9 @@
     citations?: readonly Citation[];
     documentTitle?: string | null;
     header?: Snippet<[showTitle: boolean]>;
-    afterHeading?: Snippet<[index: number]>;
-    exchangeId: Uuid;
-    btws: ThreadLike[];
-    streaming: boolean;
+    exchangeId?: Uuid;
+    btws?: ThreadLike[];
+    streaming?: boolean;
     panelDocked?: boolean;
     onSelection?: (info: SelectionInfo) => void;
     onBtwDismiss?: (btwId: string) => void;
@@ -56,6 +55,7 @@
     variant?: "answer" | "article";
     marginFootnotes?: boolean;
     blockRefs?: boolean;
+    headingIds?: Readonly<Record<string, string>>;
     readOnly?: boolean;
     // When provided, thread expansion is controlled externally (reader chip /
     // DocThreads); otherwise AnswerBlock owns a local expansion map.
@@ -65,6 +65,7 @@
     sourceTitle?: (path: string) => string | null;
   } = $props();
 
+  const localId = $props.id();
   let root: HTMLDivElement | null = $state(null);
   let localExpanded = $state<Record<string, boolean>>({});
   const displayText = $derived(blockRefs ? stripPassageMarkers(text) : text);
@@ -95,13 +96,6 @@
       : parseSettled(displayText),
   );
   const fullTree = $derived(fullParsed.tree);
-  const headingAtBlock = $derived.by(() => {
-    if (!afterHeading) return;
-    let headingCount = 0;
-    return fullTree.children?.map((node) =>
-      /^h[1-6]$/.test(node.tagName ?? "") ? headingCount++ : undefined,
-    );
-  });
   const leadingTitle = $derived.by(() => {
     const first = fullTree.children?.[0];
     return (
@@ -173,7 +167,8 @@
     const currentRoot = root;
     const currentBtws = bodyThreads.filter((btw) => btw.draft);
     const currentPlaced = placed;
-    if (!currentRoot) return;
+    const id = exchangeId;
+    if (!currentRoot || !id) return;
 
     let cancelled = false;
     void tick().then(() => {
@@ -190,11 +185,11 @@
         const range = block ? rangeFromOffsets(block, place.start, place.end) : null;
         if (range) ranges.push(range);
       }
-      setAnchorHighlights(exchangeId, ranges);
+      setAnchorHighlights(id, ranges);
     });
     return () => {
       cancelled = true;
-      clearAnchorHighlights(exchangeId);
+      clearAnchorHighlights(id);
     };
   });
 
@@ -302,7 +297,7 @@
 
   function parseAnswer(source: string): HastNode {
     const tree = parseMarkdown(source);
-    if (blockRefs) assignBlockRefIds(tree, text);
+    if (blockRefs || headingIds) assignBlockRefIds(tree, text, headingIds);
     return onCitation ? numberCitations(tree, citations) : tree;
   }
 
@@ -322,7 +317,7 @@
   }
 
   function showSelection(element: HTMLElement): void {
-    if (streaming || !onSelection) return;
+    if (streaming || !onSelection || !exchangeId) return;
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
     const range = selection.getRangeAt(0);
@@ -344,7 +339,7 @@
   <FootnoteNotes
     bind:root
     roots={footnoteRoots}
-    idPrefix={`${exchangeId}-fn`}
+    idPrefix={`${exchangeId ?? localId}-fn`}
     {marginFootnotes}
     {panelDocked}
     resetKey={`${streaming}:${displayText}`}
@@ -386,10 +381,8 @@
       {:else}
         {#each fullTree.children ?? [] as node, index (blockKey(node, index))}
           {@const offset = node.position?.start?.offset}
-          {@const headingIndex = headingAtBlock?.[index]}
           {@render blockNode(node)}
           {#if index === 0 && leadingTitle}{@render header?.(false)}{/if}
-          {#if headingIndex !== undefined}{@render afterHeading?.(headingIndex)}{/if}
           {#if offset != null}
             {#each threadsAt.get(offset) ?? [] as btw (btw.id)}
               <BtwThread

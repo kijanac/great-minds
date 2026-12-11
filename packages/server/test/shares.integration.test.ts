@@ -90,6 +90,19 @@ describe("share links", () => {
       subject_kind: "session",
       title: "Share me?",
       markdown: "# Share me?\n\nShared answer.\n",
+      reading: {
+        turns: [
+          {
+            query: "Share me?",
+            anchor: "share-me",
+            answer: "Shared answer.\n",
+            status: "completed",
+            sources: [],
+          },
+        ],
+        notes_anchor: null,
+        requires_vault: false,
+      },
       created_at: (await sessionRow(sessionId)).createdAt.toISOString(),
     });
     expect(resolved.headers.get("x-robots-tag")).toBe("noindex");
@@ -145,28 +158,31 @@ describe("share links", () => {
     expect(resolved.status).toBe(200);
     const detail = asRecord(resolved.body);
     expect(detail.markdown).toContain("The ledger records each reading");
-    expect(detail.research_traces).toMatchObject([
-      {
-        heading_index: 0,
-        sources: [
-          {
-            type: "search",
-            label: "daily readings",
-            path: "document-1",
-            thinking: "I’ll compare the notes with the ledger.",
-            hits: [{ path: "document-1", title: "Working Notes", chunks: [1, 4] }],
-          },
-          {
-            type: "raw",
-            label: "document-2",
-            title: "Commission Ledger",
-            document_id: null,
-            ranges: [{ start: 2, end: 4 }],
-          },
-        ],
-        cited_sections: [["document-2", [2]]],
-      },
-    ]);
+    expect(detail.reading).toMatchObject({
+      turns: [
+        {
+          query,
+          status: "completed",
+          sources: [
+            {
+              type: "search",
+              label: "daily readings",
+              path: "document-1",
+              thinking: "I’ll compare the notes with the ledger.",
+              hits: [{ path: "document-1", title: "Working Notes", chunks: [1, 4] }],
+            },
+            {
+              type: "raw",
+              label: "document-2",
+              title: "Commission Ledger",
+              document_id: null,
+              ranges: [{ start: 2, end: 4 }],
+              cited: [2],
+            },
+          ],
+        },
+      ],
+    });
     const wire = JSON.stringify(resolved.body);
     for (const hidden of [otherPath, documentId, "INTERNAL_SYSTEM_PROMPT", "PROVIDER_REASONING"])
       expect(wire).not.toContain(hidden);

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { plural } from "@great-minds/client";
-  import { citedSectionsOf, type SharedResearchTrace } from "@great-minds/domain";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { untrack } from "svelte";
 
@@ -15,28 +14,23 @@
   import type { Exchange, SourceRef } from "#lib/types.ts";
   import { displayTitle, sectionLabel } from "#lib/utils.ts";
 
-  let props: { compact?: boolean } & (
-    | {
-        exchange: Pick<Exchange, "sources" | "answer" | "status" | "startedAt">;
-        trace?: never;
-        onOpen?: (source: SourceRef) => void;
-      }
-    | { exchange?: never; trace: SharedResearchTrace; onOpen?: never }
-  ) = $props();
+  let {
+    exchange,
+    compact = false,
+    onOpen,
+  }: {
+    exchange: Pick<Exchange, "sources" | "answer" | "status" | "startedAt">;
+    compact?: boolean;
+    onOpen?: (source: SourceRef) => void;
+  } = $props();
 
-  const compact = $derived(props.compact ?? false);
-  const onOpen = $derived(props.onOpen);
-  const rounds = $derived(
-    props.exchange
-      ? researchRounds(props.exchange.sources, citedSectionsOf(props.exchange.answer))
-      : researchRounds(props.trace.sources, props.trace.cited_sections),
-  );
+  const rounds = $derived(researchRounds(exchange.sources, exchange.answer));
   const steps = $derived(rounds.flatMap((round) => round.steps));
   const reads = $derived(
     steps.filter((step): step is ReadStep => step.kind === "read" && !step.pending),
   );
-  const running = $derived(props.exchange?.status === "running");
-  const answering = $derived(props.exchange !== undefined && answerText(props.exchange) !== "");
+  const running = $derived(exchange.status === "running");
+  const answering = $derived(answerText(exchange) !== "");
   const busy = $derived(
     steps.some((step) => step.pending || (step.kind === "read" && step.fetching.size > 0)),
   );
@@ -66,7 +60,7 @@
     return () => clearInterval(timer);
   });
   const clock = $derived.by(() => {
-    const startedAt = props.exchange?.startedAt;
+    const startedAt = exchange.startedAt;
     if (startedAt === undefined) return null;
     const seconds = Math.max(0, Math.floor((now - startedAt.getTime()) / 1000));
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -141,10 +135,8 @@
 
   const articles = $derived(reads.filter((step) => step.source.type === "article").length);
   const summary = $derived.by(() => {
-    const stoppedBeforeAnswer = props.exchange
-      ? props.exchange.status === "stopped" && !answering
-      : props.trace.stopped_before_answer;
-    if (stoppedBeforeAnswer) return `Stopped after ${plural(steps.length, "step")}`;
+    if (exchange.status === "stopped" && !answering)
+      return `Stopped after ${plural(steps.length, "step")}`;
     if (reads.length === 0) return "Answered without reading the library";
     const parts = [
       articles > 0 ? plural(articles, "article") : null,

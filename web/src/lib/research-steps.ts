@@ -41,10 +41,8 @@ const sections = (ranges: readonly ChunkRange[] | undefined) =>
 
 const isRead = (source: SourceRef) => source.type === "article" || source.type === "raw";
 
-export const researchRounds = (
-  sources: readonly SourceRef[],
-  cited: ReadonlyMap<string, ReadonlySet<number>>,
-): ResearchRound[] => {
+export const researchRounds = (sources: readonly SourceRef[], answer = ""): ResearchRound[] => {
+  const cited = citedSectionsOf(answer);
   const resolved = new Map(
     sources.filter((source) => isRead(source) && !source.pending).map((s) => [s.label, s]),
   );
@@ -73,7 +71,7 @@ export const researchRounds = (
             : sections(doc.ranges),
       ),
       fetching: new Set(source.pending && source !== doc ? sections(source.ranges) : []),
-      cited: cited.get(source.label) ?? new Set<number>(),
+      cited: doc.cited ? new Set(doc.cited) : (cited.get(source.label) ?? new Set<number>()),
     };
     reads.set(source.label, step);
     steps.push(step);
@@ -135,7 +133,7 @@ export const readingTrail = (
   label: string,
   focus: number | null = null,
 ): ReadingTrail | null => {
-  const step = researchRounds(exchange.sources, citedSectionsOf(exchange.answer))
+  const step = researchRounds(exchange.sources, exchange.answer)
     .flatMap((round) => round.steps)
     .find((item): item is ReadStep => item.kind === "read" && item.source.label === label);
   if (step === undefined) return null;

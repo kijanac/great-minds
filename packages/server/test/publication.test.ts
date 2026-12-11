@@ -113,7 +113,6 @@ describe("conversation publication", () => {
     ])
       expect(publication.markdown).toContain(value.replaceAll("_", "\\_"));
     expect(publication.markdown).not.toMatch(/Response (stopped|failed|in progress)|TRACE/u);
-    expect(publication.researchTraces).toBeUndefined();
     const shared = sharedSessionPublication(
       {
         ...root,
@@ -129,16 +128,17 @@ describe("conversation publication", () => {
       expect(shared.markdown).toContain(value.replaceAll("_", "\\_"));
     expect(shared.markdown).not.toMatch(/PRIVATE|IN.PROGRESS|TRACE/u);
     expect(
-      shared.researchTraces?.map((trace) => [
-        trace.heading_index,
-        trace.sources[0].label,
-        trace.stopped_before_answer,
-      ]),
+      shared.reading?.turns.map(({ query, status, sources }) => [query, status, sources[0]?.label]),
     ).toEqual([
-      [0, "STOPPED_TRACE", undefined],
-      [2, "STOPPED_BEFORE_ANSWER", true],
-      [4, "NOTE_TRACE", undefined],
+      ["Question 1", "stopped", "STOPPED_TRACE"],
+      ["Question 5", "stopped", "STOPPED_BEFORE_ANSWER"],
+      ["Question 3", "completed", "NOTE_TRACE"],
     ]);
+    expect(shared.reading?.turns[1]?.answer).toBe("");
+    expect(shared.reading?.turns[2]).toMatchObject({
+      note: true,
+      excerpt: expect.stringContaining("RECORDED\\_PARAGRAPH"),
+    });
     const noteQuestion = await Effect.runPromise(
       prepareSessionPublication(root, links, {
         messages: [{ session_id: sessionId, exchange_id: uuid(3), role: "user" }],

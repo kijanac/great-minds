@@ -6,12 +6,11 @@ import {
   type SessionOrigin,
   type SessionOverview,
   type SessionResponse,
-  type SharedResearchTrace,
   type Uuid,
 } from "@great-minds/domain";
 import { Array as Arr, Effect } from "effect";
 import GithubSlugger from "github-slugger";
-import type { Heading, Paragraph, Root, RootContent } from "mdast";
+import type { Heading, Paragraph, Root } from "mdast";
 import { toString } from "mdast-util-to-string";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -20,14 +19,15 @@ import { unified } from "unified";
 import { visit } from "unist-util-visit";
 
 import { isPublished } from "../history/presentation.ts";
-import { publishResearch, type PublicationResearch } from "./research.ts";
+import { publishResearch } from "./research.ts";
 
-export interface PublicationSection {
-  readonly exchanges: readonly {
-    readonly query: string | null;
-    readonly answer: string | null;
-    readonly research?: PublicationResearch | undefined;
-  }[];
+interface PublicationExchange {
+  readonly query: string | null;
+  readonly answer: string | null;
+}
+
+export interface PublicationSection<E extends PublicationExchange = PublicationExchange> {
+  readonly exchanges: readonly E[];
   readonly origin: SessionOrigin | null;
 }
 
@@ -40,7 +40,6 @@ export interface Publication {
   readonly title: string;
   readonly tree: Root;
   readonly markdown: string;
-  readonly researchTraces?: readonly [SharedResearchTrace, ...SharedResearchTrace[]];
 }
 
 const markdown = unified()
@@ -76,56 +75,51 @@ export const publicationLink = (value: string, links: PublicationLinks): string 
   return url.href;
 };
 
-export const compilePublication = (
-  sections: readonly PublicationSection[],
+export const compilePublication = <E extends PublicationExchange>(
+  sections: readonly PublicationSection<E>[],
   links: PublicationLinks,
-): Publication => {
+) => {
   const tree: Root = { type: "root", children: [] };
-  const researchTraces: SharedResearchTrace[] = [];
   const slugger = new GithubSlugger();
-  const title = sections[0]?.exchanges[0]?.query || "Conversation";
-  let headingCount = 0;
+  const firstQuestion = sections[0]?.exchanges[0]?.query;
+  const title = firstQuestion || "Conversation";
   let questionNumber = 0;
   let privateLinks = false;
-  let attachedNotes = false;
-  const append = (node: RootContent) => {
-    tree.children.push(node);
-    if (node.type === "heading") headingCount++;
-  };
+  let notesAnchor: string | undefined;
   const addHeading = (node: Heading) => {
     const id = slugger.slug(toString(node));
     node.data = { hProperties: { id } };
     return id;
   };
-  const pushHeading = (depth: Heading["depth"], value: string, research?: PublicationResearch) => {
+  const pushHeading = (depth: Heading["depth"], value: string) => {
     const node = heading(depth, value);
-    addHeading(node);
-    if (research !== undefined) researchTraces.push({ heading_index: headingCount, ...research });
-    append(node);
+    tree.children.push(node);
+    return addHeading(node);
   };
 
-  if (sections[0]?.exchanges[0]?.query == null) pushHeading(1, title);
+  if (firstQuestion == null) pushHeading(1, title);
 
-  for (const [sectionIndex, section] of sections.entries()) {
-    if (sectionIndex > 0 && section.exchanges.length > 0 && !attachedNotes) {
-      pushHeading(2, "Attached notes");
-      attachedNotes = true;
-    }
-    for (const [index, exchange] of section.exchanges.entries()) {
-      const depth = sectionIndex > 0 ? 3 : index === 0 ? 1 : 2;
-      if (exchange.query !== null) pushHeading(depth, exchange.query, exchange.research);
-      const passage = index === 0 ? (section.origin?.passage ?? null) : null;
-      if (passage !== null) {
+  const rendered = sections.flatMap((section, sectionIndex) => {
+    const note = sectionIndex > 0;
+    if (note && section.exchanges.length) notesAnchor ??= pushHeading(2, "Attached notes");
+    const passage = section.origin?.passage ?? null;
+    return section.exchanges.map((exchange, index) => {
+      const depth = note ? 3 : index === 0 ? 1 : 2;
+      const anchor = exchange.query === null ? "" : pushHeading(depth, exchange.query);
+      const excerpt: Root = { type: "root", children: [] };
+      if (index === 0 && passage !== null) {
         if (passage.context.length > 0)
-          append({ type: "blockquote", children: [paragraph(passage.context)] });
+          excerpt.children.push({ type: "blockquote", children: [paragraph(passage.context)] });
         if (passage.quote !== passage.context)
-          append(paragraph(`Selected passage: ${passage.quote}`));
+          excerpt.children.push(paragraph(`Selected passage: ${passage.quote}`));
+        tree.children.push(...excerpt.children);
       }
-      if (exchange.answer === null) continue;
+      const headings = new Map<string, string>();
+      const turn = { exchange, anchor, note, excerpt, headings };
+      if (exchange.answer === null) return { ...turn, answer: null };
       const answer = markdown.parse(exchange.answer);
       const scope = `q${++questionNumber}`;
       const localSlugger = new GithubSlugger();
-      const headings = new Map<string, string>();
       let shallowest = 6;
       visit(answer, "heading", (node) => {
         shallowest = Math.min(shallowest, node.depth);
@@ -184,32 +178,46 @@ export const compilePublication = (
           }
         }
       });
-      answer.children.forEach(append);
-    }
-  }
-  if (privateLinks) append(paragraph("Links to Great Minds require access to the original vault."));
-  return {
-    title,
-    tree,
-    markdown: markdown.stringify(tree),
-    ...(Arr.isArrayNonEmpty(researchTraces) ? { researchTraces } : {}),
-  };
+      tree.children.push(...answer.children);
+      return { ...turn, answer };
+    });
+  });
+  if (privateLinks)
+    tree.children.push(paragraph("Links to Great Minds require access to the original vault."));
+  return { title, tree, markdown: markdown.stringify(tree), rendered, notesAnchor, privateLinks };
 };
 
-export const sharedSessionPublication = (session: SessionResponse, links: PublicationLinks) =>
-  compilePublication(
+export const sharedSessionPublication = (session: SessionResponse, links: PublicationLinks) => {
+  const {
+    rendered,
+    markdown: body,
+    notesAnchor,
+    privateLinks,
+  } = compilePublication(
     [session, ...session.threads]
       .filter((part) => part.availability === "available")
       .map((part) => ({
         origin: part.session.origin,
-        exchanges: part.exchanges.filter(isPublished).map((exchange) => ({
-          query: exchange.query,
-          answer: exchange.answer,
-          research: publishResearch(exchange),
-        })),
+        exchanges: part.exchanges.filter(isPublished),
       })),
     links,
   );
+  if (!Arr.isArrayNonEmpty(rendered)) return { markdown: body };
+  const turns = Arr.map(rendered, ({ exchange, anchor, answer, excerpt, headings, note }) => ({
+    query: exchange.query,
+    status: exchange.status,
+    anchor,
+    answer: answer?.children.length ? markdown.stringify(answer) : "",
+    sources: publishResearch(exchange),
+    ...(note ? { note: true as const } : {}),
+    ...(excerpt.children.length ? { excerpt: markdown.stringify(excerpt) } : {}),
+    ...(headings.size ? { heading_ids: Object.fromEntries(headings) } : {}),
+  }));
+  return {
+    markdown: body,
+    reading: { turns, notes_anchor: notesAnchor ?? null, requires_vault: privateLinks },
+  };
+};
 
 export const prepareSessionPublication = (
   session: SessionResponse,
@@ -262,5 +270,6 @@ export const prepareSessionPublication = (
         detail:
           "Some selected messages are no longer available. Reopen export and select them again.",
       });
-    return compilePublication(sections, links);
+    const { title, tree, markdown } = compilePublication(sections, links);
+    return { title, tree, markdown } satisfies Publication;
   });

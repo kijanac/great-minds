@@ -4,13 +4,12 @@
 
   import { resolveShare } from "#lib/api/shares.ts";
   import AnswerBlock from "#lib/components/answer-block.svelte";
-  import ResearchTrace from "#lib/components/research-trace.svelte";
+  import SessionTurn from "#lib/components/session-turn.svelte";
   import { newUuid } from "@great-minds/client";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { ThreadLike } from "#lib/types.ts";
 
   const token = $derived(page.params.token);
-  const shareExchangeId = newUuid();
 
   const query = createQuery(() => ({
     queryKey: ["public", "share", token],
@@ -18,23 +17,10 @@
   }));
 
   const share = $derived(query.data?.status === "ok" ? query.data.share : null);
-  const traces = $derived(
-    share?.subject_kind === "session" && share.research_traces
-      ? new Map(share.research_traces.map((trace) => [trace.heading_index, trace]))
-      : null,
-  );
-  const title = $derived(
-    share?.title ??
-      (share?.subject_kind === "session" ? "Shared conversation" : "Shared reference"),
-  );
+  const reading = $derived(share?.subject_kind === "session" ? share.reading : undefined);
+  const title = $derived(share?.title ?? "Shared reference");
   const createdLabel = $derived(
-    share
-      ? share.created_at.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })
-      : "",
+    share?.created_at.toLocaleDateString("en-US", { dateStyle: "medium" }),
   );
   // Read-only annotation threads (same anchors + collapsed panels as the
   // reader, no reply box / open-session affordance).
@@ -47,9 +33,8 @@
           passage: annotation.passage,
           exchanges: annotation.exchanges.map((exchange) => ({
             id: newUuid(),
-            query: exchange.query,
+            ...exchange,
             sources: [],
-            answer: exchange.answer,
             citations: [],
             btws: [],
             status: "completed",
@@ -86,10 +71,10 @@
   </div>
 {:else if share}
   <article class="mx-auto max-w-[740px] px-4 pt-6 pb-20 select-text md:px-10 md:pt-10">
-    <header class="mb-10">
-      <h1 class="text-[length:var(--text-title)] font-bold text-foreground">
-        {title}
-      </h1>
+    <header class={reading ? "mb-4" : "mb-10"}>
+      {#if reading?.turns[0].note || reading?.turns[0].query !== title}
+        <h1 class="text-[length:var(--text-title)] font-bold text-foreground">{title}</h1>
+      {/if}
       <p class="mt-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint">
         {createdLabel}
       </p>
@@ -110,21 +95,37 @@
         </p>
       {/if}
     </header>
-    {#snippet showResearch(headingIndex: number)}
-      {@const trace = traces?.get(headingIndex)}
-      {#if trace}<ResearchTrace {trace} />{/if}
-    {/snippet}
-    <AnswerBlock
-      text={share.markdown}
-      exchangeId={shareExchangeId}
-      btws={threads}
-      streaming={false}
-      afterHeading={traces ? showResearch : undefined}
-      variant="article"
-      blockRefs
-      marginFootnotes={false}
-      readOnly
-      {onLinkClick}
-    />
+    {#if reading}
+      {#each reading.turns as exchange, index (exchange.anchor)}
+        {#if exchange.note && !reading.turns[index - 1]?.note}
+          <h2 id={reading.notes_anchor ?? undefined} class="mt-14 text-warm">Attached notes</h2>
+        {/if}
+        <SessionTurn
+          {exchange}
+          id={exchange.anchor}
+          level={index === 0 && exchange.query === title ? 1 : 2}
+          compact={exchange.note ? { headingIds: exchange.heading_ids, onLinkClick } : undefined}
+        >
+          {#snippet body(text)}
+            <AnswerBlock {text} headingIds={exchange.heading_ids} readOnly {onLinkClick} />
+          {/snippet}
+        </SessionTurn>
+      {/each}
+      {#if reading.requires_vault}
+        <p class="mt-4 text-warm-faint">
+          Links to Great Minds require access to the original vault.
+        </p>
+      {/if}
+    {:else}
+      <AnswerBlock
+        text={share.markdown}
+        btws={threads}
+        variant="article"
+        blockRefs
+        marginFootnotes={false}
+        readOnly
+        {onLinkClick}
+      />
+    {/if}
   </article>
 {/if}

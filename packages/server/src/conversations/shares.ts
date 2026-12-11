@@ -227,11 +227,8 @@ export const SharesServiceLive = Layer.effect(
             return {
               subject_kind: "session" as const,
               title: session.query,
-              markdown: publication.markdown,
               created_at: session.createdAt,
-              ...(publication.researchTraces === undefined
-                ? {}
-                : { research_traces: publication.researchTraces }),
+              ...publication,
             };
           }
 

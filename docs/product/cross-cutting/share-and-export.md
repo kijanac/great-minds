@@ -105,7 +105,7 @@ A session share returns:
 
 - the title and creation time;
 - completed and stopped questions and answers, the passage the conversation is about, and attached notes;
-- a collapsed research trace with each answer that has one. Opening it shows the recorded searches, reads, and notes, with the same grouping as in Workbook. Trace document titles are not links into the vault.
+- a collapsed research trace with each turn that has one, including a turn that stopped before writing an answer. The questions, replies, and traces use the same presentation as in Workbook. Attached notes appear together after the main conversation. Trace document titles are not links into the vault.
 
 The share omits pending and failed replies, raw model context, and generation internals. Vault links in the prose still require vault access. The same link shows new saved answers and their traces on reload; there is no need to make a new link.
 
