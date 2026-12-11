@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import type { SessionId, SessionResponse, Uuid } from "@great-minds/domain";
+  import type { SessionId, SessionOrigin, SessionResponse, Uuid } from "@great-minds/domain";
   import { useQueryClient } from "@tanstack/svelte-query";
   import Download from "@lucide/svelte/icons/download";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -60,7 +60,7 @@
     saved?: SessionResponse;
     lostVaultId?: Uuid;
     initialQuery?: string;
-    origin?: string;
+    origin?: SessionOrigin;
   } = $props();
 
   const readOnly = $derived(lostVaultId !== undefined);
@@ -103,14 +103,7 @@
     vault: () => lostVaultId ?? activeVault.id,
     saved: initial.saved,
     initialQuery: initial.initialQuery,
-    origin: initial.origin
-      ? {
-          kind: "document",
-          doc_path: initial.origin,
-          origin_scope: "vault",
-          passage: null,
-        }
-      : null,
+    origin: initial.origin ?? null,
     onCreated: handleSessionCreated,
   });
   onDestroy(session.destroy);

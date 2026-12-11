@@ -11,17 +11,16 @@ const pending = (args: Record<string, unknown>) =>
 export const queryDocumentsTool = researchTool({
   name: "query_documents",
   description:
-    "Use when the question names a STRUCTURED attribute of raw sources — a tag, author, genre, date/date-range, or one of this vault's own metadata fields (e.g. 'sources by X', 'everything tagged Y', 'written after Z'). Filters by metadata, not text content. Results report the total that match; page through them with offset. Do NOT use it for topical/conceptual questions (use search_content), and do NOT use it for wiki articles (use list_articles). ",
-  describeVault: ({ tags, fields }) =>
-    (tags.length > 0 ? `Available tags: ${tags.join(", ")}. ` : "No tags yet. ") +
-    (fields.length > 0
+    "Use when the question names a STRUCTURED attribute of raw sources — a tag, author, genre, date/date-range, or one of this vault's own metadata fields (e.g. 'sources by X', 'everything tagged Y', 'written after Z'). Filters by metadata, not text content. Results report the total that match; page through them with offset. Do NOT use it for topical/conceptual questions (use search_content), and do NOT use it for wiki articles (use list_articles). A source's tags appear on its search hits and reads; a tag filter ignores case, spaces, underscores, hyphens and a plural s. ",
+  describeVault: ({ fields }) =>
+    fields.length > 0
       ? `This vault's own fields (filter with fields: {name: value}): ${fields
           .map(
             (field) =>
               `${field.name} (${field.type}${field.description === "" ? "" : `: ${field.description}`})`,
           )
           .join("; ")}.`
-      : "This vault declares no metadata fields of its own."),
+      : "This vault declares no metadata fields of its own.",
   args: Schema.Struct({
     ...SourceQuery.fields,
     limit: Schema.optionalKey(

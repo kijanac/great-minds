@@ -203,7 +203,11 @@ describe("research tools in a reply", () => {
         {
           kind: "parts",
           parts: [
-            toolCallPart(0, "tc-web", "web_search", { query: "recent factual query" }),
+            toolCallPart(0, "tc-web", "web_search", {
+              objective: "Find recent figures on the subject.",
+              queries: ["recent factual query"],
+              after_date: "2026-11-01",
+            }),
             finishPart("tool_calls", "web-round"),
           ],
         },
@@ -224,6 +228,7 @@ describe("research tools in a reply", () => {
       {
         title: "External Result",
         url: "https://example.test/result",
+        publishDate: "2026-11-20",
         excerpts: ["Fact one plus analysis."],
       },
     ]);
@@ -238,8 +243,18 @@ describe("research tools in a reply", () => {
     );
     expect(String(onLanguage.streamCalls[0].messages[0].content)).toContain("WEB SEARCH");
     expect(parallel.calls).toEqual([
-      { question: "Need current facts", query: "recent factual query" },
+      {
+        objective: "Find recent figures on the subject.",
+        queries: ["recent factual query"],
+        afterDate: "2026-11-01",
+        sessionId: expect.stringMatching(/^q-/),
+      },
     ]);
+    expect(JSON.stringify(parallel.calls)).not.toContain("Need current facts");
+    const webMessage = onLanguage.streamCalls[1].messages.find(
+      (message) => message.role === "tool" && message.tool_call_id === "tc-web",
+    );
+    expect(String(webMessage?.content)).toContain("External Result (published 2026-11-20)");
     expect(onLanguage.completeCalls[0].model).toBe("extract/test-model");
     expect(snapshots.at(-1)?.sources).toContainEqual(
       expect.objectContaining({
@@ -385,7 +400,7 @@ describe("research tools in a reply", () => {
     });
   });
 
-  it("uses exact genre matching while keeping query_documents limit clamped", async () => {
+  it("matches genre exactly and tags leniently while keeping query_documents limit clamped", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
         {
@@ -395,6 +410,7 @@ describe("research tools in a reply", () => {
               genre: "theor",
               limit: 100,
             }),
+            toolCallPart(1, "tc-tags", "query_documents", { tags: ["Capitals"] }),
             finishPart("tool_calls", "genre-round"),
           ],
         },
@@ -411,6 +427,12 @@ describe("research tools in a reply", () => {
     expect(String(toolMessage?.content)).toContain(
       'No documents match the filters: {"genre":"theor","limit":50}',
     );
+    const tagMessage = language.streamCalls[1].messages.find(
+      (message) => message.role === "tool" && message.tool_call_id === "tc-tags",
+    );
+    expect(String(tagMessage?.content)).toContain("Showing 1-1 of 1 documents.");
+    expect(String(tagMessage?.content)).toContain("raw/texts/source.md");
+    expect(JSON.stringify(language.streamCalls[0].tools)).not.toContain("capital");
   });
 
   it("finds hyphenated, punctuated and non-Latin words by full text", async () => {

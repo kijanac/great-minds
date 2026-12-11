@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   compilePublication,
   prepareSessionPublication,
-  sharedSessionPublication,
+  publishSessionShare,
 } from "../src/conversations/publication/markdown.ts";
 import { makePdfRenderer } from "../src/conversations/publication/pdf.ts";
 import { NodeFilesLive } from "../src/platform/node-files.ts";
@@ -22,6 +22,7 @@ const exchange = (
   index: number,
   answer: string,
   status: SessionExchange["status"] = "completed",
+  trace?: string,
 ): SessionExchange => ({
   exchange_id: uuid(index),
   reply_id: uuid(index + 100),
@@ -31,7 +32,19 @@ const exchange = (
   query: `Question ${index}`,
   answer,
   citations: [],
-  sources: [],
+  sources: trace
+    ? [
+        {
+          label: trace,
+          type: "search",
+          document_id: null,
+          title: null,
+          scope: "kb",
+          path: null,
+          thinking: null,
+        },
+      ]
+    : [],
   ts: new Date("2026-01-01"),
 });
 const overview = (query: string, origin: SessionOrigin | null) => ({
@@ -64,18 +77,21 @@ const origin = {
     occurrence: 1,
   },
 } as const;
-const note = (): Extract<SessionDetail, { availability: "available" }> => ({
+const note = (trace?: string): Extract<SessionDetail, { availability: "available" }> => ({
   availability: "available",
   activity: null,
   session: overview("Attached note", origin),
-  exchanges: [exchange(3, "ATTACHED_NOTE[^1]\n\n[^1]: NOTE_CITATION")],
+  exchanges: [exchange(3, "ATTACHED_NOTE[^1]\n\n[^1]: NOTE_CITATION", "completed", trace)],
 });
 
 describe("conversation publication", () => {
   it("includes saved private partials and attached notes without widening public selection", async () => {
     const root = session(
-      [exchange(1, "STOPPED_PROSE", "stopped"), exchange(2, "PRIVATE_PARTIAL", "failed")],
-      [note()],
+      [
+        exchange(1, "## Evidence\n\nSTOPPED_PROSE", "stopped", "STOPPED_TRACE"),
+        exchange(2, "PRIVATE_PARTIAL", "failed", "FAILED_TRACE"),
+      ],
+      [note("NOTE_TRACE")],
     );
     const publication = await Effect.runPromise(prepareSessionPublication(root, links));
     for (const value of [
@@ -87,28 +103,34 @@ describe("conversation publication", () => {
       "NOTE_CITATION",
     ])
       expect(publication.markdown).toContain(value.replaceAll("_", "\\_"));
-    expect(publication.markdown).not.toMatch(/Response (stopped|failed|in progress)/u);
-    const withSources = {
-      ...root,
-      exchanges: root.exchanges.map((item) => ({
-        ...item,
-        sources: [
-          {
-            label: "TRACE_LABEL",
-            type: "search" as const,
-            document_id: null,
-            title: null,
-            scope: null,
-            path: null,
-            thinking: null,
-          },
+    expect(publication.markdown).not.toMatch(/Response (stopped|failed|in progress)|TRACE/u);
+    const { turns } = publishSessionShare(
+      {
+        ...root,
+        exchanges: [
+          ...root.exchanges,
+          exchange(4, "IN_PROGRESS", "running", "RUNNING_TRACE"),
+          exchange(5, "", "stopped", "STOPPED_BEFORE_ANSWER"),
         ],
-      })),
-    };
-    const shared = sharedSessionPublication(withSources, links).markdown;
-    for (const value of ["STOPPED_PROSE", "ATTACHED_NOTE", "RECORDED_PARAGRAPH", "NOTE_CITATION"])
-      expect(shared).toContain(value.replaceAll("_", "\\_"));
-    expect(shared).not.toMatch(/PRIVATE|TRACE/u);
+      },
+      links,
+    );
+    expect(turns.map(({ query, status, sources }) => [query, status, sources[0]?.label])).toEqual([
+      ["Question 1", "stopped", "STOPPED_TRACE"],
+      ["Question 5", "stopped", "STOPPED_BEFORE_ANSWER"],
+      ["Question 3", "completed", "NOTE_TRACE"],
+    ]);
+    expect(turns[0]?.answer).toContain("## Evidence\n\nSTOPPED\\_PROSE");
+    expect(turns[1]?.answer).toBe("");
+    expect(turns[2]).toMatchObject({
+      note: true,
+      excerpt: expect.stringContaining("RECORDED\\_PARAGRAPH"),
+    });
+    expect(turns[2]?.answer).toMatch(/ATTACHED\\_NOTE[\s\S]*NOTE\\_CITATION/);
+    expect(JSON.stringify(turns)).not.toMatch(/PRIVATE|IN.PROGRESS|FAILED_TRACE|RUNNING_TRACE/u);
+    expect(
+      publishSessionShare(session([exchange(4, "IN_PROGRESS", "running")]), links).turns,
+    ).toEqual([]);
     const noteQuestion = await Effect.runPromise(
       prepareSessionPublication(root, links, {
         messages: [{ session_id: sessionId, exchange_id: uuid(3), role: "user" }],

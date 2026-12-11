@@ -61,9 +61,15 @@ export const VaultConfigUpdate = Schema.Struct({
 });
 export type VaultConfigUpdate = typeof VaultConfigUpdate.Type;
 
-export const MemberWithEmail = Schema.Struct({
+export const MemberAccount = Schema.Struct({
   user_id: Uuid,
   email: Schema.NullOr(Email),
+  name: Schema.optionalKey(Schema.String),
+});
+export type MemberAccount = typeof MemberAccount.Type;
+
+export const MemberWithEmail = Schema.Struct({
+  ...MemberAccount.fields,
   role: MemberRole,
 });
 export type MemberWithEmail = typeof MemberWithEmail.Type;
@@ -71,10 +77,20 @@ export type MemberWithEmail = typeof MemberWithEmail.Type;
 export const MemberPage = pageOf(MemberWithEmail);
 export type MemberPage = typeof MemberPage.Type;
 
-export const MembershipInvite = Schema.Struct({
-  email: Email,
-  role: Schema.optionalKey(AssignableMemberRole),
+export const MemberCandidatePage = pageOf(MemberAccount);
+export type MemberCandidatePage = typeof MemberCandidatePage.Type;
+
+export const MemberCandidateQuery = Schema.Struct({
+  ...PageParamsQuery.fields,
+  email: Schema.optionalKey(Email),
 });
+export type MemberCandidateQuery = typeof MemberCandidateQuery.Type;
+
+export const MembershipAdd = Schema.Struct({
+  user_id: Uuid,
+  role: AssignableMemberRole,
+});
+export type MembershipAdd = typeof MembershipAdd.Type;
 
 export const MembershipUpdate = Schema.Struct({
   role: AssignableMemberRole,
@@ -143,9 +159,15 @@ export const VaultsApi = HttpApiGroup.make("vaults")
       success: MemberPage,
       error: [Forbidden, Validation],
     }).annotate(Requires, "read"),
-    HttpApiEndpoint.post("inviteVaultMember", "/vaults/:vault_id/members", {
+    HttpApiEndpoint.get("listMemberCandidates", "/vaults/:vault_id/member-candidates", {
       params: VaultIdParams,
-      payload: MembershipInvite,
+      query: MemberCandidateQuery,
+      success: MemberCandidatePage,
+      error: [Forbidden, Validation],
+    }).annotate(Requires, "account"),
+    HttpApiEndpoint.post("addVaultMember", "/vaults/:vault_id/members", {
+      params: VaultIdParams,
+      payload: MembershipAdd,
       success: MemberWithEmail.pipe(HttpApiSchema.status("Created")),
       error: [BadRequest, Forbidden, Validation],
     }).annotate(Requires, "account"),

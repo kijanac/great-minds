@@ -7,6 +7,7 @@ import { AuthMiddleware, Requires } from "./access.ts";
 import { Forbidden, NotFound, ServiceUnavailable, Validation } from "./errors.ts";
 import { Passage } from "./passages.ts";
 import { IsoDateTime, Uuid } from "./primitives.ts";
+import { ThinkingSource } from "./research.ts";
 
 export const ShareSubjectKind = Schema.Literals(["session", "reference"]);
 export type ShareSubjectKind = typeof ShareSubjectKind.Type;
@@ -36,11 +37,31 @@ export const ShareOverview = Schema.Struct({
 });
 export type ShareOverview = typeof ShareOverview.Type;
 
+const SharedResearchSource = Schema.Struct({
+  ...ThinkingSource.fields,
+  document_id: Schema.Null,
+  cited: Schema.optionalKey(Schema.Array(Schema.Int)),
+});
+
+const SharedTurn = Schema.Struct({
+  query: Schema.String,
+  answer: Schema.String,
+  status: Schema.Literals(["completed", "stopped"]),
+  sources: Schema.Array(SharedResearchSource),
+  anchor: Schema.String,
+  heading_ids: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  excerpt: Schema.optionalKey(Schema.String),
+  note: Schema.optionalKey(Schema.Literal(true)),
+});
+export type SharedTurn = typeof SharedTurn.Type;
+
 export const SharedSessionDetail = Schema.Struct({
   subject_kind: Schema.Literal("session"),
   title: Schema.String,
-  markdown: Schema.String,
   created_at: IsoDateTime,
+  turns: Schema.Array(SharedTurn),
+  notes_anchor: Schema.NullOr(Schema.String),
+  requires_vault: Schema.Boolean,
 });
 export type SharedSessionDetail = typeof SharedSessionDetail.Type;
 

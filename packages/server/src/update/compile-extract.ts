@@ -22,6 +22,7 @@ import { markdownParagraphs } from "../platform/markdown.ts";
 import { progressStepper, PipelineRunsService } from "../runs/pipeline-runs.ts";
 import { makePromptLoader } from "../vaults/prompts.ts";
 import { saveSourceCard, SourceDocumentsService } from "../sources/source-documents.ts";
+import { spelledTags } from "../sources/tag-spelling.ts";
 import { READ_CONCURRENCY, ContentStorage } from "../platform/storage.ts";
 import { makeCacheReader, recordFailure, saveCacheEntry } from "./compile-cache.ts";
 import { SET_ASIDE_AFTER, SET_ASIDE_MESSAGE } from "./failure-ledger.ts";
@@ -338,7 +339,11 @@ export const makeCompileExtract = Effect.gen(function* () {
               }),
             );
             if (result._tag === "Success") {
-              if (result.success !== undefined) ready.push({ document, card: result.success });
+              if (result.success !== undefined)
+                ready.push({
+                  document,
+                  card: { ...result.success, tags: spelledTags(result.success.tags) },
+                });
             } else if (result.failure._tag === "ProviderRateLimited") {
               return yield* result.failure;
             } else {

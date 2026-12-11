@@ -11,7 +11,7 @@ import type { SourceDocumentSummary } from "#lib/api/sources.ts";
 import type { WikiArticleOverview } from "#lib/api/wiki.ts";
 import type { Conversation } from "#lib/conversation.svelte.ts";
 
-export type SourceRef = ReplySource;
+export type SourceRef = ReplySource & { readonly cited?: readonly number[] };
 
 export type { SessionSummary, SourceDocumentSummary, WikiArticleOverview };
 

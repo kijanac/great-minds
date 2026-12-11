@@ -7,6 +7,7 @@ import { expect } from "vitest";
 
 import { parseHistory } from "../../src/conversations/history/history.ts";
 import type { HistoryAddress } from "../../src/conversations/history/store.ts";
+import { NodeFilesLive } from "../../src/platform/node-files.ts";
 import { openLocalConditionalObjectStore } from "../../src/platform/storage/local-conditional-object-store.ts";
 import type { ConditionalObjectStore } from "../../src/platform/storage/object-store.ts";
 import { makeObjectStore } from "../../src/platform/storage/s3-object-store.ts";
@@ -22,6 +23,9 @@ export const temporaryDirectory = Effect.acquireRelease(
   (directory) => Effect.promise(() => rm(directory, { recursive: true, force: true })),
 );
 
+export const openLocal = (directory: string) =>
+  openLocalConditionalObjectStore(directory).pipe(Effect.provide(NodeFilesLive));
+
 export const withObjects = <Value, Error>(
   backend: (typeof backends)[number],
   use: (objects: ConditionalObjectStore) => Effect.Effect<Value, Error>,
@@ -31,7 +35,7 @@ export const withObjects = <Value, Error>(
       Effect.gen(function* () {
         if (backend === "local") {
           const directory = yield* temporaryDirectory;
-          return yield* use(yield* openLocalConditionalObjectStore(directory));
+          return yield* use(yield* openLocal(directory));
         }
         const bucket = yield* Effect.acquireRelease(
           Effect.sync(() => makeFakeBucket()),

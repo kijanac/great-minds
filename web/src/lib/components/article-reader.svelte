@@ -218,7 +218,9 @@
     {label}
     onHome={() => void goto("/")}
     onQuery={(question) =>
-      void goto(`/?q=${encodeURIComponent(question)}&origin=${encodeURIComponent(resolvedPath)}`)}
+      void goto(
+        `/?${new URLSearchParams({ q: question, origin: resolvedPath, origin_scope: readerScope })}`,
+      )}
   >
     {#snippet footer()}
       {#if suggestionTarget && suggestionMode && wikiSlug}
