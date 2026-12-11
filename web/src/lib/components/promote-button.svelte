@@ -6,11 +6,13 @@
   import { useExchangePromotion } from "#lib/hooks/use-sessions.svelte.ts";
 
   let {
+    vaultId,
     sessionId,
     exchangeId,
     role,
     locked = false,
   }: {
+    vaultId: Uuid;
     sessionId: SessionId;
     exchangeId: Uuid;
     role: "owner" | "editor";
@@ -42,7 +44,7 @@
   <Button
     variant="ghost"
     size="sm"
-    onclick={() => promotion.promote(sessionId, exchangeId)}
+    onclick={() => promotion.promote(vaultId, sessionId, exchangeId)}
     disabled={promotion.pending || locked}
     class="h-auto gap-1.5 px-0 py-1 font-mono disabled:opacity-45 text-[length:var(--text-chrome)] tracking-[0.08em] text-warm-ghost hover:bg-transparent hover:text-gold"
   >

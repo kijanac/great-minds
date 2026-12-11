@@ -4,6 +4,7 @@
   import type { Uuid } from "@great-minds/domain";
   import { onDestroy, tick, untrack } from "svelte";
 
+  import { run } from "#lib/api/app.ts";
   import type { DocumentScope } from "#lib/api/doc.ts";
   import { postUserSuggestion, type UserSuggestionResult } from "#lib/api/ingest.ts";
   import { auth } from "#lib/auth.svelte.ts";
@@ -33,15 +34,18 @@
   import type { SelectionInfo } from "#lib/types.ts";
   import { provideSourceOpener } from "#lib/source-opener.ts";
   import { displayTitle } from "#lib/utils.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
 
   let {
     path = null,
     sourceId = null,
     scope,
+    vaultId = null,
   }: {
     path?: string | null;
     sourceId?: Uuid | null;
     scope: DocumentScope;
+    vaultId?: Uuid | null;
   } = $props();
 
   let popover = $state<SelectionInfo | null>(null);
@@ -49,18 +53,25 @@
   const initialPath = untrack(() => path);
   const initialSourceId = untrack(() => sourceId);
   const readerScope = untrack(() => scope);
-  const card = usePanelCard(readerScope);
+  const readerVault = untrack(() => vaultId ?? activeVault.id);
+  const threadsFor = (docPath: string) =>
+    readerVault === null ? null : new DocThreads(readerVault, docPath, readerScope);
+  const card = usePanelCard(readerScope, () => readerVault);
   provideSourceOpener(card);
   let btwPath: string | null = initialPath;
-  let docThreads = $state<DocThreads | null>(
-    initialPath === null ? null : new DocThreads(initialPath, readerScope),
-  );
+  let docThreads = $state<DocThreads | null>(initialPath === null ? null : threadsFor(initialPath));
   const documentQuery =
     initialSourceId !== null
-      ? useSourceDocument(() => initialSourceId)
+      ? useSourceDocument(
+          () => readerVault,
+          () => initialSourceId,
+        )
       : readerScope === "personal"
         ? usePersonalDocument(() => path)
-        : useDocument(() => path);
+        : useDocument(
+            () => readerVault,
+            () => path,
+          );
   const vaults = useVaults();
   const promotion = useReferencePromotion();
   const document = $derived(documentQuery.data?.article ?? null);
@@ -73,7 +84,7 @@
       : null,
   );
   const vaultDetail = useVaultDetail(
-    () => activeVault.id,
+    () => readerVault,
     () => wikiSlug !== null,
   );
   const suggestionMode = $derived<UserSuggestionResult["mode"] | null>(
@@ -83,8 +94,9 @@
         ? "proposed"
         : null,
   );
-  const articleLinks = useArticleLinks(() =>
-    readerScope === "vault" && resolvedPath.startsWith("wiki/") ? resolvedPath : null,
+  const articleLinks = useArticleLinks(
+    () => readerVault,
+    () => (readerScope === "vault" && resolvedPath.startsWith("wiki/") ? resolvedPath : null),
   );
   const showHint = $derived(!onboardingHintSeen() && body !== null);
   const selectedVault = $derived(vaults.data?.find((vault) => vault.id === activeVault.id) ?? null);
@@ -99,7 +111,11 @@
       : null,
   );
 
-  const panelQuery = usePanelContent(() => card.selectedCard, readerScope);
+  const panelQuery = usePanelContent(
+    () => readerVault,
+    () => card.selectedCard,
+    readerScope,
+  );
 
   let focusedThread: string | null = null;
   $effect(() => {
@@ -129,7 +145,7 @@
     if (currentPath === "" || currentPath === btwPath) return;
     docThreads?.destroy();
     btwPath = currentPath;
-    docThreads = new DocThreads(currentPath, readerScope);
+    docThreads = threadsFor(currentPath);
     popover = null;
     suggestionTarget = null;
   });
@@ -155,16 +171,24 @@
     anchoredTo: string,
     anchoredSection: string,
   ): Promise<UserSuggestionResult["mode"]> {
-    const result = await postUserSuggestion({ ...payload, anchoredTo, anchoredSection });
+    if (readerVault === null) throw new Error("No vault selected");
+    const result = await run(
+      postUserSuggestion(readerVault, {
+        ...payload,
+        anchoredTo,
+        anchoredSection,
+      }),
+    );
     return result.mode;
   }
 
   function promotePersonalReference() {
-    if (activeVault.id)
+    const target = activeVault.id;
+    if (target)
       promotion.promote(
-        activeVault.id,
+        target,
         resolvedPath,
-        (promoted) => void goto(`/source/${promoted.id}`),
+        (promoted) => void goto(vaultHref(`/source/${promoted.id}`, target)),
       );
   }
 
@@ -202,7 +226,10 @@
     onHome={() => void goto("/")}
     onQuery={(question) =>
       void goto(
-        `/?${new URLSearchParams({ q: question, origin: resolvedPath, origin_scope: readerScope })}`,
+        vaultHref(
+          `/?${new URLSearchParams({ q: question, origin: resolvedPath, origin_scope: readerScope })}`,
+          readerScope === "vault" ? readerVault : activeVault.id,
+        ),
       )}
   >
     {#snippet footer()}
@@ -240,9 +267,9 @@
         {body}
         archived={documentQuery.data?.archived ?? false}
         supersededBy={documentQuery.data?.superseded_by ?? null}
-        onSupersessorClick={(slug) => void goto(`/doc/wiki/${slug}.md`)}
+        onSupersessorClick={(slug) => void goto(vaultHref(`/doc/wiki/${slug}.md`, readerVault))}
         related={articleLinks.data?.related ?? []}
-        onRelatedClick={(filePath) => void goto(`/doc/${filePath}`)}
+        onRelatedClick={(filePath) => void goto(vaultHref(`/doc/${filePath}`, readerVault))}
         onLinkClick={card.onLinkClick}
         panelDocked={!!card.selectedCard}
         threads={docThreads.threads}

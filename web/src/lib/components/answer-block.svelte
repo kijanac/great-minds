@@ -38,6 +38,7 @@
     expandedThreads = null,
     onToggleThread,
     onCitation,
+    citationVault = null,
     sourceTitle,
     citations = [],
   }: {
@@ -62,6 +63,7 @@
     expandedThreads?: Set<string> | null;
     onToggleThread?: (btwId: string) => void;
     onCitation?: (citation: Citation) => void;
+    citationVault?: Uuid | null;
     sourceTitle?: (path: string) => string | null;
   } = $props();
 
@@ -407,6 +409,7 @@
   </FootnoteNotes>
   {#if onCitation && !streaming}
     <AnswerCitations
+      vaultId={citationVault}
       {root}
       {citations}
       {panelDocked}

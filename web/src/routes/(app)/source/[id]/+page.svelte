@@ -4,6 +4,10 @@
   import { Option, Schema } from "effect";
 
   import ArticleReader from "#lib/components/article-reader.svelte";
+  import { ErrorState, LoadingState } from "#lib/components/ui/feedback/index.ts";
+  import { useLinkedVault } from "#lib/hooks/use-linked-vault.svelte.ts";
+
+  const linkedVault = useLinkedVault(() => page.url.searchParams.get("vault"));
 
   const decodeSourceId = Schema.decodeOption(Uuid);
   const sourceId = $derived(
@@ -15,8 +19,12 @@
   <title>Source | Great Minds</title>
 </svelte:head>
 
-{#if sourceId}
-  {#key sourceId}
-    <ArticleReader {sourceId} scope="vault" />
+{#if linkedVault.error}
+  <ErrorState message={linkedVault.error} />
+{:else if linkedVault.pending}
+  <LoadingState label="Opening source…" />
+{:else if sourceId && linkedVault.id}
+  {#key `${linkedVault.id}:${sourceId}`}
+    <ArticleReader {sourceId} scope="vault" vaultId={linkedVault.id} />
   {/key}
 {/if}

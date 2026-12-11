@@ -190,7 +190,7 @@
     origin &&
       session.sessionId &&
       (!readOnly || (origin.kind === "document" && origin.origin_scope === "personal"))
-      ? sessionOriginHref(origin, session.sessionId)
+      ? sessionOriginHref(origin, session.sessionId, session.vaultId)
       : null,
   );
 
@@ -275,6 +275,7 @@
             onSelection={(info) => (popover = info)}
             onBtwDismiss={session.dismissBtw}
             {onLinkClick}
+            citationVault={session.vaultId}
             onCitation={(citation) => opener.openCitation(exchange, citation.href)}
             sourceTitle={(path) =>
               exchange.sources.find((source) => source.label === path)?.title ?? null}
@@ -301,8 +302,9 @@
             {/if}
             <div class="ml-auto flex items-center gap-2">
               <CopyAnswer answer={exchange.answer} />
-              {#if session.sessionId && (vaultRole === "owner" || vaultRole === "editor")}
+              {#if session.sessionId && session.vaultId && (vaultRole === "owner" || vaultRole === "editor")}
                 <PromoteButton
+                  vaultId={session.vaultId}
                   sessionId={session.sessionId}
                   exchangeId={exchange.id}
                   role={vaultRole}
