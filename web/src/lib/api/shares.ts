@@ -3,15 +3,6 @@ import { Effect } from "effect";
 
 import { api, run } from "./app";
 
-export type {
-  ShareOverview,
-  ShareSubjectKind,
-  SharedAnnotation,
-  SharedReferenceDetail,
-  SharedSessionDetail,
-  SharedShareDetail,
-} from "@great-minds/domain";
-
 export type ResolveShareResult = { status: "ok"; share: SharedShareDetail } | { status: "gone" };
 
 export function resolveShare(token: string): Promise<ResolveShareResult> {

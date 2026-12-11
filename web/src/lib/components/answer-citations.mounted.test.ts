@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 
@@ -7,9 +8,10 @@ import type { Citation } from "#lib/citations.ts";
 import AnswerBlock from "./answer-block.svelte";
 
 vi.mock("#lib/api/doc.ts", () => ({
-  fetchChunks: async (path: string, start: number) => [
-    { path, chunk_index: start, heading: "", body: "The cited passage.", content_hash: "h" },
-  ],
+  fetchChunks: (_vaultId: string, path: string, start: number) =>
+    Effect.succeed([
+      { path, chunk_index: start, heading: "", body: "The cited passage.", content_hash: "h" },
+    ]),
 }));
 
 it("on a phone, a citation opens a card with the cited passage and each answer lists its sources", async () => {
@@ -46,6 +48,7 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
       streaming: false,
       onLinkClick,
       onCitation: (citation: Citation) => opened.push(citation),
+      citationVault: "00000000-0000-4000-8000-0000000000aa" as never,
     },
   });
   flushSync();

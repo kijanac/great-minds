@@ -18,7 +18,7 @@ export function useLinkedVault(parameter: () => string | null) {
             : null,
   );
   $effect(() => {
-    if (id !== null && vaults.isSuccess && error === null && activeVault.id !== id) switchVault(id);
+    if (id !== null && vaults.isSuccess && error === null) switchVault(id);
   });
   return {
     get id() {
@@ -28,7 +28,7 @@ export function useLinkedVault(parameter: () => string | null) {
       return error;
     },
     get pending() {
-      return requested !== null && error === null && (!vaults.isSuccess || activeVault.id !== id);
+      return requested !== null && error === null && !vaults.isSuccess;
     },
   };
 }

@@ -1,5 +1,8 @@
 import {
   AccountDatabase,
+  inUuidArray,
+  oidcIdentities,
+  type ReadClient,
   type TransactionClient,
   users,
   VaultFiles,
@@ -9,8 +12,11 @@ import {
 import {
   type AssignableMemberRole,
   BadRequest,
-  type Email,
   type Forbidden,
+  type MemberAccount,
+  type MemberCandidatePage,
+  type MemberCandidateQuery,
+  type MembershipAdd,
   type MemberPage,
   type MemberWithEmail,
   normalizeEmail,
@@ -19,14 +25,12 @@ import {
   type PageParams,
   type Uuid,
 } from "@great-minds/domain";
-import { eq, inArray } from "drizzle-orm";
-import { Cause, Context, Effect, Layer } from "effect";
+import { and, eq, not, type SQL, sql } from "drizzle-orm";
+import { Context, Effect, Layer, Option } from "effect";
 
 import { AppConfig } from "../platform/config.ts";
-import { Mailer } from "../platform/mailer.ts";
 import { pageEnvelope } from "../platform/pagination.ts";
 import {
-  type DbMemberRole,
   lockOwnedVault,
   memberRole,
   ownedFile,
@@ -34,15 +38,18 @@ import {
   roleFromDb,
   roleToDb,
 } from "./vault-access.ts";
-import { findOrCreateUser } from "../accounts/user-state.ts";
+import { accountIdentity, activeAccount } from "../accounts/user-state.ts";
 import { addMember, removeMember, setMemberRole, transferVault } from "./vault-state.ts";
-import { logError } from "../platform/logging.ts";
 
 type VaultMembersShape = {
   readonly list: (grant: OwnerGrant, params: PageParams) => Effect.Effect<MemberPage, Forbidden>;
-  readonly invite: (
+  readonly candidates: (
     grant: OwnerGrant,
-    input: { readonly email: Email; readonly role?: AssignableMemberRole },
+    query: MemberCandidateQuery,
+  ) => Effect.Effect<MemberCandidatePage, Forbidden>;
+  readonly add: (
+    grant: OwnerGrant,
+    input: MembershipAdd,
   ) => Effect.Effect<MemberWithEmail, BadRequest | Forbidden>;
   readonly updateRole: (
     grant: OwnerGrant,
@@ -63,18 +70,15 @@ export class VaultMembers extends Context.Service<VaultMembers, VaultMembersShap
   "@great-minds/server/VaultMembers",
 ) {}
 
-const memberResponse = (row: {
-  readonly userId: Uuid;
-  readonly email: Email | null;
-  readonly role: DbMemberRole;
-  readonly ownerId: Uuid;
-}): MemberWithEmail => ({
-  user_id: row.userId,
-  email: row.email,
-  role: memberRole(row.ownerId, row.userId, row.role),
-});
+const personFields = { user_id: users.id, email: users.email, name: oidcIdentities.name };
+const personResponse = ({
+  name,
+  ...person
+}: { readonly name: string | null } & Omit<MemberAccount, "name">): MemberAccount =>
+  name === null ? person : { ...person, name };
 
-const accountBeingDeleted = () => new BadRequest({ detail: "That account is being deleted" });
+const accountUnavailable = () =>
+  new BadRequest({ detail: "This person doesn't have server access." });
 
 const notAMember = (vaultId: Uuid, userId: Uuid) =>
   new BadRequest({ detail: `User ${userId} is not a member of vault ${vaultId}` });
@@ -93,24 +97,17 @@ export const VaultMembersLive = Layer.effect(
   Effect.gen(function* () {
     const account = yield* AccountDatabase;
     const vaultFiles = yield* VaultFiles;
-    const mailer = yield* Mailer;
     const config = yield* AppConfig;
-
-    const ensureUser = (email: Email) =>
-      account.write((d) => findOrCreateUser(d, normalizeEmail(email)));
-
-    const emailsOf = (userIds: readonly Uuid[]) =>
-      userIds.length === 0
-        ? Effect.succeed(new Map<Uuid, Email | null>())
-        : Effect.map(
-            account.query((d) =>
-              d
-                .select({ id: users.id, email: users.email })
-                .from(users)
-                .where(inArray(users.id, [...userIds])),
-            ),
-            (rows) => new Map(rows.map((row) => [row.id, row.email] as const)),
-          );
+    const issuer =
+      config.signInMethods.has("oidc") && Option.isSome(config.oidc)
+        ? config.oidc.value.issuer.href
+        : null;
+    const admitted = and(
+      activeAccount,
+      issuer === null ? undefined : eq(oidcIdentities.issuer, issuer),
+    );
+    const people = (db: ReadClient, filter: SQL | undefined) =>
+      db.select(personFields).from(users).leftJoin(oidcIdentities, accountIdentity).where(filter);
 
     return {
       list: ({ vaultId }, params) =>
@@ -126,82 +123,93 @@ export const VaultMembersLive = Layer.effect(
               .from(vaultMemberships)
               .crossJoin(vaults),
           );
-          const emails = yield* emailsOf(members.map((member) => member.userId));
-          const known = members.flatMap((member) =>
-            emails.has(member.userId)
-              ? [{ ...member, email: emails.get(member.userId) ?? null }]
-              : [],
+          const accounts = yield* account.query((d) =>
+            people(
+              d,
+              inUuidArray(
+                users.id,
+                members.map((member) => member.userId),
+              ),
+            ).orderBy(users.email, users.id),
           );
-          const rank = (member: (typeof known)[number]) =>
-            member.userId === member.ownerId ? 0 : 1;
-          const ordered = known.toSorted((left, right) => {
-            if (rank(left) !== rank(right)) return rank(left) - rank(right);
-            if (left.email === right.email) return 0;
-            if (left.email === null) return -1;
-            if (right.email === null) return 1;
-            return left.email < right.email ? -1 : 1;
+          const byId = new Map(members.map((member) => [member.userId, member]));
+          const entries = accounts.flatMap((person): MemberWithEmail[] => {
+            const member = byId.get(person.user_id);
+            return member === undefined
+              ? []
+              : [
+                  {
+                    ...personResponse(person),
+                    role: memberRole(member.ownerId, member.userId, member.role),
+                  },
+                ];
           });
+          const owner = entries.find((entry) => entry.role === "owner");
+          const ordered =
+            owner === undefined ? entries : [owner, ...entries.filter((entry) => entry !== owner)];
           return pageEnvelope(
-            ordered.slice(params.offset, params.offset + params.limit).map(memberResponse),
+            ordered.slice(params.offset, params.offset + params.limit),
             params,
-            known.length,
+            ordered.length,
           );
         }),
-      invite: ({ userId, vaultId }, input) =>
+      candidates: ({ vaultId }, query) =>
+        Effect.gen(function* () {
+          if (issuer === null && query.email === undefined) return pageEnvelope([], query, 0);
+          const db = yield* vaultFiles.get(vaultId);
+          const members = yield* db.query((d) =>
+            d.select({ id: vaultMemberships.userId }).from(vaultMemberships),
+          );
+          const rows = yield* account.query((d) =>
+            people(
+              d,
+              and(
+                admitted,
+                query.email === undefined
+                  ? undefined
+                  : eq(users.email, normalizeEmail(query.email)),
+                not(
+                  inUuidArray(
+                    users.id,
+                    members.map((member) => member.id),
+                  ),
+                ),
+              ),
+            ).orderBy(sql`lower(coalesce(${oidcIdentities.name}, ${users.email}))`, users.id),
+          );
+          return pageEnvelope(
+            rows.slice(query.offset, query.offset + query.limit).map(personResponse),
+            query,
+            rows.length,
+          );
+        }),
+      add: ({ userId, vaultId }, input) =>
         Effect.gen(function* () {
           const vaultDb = yield* ownedFile(vaultFiles, vaultId);
-          const inviter = (yield* emailsOf([userId])).get(userId) ?? "A Great Minds user";
-          const invitee = normalizeEmail(input.email);
-          const target = yield* ensureUser(invitee);
-          const member = yield* account.transaction(() =>
+          return yield* account.transaction((accountTx) =>
             Effect.gen(function* () {
-              const [user] = yield* account.query((d) =>
-                d.select({ deletedAt: users.deletedAt }).from(users).where(eq(users.id, target.id)),
-              );
-              if (user === undefined || user.deletedAt !== null)
-                return yield* accountBeingDeleted();
+              const [person] = yield* people(accountTx, and(admitted, eq(users.id, input.user_id)));
+              if (person === undefined) return yield* accountUnavailable();
               return yield* vaultDb.transaction((tx) =>
                 Effect.gen(function* () {
                   const vault = yield* lockOwnedVault(tx, userId, vaultId);
-                  yield* addMember(tx, target.id, roleToDb(input.role ?? "editor"));
+                  yield* addMember(tx, person.user_id, roleToDb(input.role));
                   const [row] = yield* tx
                     .select({ role: vaultMemberships.role })
                     .from(vaultMemberships)
-                    .where(eq(vaultMemberships.userId, target.id));
+                    .where(eq(vaultMemberships.userId, person.user_id));
                   if (row === undefined)
-                    return yield* Effect.die(new Error(`membership of ${target.id} was not saved`));
+                    return yield* Effect.die(
+                      new Error(`membership of ${person.user_id} was not saved`),
+                    );
                   return {
-                    vaultName: vault.name,
-                    role: memberRole(vault.ownerId, target.id, row.role),
+                    ...personResponse(person),
+                    role: memberRole(vault.ownerId, person.user_id, row.role),
                   };
                 }),
               );
             }),
           );
-          yield* mailer
-            .send({
-              to: invitee,
-              subject: `You've been invited to ${member.vaultName}`,
-              body:
-                `${inviter} invited you to the project "${member.vaultName}" ` +
-                `on Great Minds as ${member.role}.\n\n` +
-                `Sign in at ${config.publicWebUrl.origin} to access it.`,
-            })
-            .pipe(
-              Effect.catchCause((cause) =>
-                logError("vault_member_invite_email_failed", {
-                  vault_id: vaultId,
-                  email: invitee,
-                  role: member.role,
-                  error_message: Cause.pretty(cause),
-                }).pipe(Effect.andThen(Effect.failCause(cause))),
-              ),
-            );
-          return {
-            user_id: target.id,
-            email: invitee,
-            role: member.role,
-          };
         }),
       updateRole: ({ userId, vaultId }, memberUserId, role) =>
         Effect.flatMap(ownedFile(vaultFiles, vaultId), (db) =>
@@ -213,8 +221,8 @@ export const VaultMembersLive = Layer.effect(
                   detail: "The vault owner's role changes only through ownership transfer",
                 });
               }
-              const emails = yield* emailsOf([memberUserId]);
-              if (!emails.has(memberUserId)) {
+              const [person] = yield* account.query((d) => people(d, eq(users.id, memberUserId)));
+              if (person === undefined) {
                 return yield* new NotFound({ detail: "User not found" });
               }
               const updated = yield* setMemberRole(tx, memberUserId, roleToDb(role));
@@ -223,8 +231,7 @@ export const VaultMembersLive = Layer.effect(
                 return yield* new NotFound({ detail: "User is not a member of this vault" });
               }
               return {
-                user_id: memberUserId,
-                email: emails.get(memberUserId) ?? null,
+                ...personResponse(person),
                 role: roleFromDb(row.role),
               };
             }),
@@ -260,14 +267,9 @@ export const VaultMembersLive = Layer.effect(
                 }
                 yield* lockTransferTarget(tx, vaultId, input.new_owner_user_id);
                 const [target] = yield* account.query((d) =>
-                  d
-                    .select({ deletedAt: users.deletedAt })
-                    .from(users)
-                    .where(eq(users.id, input.new_owner_user_id)),
+                  people(d, and(admitted, eq(users.id, input.new_owner_user_id))),
                 );
-                if (target === undefined)
-                  return yield* notAMember(vaultId, input.new_owner_user_id);
-                if (target.deletedAt !== null) return yield* accountBeingDeleted();
+                if (target === undefined) return yield* accountUnavailable();
                 yield* transferVault(tx, vaultId, vault.ownerId, input.new_owner_user_id);
               }),
             ),

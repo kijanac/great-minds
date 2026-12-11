@@ -12,6 +12,7 @@
     variant = "article",
     stripBlockRefs = false,
     resolveBlockRefs = false,
+    headingIds,
     onLinkClick,
     marginFootnotes = false,
     panelDocked = false,
@@ -20,6 +21,7 @@
     variant?: "panel" | "article" | "answer" | "btw";
     stripBlockRefs?: boolean;
     resolveBlockRefs?: boolean;
+    headingIds?: Readonly<Record<string, string>>;
     onLinkClick?: MarkdownLinkClick;
     marginFootnotes?: boolean;
     panelDocked?: boolean;
@@ -28,9 +30,8 @@
   const displaySource = $derived(stripBlockRefs ? stripPassageMarkers(source) : source);
   const tree = $derived.by(() => {
     const rendered = parseMarkdown(displaySource);
-    if (stripBlockRefs && resolveBlockRefs) {
-      assignBlockRefIds(rendered, source);
-    }
+    if ((stripBlockRefs && resolveBlockRefs) || headingIds)
+      assignBlockRefIds(rendered, source, headingIds);
     return rendered;
   });
   const footnoteRoots = $derived([tree]);

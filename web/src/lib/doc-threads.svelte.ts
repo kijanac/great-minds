@@ -1,3 +1,6 @@
+import type { Uuid } from "@great-minds/domain";
+
+import { run } from "#lib/api/app.ts";
 import { listSessionsByOrigin, type OriginScope } from "#lib/api/sessions.ts";
 import { Conversation } from "#lib/conversation.svelte.ts";
 import { passageMark, revealPassage } from "#lib/passage-navigation.ts";
@@ -17,6 +20,7 @@ export class DocThreads {
   #controller = new AbortController();
 
   constructor(
+    private readonly vaultId: Uuid,
     private readonly originPath: string,
     private readonly originScope: OriginScope,
   ) {
@@ -30,10 +34,14 @@ export class DocThreads {
 
   #load = async (): Promise<void> => {
     try {
-      const details = await listSessionsByOrigin(this.originPath, this.#controller.signal);
+      const details = await run(listSessionsByOrigin(this.vaultId, this.originPath), {
+        signal: this.#controller.signal,
+      });
       if (this.#controller.signal.aborted) return;
       this.threads = details.flatMap((detail) =>
-        detail.session.origin?.kind === "document" ? [new Conversation({ saved: detail })] : [],
+        detail.session.origin?.kind === "document"
+          ? [new Conversation({ saved: detail, vault: () => this.vaultId })]
+          : [],
       );
       this.refreshJumpable();
     } catch (error) {
@@ -63,6 +71,7 @@ export class DocThreads {
 
   startThread = (info: SelectionInfo): void => {
     const thread = new Conversation({
+      vault: () => this.vaultId,
       origin: {
         kind: "document",
         doc_path: this.originPath,

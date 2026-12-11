@@ -217,6 +217,7 @@ export const AccessEntry = Schema.Struct({
   name: Schema.NullOr(Schema.String),
   email: Schema.NullOr(Schema.String),
   access: AccessState,
+  admin: Schema.optionalKey(Schema.Literal(true)),
   requested_at: IsoDateTime,
   decided_at: Schema.NullOr(IsoDateTime),
 });
@@ -226,6 +227,8 @@ export const AccessDecision = Schema.Struct({
   access: Schema.Literals(["granted", "denied"]),
 });
 export type AccessDecision = typeof AccessDecision.Type;
+
+export const AccessAdminUpdate = Schema.Struct({ admin: Schema.Boolean });
 
 export const SignInLink = Schema.Struct({ url: Schema.String, expires_at: IsoDateTime });
 export type SignInLink = typeof SignInLink.Type;
@@ -381,6 +384,12 @@ export const AuthApi = HttpApiGroup.make("auth")
     HttpApiEndpoint.post("decideAccess", "/auth/access/:id", {
       params: { id: Uuid },
       payload: AccessDecision,
+      success: HttpApiSchema.NoContent,
+      error: [Forbidden, NotFound, Validation],
+    }).annotate(Requires, "account"),
+    HttpApiEndpoint.patch("setAccessAdmin", "/auth/access/:id", {
+      params: { id: Uuid },
+      payload: AccessAdminUpdate,
       success: HttpApiSchema.NoContent,
       error: [Forbidden, NotFound, Validation],
     }).annotate(Requires, "account"),

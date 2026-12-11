@@ -19,7 +19,7 @@
   const settled = $derived(vaultId === null || vaults.isSuccess);
 
   $effect(() => {
-    if (vaultId !== null && member && activeVault.id !== vaultId) switchVault(vaultId);
+    if (vaultId !== null && member) switchVault(vaultId);
   });
 </script>
 
@@ -31,10 +31,14 @@
   <ErrorState message="This conversation link has an invalid vault." />
 {:else if vaults.error && vaultId !== null}
   <ErrorState message="Couldn’t load your vaults." onRetry={() => void vaults.refetch()} />
-{:else if !settled || (member && activeVault.id !== vaultId)}
+{:else if !settled}
   <LoadingState label="Opening conversation…" />
-{:else if sessionId}
+{:else if sessionId && (vaultId || activeVault.id)}
   {#key `${vaultId}:${sessionId}`}
-    <HomeContainer {sessionId} lostVaultId={vaultId !== null && !member ? vaultId : undefined} />
+    <HomeContainer
+      {sessionId}
+      vaultId={vaultId ?? activeVault.id}
+      readOnly={vaultId !== null && !member}
+    />
   {/key}
 {/if}

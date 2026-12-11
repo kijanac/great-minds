@@ -2,18 +2,15 @@ import type { JobProgressSnapshot, Uuid } from "@great-minds/domain";
 import { useQueryClient } from "@tanstack/svelte-query";
 
 import { errorMessage } from "@great-minds/client";
+import { stream } from "#lib/api/app.ts";
 import { followJob } from "#lib/api/jobs.ts";
-import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
 
-export function useJobSSE(
-  jobId: () => Uuid | null,
-  jobVaultId: () => Uuid | null = () => activeVault.id,
-) {
+export function useJobSSE(jobId: () => Uuid | null, jobVaultId: () => Uuid | null) {
   const queryClient = useQueryClient();
   let snapshot = $state<JobProgressSnapshot | null>(null);
   let streamError = $state<string | null>(null);
   let connection = $state(0);
-  let followed: Uuid | null = null;
+  let followed: string | null = null;
   const terminal = $derived.by(() => {
     const status = snapshot?.job_status;
     return status === "cancelled" || status === "failed" || status === "completed" ? status : null;
@@ -24,8 +21,9 @@ export function useJobSSE(
     const vaultId = jobVaultId();
     void connection;
     if (!id || !vaultId) return;
-    if (followed !== id) {
-      followed = id;
+    const target = `${vaultId}/${id}`;
+    if (followed !== target) {
+      followed = target;
       snapshot = null;
     }
     streamError = null;
@@ -34,7 +32,8 @@ export function useJobSSE(
 
     const follow = async () => {
       try {
-        for await (const next of followJob(id, vaultId, controller.signal)) {
+        for await (const next of stream(followJob(vaultId, id), controller.signal)) {
+          if (controller.signal.aborted) return;
           snapshot = next;
         }
         ended = true;

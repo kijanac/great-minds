@@ -19,7 +19,7 @@
     compact = false,
     onOpen,
   }: {
-    exchange: Exchange;
+    exchange: Pick<Exchange, "sources" | "answer" | "status" | "startedAt">;
     compact?: boolean;
     onOpen?: (source: SourceRef) => void;
   } = $props();
@@ -60,8 +60,9 @@
     return () => clearInterval(timer);
   });
   const clock = $derived.by(() => {
-    if (exchange.startedAt === undefined) return null;
-    const seconds = Math.max(0, Math.floor((now - exchange.startedAt.getTime()) / 1000));
+    const startedAt = exchange.startedAt;
+    if (startedAt === undefined) return null;
+    const seconds = Math.max(0, Math.floor((now - startedAt.getTime()) / 1000));
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   });
 
@@ -167,7 +168,7 @@
 {#snippet row(step: ResearchStep)}
   {@const now = active(step)}
   <li
-    class="step relative animate-[slide-up_0.42s_cubic-bezier(0.25,1,0.5,1)_both] py-1"
+    class="step relative animate-[slide-up_0.42s_cubic-bezier(0.25,1,0.5,1)_both] py-1 [overflow-wrap:anywhere]"
     data-kind={step.kind}
     data-state={step.pending ? "pending" : now ? "active" : "done"}
   >
@@ -279,6 +280,7 @@
 
     {#if steps.length > 0}
       <div
+        inert={folded}
         class={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${folded ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
       >
         <div class="min-h-0 overflow-hidden">
