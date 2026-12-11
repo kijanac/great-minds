@@ -3,6 +3,7 @@
   import type { Snippet } from "svelte";
 
   import AccountMenu from "#lib/components/account-menu.svelte";
+  import ReadingPane from "#lib/components/reading-pane.svelte";
 
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
@@ -85,9 +86,9 @@
     <AccountMenu />
   </header>
 
-  <div class="min-h-0 flex-1 overflow-y-auto">
+  <ReadingPane label="Article">
     {@render children()}
-  </div>
+  </ReadingPane>
 
   {#if footer}
     {@render footer()}

@@ -15,6 +15,7 @@
     onboardingHintSeen,
   } from "#lib/components/onboarding-hint.svelte";
   import PromoteButton from "#lib/components/promote-button.svelte";
+  import ReadingPane from "#lib/components/reading-pane.svelte";
   import ResearchTrace from "#lib/components/research-trace.svelte";
   import ReplyInterrupted from "#lib/components/reply-interrupted.svelte";
   import SelectionPopover from "#lib/components/selection-popover.svelte";
@@ -118,7 +119,7 @@
   const title = (query: string) => query.slice(0, 1).toUpperCase() + query.slice(1);
 
   const origin = $derived(session.origin);
-  let viewport: HTMLDivElement | undefined = $state();
+  let viewport: HTMLElement | undefined = $state();
   let content: HTMLDivElement | undefined = $state();
   let following = false;
   let previousScrollTop = 0;
@@ -232,7 +233,7 @@
 
 <svelte:document onselectionchange={handleSelectionChange} />
 
-<div bind:this={viewport} class="min-h-0 flex-1 overflow-y-auto" onscroll={handleScroll}>
+<ReadingPane label="Conversation" bind:ref={viewport} onscroll={handleScroll}>
   <div bind:this={content} data-lean class="relative mx-auto max-w-[740px] px-4 pt-9 pb-8 md:px-10">
     {#if outline.length > 0 && !panelDocked}
       <aside
@@ -344,7 +345,7 @@
       </section>
     {/each}
   </div>
-</div>
+</ReadingPane>
 
 {#if showHint}
   <OnboardingHint>
