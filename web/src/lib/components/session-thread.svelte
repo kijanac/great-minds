@@ -16,16 +16,15 @@
   } from "#lib/components/onboarding-hint.svelte";
   import PromoteButton from "#lib/components/promote-button.svelte";
   import ReadingPane from "#lib/components/reading-pane.svelte";
-  import ResearchTrace from "#lib/components/research-trace.svelte";
-  import ReplyInterrupted from "#lib/components/reply-interrupted.svelte";
   import SelectionPopover from "#lib/components/selection-popover.svelte";
+  import SessionTurn from "#lib/components/session-turn.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { unsponsoredNotice, useMe } from "#lib/hooks/use-me.svelte.ts";
   import type { Conversation } from "#lib/conversation.svelte.ts";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
   import { sessionOriginHref } from "#lib/session-origin.ts";
   import { passageMark, revealPassage } from "#lib/passage-navigation.ts";
-  import { answerText, type ReadingTrail } from "#lib/research-steps.ts";
+  import type { ReadingTrail } from "#lib/research-steps.ts";
   import { provideSourceOpener } from "#lib/source-opener.ts";
   import type { Exchange, SelectionInfo, SourceRef } from "#lib/types.ts";
 
@@ -115,8 +114,6 @@
     spyOutline();
     return () => cancelAnimationFrame(spyFrame);
   });
-
-  const title = (query: string) => query.slice(0, 1).toUpperCase() + query.slice(1);
 
   const origin = $derived(session.origin);
   let viewport: HTMLElement | undefined = $state();
@@ -257,59 +254,32 @@
     {/if}
 
     {#each session.exchanges as exchange, index (exchange.id)}
-      {@const streaming = exchange.status === "running" && session.phase !== "finalizing"}
-      <section id={`exchange-${exchange.id}`} class="scroll-mt-6">
-        {#if index === 0}
-          <h1
-            data-morph="conv-title"
-            class="mb-3 font-serif text-[length:var(--text-title)] leading-[1.3] text-warm whitespace-pre-wrap [overflow-wrap:anywhere]"
-          >
-            {title(exchange.query)}
-          </h1>
-        {:else}
-          <h2
-            class="mt-14 mb-3 border-t border-ink-subtle pt-7 font-serif text-[length:var(--text-heading)] leading-[1.4] text-warm italic whitespace-pre-wrap [overflow-wrap:anywhere]"
-          >
-            {exchange.query}
-          </h2>
-        {/if}
-
-        <ResearchTrace {exchange} onOpen={(source) => opener.openSource(exchange, source)} />
-
-        {#if answerText(exchange)}
-          <div data-answer>
-            <AnswerBlock
-              text={answerText(exchange)}
-              citations={exchange.citations}
-              exchangeId={exchange.id}
-              btws={exchange.btws}
-              {streaming}
-              {panelDocked}
-              {readOnly}
-              onSelection={(info) => (popover = info)}
-              onBtwDismiss={session.dismissBtw}
-              {onLinkClick}
-              onCitation={(citation) => opener.openCitation(exchange, citation.href)}
-              sourceTitle={(path) =>
-                exchange.sources.find((source) => source.label === path)?.title ?? null}
-            />
-          </div>
-        {/if}
-
-        {#if exchange.status === "stopped" || exchange.status === "failed"}
-          <ReplyInterrupted
-            partial={exchange.answer.length > 0}
-            stopped={exchange.status === "stopped"}
-            onRetry={!readOnly && session.retryTarget?.exchange.id === exchange.id
-              ? () => session.retry(exchange.id)
-              : undefined}
+      <SessionTurn
+        {exchange}
+        id={`exchange-${exchange.id}`}
+        level={index === 0 ? 1 : 2}
+        onOpen={(source) => opener.openSource(exchange, source)}
+        onRetry={!readOnly && session.retryTarget?.exchange.id === exchange.id
+          ? () => session.retry(exchange.id)
+          : undefined}
+      >
+        {#snippet body(text)}
+          <AnswerBlock
+            {text}
+            citations={exchange.citations}
+            exchangeId={exchange.id}
+            btws={exchange.btws}
+            streaming={exchange.status === "running" && session.phase !== "finalizing"}
+            {panelDocked}
+            {readOnly}
+            onSelection={(info) => (popover = info)}
+            onBtwDismiss={session.dismissBtw}
+            {onLinkClick}
+            onCitation={(citation) => opener.openCitation(exchange, citation.href)}
+            sourceTitle={(path) =>
+              exchange.sources.find((source) => source.label === path)?.title ?? null}
           />
-        {:else if exchange.status === "completed" && !exchange.answer}
-          <p class="text-[length:var(--text-small)] text-warm-faint">
-            The response completed without an answer.
-          </p>
-        {/if}
-
+        {/snippet}
         {#if exchange.answer && (exchange.status === "completed" || exchange.status === "stopped")}
           {@const more = readMore(exchange)}
           <div
@@ -342,7 +312,7 @@
             </div>
           </div>
         {/if}
-      </section>
+      </SessionTurn>
     {/each}
   </div>
 </ReadingPane>
