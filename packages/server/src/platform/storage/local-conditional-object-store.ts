@@ -12,7 +12,7 @@ import {
   storageBackendError,
 } from "./object-store.ts";
 
-export class LocalHistoryWriterBusy extends Data.TaggedError("LocalHistoryWriterBusy")<{
+export class LocalStoreWriterBusy extends Data.TaggedError("LocalStoreWriterBusy")<{
   readonly directory: string;
 }> {
   override readonly message = `Another Great Minds process is already using the data folder ${this.directory}. Only one server can run on a data folder at a time.`;
@@ -22,13 +22,13 @@ const isReason = (reason: PlatformError.SystemErrorTag) => (error: unknown) =>
   PlatformError.isPlatformError(error) && error.reason._tag === reason;
 
 const versionOf = (bytes: Uint8Array) => `sha256:${rawFileHash(bytes)}`;
-const writerLockName = ".conversation-history.lock";
+const writerLockName = ".local-store.lock";
 
 export const openLocalConditionalObjectStore = (
   directory: string,
 ): Effect.Effect<
   ConditionalObjectStore,
-  LocalHistoryWriterBusy | StorageBackendError,
+  LocalStoreWriterBusy | StorageBackendError,
   Scope.Scope | FileSystem.FileSystem | Path.Path
 > =>
   Effect.gen(function* () {
@@ -40,7 +40,7 @@ export const openLocalConditionalObjectStore = (
       return { root, held: yield* holdFileLock(path.join(root, writerLockName)) };
     }).pipe(Effect.mapError((error) => storageBackendError("prepare", directory, error)));
     const { root, held } = yield* prepared;
-    if (!held) return yield* new LocalHistoryWriterBusy({ directory: root });
+    if (!held) return yield* new LocalStoreWriterBusy({ directory: root });
     let closed = false;
     yield* Effect.addFinalizer(() =>
       mutex.withPermit(
@@ -55,7 +55,7 @@ export const openLocalConditionalObjectStore = (
 
     const objectPath = (key: string, createParents: boolean) =>
       Effect.gen(function* () {
-        if (closed) return yield* Effect.fail(new Error("Local history writer is closed"));
+        if (closed) return yield* Effect.fail(new Error("Local store writer is closed"));
         const parts = key.split("/");
         if (
           parts.some(
@@ -63,7 +63,7 @@ export const openLocalConditionalObjectStore = (
           ) ||
           parts[0] === writerLockName
         )
-          return yield* Effect.fail(new Error("Invalid local history object key"));
+          return yield* Effect.fail(new Error("Invalid local store object key"));
         let parent = root;
         for (const part of parts.slice(0, -1)) {
           const child = path.join(parent, part);
@@ -74,7 +74,7 @@ export const openLocalConditionalObjectStore = (
             yield* sync(parent);
           }
           if ((yield* fs.lstat(child)).type !== "Directory")
-            return yield* Effect.fail(new Error("Invalid local history directory"));
+            return yield* Effect.fail(new Error("Invalid local store directory"));
           parent = child;
         }
         return path.join(parent, path.basename(key));
@@ -85,7 +85,7 @@ export const openLocalConditionalObjectStore = (
         Effect.flatMap((details) =>
           details.type === "File"
             ? fs.readFile(target)
-            : Effect.fail(new Error("Invalid local history object")),
+            : Effect.fail(new Error("Invalid local store object")),
         ),
         Effect.catchIf(isReason("NotFound"), () => Effect.succeed(null)),
       );

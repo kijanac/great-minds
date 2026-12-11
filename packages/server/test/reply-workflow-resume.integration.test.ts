@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeReplyAdmission } from "../src/conversations/history/admission.ts";
 import { parseHistory } from "../src/conversations/history/history.ts";
+import { HistorySettlement } from "../src/conversations/history/schema.ts";
 import { makeHistoryStore } from "../src/conversations/history/store.ts";
 import { openLocal } from "./fixtures/history-storage.ts";
 import { VaultAccessService, VaultAccessServiceLive } from "../src/vaults/vault-access.ts";
@@ -263,7 +264,9 @@ describe("native reply workflow restart recovery", () => {
         });
         const history = historyOf(await f.history());
         expect(history.records).toHaveLength(3);
-        expect(history.turns[0].attempts[0].settlement).toMatchObject(frozen!.settlement!);
+        expect(
+          Schema.encodeSync(HistorySettlement)(history.turns[0].attempts[0].settlement!),
+        ).toMatchObject(frozen!.settlement!);
         expect(history.turns[0].attempts[0].settlement?.context_messages).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ role: "tool", tool_call_id: "durable-search" }),

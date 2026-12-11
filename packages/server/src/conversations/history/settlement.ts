@@ -145,7 +145,7 @@ export const makeReplySettlement = (
         tx,
         { id: row.sessionId, vaultId: row.vaultId },
         history.revision,
-        payload.settled_at === null ? null : new Date(payload.settled_at),
+        payload.settled_at,
       );
       yield* settleReply(tx, row.id, {
         ...payload.outcome,
@@ -210,7 +210,7 @@ export const makeReplySettlement = (
           const payload = {
             type: "settlement",
             reply_id: row.id,
-            settled_at: HistoryTimestamp.make(now.toISOString()),
+            settled_at: now,
             outcome: stopped
               ? { status: "stopped" }
               : result.status === "failed"
