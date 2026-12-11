@@ -2752,11 +2752,12 @@ Response: `200` with a `SharedShareDetail`, a union discriminated by
 | --- | --- | --- |
 | `subject_kind` | `"session"` | Discriminator. |
 | `title` | string | Session title. |
-| `markdown` | string | Completed and stopped exchanges, the passage the conversation is about, and attached side notes. Vault links are absolute and need vault access. No failed partials, raw context, or generation internals. |
 | `created_at` | ISO 8601 | Creation time. |
-| `reading` | object, optional | The saved turns in display order, present once there is a completed or stopped turn to show. The `markdown` field remains available to existing clients. |
+| `turns` | array | Completed and stopped turns in display order, including attached notes. Empty until there is a saved turn to show. |
+| `notes_anchor` | string or `null` | Fragment for the attached notes section, if present. |
+| `requires_vault` | boolean | Whether the prose contains links that still need vault access. |
 
-Each `reading.turns` entry has `query`, `answer` (Markdown), `status` (`completed` or `stopped`), and `sources` (the recorded research steps for that turn, possibly empty). A turn can include a published `excerpt` and `note: true` for attached notes. `anchor`, optional `heading_ids`, and `reading.notes_anchor` preserve fragment links; `reading.requires_vault` flags links in the prose that still need vault access.
+Each turn has `query`, `answer` (Markdown), `status` (`completed` or `stopped`), and `sources` (the recorded research steps for that turn, possibly empty). A turn can include a published `excerpt` and `note: true` for attached notes. `anchor` and optional `heading_ids` preserve fragment links. Failed and in-progress replies are omitted.
 
 Trace document keys are local to the turn, not vault paths; `document_id` is always null. A read may include `cited` passage indexes. The trace contains the recorded searches, document titles, read ranges, and notes shown in Workbook, but not retrieved text or access to sources. Existing share links resolve the current saved turns and traces without needing to be recreated.
 

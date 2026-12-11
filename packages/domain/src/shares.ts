@@ -58,15 +58,10 @@ export type SharedTurn = typeof SharedTurn.Type;
 export const SharedSessionDetail = Schema.Struct({
   subject_kind: Schema.Literal("session"),
   title: Schema.String,
-  markdown: Schema.String,
   created_at: IsoDateTime,
-  reading: Schema.optionalKey(
-    Schema.Struct({
-      turns: Schema.NonEmptyArray(SharedTurn),
-      notes_anchor: Schema.NullOr(Schema.String),
-      requires_vault: Schema.Boolean,
-    }),
-  ),
+  turns: Schema.Array(SharedTurn),
+  notes_anchor: Schema.NullOr(Schema.String),
+  requires_vault: Schema.Boolean,
 });
 export type SharedSessionDetail = typeof SharedSessionDetail.Type;
 

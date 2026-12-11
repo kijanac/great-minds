@@ -17,7 +17,7 @@
   }));
 
   const share = $derived(query.data?.status === "ok" ? query.data.share : null);
-  const reading = $derived(share?.subject_kind === "session" ? share.reading : undefined);
+  const firstTurn = $derived(share?.subject_kind === "session" ? share.turns[0] : undefined);
   const title = $derived(share?.title ?? "Shared reference");
   const createdLabel = $derived(
     share?.created_at.toLocaleDateString("en-US", { dateStyle: "medium" }),
@@ -71,8 +71,8 @@
   </div>
 {:else if share}
   <article class="mx-auto max-w-[740px] px-4 pt-6 pb-20 select-text md:px-10 md:pt-10">
-    <header class={reading ? "mb-4" : "mb-10"}>
-      {#if reading?.turns[0].note || reading?.turns[0].query !== title}
+    <header class={firstTurn ? "mb-4" : "mb-10"}>
+      {#if firstTurn?.note || firstTurn?.query !== title}
         <h1 class="text-[length:var(--text-title)] font-bold text-foreground">{title}</h1>
       {/if}
       <p class="mt-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint">
@@ -95,10 +95,10 @@
         </p>
       {/if}
     </header>
-    {#if reading}
-      {#each reading.turns as exchange, index (exchange.anchor)}
-        {#if exchange.note && !reading.turns[index - 1]?.note}
-          <h2 id={reading.notes_anchor ?? undefined} class="mt-14 text-warm">Attached notes</h2>
+    {#if share.subject_kind === "session"}
+      {#each share.turns as exchange, index (exchange.anchor)}
+        {#if exchange.note && !share.turns[index - 1]?.note}
+          <h2 id={share.notes_anchor ?? undefined} class="mt-14 text-warm">Attached notes</h2>
         {/if}
         <SessionTurn
           {exchange}
@@ -111,7 +111,7 @@
           {/snippet}
         </SessionTurn>
       {/each}
-      {#if reading.requires_vault}
+      {#if share.requires_vault}
         <p class="mt-4 text-warm-faint">
           Links to Great Minds require access to the original vault.
         </p>

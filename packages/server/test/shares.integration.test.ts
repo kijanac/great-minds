@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { sessions, shares, userDocuments } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
-import { CreateReplyRequest, type SessionId } from "@great-minds/domain";
+import { CreateReplyRequest, type SessionId, SharedSessionDetail } from "@great-minds/domain";
 import { seedConversationReply } from "../scripts/lib/seed-conversation.ts";
 import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -31,33 +31,32 @@ const sessionRow = (sessionId: SessionId) =>
     ),
   ).then((rows) => rows[0]!);
 
-const createSession = (
-  idempotencyKey: string,
-  query: string,
-  answer: string,
-  content: Omit<Parameters<typeof seedConversationReply>[3], "answer"> = {},
+const saveReply = (
+  question: string,
+  session: CreateReplyRequest["session"],
+  content: Parameters<typeof seedConversationReply>[3],
 ) =>
   runDb(
-    Effect.gen(function* () {
-      const response = yield* seedConversationReply(
-        id.alice,
-        id.vault,
-        Schema.decodeUnknownSync(CreateReplyRequest)({
-          reply_id: randomUUID(),
-          exchange_id: randomUUID(),
-          question: query,
-          session: { kind: "new", idempotency_key: idempotencyKey },
-        }),
-        { answer, ...content },
-      );
-      return response.session_id;
-    }),
+    seedConversationReply(
+      id.alice,
+      id.vault,
+      Schema.decodeUnknownSync(CreateReplyRequest)({
+        question,
+        session,
+        reply_id: randomUUID(),
+        exchange_id: randomUUID(),
+      }),
+      content,
+    ),
   );
+
+const createSession = async (idempotencyKey: string, query: string, answer: string) =>
+  (await saveReply(query, { kind: "new", idempotency_key: idempotencyKey }, { answer })).session_id;
 
 describe("share links", () => {
   useWriteEndpoints();
 
-  it("creates a session share and resolves it to the rendered session without auth", async () => {
+  it("resolves saved turns and new research on the same anonymous session link", async () => {
     const { aliceToken } = currentFixture();
     const sessionId = await createSession("share-session-key", "Share me?", "Shared answer.");
 
@@ -66,8 +65,7 @@ describe("share links", () => {
       subject_id: sessionId,
     });
     expect(share.status).toBe(201);
-    const shareBody = asRecord(share.body);
-    const createdShare = shareBody;
+    const createdShare = asRecord(share.body);
     expect(createdShare).toMatchObject({
       subject_kind: "session",
       subject_id: sessionId,
@@ -84,106 +82,98 @@ describe("share links", () => {
     expect(listedItems).toHaveLength(1);
     expect(listedItems[0]).toMatchObject({ id: createdShare.id, token });
 
-    const resolved = await api("GET", `/public/shares/${token}`);
+    const resolve = () => api("GET", `/public/shares/${token}`);
+    const resolved = await resolve();
     expect(resolved.status).toBe(200);
     expect(resolved.body).toEqual({
       subject_kind: "session",
       title: "Share me?",
-      markdown: "# Share me?\n\nShared answer.\n",
-      reading: {
-        turns: [
-          {
-            query: "Share me?",
-            anchor: "share-me",
-            answer: "Shared answer.\n",
-            status: "completed",
-            sources: [],
-          },
-        ],
-        notes_anchor: null,
-        requires_vault: false,
-      },
+      turns: [
+        {
+          query: "Share me?",
+          anchor: "share-me",
+          answer: "Shared answer.\n",
+          status: "completed",
+          sources: [],
+        },
+      ],
+      notes_anchor: null,
+      requires_vault: false,
       created_at: (await sessionRow(sessionId)).createdAt.toISOString(),
     });
     expect(resolved.headers.get("x-robots-tag")).toBe("noindex");
     expect(resolved.headers.get("referrer-policy")).toBe("no-referrer");
-  });
 
-  it("resolves saved research on a session link without publishing context or document addresses", async () => {
-    const { aliceToken } = currentFixture();
     const readPath = "raw/commission-ledger.md";
     const otherPath = "raw/restricted/working-notes.md";
     const documentId = decodeUuid("00000000-0000-4000-8000-000000000910");
     const query = "How were readings entered?";
     const answer = `The ledger records each reading [in order](${readPath}#^p2).`;
-    const sessionId = await createSession("share-research-key", query, answer, {
+    await saveReply(
+      query,
+      { kind: "existing", id: sessionId },
+      {
+        answer,
+        sources: [
+          {
+            type: "search",
+            label: "daily readings",
+            scope: "kb",
+            title: "Working Notes",
+            path: otherPath,
+            document_id: null,
+            thinking: "I’ll compare the notes with the ledger.",
+            round: 1,
+            results: 2,
+            hits: [{ path: otherPath, title: "Working Notes", chunks: [1, 4] }],
+          },
+          {
+            type: "raw",
+            label: readPath,
+            scope: null,
+            title: "Commission Ledger",
+            path: null,
+            document_id: documentId,
+            thinking: null,
+            round: 2,
+            chunks: 8,
+            ranges: [{ start: 2, end: 4 }],
+          },
+        ],
+        messages: [
+          { role: "system", content: "INTERNAL_SYSTEM_PROMPT" },
+          { role: "user", content: query },
+          { role: "assistant", content: answer, reasoning_content: "PROVIDER_REASONING" },
+        ],
+      },
+    );
+    const latest = await resolve();
+    expect(latest.status).toBe(200);
+    const detail = Schema.decodeUnknownSync(Schema.toCodecJson(SharedSessionDetail))(latest.body);
+    expect(detail.requires_vault).toBe(true);
+    expect(detail.turns.map((turn) => turn.query)).toEqual(["Share me?", query]);
+    expect(detail.turns[1]).toMatchObject({
+      status: "completed",
+      answer: expect.stringContaining("The ledger records each reading"),
       sources: [
         {
           type: "search",
           label: "daily readings",
-          scope: "kb",
-          title: "Working Notes",
-          path: otherPath,
-          document_id: null,
+          path: "document-1",
           thinking: "I’ll compare the notes with the ledger.",
-          round: 1,
-          results: 2,
-          hits: [{ path: otherPath, title: "Working Notes", chunks: [1, 4] }],
+          hits: [{ path: "document-1", title: "Working Notes", chunks: [1, 4] }],
         },
         {
           type: "raw",
-          label: readPath,
-          scope: null,
+          label: "document-2",
           title: "Commission Ledger",
-          path: null,
-          document_id: documentId,
-          thinking: null,
-          round: 2,
-          chunks: 8,
+          document_id: null,
           ranges: [{ start: 2, end: 4 }],
-        },
-      ],
-      messages: [
-        { role: "system", content: "INTERNAL_SYSTEM_PROMPT" },
-        { role: "user", content: query },
-        { role: "assistant", content: answer, reasoning_content: "PROVIDER_REASONING" },
-      ],
-    });
-    const share = await api("POST", "/shares", aliceToken, {
-      subject_kind: "session",
-      subject_id: sessionId,
-    });
-    expect(share.status).toBe(201);
-    const resolved = await api("GET", `/public/shares/${String(asRecord(share.body).token)}`);
-    expect(resolved.status).toBe(200);
-    const detail = asRecord(resolved.body);
-    expect(detail.markdown).toContain("The ledger records each reading");
-    expect(detail.reading).toMatchObject({
-      turns: [
-        {
-          query,
-          status: "completed",
-          sources: [
-            {
-              type: "search",
-              label: "daily readings",
-              path: "document-1",
-              thinking: "I’ll compare the notes with the ledger.",
-              hits: [{ path: "document-1", title: "Working Notes", chunks: [1, 4] }],
-            },
-            {
-              type: "raw",
-              label: "document-2",
-              title: "Commission Ledger",
-              document_id: null,
-              ranges: [{ start: 2, end: 4 }],
-              cited: [2],
-            },
-          ],
+          cited: [2],
         },
       ],
     });
-    const wire = JSON.stringify(resolved.body);
+    const wire = JSON.stringify(latest.body);
     for (const hidden of [otherPath, documentId, "INTERNAL_SYSTEM_PROMPT", "PROVIDER_REASONING"])
       expect(wire).not.toContain(hidden);
     expect((await api("GET", `/vaults/${id.vault}/raw/sources/${documentId}`)).status).toBe(401);

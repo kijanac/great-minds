@@ -19,7 +19,7 @@ import { Context, Effect, Layer } from "effect";
 import { v7 } from "uuid";
 import { AppConfig } from "../platform/config.ts";
 import { parseFrontmatter } from "../platform/markdown.ts";
-import { sharedSessionPublication } from "./publication/markdown.ts";
+import { publishSessionShare } from "./publication/markdown.ts";
 import { SessionsService } from "./sessions.ts";
 import { VaultAccessService } from "../vaults/vault-access.ts";
 import { UserDocumentsService } from "../sources/user-documents.ts";
@@ -220,15 +220,14 @@ export const SharesServiceLive = Layer.effect(
                 Effect.fail(new NotFound({ detail: "Share not found" })),
               ),
             );
-            const publication = sharedSessionPublication(shared, {
-              webUrl: config.publicWebUrl,
-              vaultId: session.vaultId,
-            });
             return {
               subject_kind: "session" as const,
               title: session.query,
               created_at: session.createdAt,
-              ...publication,
+              ...publishSessionShare(shared, {
+                webUrl: config.publicWebUrl,
+                vaultId: session.vaultId,
+              }),
             };
           }
 
