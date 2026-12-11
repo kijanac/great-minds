@@ -1,6 +1,6 @@
 <script lang="ts">
   import { afterNavigate, goto } from "$app/navigation";
-  import type { SessionId, Uuid } from "@great-minds/domain";
+  import type { SessionId, SessionOrigin, Uuid } from "@great-minds/domain";
 
   import HomeContent from "#lib/components/home-content.svelte";
   import { ErrorState, LoadingState } from "#lib/components/ui/feedback/index.ts";
@@ -16,7 +16,7 @@
     sessionId?: SessionId;
     lostVaultId?: Uuid;
     initialQuery?: string;
-    origin?: string;
+    origin?: SessionOrigin;
   } = $props();
 
   const vaults = useVaults();

@@ -128,9 +128,3 @@
     />
   </article>
 {/if}
-
-<style>
-  :global(html):has(article) {
-    overflow-y: auto;
-  }
-</style>

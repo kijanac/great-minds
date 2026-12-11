@@ -32,7 +32,7 @@
   const notice = $derived.by(() => {
     const access = page.url.searchParams.get("access");
     if (access === "pending")
-      return "You're signed in, but you don't have access yet. Ask whoever runs this Great Minds server to let you in.";
+      return "Your sign-in worked. A server admin needs to approve your access before you can use Great Minds.";
     if (access === "denied") return "You don't have access to this Great Minds server.";
     if (page.url.searchParams.get("error") === "oidc")
       return `Signing in with ${provider?.name ?? "your account"} didn't work. Try again.`;
