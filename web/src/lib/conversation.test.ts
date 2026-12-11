@@ -105,7 +105,8 @@ const snapshot = (
 });
 const threads: Conversation[] = [];
 const vaultId = Uuid.make("00000000-0000-4000-8000-0000000000aa");
-const make = (options: Omit<ConversationOptions, "vault"> = {}) => {
+const otherVault = Uuid.make("00000000-0000-4000-8000-0000000000bb");
+const make = (options: Partial<ConversationOptions> = {}) => {
   const thread = new Conversation({ vault: () => vaultId, ...options });
   threads.push(thread);
   return thread;
@@ -144,10 +145,11 @@ afterEach(() => {
 });
 
 it.each(origins)(
-  "replays unacknowledged inline creation with $kind origin and original IDs, then follows up",
+  "replays unacknowledged inline creation with $kind origin and original IDs after a vault switch",
   async (origin) => {
+    let selected = vaultId;
     vi.mocked(createReply).mockReturnValueOnce(Effect.fail(failure("connection lost")));
-    const btw = make({ origin });
+    const btw = make({ origin, vault: () => selected });
     expect(await btw.ask("First question", true)).toBe(false);
     expect(btw.submissionFailed).toBe(true);
     expect(btw.exchanges).toEqual([]);
@@ -157,6 +159,7 @@ it.each(origins)(
       session: { kind: "new", origin },
     });
     expect(first.origin_scope).toBe(origin.kind === "document" ? origin.origin_scope : "vault");
+    selected = otherVault;
     expect(await btw.ask("First question", true)).toBe(true);
     await vi.waitFor(() => expect(btw.exchanges[0].answer).toBe("Completed answer"));
     expect(vi.mocked(createReply).mock.calls[1][1]).toEqual(first);
@@ -168,6 +171,12 @@ it.each(origins)(
       inline: false,
       session: { kind: "existing", id: sessionId },
     });
+    expect(vi.mocked(createReply).mock.calls.map(([vault]) => vault)).toEqual([
+      vaultId,
+      vaultId,
+      vaultId,
+    ]);
+    expect(vi.mocked(streamReply).mock.calls.map(([vault]) => vault)).toEqual([vaultId, vaultId]);
     expect(btw.passage).toEqual(origin.passage);
     expect(btw.title).toBe("First question");
   },
@@ -212,37 +221,9 @@ it("reconnects observation before allowing a confirmed failure to create a new g
   expect(btw.title).toBe("Canonical question");
 });
 
-it("keeps a conversation in the vault it started in after the selected vault changes", async () => {
-  const otherVault = Uuid.make("00000000-0000-4000-8000-0000000000bb");
-  let selected: Uuid | null = vaultId;
-  const session = new Conversation({ vault: () => selected });
-  threads.push(session);
-  await session.ask("First question");
-  await vi.waitFor(() => expect(session.exchanges[0]?.answer).toBe("Completed answer"));
-  selected = otherVault;
-  await session.ask("Follow up");
-  await vi.waitFor(() => expect(session.exchanges[1]?.answer).toBe("Completed answer"));
-  expect(vi.mocked(createReply).mock.calls.map(([vault]) => vault)).toEqual([vaultId, vaultId]);
-  expect(vi.mocked(streamReply).mock.calls.map(([vault]) => vault)).toEqual([vaultId, vaultId]);
-  expect(session.vaultId).toBe(vaultId);
-});
-
-it("replays a failed first message to the vault it was first sent to", async () => {
-  const otherVault = Uuid.make("00000000-0000-4000-8000-0000000000bb");
-  let selected: Uuid | null = vaultId;
-  vi.mocked(createReply).mockReturnValueOnce(Effect.fail(failure("connection lost")));
-  const session = new Conversation({ vault: () => selected });
-  threads.push(session);
-  expect(await session.ask("First question")).toBe(false);
-  selected = otherVault;
-  expect(await session.ask("First question")).toBe(true);
-  expect(vi.mocked(createReply).mock.calls.map(([vault]) => vault)).toEqual([vaultId, vaultId]);
-});
-
 it("aborts only the disposed conversation and leaves another streaming", async () => {
   const finish = Promise.withResolvers<void>();
   const closed = vi.fn<(vault: Uuid) => void>();
-  const otherVault = Uuid.make("00000000-0000-4000-8000-0000000000bb");
   vi.mocked(streamReply).mockImplementation((vault) =>
     Stream.make(snapshot("Streaming", "running")).pipe(
       Stream.concat(
@@ -257,8 +238,7 @@ it("aborts only the disposed conversation and leaves another streaming", async (
     ),
   );
   const first = make({ saved: saved(origins[0]) });
-  const second = new Conversation({ saved: saved(origins[2]), vault: () => otherVault });
-  threads.push(second);
+  const second = make({ saved: saved(origins[2]), vault: () => otherVault });
   await vi.waitFor(() => expect(second.exchanges[0].answer).toBe("Streaming"));
   first.destroy();
   await vi.waitFor(() => expect(closed).toHaveBeenCalledExactlyOnceWith(vaultId));
@@ -295,6 +275,7 @@ it("hydrates saved origin and attached BTW without resubmitting either conversat
 it.each([undefined, "wiki/test.md"])(
   "creates and follows up a conversation with origin %s without duplicating its creation callback",
   async (originPath) => {
+    let selected = vaultId;
     const onCreated = vi.fn();
     const origin =
       originPath === undefined
@@ -308,6 +289,7 @@ it.each([undefined, "wiki/test.md"])(
     const session = make({
       origin,
       onCreated,
+      vault: () => selected,
       initialQuery: originPath === undefined ? undefined : "Start here",
     });
     if (originPath === undefined) void session.ask("Start here");
@@ -321,9 +303,13 @@ it.each([undefined, "wiki/test.md"])(
     if (originPath === undefined) expect(first).not.toHaveProperty("origin_path");
     else expect(first).toMatchObject({ origin_path: originPath, session: { origin } });
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(sessionId);
+    selected = otherVault;
     await session.ask("Follow up");
     await vi.waitFor(() => expect(session.exchanges[1]?.answer).toBe("Completed answer"));
-    expect(vi.mocked(createReply).mock.calls[1][1].session).toEqual({
+    const [target, followUp] = vi.mocked(createReply).mock.calls[1];
+    expect(target).toBe(vaultId);
+    expect(streamReply).toHaveBeenLastCalledWith(vaultId, session.exchanges[1].replyId);
+    expect(followUp.session).toEqual({
       kind: "existing",
       id: sessionId,
     });

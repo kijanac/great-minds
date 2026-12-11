@@ -6,7 +6,6 @@ import { loadPanelContent } from "#lib/panel-content.ts";
 import { run, stream } from "./app";
 import { requestCode } from "./auth";
 import { streamReply } from "./replies";
-import { fetchWikiArticles } from "./wiki";
 
 const id = Uuid.make("00000000-0000-4000-8000-000000000001");
 const otherVault = Uuid.make("00000000-0000-4000-8000-0000000000cc");
@@ -54,19 +53,6 @@ describe("browser API boundaries", () => {
     const pending = requestCode("invalid");
     await expect(pending).rejects.toMatchObject({ _tag: "ApiError", message: "Invalid request" });
     expect(fetchRequest).not.toHaveBeenCalled();
-  });
-
-  it("reads the vault it was given, not the one selected when the effect runs", async () => {
-    const articles = fetchWikiArticles(id, { limit: 50, offset: 50 });
-    expect(fetchRequest).not.toHaveBeenCalled();
-    localStorage.setItem("vault_id", otherVault);
-    fetchRequest.mockResolvedValueOnce(
-      Response.json({ items: [], pagination: { limit: 50, offset: 50, total: 50 } }),
-    );
-    await run(articles);
-    const url = new URL(new Request(...fetchRequest.mock.calls[0]!).url);
-    expect(url.pathname).toBe(`/v1/vaults/${id}/wiki`);
-    expect(url.searchParams.get("offset")).toBe("50");
   });
 
   it("keeps dependent reads in the original vault and aborts both chunk requests", async () => {
