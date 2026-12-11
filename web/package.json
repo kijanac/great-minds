@@ -20,7 +20,6 @@
     "@simplewebauthn/browser": "14.0.0",
     "@tanstack/svelte-query": "6.4.7",
     "bits-ui": "2.23.0",
-    "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "effect": "4.2.0",
     "github-slugger": "2.0.0",
