@@ -5,11 +5,12 @@
   import type { FileIngestBatch, Uuid } from "@great-minds/domain";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { useQueryClient } from "@tanstack/svelte-query";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fly } from "svelte/transition";
 
   import { errorMessage, newUuid } from "@great-minds/client";
+  import { run } from "#lib/api/app.ts";
   import { hashFiles, type HashedFile } from "#lib/api/ingest.ts";
   import { cancelJob, requestCompile, retryUrlJob, startUrlJob } from "#lib/api/jobs.ts";
   import { auth } from "#lib/auth.svelte.ts";
@@ -29,8 +30,20 @@
   import { useJobSSE } from "#lib/hooks/use-job-sse.svelte.ts";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
   import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
 
-  let { routeJobId = null }: { routeJobId?: Uuid | null } = $props();
+  let {
+    routeJobId = null,
+    routeVaultId = null,
+  }: { routeJobId?: Uuid | null; routeVaultId?: Uuid | null } = $props();
+  // Old run URLs can still use their saved upload draft or the vault at entry.
+  const runVault = untrack(() =>
+    routeJobId === null
+      ? null
+      : (routeVaultId ??
+        fileIngestDrafts().find(({ batchId }) => batchId === routeJobId)?.vaultId ??
+        activeVault.id),
+  );
 
   const queryClient = useQueryClient();
   const vaults = useVaults();
@@ -49,11 +62,15 @@
     navigationEpoch += 1;
   });
 
-  const upload = useUploadState(() => routeJobId);
+  const upload = useUploadState(runVault, () => routeJobId);
   const sendUpload = useFileUpload();
-  const draft = $derived(fileIngestDrafts().find(({ batchId }) => batchId === routeJobId));
+  const draft = $derived(
+    fileIngestDrafts().find(
+      ({ batchId, vaultId }) => batchId === routeJobId && vaultId === runVault,
+    ),
+  );
   const batchQuery = useFileIngestBatch(
-    () => draft?.vaultId ?? activeVault.id,
+    () => runVault,
     () => routeJobId,
     () => vaults.isFetched && !upload.running,
     ownsBatch,
@@ -65,10 +82,10 @@
   const resolveError = $derived(pageError ?? (!draft && !fileBatch ? lookupError : null));
   const urlParam = $derived(page.url.searchParams.get("url"));
   const viewingActiveJobs = $derived(!routeJobId && !urlParam);
-  const activeJobs = useActiveJobs(() => (viewingActiveJobs ? activeVault.id : null));
-  const jobVaultId = $derived(
-    fileBatch?.vault_id ?? (batchQuery.data === null && !draft ? activeVault.id : null),
+  const activeJobs = useActiveJobs(() =>
+    viewingActiveJobs ? (routeVaultId ?? activeVault.id) : null,
   );
+  const jobVaultId = $derived(fileBatch || (batchQuery.data === null && !draft) ? runVault : null);
   const canManage = $derived(fileBatch ? ownsBatch(fileBatch) : ownsVault(jobVaultId));
 
   const progress = useJobSSE(
@@ -112,7 +129,7 @@
   }
 
   function openOutcomeArticle(filePath: string) {
-    void goto(jobVaultId ? `/doc/${filePath}?vault=${jobVaultId}` : `/doc/${filePath}`);
+    void goto(vaultHref(`/doc/${filePath}`, jobVaultId));
   }
 
   function captureRouteOwnership() {
@@ -124,7 +141,7 @@
 
   $effect(() => {
     const currentUrl = urlParam;
-    const vaultId = activeVault.id;
+    const vaultId = routeVaultId ?? activeVault.id;
     if (resolverStarted || routeJobId || !vaultId || !currentUrl || !vaults.isFetched) return;
     resolverStarted = true;
     const ownsResolver = captureRouteOwnership();
@@ -135,10 +152,10 @@
 
     void (async () => {
       try {
-        const run = await startUrlJob(vaultId, currentUrl);
+        const job = await run(startUrlJob(vaultId, currentUrl));
         await queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "active-job"] });
         if (!ownsResolver()) return;
-        await goto(`/pipeline/runs/${run.id}`, { replace: true });
+        await goto(vaultHref(`/pipeline/runs/${job.id}`, vaultId), { replace: true });
       } catch (error) {
         if (ownsResolver()) pageError = errorMessage(error, "Job unavailable");
       }
@@ -175,7 +192,7 @@
     readingFiles = true;
     actionError = null;
     try {
-      const hashed = await hashFiles(selected);
+      const hashed = await run(hashFiles(selected));
       if (!ownsSelection()) return;
       const files = hashed.filter((file) => missingHashes.has(file.hash));
       if (files.length > 0) uploadFiles([...retryFiles, ...files]);
@@ -190,27 +207,31 @@
   async function cancel() {
     const id = routeJobId;
     const userId = auth.userId;
-    if (!canManage || !id || !jobVaultId) return;
+    const vaultId = jobVaultId;
+    if (!canManage || !id || !vaultId) return;
     const ownsAction = captureRouteOwnership();
     actionError = null;
     try {
-      await cancelJob(jobVaultId, id);
-      void queryClient.invalidateQueries({ queryKey: fileIngestKey(id, userId) });
+      await run(cancelJob(vaultId, id));
+      void queryClient.invalidateQueries({ queryKey: fileIngestKey(vaultId, id, userId) });
+      void queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "active-job"] });
     } catch (error) {
       if (ownsAction()) actionError = errorMessage(error, "Couldn’t cancel this run.");
     }
   }
 
   async function retry() {
-    if (!canManage || !jobVaultId || !routeJobId) return;
+    const vaultId = jobVaultId;
+    if (!canManage || !vaultId || !routeJobId) return;
     const ownsAction = captureRouteOwnership();
     actionError = null;
     const nextId = newUuid();
     try {
-      const job = retryUrl
-        ? await retryUrlJob(jobVaultId, routeJobId, nextId)
-        : await requestCompile(jobVaultId, nextId);
-      if (ownsAction()) await goto(`/pipeline/runs/${job.id}`, { replace: true });
+      const job = await run(
+        retryUrl ? retryUrlJob(vaultId, routeJobId, nextId) : requestCompile(vaultId, nextId),
+      );
+      if (ownsAction())
+        await goto(vaultHref(`/pipeline/runs/${job.id}`, vaultId), { replace: true });
     } catch (error) {
       if (ownsAction()) actionError = errorMessage(error, "Couldn’t start a new run.");
     }
@@ -280,7 +301,7 @@
             {#each activeJobs.entries as entry (entry.id)}
               <li>
                 <a
-                  href={`/pipeline/runs/${entry.id}`}
+                  href={entry.href}
                   class="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 py-3 text-warm-dim hover:text-gold [overflow-wrap:anywhere]"
                 >
                   <span class="font-serif text-[length:var(--text-body)]">{entry.title}</span>

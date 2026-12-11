@@ -10,6 +10,7 @@
   import { createQuery, skipToken } from "@tanstack/svelte-query";
   import type { Snippet } from "svelte";
 
+  import { run } from "#lib/api/app.ts";
   import { fetchWikiArticles } from "#lib/api/wiki.ts";
 
   let {
@@ -41,7 +42,7 @@
       queryFn:
         firstBuild && vault
           ? ({ signal }: { signal: AbortSignal }) =>
-              fetchWikiArticles(vault, { sort: "linked", limit: 3 }, signal)
+              run(fetchWikiArticles(vault, { sort: "linked", limit: 3 }), { signal })
           : skipToken,
     };
   });

@@ -4,6 +4,8 @@
   import { Option, Schema } from "effect";
 
   import HomeContainer from "#lib/components/home-container.svelte";
+  import { ErrorState } from "#lib/components/ui/feedback/index.ts";
+  import { vaultIdFrom } from "#lib/vault-selection.ts";
 
   const decodeOrigin = Schema.decodeUnknownOption(DocumentSessionOrigin);
   const params = $derived(page.url.searchParams);
@@ -21,10 +23,16 @@
     );
   });
   const initialQuery = $derived(originPath && !origin ? undefined : (params.get("q") ?? undefined));
+  const requested = $derived(params.get("vault"));
+  const vaultId = $derived(vaultIdFrom(requested));
 </script>
 
 <svelte:head>
   <title>Great Minds</title>
 </svelte:head>
 
-<HomeContainer {initialQuery} {origin} />
+{#if requested !== null && vaultId === null}
+  <ErrorState message="This question link has an invalid vault." />
+{:else}
+  <HomeContainer {initialQuery} {origin} {vaultId} />
+{/if}

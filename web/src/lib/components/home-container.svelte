@@ -1,28 +1,32 @@
 <script lang="ts">
   import { afterNavigate, goto } from "$app/navigation";
   import type { SessionId, SessionOrigin, Uuid } from "@great-minds/domain";
+  import { untrack } from "svelte";
 
   import HomeContent from "#lib/components/home-content.svelte";
   import { ErrorState, LoadingState } from "#lib/components/ui/feedback/index.ts";
   import { useSavedSession } from "#lib/hooks/use-saved-session.svelte.ts";
-  import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
+  import { useVaults } from "#lib/hooks/use-vault.svelte.ts";
 
   let {
     sessionId,
-    lostVaultId,
+    vaultId = null,
+    readOnly = false,
     initialQuery,
     origin,
   }: {
     sessionId?: SessionId;
-    lostVaultId?: Uuid;
+    vaultId?: Uuid | null;
+    readOnly?: boolean;
     initialQuery?: string;
     origin?: SessionOrigin;
   } = $props();
 
   const vaults = useVaults();
+  const openedVault = untrack(() => vaultId);
   const saved = useSavedSession(
     () => sessionId ?? null,
-    () => lostVaultId ?? activeVault.id,
+    () => openedVault,
   );
   let visit = $state(0);
   let mounted = false;
@@ -50,6 +54,12 @@
   <LoadingState label="Loading conversation…" />
 {:else}
   {#key `${sessionId ?? "new"}:${visit}`}
-    <HomeContent saved={saved.data} {lostVaultId} {initialQuery} {origin} />
+    <HomeContent
+      saved={saved.data}
+      vaultId={sessionId ? openedVault : vaultId}
+      {readOnly}
+      {initialQuery}
+      {origin}
+    />
   {/key}
 {/if}

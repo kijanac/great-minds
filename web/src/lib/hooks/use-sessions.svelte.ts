@@ -6,8 +6,8 @@ import {
   useQueryClient,
 } from "@tanstack/svelte-query";
 
-import { nextPageOffset } from "@great-minds/client";
-import { errorMessage } from "@great-minds/client";
+import { errorMessage, nextPageOffset } from "@great-minds/client";
+import { run } from "#lib/api/app.ts";
 import {
   deleteConversation,
   listAccountConversations,
@@ -21,7 +21,7 @@ export function useExchangePromotion() {
   type Promotion = { vaultId: Uuid; sessionId: SessionId; exchangeId: Uuid };
   const mutation = createMutation(() => ({
     mutationFn: ({ vaultId, sessionId, exchangeId }: Promotion) =>
-      promoteExchange(vaultId, sessionId, exchangeId),
+      run(promoteExchange(vaultId, sessionId, exchangeId)),
     onSuccess: async (result, { vaultId }) => {
       if (result.mode === "ingested") await invalidateSourceLists(queryClient, vaultId);
       else await queryClient.invalidateQueries({ queryKey: ["proposals", vaultId] });

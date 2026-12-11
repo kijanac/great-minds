@@ -1,46 +1,18 @@
-import {
-  type ReplySnapshot,
-  type CreateReplyRequest,
-  type CreateReplyResponse,
-  type Uuid,
-} from "@great-minds/domain";
-
-import { api, run, stream } from "./app";
 import { followReply } from "@great-minds/client";
+import type { CreateReplyRequest, Uuid } from "@great-minds/domain";
 
-export function createReply(
-  vaultId: Uuid,
-  payload: CreateReplyRequest,
-  signal?: AbortSignal,
-): Promise<CreateReplyResponse> {
-  return run(api.replies.createReply({ params: { vault_id: vaultId }, payload }), { signal });
-}
+import { api } from "./app";
 
-export function retryReply(
-  vaultId: Uuid,
-  replyId: Uuid,
-  nextReplyId: Uuid,
-  signal?: AbortSignal,
-): Promise<CreateReplyResponse> {
-  return run(
-    api.replies.retryReply({
-      params: { vault_id: vaultId, reply_id: replyId },
-      payload: { reply_id: nextReplyId },
-    }),
-    { signal },
-  );
-}
+export const createReply = (vaultId: Uuid, payload: CreateReplyRequest) =>
+  api.replies.createReply({ params: { vault_id: vaultId }, payload });
 
-export function stopReply(vaultId: Uuid, replyId: Uuid, signal?: AbortSignal): Promise<void> {
-  return run(api.replies.stopReply({ params: { vault_id: vaultId, reply_id: replyId } }), {
-    signal,
+export const retryReply = (vaultId: Uuid, replyId: Uuid, nextReplyId: Uuid) =>
+  api.replies.retryReply({
+    params: { vault_id: vaultId, reply_id: replyId },
+    payload: { reply_id: nextReplyId },
   });
-}
 
-export function streamReply(
-  vaultId: Uuid,
-  replyId: Uuid,
-  signal?: AbortSignal,
-): AsyncIterable<ReplySnapshot> {
-  return stream(followReply(api, vaultId, replyId), signal);
-}
+export const stopReply = (vaultId: Uuid, replyId: Uuid) =>
+  api.replies.stopReply({ params: { vault_id: vaultId, reply_id: replyId } });
+
+export const streamReply = (vaultId: Uuid, replyId: Uuid) => followReply(api, vaultId, replyId);

@@ -14,6 +14,7 @@
   import { Conversation } from "#lib/conversation.svelte.ts";
   import { useSourceOpener } from "#lib/source-opener.ts";
   import type { ThreadLike } from "#lib/types.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
 
   let {
     btw,
@@ -131,7 +132,9 @@
         {#if live?.unavailable}
           <p role="status" class="mt-3 text-[length:var(--text-small)] text-warm-faint">
             {live.unavailable}
-            <a class="text-gold underline underline-offset-4" href={`/sessions/${live.sessionId}`}
+            <a
+              class="text-gold underline underline-offset-4"
+              href={vaultHref(`/sessions/${live.sessionId}`, live.vaultId)}
               >Try loading this note again</a
             >
           </p>
@@ -223,7 +226,7 @@
             {#if live.sessionId && btw.exchanges.length > 0}
               <div class="mt-3 flex justify-start sm:justify-end">
                 <a
-                  href={`/sessions/${live.sessionId}`}
+                  href={vaultHref(`/sessions/${live.sessionId}`, live.vaultId)}
                   class="flex shrink-0 items-center gap-1 font-mono text-[length:var(--text-chrome)] text-gold transition-colors hover:text-foreground"
                 >
                   Open full page

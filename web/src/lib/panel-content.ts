@@ -4,11 +4,11 @@ import {
   readDocument,
   readPersonalDocument,
   readSourceDocument,
-  type DocumentScope,
   type DocChunk,
   type LinkedArticles,
 } from "#lib/api/doc.ts";
 import type { Uuid } from "@great-minds/domain";
+import { Effect } from "effect";
 
 import type { SourceRef } from "#lib/types.ts";
 
@@ -22,41 +22,38 @@ export type PanelPlace =
   | { readonly scope: "personal" }
   | { readonly scope: "vault"; readonly vaultId: Uuid };
 
-export const panelPlace = (scope: DocumentScope, vaultId: Uuid | null): PanelPlace | null =>
-  scope === "personal" ? { scope } : vaultId === null ? null : { scope, vaultId };
+export const loadPanelContent = (card: SourceRef, place: PanelPlace) =>
+  Effect.gen(function* () {
+    if (place.scope === "personal") {
+      const document = yield* readPersonalDocument(card.label);
+      return { mode: "doc", body: document.body } satisfies PanelContent;
+    }
+    const { vaultId } = place;
+    if (card.type === "links") {
+      const links = yield* fetchLinks(vaultId, card.label);
+      return { mode: "links", links } satisfies PanelContent;
+    }
 
-export async function loadPanelContent(
-  card: SourceRef,
-  place: PanelPlace,
-  signal?: AbortSignal,
-): Promise<PanelContent> {
-  if (place.scope === "personal") {
-    const document = await readPersonalDocument(card.label, signal);
-    return { mode: "doc", body: document.body };
-  }
-  const { vaultId } = place;
-  if (card.type === "links") {
-    return { mode: "links", links: await fetchLinks(vaultId, card.label, signal) };
-  }
+    const source =
+      card.type === "raw" && card.document_id !== null
+        ? yield* readSourceDocument(vaultId, card.document_id)
+        : null;
+    const path = source?.article.file_path ?? card.label;
 
-  const source =
-    card.type === "raw" && card.document_id !== null
-      ? await readSourceDocument(vaultId, card.document_id, signal)
-      : null;
-  const path = source?.article.file_path ?? card.label;
+    if (card.ranges?.length && !card.full) {
+      const chunks = yield* Effect.forEach(
+        card.ranges,
+        ({ start, end }) => fetchChunks(vaultId, path, start, end),
+        { concurrency: "unbounded" },
+      );
+      const unique = new Map(chunks.flat().map((chunk) => [chunk.chunk_index, chunk]));
+      return {
+        mode: "chunks",
+        chunks: [...unique.values()].sort((a, b) => a.chunk_index - b.chunk_index),
+      } satisfies PanelContent;
+    }
+    if (card.outline && !card.full) return { mode: "outline" } satisfies PanelContent;
 
-  if (card.ranges?.length && !card.full) {
-    const groups = await Promise.all(
-      card.ranges.map((range) => fetchChunks(vaultId, path, range.start, range.end, signal)),
-    );
-    const chunks = new Map(groups.flat().map((chunk) => [chunk.chunk_index, chunk]));
-    return {
-      mode: "chunks",
-      chunks: [...chunks.values()].sort((a, b) => a.chunk_index - b.chunk_index),
-    };
-  }
-  if (card.outline === true && !card.full) return { mode: "outline" };
-
-  const document = source ?? (await readDocument(vaultId, path, signal));
-  return { mode: "doc", body: document.body };
-}
+    const document = source ?? (yield* readDocument(vaultId, path));
+    return { mode: "doc", body: document.body } satisfies PanelContent;
+  });

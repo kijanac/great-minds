@@ -190,7 +190,7 @@
     origin &&
       session.sessionId &&
       (!readOnly || (origin.kind === "document" && origin.origin_scope === "personal"))
-      ? sessionOriginHref(origin, session.sessionId)
+      ? sessionOriginHref(origin, session.sessionId, session.vaultId)
       : null,
   );
 

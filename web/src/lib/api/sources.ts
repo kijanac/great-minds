@@ -1,41 +1,37 @@
 import type {
-  Proposal,
   SourceDocumentPage,
   SourceDocumentSummary,
+  SourceListQuery,
   Uuid,
 } from "@great-minds/domain";
 
-import { api, run } from "./app";
+import { api } from "./app";
 
 export type { SourceDocumentPage, SourceDocumentSummary };
 
-export function fetchSourceDocuments(
+export const fetchSourceDocuments = (
   vaultId: Uuid,
-  params: {
-    source_type?: string;
-    search?: string;
-    tag?: string;
-    limit: number;
-    offset?: number;
-  },
-  signal?: AbortSignal,
-): Promise<SourceDocumentPage> {
-  const query = {
-    limit: params.limit,
-    offset: params.offset ?? 0,
-    ...(params.source_type !== undefined ? { source_type: params.source_type } : {}),
-    ...(params.search !== undefined ? { search: params.search } : {}),
-    ...(params.tag !== undefined ? { tag: params.tag } : {}),
-  };
-  return run(api.sources.listSources({ params: { vault_id: vaultId }, query }), { signal });
-}
+  {
+    limit,
+    offset = 0,
+    source_type,
+    search,
+    tag,
+  }: Omit<SourceListQuery, "offset"> & { offset?: number },
+) =>
+  api.sources.listSources({
+    params: { vault_id: vaultId },
+    query: {
+      limit,
+      offset,
+      ...(source_type === undefined ? {} : { source_type }),
+      ...(search === undefined ? {} : { search }),
+      ...(tag === undefined ? {} : { tag }),
+    },
+  });
 
-export function deleteSourceDocument(vaultId: Uuid, sourceId: Uuid): Promise<void> {
-  return run(api.sources.deleteSource({ params: { vault_id: vaultId, source_id: sourceId } }));
-}
+export const deleteSourceDocument = (vaultId: Uuid, sourceId: Uuid) =>
+  api.sources.deleteSource({ params: { vault_id: vaultId, source_id: sourceId } });
 
-export function requestSourceDeletion(vaultId: Uuid, sourceId: Uuid): Promise<Proposal> {
-  return run(
-    api.sources.requestSourceDeletion({ params: { vault_id: vaultId, source_id: sourceId } }),
-  );
-}
+export const requestSourceDeletion = (vaultId: Uuid, sourceId: Uuid) =>
+  api.sources.requestSourceDeletion({ params: { vault_id: vaultId, source_id: sourceId } });

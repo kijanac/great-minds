@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
 
   import { checkDupes, hashFile, type HashedFile } from "#lib/api/ingest.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
   import { run } from "#lib/api/app.ts";
   import { auth } from "#lib/auth.svelte.ts";
   import { errorMessage, newUuid } from "@great-minds/client";
@@ -321,7 +322,7 @@
     if (hashes.length === 0) return;
     checkingVault = true;
     try {
-      const existing = await checkDupes(selectedVaultId, Array.from(new Set(hashes)));
+      const existing = await run(checkDupes(selectedVaultId, [...new Set(hashes)]));
       if (hashRunId !== runId || existing.size === 0) return;
       files = files.map((file) =>
         isHashedFile(file) && existing.has(file.hash)
@@ -382,7 +383,7 @@
 
   function submitUrl() {
     const trimmed = url.trim();
-    if (trimmed) void goto(`/pipeline?url=${encodeURIComponent(trimmed)}`);
+    if (trimmed) void goto(vaultHref(`/pipeline?url=${encodeURIComponent(trimmed)}`, vaultId));
   }
 
   function toggleSelected(id: Uuid) {
@@ -403,7 +404,7 @@
     importError = null;
     try {
       const batchId = upload.begin(userId, vaultId, uploadFiles);
-      await goto(`/pipeline/runs/${batchId}`);
+      await goto(vaultHref(`/pipeline/runs/${batchId}`, vaultId));
     } catch {
       importError = "Couldn’t open this upload. Try again.";
     } finally {

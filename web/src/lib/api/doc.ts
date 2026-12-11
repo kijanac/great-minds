@@ -10,7 +10,9 @@ import {
   type WikiArticleOverview,
 } from "@great-minds/domain";
 
-import { api, run } from "./app";
+import { Effect } from "effect";
+
+import { api } from "./app";
 
 export type { Chunk, DocResponse, LinkedArticles, SourceDocument, WikiArticle };
 
@@ -68,58 +70,24 @@ export function articleMeta(article: Article): ArticleMeta {
   };
 }
 
-export function readDocument(
-  vaultId: Uuid,
-  path: string,
-  signal?: AbortSignal,
-): Promise<DocResponse> {
-  return run(api.documents.resolveDocument({ params: { vault_id: vaultId }, query: { path } }), {
-    signal,
-  });
-}
+export const readDocument = (vaultId: Uuid, path: string) =>
+  api.documents.resolveDocument({ params: { vault_id: vaultId }, query: { path } });
 
-export function readSourceDocument(
-  vaultId: Uuid,
-  sourceId: Uuid,
-  signal?: AbortSignal,
-): Promise<DocResponse> {
-  return run(api.documents.readSource({ params: { vault_id: vaultId, source_id: sourceId } }), {
-    signal,
-  });
-}
+export const readSourceDocument = (vaultId: Uuid, sourceId: Uuid) =>
+  api.documents.readSource({ params: { vault_id: vaultId, source_id: sourceId } });
 
-export async function readPersonalDocument(
-  path: string,
-  signal?: AbortSignal,
-): Promise<PersonalDocumentResponse> {
-  const data = await run(api.refs.resolveReference({ query: { path } }), { signal });
-  return {
-    article: { kind: "reference", ...data.reference },
-    body: data.body,
-    archived: false,
-    superseded_by: null,
-  };
-}
-
-export function fetchChunks(
-  vaultId: Uuid,
-  path: string,
-  start: number,
-  end: number,
-  signal?: AbortSignal,
-): Promise<readonly DocChunk[]> {
-  return run(
-    api.documents.readChunks({ params: { vault_id: vaultId }, query: { path, start, end } }),
-    { signal },
+export const readPersonalDocument = (path: string) =>
+  api.refs.resolveReference({ query: { path } }).pipe(
+    Effect.map((data): PersonalDocumentResponse => ({
+      article: { kind: "reference", ...data.reference },
+      body: data.body,
+      archived: false,
+      superseded_by: null,
+    })),
   );
-}
 
-export function fetchLinks(
-  vaultId: Uuid,
-  path: string,
-  signal?: AbortSignal,
-): Promise<LinkedArticles> {
-  return run(api.documents.readLinks({ params: { vault_id: vaultId }, query: { path } }), {
-    signal,
-  });
-}
+export const fetchChunks = (vaultId: Uuid, path: string, start: number, end: number) =>
+  api.documents.readChunks({ params: { vault_id: vaultId }, query: { path, start, end } });
+
+export const fetchLinks = (vaultId: Uuid, path: string) =>
+  api.documents.readLinks({ params: { vault_id: vaultId }, query: { path } });

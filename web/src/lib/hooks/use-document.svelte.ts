@@ -1,6 +1,7 @@
 import type { Uuid } from "@great-minds/domain";
 import { createQuery, skipToken } from "@tanstack/svelte-query";
 
+import { run } from "#lib/api/app.ts";
 import {
   fetchLinks,
   readDocument,
@@ -16,7 +17,7 @@ export function useDocument(vaultId: () => Uuid | null, path: () => string | nul
       queryKey: ["vault", vault, "doc", wanted],
       queryFn:
         wanted && vault
-          ? ({ signal }: { signal: AbortSignal }) => readDocument(vault, wanted, signal)
+          ? ({ signal }: { signal: AbortSignal }) => run(readDocument(vault, wanted), { signal })
           : skipToken,
     };
   });
@@ -30,7 +31,8 @@ export function useSourceDocument(vaultId: () => Uuid | null, sourceId: () => Uu
       queryKey: ["vault", vault, "source", wanted],
       queryFn:
         wanted && vault
-          ? ({ signal }: { signal: AbortSignal }) => readSourceDocument(vault, wanted, signal)
+          ? ({ signal }: { signal: AbortSignal }) =>
+              run(readSourceDocument(vault, wanted), { signal })
           : skipToken,
     };
   });
@@ -44,7 +46,7 @@ export function usePersonalDocument(path: () => string | null) {
     return {
       queryKey: personalDocumentKey(wanted),
       queryFn: wanted
-        ? ({ signal }: { signal: AbortSignal }) => readPersonalDocument(wanted, signal)
+        ? ({ signal }: { signal: AbortSignal }) => run(readPersonalDocument(wanted), { signal })
         : skipToken,
     };
   });
@@ -58,7 +60,7 @@ export function useArticleLinks(vaultId: () => Uuid | null, path: () => string |
       queryKey: ["vault", vault, "links", wanted],
       queryFn:
         wanted?.startsWith("wiki/") && vault
-          ? ({ signal }: { signal: AbortSignal }) => fetchLinks(vault, wanted, signal)
+          ? ({ signal }: { signal: AbortSignal }) => run(fetchLinks(vault, wanted), { signal })
           : skipToken,
     };
   });
