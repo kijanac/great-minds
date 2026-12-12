@@ -21,6 +21,9 @@ export const SETTINGS_ACTION_CLASS =
 export const SETTINGS_EMPTY_CLASS =
   "border-y border-ink-subtle py-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost";
 
+export const SETTINGS_FIELD_LABEL_CLASS =
+  "mb-2 block font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase";
+
 export const SETTINGS_LIST_CLASS = "divide-y divide-ink-subtle border-y border-ink-subtle";
 
 export const DESTRUCTIVE_ACTION_CLASS =

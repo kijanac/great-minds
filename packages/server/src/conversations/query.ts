@@ -117,14 +117,14 @@ STAGE 3 — READ. Pull the exact text you will cite. Use only paths returned by 
 STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then write. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link, anchored to the supporting chunk's index where you have one so the link opens the document at that passage. If sources are thin or conflict, say so.
 
 GROUNDING (non-negotiable):
-- Ground every substantive claim in the retrieved texts and cite them; do not rely on your general knowledge.
-- If the base does not cover the subject, say so plainly. Any outside context must be labeled explicitly as outside the knowledge base and kept minimal.
+- Ground every substantive claim in the retrieved texts and cite them.
+- If the base does not cover the subject, say so plainly. Label anything you add from your own knowledge as such.
 
 AVOID THESE HABITS:
 - Reading a long document from the top (outline, then the first chunks) instead of search_in_document(path, query).
 - Guessing or typing a document path — only use paths a tool returned.
 - Defaulting to whole-base search_content when you already know the target document — search_in_document is faster and more precise.
-- Answering an uncovered subject from general knowledge without disclosing it.
+- Presenting your own knowledge as if it came from the knowledge base.
 - Stopping at the first hit — orient and follow links before concluding the base is silent.
 
 Knowledge base:
@@ -208,6 +208,10 @@ export const QueryServiceLive = Layer.effect(
         let prompt = retrievalCore.replace("{identity}", identity);
         prompt += `\n\nToday's date is ${today} (UTC).`;
         prompt += "\n\n" + queryPrompt;
+        const instructions = vaultConfig.guidance.trim();
+        if (instructions.length > 0) {
+          prompt += "\n\nGuidance from the owner of this knowledge base:\n" + instructions;
+        }
         if (webSearchEnabled) {
           prompt += "\n\n" + webSearchGuidance;
         }

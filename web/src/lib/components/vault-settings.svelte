@@ -19,7 +19,11 @@
   import VaultConfigForm, {
     type VaultConfigFormSubmit,
   } from "#lib/components/vault-config-form.svelte";
-  import { DIALOG_DESCRIPTION_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import {
+    DIALOG_DESCRIPTION_CLASS,
+    POPOVER_SURFACE_CLASS,
+    SETTINGS_FIELD_LABEL_CLASS,
+  } from "#lib/control-styles.ts";
 
   const { vaultId }: { vaultId: Uuid } = $props();
   const queryClient = useQueryClient();
@@ -46,12 +50,13 @@
     try {
       await updateVaultConfig(vaultId, {
         thematic_hint: data.thematic_hint,
+        guidance: data.guidance,
       });
       await queryClient.invalidateQueries({
         queryKey: ["vault", vaultId, "config"],
       });
     } catch (error) {
-      saveError = errorMessage(error, "Couldn’t save the editorial focus.");
+      saveError = errorMessage(error, "Couldn’t save these settings.");
     } finally {
       savePending = false;
     }
@@ -122,11 +127,12 @@
     {/if}
 
     {#if config.data}
-      <SettingsSection title="Editorial focus">
+      <SettingsSection title="Focus and guidance">
         {#if isOwner}
           <VaultConfigForm
             mode="edit"
             initialThematicHint={config.data.thematic_hint}
+            initialGuidance={config.data.guidance}
             submitting={savePending}
             onSubmit={saveConfig}
             submitLabel="save changes"
@@ -137,6 +143,7 @@
             </p>
           {/if}
         {:else}
+          <p class={SETTINGS_FIELD_LABEL_CLASS}>editorial focus</p>
           {#if config.data.thematic_hint}
             <p
               class="font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
@@ -148,10 +155,18 @@
               default framing
             </p>
           {/if}
+          {#if config.data.guidance}
+            <p class="mt-8 {SETTINGS_FIELD_LABEL_CLASS}">guidance</p>
+            <p
+              class="font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
+            >
+              {config.data.guidance}
+            </p>
+          {/if}
         {/if}
       </SettingsSection>
     {:else if config.isError}
-      <SettingsSection title="Editorial focus">
+      <SettingsSection title="Focus and guidance">
         <p role="alert" class="text-small whitespace-pre-wrap text-red-400/90">
           {errorMessage(config.error, "Couldn’t load this vault’s settings.")}
         </p>

@@ -55,6 +55,9 @@ describe("what a reply is given and returns", () => {
       currentState().started.url,
       await mcpKey(currentState().started.url, currentState().token),
     );
+    expect((await mcp.call("read_vault_config", { vault_id: id.vault })).result).toMatchObject({
+      structuredContent: { guidance: "Answer as a historian of the period." },
+    });
     const asked = await mcp.call("ask", { vault_id: id.vault, question: "What is here?" });
     const [row] = await runDb(
       Effect.flatMap(testDb, (db) => db.account.query((d) => d.select().from(replies))),
@@ -352,6 +355,9 @@ describe("what a reply is given and returns", () => {
 
     const systemMessage = language.streamCalls[0]?.messages[0];
     if (typeof systemMessage?.content !== "string") throw new Error("system prompt missing");
+    expect(systemMessage.content).toContain(
+      "Guidance from the owner of this knowledge base:\nAnswer as a historian of the period.",
+    );
     const systemPromptHash = promptContentHash(systemMessage.content);
     const replyId = snapshots.at(-1)?.reply_id;
     if (replyId === undefined) throw new Error("reply id missing");

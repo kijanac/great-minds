@@ -51,12 +51,14 @@ export type VaultDetail = typeof VaultDetail.Type;
 
 export const VaultConfig = Schema.Struct({
   thematic_hint: Schema.String,
+  guidance: Schema.String,
   kinds: Schema.Array(Schema.String),
 });
 export type VaultConfig = typeof VaultConfig.Type;
 
 export const VaultConfigUpdate = Schema.Struct({
   thematic_hint: Schema.optionalKey(Schema.String),
+  guidance: Schema.optionalKey(Schema.String),
   kinds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type VaultConfigUpdate = typeof VaultConfigUpdate.Type;
