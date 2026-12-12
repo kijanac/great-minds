@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ModelProviderError } from "../src/platform/llm.ts";
 import { sanitizedStreamError, truncatedAnswerError } from "../src/conversations/query.ts";
 import {
+  answerRound,
   finishPart,
   makeCostLookup,
   makeScriptedLanguageModel,
@@ -48,6 +49,7 @@ describe("model failures, fallback and cost", () => {
             finishPart("tool_calls", "ok-round"),
           ],
         },
+        answerRound(),
         {
           kind: "parts",
           parts: [tokenPart("Partial answer that may be incomplete.")],

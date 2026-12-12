@@ -231,6 +231,7 @@ describe("provider adapters", () => {
             model: "test",
             messages: [{ role: "user" as const, content: "question" }],
             tools: [],
+            toolChoice: "none" as const,
             temperature: 0,
           };
           if (kind === "stream") {
@@ -249,7 +250,7 @@ describe("provider adapters", () => {
     },
   );
 
-  it("asks OpenRouter to cache a reply's growing prompt and keep its rounds on one provider", async () => {
+  it("asks OpenRouter to cache a reply's growing prompt, keep its rounds on one provider, and honour tool_choice", async () => {
     const fetch = vi.fn(
       async (_url: string, _init: RequestInit) =>
         new Response('data: {"id":"gen-1","choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'),
@@ -262,6 +263,7 @@ describe("provider adapters", () => {
             model: "test",
             messages: [{ role: "user", content: "question" }],
             tools: [],
+            toolChoice: "required",
             sessionId: "q-reply-1",
           })
           .pipe(Stream.runDrain),
@@ -270,6 +272,8 @@ describe("provider adapters", () => {
     expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({
       cache_control: { type: "ephemeral" },
       session_id: "q-reply-1",
+      tool_choice: "required",
+      provider: { require_parameters: true },
     });
   });
 

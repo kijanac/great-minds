@@ -27,8 +27,25 @@ export const jsonArguments = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
-export const toolDefinitions = (vault: VaultFacts) =>
-  tools.filter((tool) => tool.available(vault)).map((tool) => tool.definition(vault));
+export const answerToolName = "answer";
+
+export const answerDirective =
+  "Research is complete. Write the answer to the user now. This message is the answer itself: everything you write is shown to the user.";
+
+const answerToolDefinition = {
+  type: "function",
+  function: {
+    name: answerToolName,
+    description:
+      "Call when your research is complete. Your next message is then the answer shown to the user. Text you write before calling this is never shown.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+} as const;
+
+export const toolDefinitions = (vault: VaultFacts) => [
+  ...tools.filter((tool) => tool.available(vault)).map((tool) => tool.definition(vault)),
+  answerToolDefinition,
+];
 
 export const prepareTool = (call: { readonly name: string; readonly arguments: string }) =>
   Option.match(jsonArguments(call.arguments), {

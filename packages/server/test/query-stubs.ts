@@ -68,6 +68,13 @@ export const finishPart = (
 
 export const tokenPart = (text: string): ModelStreamPart => ({ type: "token", text });
 
+// The research round that ends research: the next round is the answer.
+export const answerRound = (id = "answer-call") =>
+  ({
+    kind: "parts",
+    parts: [toolCallPart(0, id, "answer", {}), finishPart("tool_calls")],
+  }) as const;
+
 export const malformedToolCallPart = (
   index: number,
   id: string,

@@ -100,10 +100,13 @@ export type ModelStreamPart =
       readonly usage?: LlmUsage;
     };
 
+export type ToolChoice = "required" | "none";
+
 export type StreamChatInput = {
   readonly model: string;
   readonly messages: readonly LlmMessage[];
   readonly tools: readonly LlmToolDefinition[];
+  readonly toolChoice: ToolChoice;
   readonly sessionId?: string;
   readonly temperature?: number;
   readonly reasoningEffort?: ReasoningEffort;
@@ -362,6 +365,7 @@ const streamRequestBody = (provider: Provider, model: string, input: StreamChatI
   model,
   messages: input.messages,
   tools: input.tools,
+  tool_choice: input.toolChoice,
   temperature: input.temperature,
   ...reasoningField(provider, input.reasoningEffort),
   stream: true,
@@ -369,7 +373,7 @@ const streamRequestBody = (provider: Provider, model: string, input: StreamChatI
   ...(provider.kind === "openrouter"
     ? {
         usage: { include: true },
-        provider: { allow_fallbacks: true, sort: "throughput" },
+        provider: { allow_fallbacks: true, sort: "throughput", require_parameters: true },
         cache_control: { type: "ephemeral" },
         ...(input.sessionId === undefined ? {} : { session_id: input.sessionId }),
       }

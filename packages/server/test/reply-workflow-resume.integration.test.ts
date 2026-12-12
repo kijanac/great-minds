@@ -176,20 +176,20 @@ describe("native reply workflow restart recovery", () => {
     (stopRequested) =>
       withReply(true, async (f) => {
         const first = f.start("pause");
-        const started = await waitForOutput(first, "REPLY active cursor=0");
+        const started = await waitForOutput(first, "REPLY active cursor=2");
         expect(started).toContain("REPLY provider called mode=pause");
         if (stopRequested) await f.stop();
         await killRunner(first);
         const resumed = await waitForExit(f.start("resume"));
         expect(resumed.code, resumed.output).toBe(0);
         expect(resumed.output).toContain(
-          `REPLY terminal status=${stopRequested ? "stopped" : "failed"} cursor=0`,
+          `REPLY terminal status=${stopRequested ? "stopped" : "failed"} cursor=2`,
         );
-        expect(await f.markers()).toEqual(["model:pause"]);
+        expect(await f.markers()).toEqual(["model:pause", "model:pause"]);
         expect(await operation(f.replyId)).toMatchObject({
           status: stopRequested ? "stopped" : "failed",
           answer: "partial",
-          generation_cursor: 0,
+          generation_cursor: 2,
           active_generation_step: null,
           settlement: null,
           error: stopRequested

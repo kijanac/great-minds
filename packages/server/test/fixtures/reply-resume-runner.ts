@@ -43,6 +43,11 @@ const LanguageLive = Layer.succeed(LanguageModel, {
           return yield* Effect.die(
             new Error("Provider call must not be repeated or precede admission"),
           );
+        if (mode === "pause" && modelCalls === 1)
+          return Stream.make(
+            toolCallPart(0, "end-research", "answer", {}),
+            finishPart("tool_calls", undefined, { cost: 0 }),
+          );
         if (mode === "pause")
           return Stream.make(tokenPart("partial")).pipe(Stream.concat(Stream.never));
         if ((mode === "save-result" || mode === "fail-result") && modelCalls === 1)
@@ -137,7 +142,7 @@ const program = Effect.gen(function* () {
     const row = yield* pollReply(
       (candidate) =>
         candidate.dispatchedAt !== null &&
-        candidate.activeGenerationStep === 0 &&
+        candidate.activeGenerationStep !== null &&
         candidate.answer === "partial",
     );
     console.log(`REPLY active cursor=${row.generationCursor}`);

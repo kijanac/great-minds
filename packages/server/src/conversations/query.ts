@@ -25,7 +25,13 @@ import { recordGeneration, settleCosts } from "./research/costs.ts";
 import { makeSources } from "./research/sources.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 import type { ToolEnv, ToolResult } from "./research/tool.ts";
-import { jsonArguments, prepareTool, toolDefinitions } from "./research/tools.ts";
+import {
+  answerDirective,
+  answerToolName,
+  jsonArguments,
+  prepareTool,
+  toolDefinitions,
+} from "./research/tools.ts";
 import { readDocument } from "./research/tools/read-document.ts";
 import { SearchService } from "../library/search.ts";
 import { ContentStorage } from "../platform/storage.ts";
@@ -114,7 +120,7 @@ STAGE 3 — READ. Pull the exact text you will cite. Use only paths returned by 
 - read_document(path): read a document. A large document returns a heading OUTLINE, not its text. If read_document returns an outline, your NEXT call MUST be search_in_document(path, query) to locate the relevant section — do NOT expand_context from the start of the document.
 - expand_context(path, start, end): expand_context NEVER comes first. It reads a range of passages you have ALREADY located via a search hit or a specific outline section. If you are about to call it without a prior locating call, stop and call search_in_document first.
 
-STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then write. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link to the passage that supports it, using the \`path#^pN\` target the tools show, so the link opens the document at that passage. One passage per link: to support a claim with several passages, give several links. If sources are thin or conflict, say so.
+STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then call answer. Every message before that is private working; after it, write the answer. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link to the passage that supports it, using the \`path#^pN\` target the tools show, so the link opens the document at that passage. One passage per link: to support a claim with several passages, give several links. If sources are thin or conflict, say so.
 
 GROUNDING (non-negotiable):
 - Ground every substantive claim in the retrieved texts and cite them.
@@ -238,6 +244,7 @@ export const QueryServiceLive = Layer.effect(
             model,
             messages: context.messages,
             tools: context.tools,
+            toolChoice: context.phase === "research" ? "required" : "none",
             sessionId: context.correlationId,
             temperature: Option.getOrUndefined(appConfig.queryTemperature),
             reasoningEffort: Option.getOrUndefined(appConfig.queryReasoningEffort),
@@ -246,7 +253,7 @@ export const QueryServiceLive = Layer.effect(
             Stream.runForEach((part) => {
               if (part.type === "token") {
                 state.content += part.text;
-                return onToken(part.text);
+                return context.phase === "answer" ? onToken(part.text) : Effect.void;
               }
               if (part.type === "reasoning") {
                 state.reasoning += part.text;
@@ -334,7 +341,49 @@ export const QueryServiceLive = Layer.effect(
           return yield* modelRoundFailed(context, model, round.failure);
         }
         const roundState = round.success;
-        if (roundState.finishReason === "tool_calls" && roundState.toolCalls.size > 0) {
+        if (context.phase === "answer") {
+          if (roundState.finishReason === "length" || roundState.content.length === 0)
+            return {
+              kind: "failed",
+              error:
+                roundState.finishReason === "length" ? truncatedAnswerError : sanitizedStreamError,
+            } satisfies QueryModelAttemptResult;
+          messages.push({
+            role: "assistant",
+            content: roundState.content,
+            ...(roundState.reasoning.length === 0
+              ? {}
+              : { reasoning_content: roundState.reasoning }),
+          });
+          return { kind: "done" } satisfies QueryModelAttemptResult;
+        }
+        if (roundState.toolCalls.size === 0) {
+          // A provider that ignores tool_choice "required" ends the turn with text, as the
+          // loop did before research and answer were separate. Nothing was shown yet, so that
+          // text becomes the answer in one piece.
+          yield* logWarn("query.research_round_without_tool", {
+            correlation_id: context.correlationId,
+            model,
+            finish_reason: roundState.finishReason,
+          });
+          context.phase = "answer";
+          if (roundState.content.length > 0) yield* onToken(roundState.content);
+          if (roundState.finishReason === "length" || roundState.content.length === 0)
+            return {
+              kind: "failed",
+              error:
+                roundState.finishReason === "length" ? truncatedAnswerError : sanitizedStreamError,
+            } satisfies QueryModelAttemptResult;
+          messages.push({
+            role: "assistant",
+            content: roundState.content,
+            ...(roundState.reasoning.length === 0
+              ? {}
+              : { reasoning_content: roundState.reasoning }),
+          });
+          return { kind: "done" } satisfies QueryModelAttemptResult;
+        }
+        {
           const rawToolCalls = [...roundState.toolCalls.entries()]
             .sort(([left], [right]) => left - right)
             .map(([, toolCall]) => toolCall);
@@ -366,25 +415,20 @@ export const QueryServiceLive = Layer.effect(
             toolCalls,
           } satisfies QueryModelAttemptResult;
         }
-        if (roundState.finishReason === "length" || roundState.content.length === 0)
-          return {
-            kind: "failed",
-            error:
-              roundState.finishReason === "length" ? truncatedAnswerError : sanitizedStreamError,
-          } satisfies QueryModelAttemptResult;
-        messages.push({
-          role: "assistant",
-          content: roundState.content,
-          ...(roundState.reasoning.length === 0 ? {} : { reasoning_content: roundState.reasoning }),
-        });
-        return {
-          kind: "done",
-        } satisfies QueryModelAttemptResult;
       });
 
     const executeTool = (context: QueryExecutionState, toolCall: QueryPreparedToolCall) =>
       Effect.gen(function* () {
         context.trace.toolCalls += 1;
+        if (toolCall.name === answerToolName) {
+          context.phase = "answer";
+          context.messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            content: answerDirective,
+          });
+          return undefined;
+        }
         const result = yield* Effect.flatMap(prepareTool(toolCall), (tool) =>
           tool.run(env, context),
         ).pipe(
@@ -479,6 +523,7 @@ export const QueryServiceLive = Layer.effect(
             fields: config.enrichedFields,
             webSearch: webSearchEnabled,
           }),
+          phase: "research",
           turnStart: 1 + prior.length,
           webSearchEnabled,
           trace: {

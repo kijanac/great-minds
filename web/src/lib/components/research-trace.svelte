@@ -5,7 +5,6 @@
 
   import SourceStrip from "#lib/components/source-strip.svelte";
   import {
-    answerText,
     readLabel,
     researchRounds,
     type ReadStep,
@@ -30,7 +29,7 @@
     steps.filter((step): step is ReadStep => step.kind === "read" && !step.pending),
   );
   const running = $derived(exchange.status === "running");
-  const answering = $derived(answerText(exchange) !== "");
+  const answering = $derived(exchange.answer !== "");
   const busy = $derived(
     steps.some((step) => step.pending || (step.kind === "read" && step.fetching.size > 0)),
   );
@@ -286,15 +285,6 @@
         <div class="min-h-0 overflow-hidden">
           <ol class="steps relative pt-1.5 pb-1 pl-[22px]">
             {#each rounds as round (round.key)}
-              {#if round.note && !compact}
-                <li
-                  class="step note relative max-w-[60ch] py-1 font-serif text-[length:var(--text-caption)] italic tracking-normal"
-                >
-                  <span class="node" aria-hidden="true"></span><span class="line-clamp-3"
-                    >{round.note}</span
-                  >
-                </li>
-              {/if}
               {#if round.steps.length > 1}
                 <li class="together">
                   <ol class="ml-0.5 border-l border-ink-subtle pl-3">
@@ -359,14 +349,6 @@
   }
   .together .node {
     left: -37px;
-  }
-  .note .node {
-    top: 10px;
-    left: -21px;
-    width: 7px;
-    height: 7px;
-    border-radius: 1px;
-    transform: rotate(45deg);
   }
   @keyframes ring {
     from {

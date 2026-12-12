@@ -119,11 +119,10 @@ const ReplyAccumulator = Schema.Struct({
       Schema.Struct({ source: ThinkingSource, pendingCallId: Schema.optionalKey(Schema.String) }),
     ),
   ),
-  clearOnNextToken: Schema.mutableKey(Schema.Boolean),
 });
 type ReplyAccumulator = typeof ReplyAccumulator.Type;
 
-const checkpointVersion = 2;
+const checkpointVersion = 3;
 const ReplyCheckpoint = Schema.Struct({
   version: Schema.Literal(checkpointVersion),
   cursor: Schema.Number,
@@ -153,7 +152,7 @@ const failedControl = (cursor: number, failure: ReplyFailure) =>
 const doneControl = (cursor: number) => ({ cursor, outcome: "done" }) as const;
 const stoppedControl = (cursor: number) => ({ cursor, outcome: "stopped" }) as const;
 
-const sourceRef = (data: QuerySourceData, thinking: string, round: number): ThinkingSource => {
+const sourceRef = (data: QuerySourceData, round: number): ThinkingSource => {
   const source: ThinkingSource = {
     label:
       data.type === "search"
@@ -168,7 +167,7 @@ const sourceRef = (data: QuerySourceData, thinking: string, round: number): Thin
     title: data.type === "query" ? null : data.title,
     scope: data.type === "search" ? data.scope : null,
     path: data.type === "search" ? (data.path ?? null) : null,
-    thinking: thinking.length === 0 ? null : thinking,
+    thinking: null,
     round,
   };
   switch (data.type) {
@@ -214,7 +213,7 @@ const resolveSource = (
     return;
   }
 
-  const resolved = sourceRef(data, accumulator.answer, round);
+  const resolved = sourceRef(data, round);
   if (resolved.type === "article" || resolved.type === "raw") {
     if (pendingIndex >= 0) sources.splice(pendingIndex, 1);
     const index = sources.findIndex(
@@ -239,7 +238,6 @@ const resolveSource = (
     }
   } else if (pendingIndex < 0) sources.push({ source: resolved });
   else sources[pendingIndex] = { source: resolved };
-  accumulator.clearOnNextToken = true;
 };
 
 const requestError = (error: ReplyAdmissionError): ReplyRequestError => {
@@ -590,7 +588,7 @@ export const RepliesServiceLive = Layer.effect(
           version: checkpointVersion,
           cursor: row.generationCursor,
           query: queryState,
-          accumulator: { answer: "", sources: [], clearOnNextToken: false },
+          accumulator: { answer: "", sources: [] },
           pendingTools: [],
           nextToolIndex: 0,
           lastControl: control,
@@ -610,10 +608,6 @@ export const RepliesServiceLive = Layer.effect(
           const outcome = yield* query
             .modelAttempt(checkpoint.query, (text) =>
               Effect.gen(function* () {
-                if (accumulator.clearOnNextToken) {
-                  accumulator.answer = "";
-                  accumulator.clearOnNextToken = false;
-                }
                 accumulator.answer += text;
                 const now = yield* Clock.currentTimeMillis;
                 if (now - lastFlushAt >= flushIntervalMs) {
@@ -629,19 +623,14 @@ export const RepliesServiceLive = Layer.effect(
             for (const { id, pendingSource } of outcome.toolCalls) {
               if (pendingSource === undefined) continue;
               accumulator.sources.push({
-                source: sourceRef(
-                  pendingSource,
-                  accumulator.answer,
-                  checkpoint.query.trace.llmRounds,
-                ),
+                source: sourceRef(pendingSource, checkpoint.query.trace.llmRounds),
                 pendingCallId: id,
               });
-              accumulator.clearOnNextToken = true;
             }
             pendingTools = outcome.toolCalls;
             control = { cursor: expectedCursor + 1, outcome: "tool_calls" };
           } else if (outcome.kind === "retryable") {
-            accumulator.clearOnNextToken = true;
+            accumulator.answer = "";
             control = readyControl(expectedCursor + 1);
           } else if (outcome.kind === "done") control = doneControl(expectedCursor + 1);
           else control = failedControl(expectedCursor + 1, generationFailed(outcome.error));

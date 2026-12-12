@@ -30,7 +30,6 @@ export interface ReadingTrail {
 
 export interface ResearchRound {
   readonly key: string;
-  readonly note: string | null;
   readonly steps: readonly ResearchStep[];
 }
 
@@ -77,19 +76,13 @@ export const researchRounds = (sources: readonly SourceRef[], answer = ""): Rese
     steps.push(step);
   }
 
-  const rounds: { key: string; note: string | null; steps: ResearchStep[] }[] = [];
+  const rounds: { key: string; steps: ResearchStep[] }[] = [];
   steps.forEach((step, index) => {
     const round = step.source.round;
     const last = rounds.at(-1);
     if (round !== undefined && last?.key === `round:${round}`) last.steps.push(step);
-    else {
-      const note = step.source.thinking?.trim() || null;
-      rounds.push({
-        key: round === undefined ? `step:${index}` : `round:${round}`,
-        note: note !== null && note === last?.note ? null : note,
-        steps: [step],
-      });
-    }
+    else
+      rounds.push({ key: round === undefined ? `step:${index}` : `round:${round}`, steps: [step] });
   });
   return rounds;
 };
@@ -115,17 +108,6 @@ export const readLabel = (step: ReadStep) => {
       ? `outline${chunks === undefined ? "" : ` · ${chunks} sections`}`
       : `${read}${chunks === undefined ? "" : ` of ${chunks}`}`;
   return read === "" ? "" : `${read}${chunks === undefined ? "" : ` of ${chunks}`}`;
-};
-
-// While tools run, the reply's answer still holds the text the model wrote
-// before calling them; that text is shown as the round's note instead.
-export const answerText = (exchange: Pick<Exchange, "answer" | "status" | "sources">) => {
-  const answer = exchange.answer.trim();
-  return exchange.status === "running" &&
-    answer !== "" &&
-    exchange.sources.some((source) => source.thinking?.trim() === answer)
-    ? ""
-    : exchange.answer;
 };
 
 export const readingTrail = (

@@ -10,7 +10,13 @@ import { ReplySettlement } from "../src/conversations/history/settlement.ts";
 import { completion } from "./fixtures/conversation-history.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 import { authHeaders, mcpKey } from "./fixtures/web-session.ts";
-import { finishPart, makeScriptedLanguageModel, tokenPart, toolCallPart } from "./query-stubs.ts";
+import {
+  answerRound,
+  finishPart,
+  makeScriptedLanguageModel,
+  tokenPart,
+  toolCallPart,
+} from "./query-stubs.ts";
 import {
   uuid,
   id,
@@ -89,6 +95,7 @@ describe("stopping a reply", () => {
       let released = false;
       const language = makeScriptedLanguageModel({
         streams: [
+          answerRound(),
           {
             kind: "stream",
             stream: Stream.fromIterable(answer ? [tokenPart(answer)] : []).pipe(
@@ -119,7 +126,7 @@ describe("stopping a reply", () => {
             ),
           );
           expect(rows[0].answer).toBe(answer);
-          expect(language.streamCalls).toHaveLength(1);
+          expect(language.streamCalls).toHaveLength(2);
         },
         { timeout: 10_000 },
       );
@@ -147,8 +154,8 @@ describe("stopping a reply", () => {
         session: { kind: "existing", id: ids.session_id },
       });
       expect(followUp.snapshots.at(-1)?.status).toBe("completed");
-      expect(language.streamCalls).toHaveLength(2);
-      expect(language.streamCalls[1].messages).toEqual(
+      expect(language.streamCalls).toHaveLength(3);
+      expect(language.streamCalls[2].messages).toEqual(
         expect.arrayContaining([
           { role: "user", content: lengthCue("A question to stop") },
           ...(answer ? [{ role: "assistant", content: answer }] : []),
@@ -263,6 +270,7 @@ describe("stopping a reply", () => {
     let released = false;
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "stream",
           stream: Stream.fromIterable([tokenPart("Partial answer.")]).pipe(
@@ -304,7 +312,7 @@ describe("stopping a reply", () => {
       timeout: 10_000,
     });
     await vi.waitFor(() => expect(released).toBe(true));
-    expect(language.streamCalls).toHaveLength(1);
+    expect(language.streamCalls).toHaveLength(2);
     expect(
       (await readSessionEvents(ids.session_id)).filter((event) => event.type === "settlement"),
     ).toMatchObject([{ outcome: { status: "stopped" }, answer: "Partial answer." }]);

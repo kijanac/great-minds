@@ -3,7 +3,6 @@
   import MarkdownView from "#lib/components/markdown-view.svelte";
   import ReplyInterrupted from "#lib/components/reply-interrupted.svelte";
   import ResearchTrace from "#lib/components/research-trace.svelte";
-  import { answerText } from "#lib/research-steps.ts";
   import type { Exchange, SourceRef } from "#lib/types.ts";
 
   let {
@@ -30,7 +29,7 @@
     children?: Snippet;
   } = $props();
 
-  const text = $derived(answerText(exchange));
+  const text = $derived(exchange.answer);
 </script>
 
 <section {id} class={compact ? "mt-4 scroll-mt-6" : "scroll-mt-6"}>

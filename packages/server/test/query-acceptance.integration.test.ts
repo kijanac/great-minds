@@ -18,7 +18,7 @@ import { RepliesService, ReplyWorkflow } from "../src/conversations/replies.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 import { storageBackendError } from "../src/platform/storage/object-store.ts";
 import { mcpKey } from "./fixtures/web-session.ts";
-import { finishPart, makeScriptedLanguageModel, tokenPart } from "./query-stubs.ts";
+import { answerRound, finishPart, makeScriptedLanguageModel, tokenPart } from "./query-stubs.ts";
 import {
   initialTime,
   id,
@@ -412,6 +412,7 @@ describe("accepting and retrying a reply", () => {
     const partial = "Private partial must not be shared.";
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "stream",
           stream: parseChatStream(
@@ -490,7 +491,10 @@ describe("accepting and retrying a reply", () => {
     expect(publicBody).not.toContain(partial);
     expect(publicBody).not.toContain("context_messages");
     expect(publicBody).not.toContain("system_prompt_hash");
-    expect(language.streamCalls.map((call) => call.model)).toEqual(["primary/test-model"]);
+    expect(language.streamCalls.map((call) => call.model)).toEqual([
+      "primary/test-model",
+      "primary/test-model",
+    ]);
     const retried = await retryReply(identifiers.reply_id);
     expect(retried.response.status).toBe(202);
     const retriedTail = await tailReply(JSON.parse(retried.text).reply_id);
@@ -499,6 +503,7 @@ describe("accepting and retrying a reply", () => {
       answer: "Explicit retry.",
     });
     expect(language.streamCalls.map((call) => call.model)).toEqual([
+      "primary/test-model",
       "primary/test-model",
       "primary/test-model",
     ]);

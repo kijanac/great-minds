@@ -20,6 +20,7 @@ export const QueryExecutionState = Schema.Struct({
   mode: Schema.Literals(["query", "btw"]),
   correlationId: Schema.String,
   tools: Schema.Array(LlmToolDefinitionSchema),
+  phase: Schema.mutableKey(Schema.Literals(["research", "answer"])),
   messages: Schema.mutable(Schema.Array(LlmMessageSchema)),
   turnStart: Schema.Number,
   webSearchEnabled: Schema.Boolean,
