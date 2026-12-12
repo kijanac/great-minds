@@ -19,7 +19,11 @@
   import VaultConfigForm, {
     type VaultConfigFormSubmit,
   } from "#lib/components/vault-config-form.svelte";
-  import { DIALOG_DESCRIPTION_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import {
+    DIALOG_DESCRIPTION_CLASS,
+    POPOVER_SURFACE_CLASS,
+    SETTINGS_FIELD_LABEL_CLASS,
+  } from "#lib/control-styles.ts";
 
   const { vaultId }: { vaultId: Uuid } = $props();
   const queryClient = useQueryClient();
@@ -139,6 +143,7 @@
             </p>
           {/if}
         {:else}
+          <p class={SETTINGS_FIELD_LABEL_CLASS}>editorial focus</p>
           {#if config.data.thematic_hint}
             <p
               class="font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
@@ -151,8 +156,9 @@
             </p>
           {/if}
           {#if config.data.guidance}
+            <p class="mt-8 {SETTINGS_FIELD_LABEL_CLASS}">guidance</p>
             <p
-              class="mt-4 font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
+              class="font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
             >
               {config.data.guidance}
             </p>

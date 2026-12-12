@@ -14,6 +14,7 @@
   import { Input } from "#lib/components/ui/input/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
+  import { SETTINGS_FIELD_LABEL_CLASS } from "#lib/control-styles.ts";
 
   let {
     mode,
@@ -34,9 +35,6 @@
     onCancel?: () => void;
     submitLabel?: string;
   } = $props();
-
-  const SECTION_LABEL =
-    "mb-2 block font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase";
 
   // svelte-ignore state_referenced_locally - form state intentionally snapshots initial props
   let name = $state(initialName);
@@ -79,7 +77,7 @@
 <form onsubmit={submit} class="space-y-8">
   {#if isCreate}
     <div>
-      <Label for="vault-name" class={SECTION_LABEL}>vault name</Label>
+      <Label for="vault-name" class={SETTINGS_FIELD_LABEL_CLASS}>vault name</Label>
       <Input
         id="vault-name"
         bind:value={name}
@@ -92,7 +90,7 @@
   {/if}
 
   <div>
-    <Label for="vault-description" class={SECTION_LABEL}>
+    <Label for="vault-description" class={SETTINGS_FIELD_LABEL_CLASS}>
       describe what to focus on
       <span class="ml-2 text-warm-ghost normal-case tracking-normal">
         (optional, used to draft a focus statement)
@@ -128,7 +126,7 @@
   </div>
 
   <div>
-    <Label for="vault-thematic-hint" class={SECTION_LABEL}>
+    <Label for="vault-thematic-hint" class={SETTINGS_FIELD_LABEL_CLASS}>
       editorial focus
       <span class="ml-2 text-warm-ghost normal-case tracking-normal">
         (steers how topics are framed; leave blank to use defaults)
@@ -146,7 +144,7 @@
 
   {#if !isCreate}
     <div>
-      <Label for="vault-guidance" class={SECTION_LABEL}>
+      <Label for="vault-guidance" class={SETTINGS_FIELD_LABEL_CLASS}>
         guidance
         <span class="ml-2 text-warm-ghost normal-case tracking-normal">
           (what this collection is and how to work with it; read by Ask and by connected agents)
