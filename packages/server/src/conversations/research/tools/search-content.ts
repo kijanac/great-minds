@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 
 import { documentLabels, labelled } from "../labels.ts";
+import { passageTarget } from "../passage-target.ts";
 import { researchTool, type ToolResult } from "../tool.ts";
 
 const pending = ({ query }: { readonly query: string }) =>
@@ -9,7 +10,7 @@ const pending = ({ query }: { readonly query: string }) =>
 export const searchContentTool = researchTool({
   name: "search_content",
   description:
-    "Use FIRST only when you don't yet know which document holds the answer — hybrid search across the WHOLE knowledge base (all raw sources + all wiki articles), matching title, precis, author, and body text. Returns ranked excerpts each with a `path` and `chunk_index`. Once you have a specific path, do NOT search here again — use search_in_document to search inside it, or read_document to read it.",
+    "Use FIRST only when you don't yet know which document holds the answer — hybrid search across the WHOLE knowledge base (all raw sources + all wiki articles), matching title, precis, author, and body text. Returns ranked passages, each headed by its citation target `path#^pN`. Once you have a specific path, do NOT search here again — use search_in_document to search inside it, or read_document to read it.",
   args: Schema.Struct({
     query: Schema.NonEmptyString.annotate({ description: "Search term or phrase" }),
   }),
@@ -34,11 +35,11 @@ export const searchContentTool = researchTool({
         const heading = row.heading.length > 0 ? ` — ${row.heading}` : "";
         const label = shown.has(row.path) ? "" : labelled(labels, row.path);
         shown.add(row.path);
-        return `### ${row.path} [chunk ${row.chunkIndex}]${heading}\n${label}${row.body}`;
+        return `### ${passageTarget(row.path, row.chunkIndex)}${heading}\n${label}${row.body}`;
       });
       return {
         content:
-          `Found ${results.length} results for '${query}'. Each result shows a document \`path\` and \`chunk_index\` — pass those to expand_context(path, start, end) to read the surrounding paragraphs, or read_document(path) for the whole document.\n\n` +
+          `Found ${results.length} results for '${query}'. Each passage is headed by its citation target \`path#^pN\`: cite it as written, pass the path and N to expand_context(path, start, end) to read the surrounding passages, or read_document(path) for the whole document.\n\n` +
           parts.join("\n\n"),
         source,
       } satisfies ToolResult;

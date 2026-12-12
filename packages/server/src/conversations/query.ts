@@ -112,9 +112,9 @@ STAGE 2 — LOCATE. Find the passages that answer the question.
 
 STAGE 3 — READ. Pull the exact text you will cite. Use only paths returned by earlier stages — never a path typed from memory.
 - read_document(path): read a document. A large document returns a heading OUTLINE, not its text. If read_document returns an outline, your NEXT call MUST be search_in_document(path, query) to locate the relevant section — do NOT expand_context from the start of the document.
-- expand_context(path, start, end): expand_context NEVER comes first. It reads a chunk range you have ALREADY located via a search hit or a specific outline section. If you are about to call it without a prior locating call, stop and call search_in_document first.
+- expand_context(path, start, end): expand_context NEVER comes first. It reads a range of passages you have ALREADY located via a search hit or a specific outline section. If you are about to call it without a prior locating call, stop and call search_in_document first.
 
-STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then write. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link, anchored to the supporting chunk's index where you have one so the link opens the document at that passage. If sources are thin or conflict, say so.
+STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then write. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link to the passage that supports it, using the \`path#^pN\` target the tools show, so the link opens the document at that passage. One passage per link: to support a claim with several passages, give several links. If sources are thin or conflict, say so.
 
 GROUNDING (non-negotiable):
 - Ground every substantive claim in the retrieved texts and cite them.
