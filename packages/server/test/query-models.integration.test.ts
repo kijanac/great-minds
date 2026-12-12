@@ -73,6 +73,7 @@ describe("model failures, fallback and cost", () => {
     const language = makeScriptedLanguageModel({
       streams: [
         { kind: "fail", error: retryableModelError("429") },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Fallback"), finishPart("stop", "fallback-gen")] },
       ],
     });
@@ -82,6 +83,7 @@ describe("model failures, fallback and cost", () => {
 
     expect(language.streamCalls.map((call) => call.model)).toEqual([
       "primary/test-model",
+      "fallback/test-model",
       "fallback/test-model",
     ]);
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Fallback" });
@@ -94,9 +96,13 @@ describe("model failures, fallback and cost", () => {
           kind: "fail",
           error: new ModelProviderError({ message: "provider returned 503", transient: true }),
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Fallback"), finishPart("stop", "fallback-gen")] },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Cut off mid"), finishPart("length", "length-gen")] },
+        answerRound(),
         { kind: "parts", parts: [finishPart("stop", "empty-gen")] },
+        { kind: "parts", parts: [finishPart("stop", "empty-after-nudge")] },
       ],
     });
     await startHarness({ language });
@@ -107,6 +113,7 @@ describe("model failures, fallback and cost", () => {
     });
     expect(language.streamCalls.map((call) => call.model)).toEqual([
       "primary/test-model",
+      "fallback/test-model",
       "fallback/test-model",
     ]);
     expect((await runReply({ question: "too long" })).snapshots.at(-1)).toMatchObject({
@@ -120,9 +127,112 @@ describe("model failures, fallback and cost", () => {
     });
   });
 
+  it("never shows research text from a provider that ignores tool_choice required, and lets research continue", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        { kind: "parts", parts: [tokenPart("Let me check the 1921 speech."), finishPart("stop")] },
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "tc-list", "list_articles", { contains: "Alpha" }),
+            finishPart("tool_calls"),
+          ],
+        },
+        answerRound(),
+        { kind: "parts", parts: [tokenPart("The answer."), finishPart("stop")] },
+      ],
+    });
+    await startHarness({ language });
+
+    const { snapshots } = await runReply({ question: "ignore required" });
+
+    expect(snapshots.every((snapshot) => !snapshot.answer.includes("1921 speech"))).toBe(true);
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "The answer." });
+    expect(language.streamCalls.map((call) => call.toolChoice)).toEqual([
+      "required",
+      "required",
+      "required",
+      "none",
+    ]);
+    expect(language.streamCalls[1].messages.at(-1)).toMatchObject({
+      role: "user",
+      content: expect.stringContaining("Continue your research by calling a tool"),
+    });
+  });
+
+  it("moves on to the answer after repeated research rounds without a tool call", async () => {
+    const narration = {
+      kind: "parts",
+      parts: [tokenPart("Thinking aloud."), finishPart("stop")],
+    } as const;
+    const language = makeScriptedLanguageModel({
+      streams: [
+        narration,
+        narration,
+        narration,
+        { kind: "parts", parts: [tokenPart("Answer anyway."), finishPart("stop")] },
+      ],
+    });
+    await startHarness({ language });
+
+    const { snapshots } = await runReply({ question: "never calls a tool" });
+
+    expect(snapshots.every((snapshot) => !snapshot.answer.includes("Thinking aloud"))).toBe(true);
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Answer anyway." });
+    expect(language.streamCalls.map((call) => call.toolChoice)).toEqual([
+      "required",
+      "required",
+      "required",
+      "none",
+    ]);
+  });
+
+  it("drops tool calls from a provider that ignores tool_choice none and keeps the text", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        answerRound(),
+        {
+          kind: "parts",
+          parts: [
+            tokenPart("Written answer."),
+            toolCallPart(0, "late-call", "list_articles", { contains: "Alpha" }),
+            finishPart("tool_calls"),
+          ],
+        },
+        answerRound("second"),
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "only-call", "list_articles", { contains: "Alpha" }),
+            finishPart("tool_calls"),
+          ],
+        },
+        { kind: "parts", parts: [tokenPart("Written after the nudge."), finishPart("stop")] },
+      ],
+    });
+    await startHarness({ language });
+
+    expect((await runReply({ question: "ignore none" })).snapshots.at(-1)).toMatchObject({
+      status: "completed",
+      answer: "Written answer.",
+    });
+    expect((await runReply({ question: "only a tool call" })).snapshots.at(-1)).toMatchObject({
+      status: "completed",
+      answer: "Written after the nudge.",
+    });
+    expect(language.streamCalls.map((call) => call.toolChoice)).toEqual([
+      "required",
+      "none",
+      "required",
+      "none",
+      "none",
+    ]);
+  });
+
   it("falls back to generation cost lookup after done when streamed cost is absent", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "parts",
           parts: [tokenPart("Lookup"), finishPart("stop", "lookup-gen")],
@@ -151,6 +261,7 @@ describe("model failures, fallback and cost", () => {
   it("does not write a cost row or lookup fallback for zero streamed cost", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "parts",
           parts: [tokenPart("Free"), finishPart("stop", "zero-gen", { cost: 0 })],

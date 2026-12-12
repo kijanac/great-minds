@@ -43,14 +43,8 @@ const LanguageLive = Layer.succeed(LanguageModel, {
           return yield* Effect.die(
             new Error("Provider call must not be repeated or precede admission"),
           );
-        if (mode === "pause" && modelCalls === 1)
-          return Stream.make(
-            toolCallPart(0, "end-research", "answer", {}),
-            finishPart("tool_calls", undefined, { cost: 0 }),
-          );
-        if (mode === "pause")
-          return Stream.make(tokenPart("partial")).pipe(Stream.concat(Stream.never));
-        if ((mode === "save-result" || mode === "fail-result") && modelCalls === 1)
+        const searchesFirst = mode === "save-result" || mode === "fail-result";
+        if (searchesFirst && modelCalls === 1)
           return Stream.make(
             toolCallPart(0, "durable-search", "web_search", {
               objective: "Find facts for the durability lookup.",
@@ -58,6 +52,13 @@ const LanguageLive = Layer.succeed(LanguageModel, {
             }),
             finishPart("tool_calls", undefined, { cost: 0 }),
           );
+        if (modelCalls === (searchesFirst ? 2 : 1))
+          return Stream.make(
+            toolCallPart(0, "end-research", "answer", {}),
+            finishPart("tool_calls", undefined, { cost: 0 }),
+          );
+        if (mode === "pause")
+          return Stream.make(tokenPart("partial")).pipe(Stream.concat(Stream.never));
         return Stream.make(tokenPart("Saved once."), finishPart("stop", undefined, { cost: 0 }));
       }),
     ),

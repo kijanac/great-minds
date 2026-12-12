@@ -21,6 +21,7 @@ export const QueryExecutionState = Schema.Struct({
   correlationId: Schema.String,
   tools: Schema.Array(LlmToolDefinitionSchema),
   phase: Schema.mutableKey(Schema.Literals(["research", "answer"])),
+  nudges: Schema.mutableKey(Schema.Number),
   messages: Schema.mutable(Schema.Array(LlmMessageSchema)),
   turnStart: Schema.Number,
   webSearchEnabled: Schema.Boolean,

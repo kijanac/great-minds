@@ -27,8 +27,12 @@ import type { QueryExecutionState, QueryPreparedToolCall } from "./research/stat
 import type { ToolEnv, ToolResult } from "./research/tool.ts";
 import {
   answerDirective,
+  answerNudge,
   answerToolName,
   jsonArguments,
+  maxAnswerNudges,
+  maxResearchNudges,
+  researchNudge,
   prepareTool,
   toolDefinitions,
 } from "./research/tools.ts";
@@ -48,6 +52,7 @@ export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts"
 
 type QueryModelAttemptResult =
   | { readonly kind: "retryable" }
+  | { readonly kind: "continue" }
   | { readonly kind: "done" }
   | { readonly kind: "failed"; readonly error: string }
   | { readonly kind: "tool_calls"; readonly toolCalls: readonly QueryPreparedToolCall[] };
@@ -227,6 +232,24 @@ export const QueryServiceLive = Layer.effect(
         return prompt;
       });
 
+    // The loop's own instructions go to one request only; the stored conversation keeps the
+    // user's questions, research tool calls and answers.
+    const roundInstruction = (context: QueryExecutionState) =>
+      context.phase === "research"
+        ? context.nudges > 0
+          ? researchNudge
+          : undefined
+        : context.nudges > 0
+          ? answerNudge
+          : answerDirective;
+
+    const withInstruction = (context: QueryExecutionState): readonly LlmMessage[] => {
+      const instruction = roundInstruction(context);
+      return instruction === undefined
+        ? context.messages
+        : [...context.messages, { role: "user", content: instruction }];
+    };
+
     const runModelRound = (
       context: QueryExecutionState,
       model: string,
@@ -242,7 +265,7 @@ export const QueryServiceLive = Layer.effect(
         yield* languageModel
           .streamChat({
             model,
-            messages: context.messages,
+            messages: withInstruction(context),
             tools: context.tools,
             toolChoice: context.phase === "research" ? "required" : "none",
             sessionId: context.correlationId,
@@ -342,12 +365,28 @@ export const QueryServiceLive = Layer.effect(
         }
         const roundState = round.success;
         if (context.phase === "answer") {
-          if (roundState.finishReason === "length" || roundState.content.length === 0)
+          // tool_choice "none" should prevent tool calls here; a provider that ignores it gets
+          // its calls dropped, and the text (if any) is the answer.
+          if (roundState.toolCalls.size > 0)
+            yield* logWarn("query.answer_round_tool_call_ignored", {
+              correlation_id: context.correlationId,
+              model,
+              tool_calls: roundState.toolCalls.size,
+            });
+          if (roundState.finishReason === "length")
             return {
               kind: "failed",
-              error:
-                roundState.finishReason === "length" ? truncatedAnswerError : sanitizedStreamError,
+              error: truncatedAnswerError,
             } satisfies QueryModelAttemptResult;
+          if (roundState.content.length === 0) {
+            if (context.nudges >= maxAnswerNudges)
+              return {
+                kind: "failed",
+                error: sanitizedStreamError,
+              } satisfies QueryModelAttemptResult;
+            context.nudges += 1;
+            return { kind: "continue" } satisfies QueryModelAttemptResult;
+          }
           messages.push({
             role: "assistant",
             content: roundState.content,
@@ -358,35 +397,33 @@ export const QueryServiceLive = Layer.effect(
           return { kind: "done" } satisfies QueryModelAttemptResult;
         }
         if (roundState.toolCalls.size === 0) {
-          // A provider that ignores tool_choice "required" ends the turn with text, as the
-          // loop did before research and answer were separate. Nothing was shown yet, so that
-          // text becomes the answer in one piece.
+          // tool_choice "required" should prevent this; a provider that ignores it ends the
+          // round with text. The text is dropped, never shown or stored. The model is asked to
+          // call a tool and decides itself whether research is done; after maxResearchNudges
+          // in a row the reply moves on to the answer with what it has.
           yield* logWarn("query.research_round_without_tool", {
             correlation_id: context.correlationId,
             model,
             finish_reason: roundState.finishReason,
+            nudges: context.nudges,
           });
-          context.phase = "answer";
-          if (roundState.content.length > 0) yield* onToken(roundState.content);
-          if (roundState.finishReason === "length" || roundState.content.length === 0)
-            return {
-              kind: "failed",
-              error:
-                roundState.finishReason === "length" ? truncatedAnswerError : sanitizedStreamError,
-            } satisfies QueryModelAttemptResult;
-          messages.push({
-            role: "assistant",
-            content: roundState.content,
-            ...(roundState.reasoning.length === 0
-              ? {}
-              : { reasoning_content: roundState.reasoning }),
-          });
-          return { kind: "done" } satisfies QueryModelAttemptResult;
+          if (context.nudges < maxResearchNudges) context.nudges += 1;
+          else {
+            context.phase = "answer";
+            context.nudges = 0;
+          }
+          return { kind: "continue" } satisfies QueryModelAttemptResult;
         }
+        context.nudges = 0;
         {
-          const rawToolCalls = [...roundState.toolCalls.entries()]
+          const calls = [...roundState.toolCalls.entries()]
             .sort(([left], [right]) => left - right)
             .map(([, toolCall]) => toolCall);
+          // `answer` ends research; it is a signal to the loop, not part of the conversation.
+          const rawToolCalls = calls.filter((toolCall) => toolCall.name !== answerToolName);
+          if (rawToolCalls.length < calls.length) context.phase = "answer";
+          if (rawToolCalls.length === 0)
+            return { kind: "continue" } satisfies QueryModelAttemptResult;
           const toolCalls = yield* Effect.forEach(rawToolCalls, (toolCall) =>
             Effect.map(Effect.option(prepareTool(toolCall)), (tool): QueryPreparedToolCall => ({
               ...toolCall,
@@ -420,15 +457,6 @@ export const QueryServiceLive = Layer.effect(
     const executeTool = (context: QueryExecutionState, toolCall: QueryPreparedToolCall) =>
       Effect.gen(function* () {
         context.trace.toolCalls += 1;
-        if (toolCall.name === answerToolName) {
-          context.phase = "answer";
-          context.messages.push({
-            role: "tool",
-            tool_call_id: toolCall.id,
-            content: answerDirective,
-          });
-          return undefined;
-        }
         const result = yield* Effect.flatMap(prepareTool(toolCall), (tool) =>
           tool.run(env, context),
         ).pipe(
@@ -524,6 +552,7 @@ export const QueryServiceLive = Layer.effect(
             webSearch: webSearchEnabled,
           }),
           phase: "research",
+          nudges: 0,
           turnStart: 1 + prior.length,
           webSearchEnabled,
           trace: {

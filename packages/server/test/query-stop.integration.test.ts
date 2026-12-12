@@ -103,6 +103,7 @@ describe("stopping a reply", () => {
               Stream.ensuring(Effect.sync(() => (released = true))),
             ),
           },
+          answerRound(),
           { kind: "parts", parts: [tokenPart("A follow-up answer."), finishPart("stop")] },
         ],
       });
@@ -154,7 +155,7 @@ describe("stopping a reply", () => {
         session: { kind: "existing", id: ids.session_id },
       });
       expect(followUp.snapshots.at(-1)?.status).toBe("completed");
-      expect(language.streamCalls).toHaveLength(3);
+      expect(language.streamCalls).toHaveLength(4);
       expect(language.streamCalls[2].messages).toEqual(
         expect.arrayContaining([
           { role: "user", content: lengthCue("A question to stop") },
@@ -199,6 +200,7 @@ describe("stopping a reply", () => {
               finishPart("tool_calls"),
             ],
           },
+          answerRound(),
           { kind: "parts", parts: [tokenPart("Continuing after the stop."), finishPart("stop")] },
         ],
         completions: [pending],
@@ -259,8 +261,8 @@ describe("stopping a reply", () => {
         session: { kind: "existing", id: ids.session_id },
       });
       expect(followUp.snapshots.at(-1)?.status).toBe("completed");
-      expect(language.streamCalls).toHaveLength(2);
-      expect(language.streamCalls[1].messages).toEqual(
+      expect(language.streamCalls).toHaveLength(3);
+      expect(language.streamCalls[2].messages).toEqual(
         expect.arrayContaining([...node.context_messages!]),
       );
     },
@@ -343,6 +345,7 @@ describe("stopping a reply", () => {
     let interrupted = false;
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "stream",
           stream: Stream.make(tokenPart("In-flight partial")).pipe(
@@ -412,7 +415,10 @@ describe("stopping a reply", () => {
 
   it("keeps completed replies unchanged and restricts stopping to the reply owner", async () => {
     const language = makeScriptedLanguageModel({
-      streams: [{ kind: "parts", parts: [tokenPart("Finished."), finishPart("stop")] }],
+      streams: [
+        answerRound(),
+        { kind: "parts", parts: [tokenPart("Finished."), finishPart("stop")] },
+      ],
     });
     await startHarness({ language });
     const result = await runReply({ question: "A short question" });
@@ -463,7 +469,7 @@ describe("stopping a reply", () => {
     );
     expect(privateStream.status).toBe(404);
     expect(await privateStream.text()).not.toContain("Finished.");
-    expect(language.streamCalls).toHaveLength(1);
+    expect(language.streamCalls).toHaveLength(2);
   });
 
   it("stops an authorized private stream before sending progress after membership is revoked", async () => {

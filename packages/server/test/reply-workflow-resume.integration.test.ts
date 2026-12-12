@@ -176,20 +176,20 @@ describe("native reply workflow restart recovery", () => {
     (stopRequested) =>
       withReply(true, async (f) => {
         const first = f.start("pause");
-        const started = await waitForOutput(first, "REPLY active cursor=2");
+        const started = await waitForOutput(first, "REPLY active cursor=1");
         expect(started).toContain("REPLY provider called mode=pause");
         if (stopRequested) await f.stop();
         await killRunner(first);
         const resumed = await waitForExit(f.start("resume"));
         expect(resumed.code, resumed.output).toBe(0);
         expect(resumed.output).toContain(
-          `REPLY terminal status=${stopRequested ? "stopped" : "failed"} cursor=2`,
+          `REPLY terminal status=${stopRequested ? "stopped" : "failed"} cursor=1`,
         );
         expect(await f.markers()).toEqual(["model:pause", "model:pause"]);
         expect(await operation(f.replyId)).toMatchObject({
           status: stopRequested ? "stopped" : "failed",
           answer: "partial",
-          generation_cursor: 2,
+          generation_cursor: 1,
           active_generation_step: null,
           settlement: null,
           error: stopRequested
@@ -222,7 +222,9 @@ describe("native reply workflow restart recovery", () => {
         expect(historyOf(await f.history()).records).toHaveLength(2);
         const resumed = await waitForExit(f.start("resume-admission"));
         expect(resumed.code, resumed.output).toBe(0);
-        expect(await f.markers()).toEqual(state === "stopped" ? [] : ["model:resume-admission"]);
+        expect(await f.markers()).toEqual(
+          state === "stopped" ? [] : ["model:resume-admission", "model:resume-admission"],
+        );
         expect(await operation(f.replyId)).toMatchObject({
           status: state === "stopped" ? "stopped" : "completed",
           answer: state === "stopped" ? "" : "Saved once.",
@@ -250,7 +252,7 @@ describe("native reply workflow restart recovery", () => {
           outcome: { status: "completed" },
           answer: "Saved once.",
         });
-        const calls = [`model:${mode}`, `tool:${mode}`, `model:${mode}`];
+        const calls = [`model:${mode}`, `tool:${mode}`, `model:${mode}`, `model:${mode}`];
         expect(await f.markers()).toEqual(calls);
         await killRunner(first);
         const resumed = await waitForExit(f.start("resume-result"));

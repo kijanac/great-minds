@@ -632,7 +632,8 @@ export const RepliesServiceLive = Layer.effect(
           } else if (outcome.kind === "retryable") {
             accumulator.answer = "";
             control = readyControl(expectedCursor + 1);
-          } else if (outcome.kind === "done") control = doneControl(expectedCursor + 1);
+          } else if (outcome.kind === "continue") control = readyControl(expectedCursor + 1);
+          else if (outcome.kind === "done") control = doneControl(expectedCursor + 1);
           else control = failedControl(expectedCursor + 1, generationFailed(outcome.error));
           yield* flushAccumulator(replyId, accumulator);
           const nextCheckpoint: ReplyCheckpoint = {
