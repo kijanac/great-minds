@@ -148,7 +148,7 @@ describe("default vault config", () => {
 describe("hardcoded query prompts", () => {
   it("stay byte-exact", () => {
     expect(sha256(retrievalCore)).toBe(
-      "d133df3f00d30f26e1176ac762e680fcb55f013441e50303a7111f2d11e64e34",
+      "68100a53b70df1fa26868234180341288b01d64fbb66815fac4a14076aebf84e",
     );
     expect(sha256(webSearchGuidance)).toBe(
       "bf27e028c94049d58ec0add50236bb09db24d52114001156eb07c2295885d0a9",

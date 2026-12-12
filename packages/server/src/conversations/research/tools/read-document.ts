@@ -60,7 +60,7 @@ export const readDocument = (
         source: yield* readSource({}),
       };
     const lines = outline.map(
-      (section) => `- chunks ${section.start}-${section.end}: ${section.heading || "(no heading)"}`,
+      (section) => `- #^p${section.start}–#^p${section.end}: ${section.heading || "(no heading)"}`,
     );
     return {
       content:
