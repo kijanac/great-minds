@@ -35,7 +35,7 @@ type VaultAccessServiceShape = {
   readonly membership: (
     userId: Uuid,
     vaultId: Uuid,
-  ) => Effect.Effect<MemberGrant | null, Forbidden>;
+  ) => Effect.Effect<Option.Option<MemberGrant>, Forbidden>;
   readonly requireMember: (
     userId: Uuid,
     vaultId: Uuid,
@@ -178,7 +178,9 @@ export const VaultAccessServiceLive = Layer.effect(
     const membership = (userId: Uuid, vaultId: Uuid) =>
       reachable(userId, vaultId).pipe(
         Effect.map((row) =>
-          row === undefined || row.deletedAt !== null ? null : scopeOf(userId, vaultId, row),
+          row === undefined || row.deletedAt !== null
+            ? Option.none()
+            : Option.some(scopeOf(userId, vaultId, row)),
         ),
       );
 

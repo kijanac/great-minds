@@ -1,6 +1,6 @@
 import type { AccountDatabase } from "@great-minds/database";
 import { causeFields, unlessInterrupted } from "@great-minds/domain";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { saveQueryCost } from "../../platform/cost-ledger.ts";
 import type { CostLookupService } from "../../platform/llm-costs.ts";
@@ -29,7 +29,7 @@ export const settleCosts = (
       (generationId) =>
         deps.costs.lookupGenerationCost(generationId).pipe(
           Effect.map((cost) => {
-            context.costUsd += cost ?? 0;
+            context.costUsd += Option.getOrElse(cost, () => 0);
           }),
           Effect.catchCause(
             unlessInterrupted((cause) =>

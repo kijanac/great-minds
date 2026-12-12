@@ -17,7 +17,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { Cause, Context, Effect, Layer, Schema } from "effect";
+import { Array, Cause, Context, Effect, Layer, Option, Schema } from "effect";
 
 import { closeIntent } from "./compile-intent-state.ts";
 
@@ -134,7 +134,7 @@ type PipelineRunsServiceShape = {
   readonly runOfIntent: (
     vaultId: Uuid,
     intentId: Uuid,
-  ) => Effect.Effect<{ readonly id: Uuid } | undefined>;
+  ) => Effect.Effect<Option.Option<{ readonly id: Uuid }>>;
   readonly recordOutcome: (vaultId: Uuid, runId: Uuid) => Effect.Effect<void>;
 };
 
@@ -412,7 +412,7 @@ export const PipelineRunsServiceLive = Layer.effect(
               .where(eq(compileIntents.id, intentId))
               .limit(1),
           )
-          .pipe(Effect.map((rows) => rows[0])),
+          .pipe(Effect.map(Array.head)),
       recordOutcome: (vaultId, runId) =>
         vaultFiles.vault(vaultId).write((d) => recordOutcome(d, runId, isActiveRun)),
     } satisfies PipelineRunsServiceShape;

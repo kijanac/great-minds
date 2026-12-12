@@ -6,6 +6,7 @@ import {
   Fiber,
   Layer,
   ManagedRuntime,
+  Option,
   Stream,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -492,7 +493,7 @@ describe("provider adapters", () => {
         return yield* costs.lookupGenerationCost("generation");
       }),
     );
-    expect(result).toBeNull();
+    expect(Option.isNone(result)).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(5);
   });
 
@@ -510,7 +511,7 @@ describe("provider adapters", () => {
         return { unavailable, malformed };
       }),
     );
-    expect(outcomes.unavailable).toBeNull();
+    expect(Option.isNone(outcomes.unavailable)).toBe(true);
     expect(Exit.isFailure(outcomes.malformed)).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(2);
   });

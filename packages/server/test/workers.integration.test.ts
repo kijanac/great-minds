@@ -704,7 +704,7 @@ describe("M4.2 durable workers", () => {
           result,
           stored,
           files: yield* db.vault(id.vault).query((tx) => tx.select().from(fileIngestFiles)),
-          source: yield* sources.getById(id.vault, sourceId),
+          source: Option.getOrUndefined(yield* sources.getById(id.vault, sourceId)),
           intents: yield* db.vault(id.vault).query((tx) => tx.select().from(compileIntents)),
         };
       }),
