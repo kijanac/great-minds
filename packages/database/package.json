@@ -22,7 +22,7 @@
     "@effect/sql-sqlite-node": "4.2.0",
     "@great-minds/domain": "workspace:*",
     "@sqliteai/sqlite-vector": "1.2.0",
-    "drizzle-orm": "1.0.0-rc.5-169397b",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.2.0",
     "fs-native-extensions": "1.6.0"
   }

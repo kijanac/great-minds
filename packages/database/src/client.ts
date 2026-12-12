@@ -51,7 +51,7 @@ export type DatabaseHandle = {
   ) => Effect.Effect<A, never, R>;
   readonly transaction: <A, E, R>(
     f: (tx: TransactionClient) => Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, Exclude<E, InfraErrorIn<E>>, R>;
+  ) => Effect.Effect<A, Exclude<E | SqlError, InfraErrorIn<E | SqlError>>, R>;
 };
 
 export type VaultDatabase = DatabaseHandle & {

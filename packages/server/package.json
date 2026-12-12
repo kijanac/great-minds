@@ -17,7 +17,7 @@
     "@great-minds/domain": "workspace:*",
     "@simplewebauthn/server": "14.1.0",
     "defuddle": "0.19.13",
-    "drizzle-orm": "1.0.0-rc.5-169397b",
+    "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.2.0",
     "github-slugger": "2.0.0",
     "ipaddr.js": "2.5.0",
