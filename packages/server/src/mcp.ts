@@ -56,6 +56,7 @@ import {
   UserSuggestionResult,
   UsesModels,
   Uuid,
+  VaultConfig,
   VaultPage,
   VaultsApi,
   WikiApi,
@@ -156,6 +157,13 @@ const GreatMindsTools = Toolkit.make(
     description: "List the vaults this key can reach. Vault tools take one of their ids.",
     parameters: Schema.Struct(pageFields),
     success: VaultPage,
+    readOnly: true,
+  }),
+  tool("read_vault_config", VaultsApi.endpoints.getVaultConfig, {
+    description:
+      "Read a vault's configuration, including its owner's guidance: what the collection is and how to work with it. Read it before answering from a vault.",
+    parameters: Schema.Struct({ vault_id: vaultId }),
+    success: VaultConfig,
     readOnly: true,
   }),
   tool("search_vault", DocumentsApi.endpoints.searchVault, {
@@ -465,6 +473,7 @@ const ToolHandlers = GreatMindsTools.toLayer(
 
     return GreatMindsTools.of({
       list_vaults: (query) => asUser((user) => vaults.listVaults(user, page(query))),
+      read_vault_config: ({ vault_id }) => asMember(vault_id, vaults.getVaultConfig),
       search_vault: ({ vault_id, query, path }) =>
         asMember(vault_id, (grant) =>
           Effect.map(search.search(grant, query, path), (hits) => ({ hits })),
@@ -666,6 +675,8 @@ export const McpRoutesLive = Layer.unwrap(
       name: "great-minds",
       version: "1",
       description: "Search, read and ask a Great Minds vault",
+      instructions:
+        "A vault's owner can leave guidance on what the collection is and how to work with it. Call read_vault_config before answering from a vault and follow its guidance.",
       path: "/v1/mcp",
       protocols: [
         McpProtocol.v2026_07_28,

@@ -457,7 +457,9 @@ describe("API keys and signed-in clients", () => {
     );
     expect(opened.status).toBe(200);
     const sessionId = opened.headers.get("mcp-session-id") ?? "";
-    expect(asRecord((await messageOf(opened)).result).protocolVersion).toBe("2025-06-18");
+    const initialized = asRecord((await messageOf(opened)).result);
+    expect(initialized.protocolVersion).toBe("2025-06-18");
+    expect(initialized.instructions).toContain("read_vault_config");
     const session = { ...auth, "mcp-session-id": sessionId, "mcp-protocol-version": "2025-06-18" };
     await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session);
     let nextId = 2;
@@ -476,6 +478,7 @@ describe("API keys and signed-in clients", () => {
     const tools = asArray(listed.tools).map(asRecord);
     expect(tools.map((tool) => tool.name)).toEqual([
       "list_vaults",
+      "read_vault_config",
       "search_vault",
       "read_document",
       "read_chunks",

@@ -208,9 +208,9 @@ export const QueryServiceLive = Layer.effect(
         let prompt = retrievalCore.replace("{identity}", identity);
         prompt += `\n\nToday's date is ${today} (UTC).`;
         prompt += "\n\n" + queryPrompt;
-        const instructions = vaultConfig.answerInstructions.trim();
+        const instructions = vaultConfig.guidance.trim();
         if (instructions.length > 0) {
-          prompt += "\n\nHow to answer in this knowledge base, from its owner:\n" + instructions;
+          prompt += "\n\nGuidance from the owner of this knowledge base:\n" + instructions;
         }
         if (webSearchEnabled) {
           prompt += "\n\n" + webSearchGuidance;

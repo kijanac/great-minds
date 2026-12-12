@@ -82,12 +82,12 @@ describe("vault writes", () => {
     );
     const updated = await api("PATCH", `/vaults/${id.vault}/config`, aliceToken, {
       thematic_hint: "New steer",
-      answer_instructions: "Answer as a historian of the period.",
+      guidance: "Answer as a historian of the period.",
     });
     expect(updated.status).toBe(200);
     expect(updated.body).toEqual({
       thematic_hint: "New steer",
-      answer_instructions: "Answer as a historian of the period.",
+      guidance: "Answer as a historian of the period.",
       kinds: ["person"],
     });
     const configText = await readVaultFile(id.vault, "config.yaml");

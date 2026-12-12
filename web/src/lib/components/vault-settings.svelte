@@ -46,7 +46,7 @@
     try {
       await updateVaultConfig(vaultId, {
         thematic_hint: data.thematic_hint,
-        answer_instructions: data.answer_instructions,
+        guidance: data.guidance,
       });
       await queryClient.invalidateQueries({
         queryKey: ["vault", vaultId, "config"],
@@ -123,12 +123,12 @@
     {/if}
 
     {#if config.data}
-      <SettingsSection title="Focus and answers">
+      <SettingsSection title="Focus and guidance">
         {#if isOwner}
           <VaultConfigForm
             mode="edit"
             initialThematicHint={config.data.thematic_hint}
-            initialAnswerInstructions={config.data.answer_instructions}
+            initialGuidance={config.data.guidance}
             submitting={savePending}
             onSubmit={saveConfig}
             submitLabel="save changes"
@@ -150,17 +150,17 @@
               default framing
             </p>
           {/if}
-          {#if config.data.answer_instructions}
+          {#if config.data.guidance}
             <p
               class="mt-4 font-serif text-[length:var(--text-body)] leading-relaxed whitespace-pre-wrap text-warm-dim"
             >
-              {config.data.answer_instructions}
+              {config.data.guidance}
             </p>
           {/if}
         {/if}
       </SettingsSection>
     {:else if config.isError}
-      <SettingsSection title="Focus and answers">
+      <SettingsSection title="Focus and guidance">
         <p role="alert" class="text-small whitespace-pre-wrap text-red-400/90">
           {errorMessage(config.error, "Couldn’t load this vault’s settings.")}
         </p>

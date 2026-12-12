@@ -91,7 +91,7 @@ describe("vault reads", () => {
     expect(config.status).toBe(200);
     expect(config.body).toEqual({
       thematic_hint: "",
-      answer_instructions: "",
+      guidance: "",
       kinds: ["person", "event", "organization", "concept"],
     });
 
@@ -104,7 +104,7 @@ describe("vault reads", () => {
     expect(customConfig.status).toBe(200);
     expect(customConfig.body).toEqual({
       thematic_hint: "Prefer movement-level topics.",
-      answer_instructions: "",
+      guidance: "",
       kinds: ["movement", "debate"],
     });
 
@@ -113,7 +113,7 @@ describe("vault reads", () => {
     expect(emptyConfig.status).toBe(200);
     expect(emptyConfig.body).toEqual({
       thematic_hint: "",
-      answer_instructions: "",
+      guidance: "",
       kinds: ["person", "event", "organization", "concept"],
     });
 
@@ -122,7 +122,7 @@ describe("vault reads", () => {
     expect(nullConfig.status).toBe(200);
     expect(nullConfig.body).toEqual({
       thematic_hint: "",
-      answer_instructions: "",
+      guidance: "",
       kinds: ["person", "event", "organization", "concept"],
     });
 
@@ -131,7 +131,7 @@ describe("vault reads", () => {
     expect(partialConfig.status).toBe(200);
     expect(partialConfig.body).toEqual({
       thematic_hint: "",
-      answer_instructions: "",
+      guidance: "",
       kinds: ["movement"],
     });
 

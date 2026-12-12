@@ -12,7 +12,7 @@ export type EnrichedField = {
 
 export type VaultConfigFile = {
   readonly thematicHint: string;
-  readonly answerInstructions: string;
+  readonly guidance: string;
   readonly kinds: readonly string[];
   readonly webSearch: boolean;
   readonly enrichedFields: readonly EnrichedField[];
@@ -37,7 +37,7 @@ const unset = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.Nul
 const ConfigDocument = Schema.NullOr(
   Schema.Struct({
     thematic_hint: unset(Schema.String),
-    answer_instructions: unset(Schema.String),
+    guidance: unset(Schema.String),
     kinds: unset(Schema.Array(Schema.String)),
     web_search: unset(Schema.Boolean),
     metadata: unset(
@@ -67,7 +67,7 @@ const parseVaultConfigFile = (vaultId: Uuid, content: string) =>
       const kinds = (document?.kinds ?? []).filter((kind) => kind.length > 0);
       return {
         thematicHint: document?.thematic_hint ?? "",
-        answerInstructions: document?.answer_instructions ?? "",
+        guidance: document?.guidance ?? "",
         kinds: kinds.length > 0 ? kinds : DEFAULT_KINDS,
         webSearch: document?.web_search ?? false,
         enrichedFields: Object.entries(document?.metadata ?? {}).map(([name, spec]) => ({
