@@ -142,32 +142,30 @@ describe("vault writes", () => {
     expect((await api("PATCH", path, bobToken, { name: "Deleted vault" })).status).toBe(403);
   });
 
-  it("manages members with owner guards, invite role limits, 404s, and ownership transfer", async () => {
+  it("manages existing accounts with owner guards, role limits, and ownership transfer", async () => {
     const { aliceToken, bobToken } = currentFixture();
-    const invalidInvite = await api("POST", `/vaults/${id.vault}/members`, aliceToken, {
-      email: "new@example.com",
-      role: "owner",
+    const path = `/vaults/${id.vault}`;
+    for (const payload of [
+      { user_id: id.mallory, role: "owner" },
+      { email: "new@example.com", role: "viewer" },
+    ]) {
+      expect((await api("POST", `${path}/members`, aliceToken, payload)).status).toBe(422);
+    }
+    expect((await api("GET", `${path}/member-candidates`, aliceToken)).body).toMatchObject({
+      items: [],
     });
-    expect(invalidInvite.status).toBe(422);
+    expect(
+      (await api("GET", `${path}/member-candidates?email=Mallory%40Example.com`, aliceToken)).body,
+    ).toMatchObject({
+      items: [{ user_id: id.mallory, email: "mallory@example.com" }],
+    });
 
-    const invited = await api("POST", `/vaults/${id.vault}/members`, aliceToken, {
-      email: "New@Example.com",
+    const existing = await api("POST", `${path}/members`, aliceToken, {
+      user_id: id.bob,
       role: "viewer",
     });
-    expect(invited.status).toBe(201);
-    expect(invited.body).toMatchObject({ email: "new@example.com", role: "viewer" });
-    expect(currentState().mailer.sent).toHaveLength(1);
-    expect(currentState().mailer.sent[0]?.body).toContain(
-      "Sign in at http://localhost:5173 to access it.",
-    );
-
-    const existingInvite = await api("POST", `/vaults/${id.vault}/members`, aliceToken, {
-      email: "bob@example.com",
-      role: "viewer",
-    });
-    expect(existingInvite.status).toBe(201);
-    expect(existingInvite.body).toMatchObject({ email: "bob@example.com", role: "editor" });
-    expect(currentState().mailer.sent.at(-1)?.body).toContain("as editor");
+    expect(existing.status).toBe(201);
+    expect(existing.body).toMatchObject({ user_id: id.bob, role: "editor" });
     const bobMemberships = await runDb(
       Effect.gen(function* () {
         const db = yield* testDb;
@@ -183,8 +181,8 @@ describe("vault writes", () => {
     );
     expect(bobMemberships).toEqual([{ role: "EDITOR" }]);
 
-    const editorDenied = await api("POST", `/vaults/${id.vault}/members`, bobToken, {
-      email: "other@example.com",
+    const editorDenied = await api("POST", `${path}/members`, bobToken, {
+      user_id: id.mallory,
       role: "editor",
     });
     expect(editorDenied.status).toBe(403);
@@ -203,6 +201,13 @@ describe("vault writes", () => {
     });
     expect(nonMember.status).toBe(404);
     expect(nonMember.body).toMatchObject({ detail: "User is not a member of this vault" });
+    const added = await api("POST", `${path}/members`, aliceToken, {
+      user_id: id.mallory,
+      role: "viewer",
+    });
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ user_id: id.mallory, role: "viewer" });
+    expect(currentState().mailer.sent).toHaveLength(0);
 
     const promotedToOwner = await api("PUT", `/vaults/${id.vault}/members/${id.bob}`, aliceToken, {
       role: "owner",
@@ -242,7 +247,7 @@ describe("vault writes", () => {
       items: [
         { user_id: id.bob, role: "owner" },
         { user_id: id.alice, role: "editor" },
-        { email: "new@example.com", role: "viewer" },
+        { user_id: id.mallory, role: "viewer" },
       ],
     });
     expect((await api("GET", `/vaults/${id.vault}/members?limit=1`, bobToken)).body).toMatchObject({
@@ -302,11 +307,11 @@ describe("vault writes", () => {
     await commitDeletion();
     const response = await transfer;
     expect(response.status).toBe(400);
-    expect(response.body).toMatchObject({ detail: "That account is being deleted" });
+    expect(response.body).toMatchObject({ detail: "This person doesn't have server access." });
     expect(await vaultOwnerId(id.vault)).toBe(id.alice);
   });
 
-  it("refuses an invite to an account whose deletion committed first", async () => {
+  it("refuses a grant to an account whose deletion committed first", async () => {
     const { aliceToken } = currentFixture();
     const commitDeletion = await holdUncommitted(
       (db) => db.account,
@@ -316,13 +321,14 @@ describe("vault writes", () => {
           .set({ deletedAt: sql`now()` })
           .where(eq(users.id, id.mallory)),
     );
-    const invite = api("POST", `/vaults/${id.vault}/members`, aliceToken, {
-      email: "mallory@example.com",
+    const grant = api("POST", `/vaults/${id.vault}/members`, aliceToken, {
+      user_id: id.mallory,
+      role: "viewer",
     });
     await commitDeletion();
-    const response = await invite;
+    const response = await grant;
     expect(response.status).toBe(400);
-    expect(response.body).toMatchObject({ detail: "That account is being deleted" });
+    expect(response.body).toMatchObject({ detail: "This person doesn't have server access." });
     const memberships = await runDb(
       Effect.flatMap(testDb, (db) =>
         db
@@ -393,7 +399,7 @@ describe("vault writes", () => {
     const responses = await Promise.all([
       api("PATCH", `/vaults/${id.vault}/config`, malloryToken, { thematic_hint: "Denied" }),
       api("POST", `/vaults/${id.vault}/members`, malloryToken, {
-        email: "blocked@example.com",
+        user_id: id.mallory,
         role: "editor",
       }),
       api("PUT", `/vaults/${id.vault}/members/${id.bob}`, malloryToken, { role: "viewer" }),

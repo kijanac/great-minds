@@ -3,6 +3,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { auth } from "#lib/auth.svelte.ts";
+import { storeVaultId } from "#lib/vault-selection.ts";
 import Fixture from "./publication-fixture.svelte";
 import { activeVault } from "./use-vault.svelte";
 
@@ -326,14 +327,19 @@ describe("mounted publication ownership", () => {
         .filter((request) => new URL(request.url).pathname.endsWith("/vaults"))
         .map((request) => new URL(request.url).searchParams.get("offset")),
     ).toEqual(["0", "50"]);
+    storeVaultId(uuid(2));
+    flushSync();
+    expect(activeVault.id).toBe(uuid(2));
+    expect(target.querySelector("output")?.dataset.vault).toBe(uuid(51));
+    expect(target.querySelector("output")?.dataset.pending).toBe("false");
     component.navigate(root, uuid(52));
     flushSync();
     await vi.waitFor(() =>
       expect(target.querySelector("output")?.textContent).toContain("don’t have access"),
     );
-    expect(activeVault.id).toBe(uuid(51));
+    expect(activeVault.id).toBe(uuid(2));
     component.navigate(root);
     flushSync();
-    expect(target.querySelector("output")?.dataset.vault).toBe(uuid(51));
+    expect(target.querySelector("output")?.dataset.vault).toBe(uuid(2));
   });
 });

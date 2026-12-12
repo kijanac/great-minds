@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import type { SessionId, SessionResponse, Uuid } from "@great-minds/domain";
+  import type { SessionId, SessionOrigin, SessionResponse, Uuid } from "@great-minds/domain";
   import { useQueryClient } from "@tanstack/svelte-query";
   import Download from "@lucide/svelte/icons/download";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -50,20 +50,22 @@
   import { ExportController } from "#lib/hooks/use-session-export.svelte.ts";
   import { Conversation } from "#lib/conversation.svelte.ts";
   import type { LinkDestination } from "#lib/markdown-links.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
 
   let {
     saved,
-    lostVaultId,
+    vaultId,
+    readOnly,
     initialQuery,
     origin,
   }: {
     saved?: SessionResponse;
-    lostVaultId?: Uuid;
+    vaultId: Uuid | null;
+    readOnly: boolean;
     initialQuery?: string;
-    origin?: string;
+    origin?: SessionOrigin;
   } = $props();
 
-  const readOnly = $derived(lostVaultId !== undefined);
   const queryClient = useQueryClient();
   const list = useWorkbookList();
   let find = $state("");
@@ -84,7 +86,7 @@
   };
   function openConversation(conversation: AccountConversation) {
     if (list.current) rememberListScroll(scroller?.scrollTop ?? 0);
-    void goto(`/sessions/${conversation.id}?vault=${conversation.vault_id}`);
+    void goto(vaultHref(`/sessions/${conversation.id}`, conversation.vault_id));
   }
   let askBox: HTMLDivElement | null = $state(null);
   let scroller: HTMLDivElement | null = $state(null);
@@ -97,26 +99,18 @@
     initialQuery,
     origin,
   }));
-  const card = usePanelCard();
-
+  const targetVault = () => vaultId ?? activeVault.id;
   const session = new Conversation({
+    vault: targetVault,
     saved: initial.saved,
     initialQuery: initial.initialQuery,
-    origin: initial.origin
-      ? {
-          kind: "document",
-          doc_path: initial.origin,
-          origin_scope: "vault",
-          passage: null,
-        }
-      : null,
+    origin: initial.origin ?? null,
     onCreated: handleSessionCreated,
   });
   onDestroy(session.destroy);
-  const publication = new ExportController(
-    () => session.sessionId,
-    () => lostVaultId ?? activeVault.id,
-  );
+  const conversationVault = () => session.vaultId ?? targetVault();
+  const card = usePanelCard("vault", conversationVault);
+  const publication = new ExportController(() => session.sessionId, conversationVault);
   let exportButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let shareOpen = $state(false);
   let deleteOpen = $state(false);
@@ -135,17 +129,16 @@
   const hasOutline = $derived(conversationOutline(session.exchanges).length > 0);
   let query = $state(initial.initialQuery ?? session.exchanges[0]?.query ?? "");
 
-  const currentVault = $derived(vaults.data?.find((vault) => vault.id === activeVault.id) ?? null);
+  const currentVault = $derived(
+    vaults.data?.find((vault) => vault.id === conversationVault()) ?? null,
+  );
 
   const isActive = $derived(session.phase !== "idle");
-  const vaultDetail = useVaultDetail(
-    () => activeVault.id,
-    () => isActive,
-  );
-  const panelQuery = usePanelContent(() => card.selectedCard);
+  const vaultDetail = useVaultDetail(conversationVault, () => isActive);
+  const panelQuery = usePanelContent(conversationVault, () => card.selectedCard);
 
   function handleSessionCreated(id: SessionId) {
-    goto(`/sessions/${id}`, { shallow: true, replace: true });
+    void goto(vaultHref(`/sessions/${id}`, session.vaultId), { shallow: true, replace: true });
     void queryClient.invalidateQueries({ queryKey: ["conversations"] });
   }
 
@@ -199,7 +192,7 @@
         onFullScreen={card.maximize}
         focus={card.focus}
         passageHref={card.passageHref}
-        onOpenPath={(path) => void goto(`/doc/${path}`)}
+        onOpenPath={(path) => void goto(vaultHref(`/doc/${path}`, conversationVault()))}
         onLinkClick={card.onLinkClick}
       />
     {/if}

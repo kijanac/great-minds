@@ -1,4 +1,11 @@
-import { AccountDatabase, oidcIdentities, users } from "@great-minds/database";
+import {
+  AccountDatabase,
+  oidcIdentities,
+  serverAdmins,
+  signInLinks,
+  type TransactionClient,
+  users,
+} from "@great-minds/database";
 import {
   type AccessDecision,
   type AccessEntry,
@@ -10,13 +17,15 @@ import {
   NotFound,
   unlessInterrupted,
   Uuid,
+  Validation,
 } from "@great-minds/domain";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Cause, Context, DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as client from "openid-client";
 
-import { AuthService } from "./auth.ts";
+import { AuthService, NewAccountSetup } from "./auth.ts";
+import { accountIdentity, createAnonymousUser, findOrCreateUser } from "./user-state.ts";
 import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { AppConfig, type OidcProvider } from "../platform/config.ts";
 import { derive, seal, unseal } from "../platform/crypto.ts";
@@ -41,6 +50,36 @@ const Pending = Schema.Struct({
 const decodePending = Schema.decodeUnknownOption(Schema.fromJsonString(Pending));
 const decodeEmail = Schema.decodeUnknownOption(Email);
 
+type Identity = typeof oidcIdentities.$inferSelect;
+
+const existingIdentity = (tx: TransactionClient, id: Uuid) =>
+  tx.select().from(oidcIdentities).where(eq(oidcIdentities.id, id)).limit(1);
+
+const accountFor = (tx: TransactionClient, identity: Identity) =>
+  Effect.gen(function* () {
+    if (identity.userId !== null) {
+      const [user] = yield* tx
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(and(eq(users.id, identity.userId), isNull(users.deletedAt)));
+      if (user === undefined)
+        return yield* new Forbidden({ detail: "This account is being deleted." });
+      return user;
+    }
+    if (identity.email !== null) {
+      const user = yield* findOrCreateUser(tx, identity.email);
+      const [linked] = yield* tx
+        .select({ id: oidcIdentities.id })
+        .from(oidcIdentities)
+        .where(eq(oidcIdentities.userId, user.id));
+      if (linked === undefined && user.deletedAt === null)
+        return { id: user.id, email: user.email };
+    }
+    const id = newUuid();
+    yield* createAnonymousUser(tx, id);
+    return { id, email: null };
+  });
+
 const safeNext = (value: string | null) =>
   value !== null && value.startsWith("/") && !value.startsWith("//") ? value : "/";
 
@@ -52,6 +91,11 @@ type OidcShape = {
     id: Uuid,
     access: AccessDecision["access"],
   ) => Effect.Effect<void, Forbidden | NotFound>;
+  readonly setAdmin: (
+    adminId: Uuid,
+    id: Uuid,
+    admin: boolean,
+  ) => Effect.Effect<void, Forbidden | NotFound | Validation>;
   readonly recheckAll: Effect.Effect<number>;
 };
 
@@ -63,6 +107,7 @@ export const OidcLive = Layer.effect(
     const config = yield* AppConfig;
     const db = yield* AccountDatabase;
     const auth = yield* AuthService;
+    const newAccount = yield* NewAccountSetup;
     const sessions = yield* WebSessionService;
     const oauth = yield* OAuth;
     const key = derive(config.jwtSecret, "great-minds/oidc-pending");
@@ -84,7 +129,9 @@ export const OidcLive = Layer.effect(
 
     const removeAccess = (userId: Uuid) =>
       Effect.gen(function* () {
+        yield* auth.setAdmin(userId, false);
         yield* sessions.endAll(userId);
+        yield* db.write((d) => d.delete(signInLinks).where(eq(signInLinks.userId, userId)));
         for (const apiKey of yield* auth.listApiKeys(userId))
           yield* auth
             .revokeApiKey(userId, apiKey.id)
@@ -98,53 +145,83 @@ export const OidcLive = Layer.effect(
     const list = (adminId: Uuid) =>
       Effect.gen(function* () {
         yield* requireAdmin(adminId);
-        const rows = yield* db
-          .query((d) =>
-            d
-              .select()
-              .from(oidcIdentities)
-              .orderBy(
-                desc(sql`${oidcIdentities.access} = 'pending'`),
-                desc(oidcIdentities.requestedAt),
-              ),
-          )
-          .pipe(Effect.orDie);
-        return rows.map((row): AccessEntry => ({
-          id: row.id,
-          user_id: row.userId,
-          name: row.name,
-          email: row.email,
-          access: row.access,
-          requested_at: row.requestedAt,
-          decided_at: row.decidedAt,
-        }));
+        const rows = yield* db.query((d) =>
+          d
+            .select({
+              id: oidcIdentities.id,
+              user_id: oidcIdentities.userId,
+              name: oidcIdentities.name,
+              email: oidcIdentities.email,
+              access: oidcIdentities.access,
+              requested_at: oidcIdentities.requestedAt,
+              decided_at: oidcIdentities.decidedAt,
+              adminId: serverAdmins.userId,
+            })
+            .from(oidcIdentities)
+            .leftJoin(serverAdmins, eq(serverAdmins.userId, oidcIdentities.userId))
+            .orderBy(
+              desc(sql`${oidcIdentities.access} = 'pending'`),
+              desc(oidcIdentities.requestedAt),
+            ),
+        );
+        return rows.map(({ adminId, ...entry }): AccessEntry =>
+          entry.access === "granted" && adminId !== null ? { ...entry, admin: true } : entry,
+        );
+      });
+
+    const deny = (tx: TransactionClient, id: Uuid, adminId: Uuid | null) =>
+      Effect.gen(function* () {
+        const [row] = yield* tx
+          .update(oidcIdentities)
+          .set({ access: "denied", decidedAt: sql`now()`, decidedBy: adminId, refreshToken: null })
+          .where(eq(oidcIdentities.id, id))
+          .returning({ userId: oidcIdentities.userId });
+        if (row?.userId != null) yield* removeAccess(row.userId);
       });
 
     const decide = (adminId: Uuid, id: Uuid, access: AccessDecision["access"]) =>
-      Effect.gen(function* () {
-        yield* requireAdmin(adminId);
-        const [row] = yield* db
-          .query((d) => d.select().from(oidcIdentities).where(eq(oidcIdentities.id, id)).limit(1))
-          .pipe(Effect.orDie);
-        if (row === undefined) return yield* new NotFound({ detail: "No such person" });
-        if (access === "denied" && row.userId === adminId)
-          return yield* new Forbidden({ detail: "You can't remove your own access." });
-        yield* db
-          .write((d) =>
-            d
-              .update(oidcIdentities)
-              .set({ access, decidedAt: sql`now()`, decidedBy: adminId })
-              .where(eq(oidcIdentities.id, id)),
-          )
-          .pipe(Effect.orDie);
-        if (access === "denied" && row.userId !== null) yield* removeAccess(row.userId);
-      });
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          yield* requireAdmin(adminId);
+          const [row] = yield* existingIdentity(tx, id);
+          if (row === undefined) return yield* new NotFound({ detail: "No such person" });
+          if (access === "denied") {
+            if (row.userId === adminId)
+              return yield* new Forbidden({ detail: "You can't remove your own access." });
+            return yield* deny(tx, id, adminId);
+          }
+          const user = yield* accountFor(tx, row);
+          yield* tx
+            .update(oidcIdentities)
+            .set({ userId: user.id, access, decidedAt: sql`now()`, decidedBy: adminId })
+            .where(eq(oidcIdentities.id, id));
+        }),
+      );
+
+    const setAdmin = (adminId: Uuid, id: Uuid, admin: boolean) =>
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          yield* requireAdmin(adminId);
+          const [row] = yield* tx
+            .select({ access: oidcIdentities.access, userId: users.id })
+            .from(oidcIdentities)
+            .leftJoin(users, and(accountIdentity, isNull(users.deletedAt)))
+            .where(eq(oidcIdentities.id, id));
+          if (row === undefined) return yield* new NotFound({ detail: "No such person" });
+          if (row.access !== "granted" || row.userId === null)
+            return yield* new Validation({ detail: "Only approved accounts can be admins." });
+          if (!admin && row.userId === adminId)
+            return yield* new Forbidden({ detail: "You can't remove your own admin role." });
+          yield* auth.setAdmin(row.userId, admin);
+        }),
+      );
 
     if (!config.signInMethods.has("oidc") || Option.isNone(config.oidc))
       return {
         routes: Layer.empty,
         list,
         decide,
+        setAdmin,
         recheckAll: Effect.succeed(0),
       } satisfies OidcShape;
     const provider: OidcProvider = config.oidc.value;
@@ -235,103 +312,63 @@ export const OidcLive = Layer.effect(
       ).pipe(Effect.orDie);
     }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("start_failed", cause))));
 
-    const identityOf = (subject: string) =>
-      db.query((d) =>
-        d
-          .select()
-          .from(oidcIdentities)
-          .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)))
-          .limit(1),
-      );
-
-    const identityFor = (subject: string, email: Email | null, name: string | null) =>
-      Effect.gen(function* () {
-        const [known] = yield* identityOf(subject);
-        if (known !== undefined) {
-          yield* db.write((d) =>
-            d
-              .update(oidcIdentities)
-              .set({ email: email ?? known.email, name: name ?? known.name })
-              .where(eq(oidcIdentities.id, known.id)),
-          );
-          return known;
-        }
-        const [matched] =
-          email === null
-            ? []
-            : yield* db.query((d) =>
-                d
+    const resolveSignIn = (subject: string, email: Email | null, name: string | null) =>
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          const [known] = yield* tx
+            .select()
+            .from(oidcIdentities)
+            .where(and(eq(oidcIdentities.issuer, issuer), eq(oidcIdentities.subject, subject)));
+          const [admin] =
+            email !== null && (known === undefined || known.access === "pending")
+              ? yield* tx
                   .select({ id: users.id })
                   .from(users)
-                  .leftJoin(oidcIdentities, eq(oidcIdentities.userId, users.id))
+                  .innerJoin(serverAdmins, eq(serverAdmins.userId, users.id))
+                  .leftJoin(oidcIdentities, accountIdentity)
                   .where(
                     and(eq(users.email, email), isNull(users.deletedAt), isNull(oidcIdentities.id)),
                   )
-                  .limit(1),
-              );
-        const [created] = yield* db.write((d) =>
-          d
-            .insert(oidcIdentities)
-            .values({
-              id: newUuid(),
-              issuer,
-              subject,
-              userId: matched?.id ?? null,
-              email,
-              name,
-              access: matched === undefined ? "pending" : "granted",
-              requestedAt: sql`now()`,
-              decidedAt: matched === undefined ? null : sql`now()`,
-            })
-            .onConflictDoNothing()
-            .returning(),
-        );
-        if (created !== undefined) return created;
-        const [raced] = yield* identityOf(subject);
-        if (raced === undefined) return yield* Effect.die(new Error("oidc identity insert lost"));
-        return raced;
-      }).pipe(Effect.orDie);
-
-    const userFor = (identity: typeof oidcIdentities.$inferSelect) =>
-      Effect.gen(function* () {
-        if (identity.userId !== null) return identity.userId;
-        const email = identity.email === null ? Option.none() : decodeEmail(identity.email);
-        const existing = Option.isSome(email) ? yield* auth.findUser(email.value) : Option.none();
-        const taken = Option.isSome(existing)
-          ? (yield* db
-              .query((d) =>
-                d
-                  .select({ id: oidcIdentities.id })
-                  .from(oidcIdentities)
-                  .where(eq(oidcIdentities.userId, existing.value))
-                  .limit(1),
-              )
-              .pipe(Effect.orDie)).length > 0
-          : false;
-        const userId =
-          Option.isSome(email) && !taken
-            ? yield* auth.ensureUser(email.value)
-            : yield* auth.createUser;
-        const [linked] = yield* db
-          .write((d) =>
-            d
+              : [];
+          const bootstrap =
+            admin === undefined
+              ? {}
+              : { userId: admin.id, access: "granted" as const, decidedAt: sql`now()` };
+          const [identity] = yield* known === undefined
+            ? tx
+                .insert(oidcIdentities)
+                .values({
+                  id: newUuid(),
+                  issuer,
+                  subject,
+                  email,
+                  name,
+                  access: "pending",
+                  requestedAt: sql`now()`,
+                  ...bootstrap,
+                })
+                .returning()
+            : tx
+                .update(oidcIdentities)
+                .set({
+                  email: email ?? (known.userId === null ? null : known.email),
+                  name: name ?? known.name,
+                  ...bootstrap,
+                })
+                .where(eq(oidcIdentities.id, known.id))
+                .returning();
+          if (identity === undefined)
+            return yield* Effect.die(new Error("oidc identity was not saved"));
+          if (identity.access !== "granted") return { access: identity.access } as const;
+          const user = yield* accountFor(tx, identity);
+          if (identity.userId === null)
+            yield* tx
               .update(oidcIdentities)
-              .set({ userId })
-              .where(and(eq(oidcIdentities.id, identity.id), isNull(oidcIdentities.userId)))
-              .returning({ userId: oidcIdentities.userId }),
-          )
-          .pipe(Effect.orDie);
-        if (linked?.userId != null) return linked.userId;
-        const [current] = yield* db
-          .query((d) =>
-            d
-              .select({ userId: oidcIdentities.userId })
-              .from(oidcIdentities)
-              .where(eq(oidcIdentities.id, identity.id)),
-          )
-          .pipe(Effect.orDie);
-        return current?.userId ?? userId;
-      });
+              .set({ userId: user.id })
+              .where(eq(oidcIdentities.id, identity.id));
+          return { access: identity.access, identityId: identity.id, user } as const;
+        }),
+      );
 
     const callback = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
@@ -364,10 +401,9 @@ export const OidcLive = Layer.effect(
           : null;
       const name =
         typeof claims.name === "string" && claims.name.trim() !== "" ? claims.name.trim() : null;
-      const identity = yield* identityFor(claims.sub, email, name);
-      if (identity.access !== "granted")
-        return yield* finish(page(`/login?access=${identity.access}`));
-      const userId = yield* userFor(identity);
+      const signIn = yield* resolveSignIn(claims.sub, email, name);
+      if (signIn.access !== "granted") return yield* finish(page(`/login?access=${signIn.access}`));
+      const { id: userId, email: accountEmail } = signIn.user;
       const refreshToken = tokens.refresh_token;
       if (Option.isSome(provider.recheck) && refreshToken !== undefined)
         yield* db
@@ -375,7 +411,9 @@ export const OidcLive = Layer.effect(
             d
               .update(oidcIdentities)
               .set({ refreshToken: seal(tokenKey, refreshToken), checkedAt: sql`now()` })
-              .where(eq(oidcIdentities.id, identity.id)),
+              .where(
+                and(eq(oidcIdentities.id, signIn.identityId), eq(oidcIdentities.access, "granted")),
+              ),
           )
           .pipe(Effect.orDie);
       if (confirm !== null) {
@@ -384,23 +422,16 @@ export const OidcLive = Layer.effect(
         yield* sessions.confirm(confirm);
         return yield* finish(page(next));
       }
+      yield* newAccount.prepare(userId, accountEmail);
       const token = yield* sessions.create(userId, browserLabel(request.headers["user-agent"]));
       yield* sessions.setCookie(token);
       yield* logInfo("auth.oidc_signed_in", { user_id: userId });
       return yield* finish(page(next));
     }).pipe(Effect.catchCause(unlessInterrupted((cause) => refused("callback_failed", cause))));
 
-    const cutOff = (row: typeof oidcIdentities.$inferSelect, reason: string) =>
+    const cutOff = (row: Identity, reason: string) =>
       Effect.gen(function* () {
-        yield* db
-          .write((d) =>
-            d
-              .update(oidcIdentities)
-              .set({ access: "denied", decidedAt: sql`now()`, decidedBy: null, refreshToken: null })
-              .where(eq(oidcIdentities.id, row.id)),
-          )
-          .pipe(Effect.orDie);
-        if (row.userId !== null) yield* removeAccess(row.userId);
+        yield* db.transaction((tx) => deny(tx, row.id, null));
         yield* logInfo("auth.oidc_access_ended", { identity_id: row.id, reason });
       });
 
@@ -501,7 +532,7 @@ export const OidcLive = Layer.effect(
       HttpRouter.add("GET", `${PATH}/start`, start),
       HttpRouter.add("GET", `${PATH}/callback`, callback),
     );
-    return { routes, list, decide, recheckAll } satisfies OidcShape;
+    return { routes, list, decide, setAdmin, recheckAll } satisfies OidcShape;
   }),
 );
 

@@ -6,8 +6,8 @@ import {
   useQueryClient,
 } from "@tanstack/svelte-query";
 
-import { nextPageOffset } from "@great-minds/client";
-import { errorMessage } from "@great-minds/client";
+import { errorMessage, nextPageOffset } from "@great-minds/client";
+import { run } from "#lib/api/app.ts";
 import {
   deleteConversation,
   listAccountConversations,
@@ -15,19 +15,16 @@ import {
 } from "#lib/api/sessions.ts";
 import { auth } from "#lib/auth.svelte.ts";
 import { invalidateSourceLists } from "#lib/hooks/use-library.svelte.ts";
-import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
 
 export function useExchangePromotion() {
   const queryClient = useQueryClient();
+  type Promotion = { vaultId: Uuid; sessionId: SessionId; exchangeId: Uuid };
   const mutation = createMutation(() => ({
-    mutationFn: ({ sessionId, exchangeId }: { sessionId: SessionId; exchangeId: Uuid }) =>
-      promoteExchange(sessionId, exchangeId),
-    onSuccess: async (result) => {
-      if (result.mode === "ingested") await invalidateSourceLists(queryClient, activeVault.id);
-      else
-        await queryClient.invalidateQueries({
-          queryKey: ["proposals", activeVault.id],
-        });
+    mutationFn: ({ vaultId, sessionId, exchangeId }: Promotion) =>
+      run(promoteExchange(vaultId, sessionId, exchangeId)),
+    onSuccess: async (result, { vaultId }) => {
+      if (result.mode === "ingested") await invalidateSourceLists(queryClient, vaultId);
+      else await queryClient.invalidateQueries({ queryKey: ["proposals", vaultId] });
     },
   }));
 
@@ -43,7 +40,8 @@ export function useExchangePromotion() {
         ? errorMessage(mutation.error, "Couldn't add this answer to the vault.")
         : null;
     },
-    promote: (sessionId: SessionId, exchangeId: Uuid) => mutation.mutate({ sessionId, exchangeId }),
+    promote: (vaultId: Uuid, sessionId: SessionId, exchangeId: Uuid) =>
+      mutation.mutate({ vaultId, sessionId, exchangeId }),
   };
 }
 

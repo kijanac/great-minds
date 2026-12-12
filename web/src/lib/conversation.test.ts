@@ -8,7 +8,8 @@ import {
   type SessionOrigin,
   type SessionResponse,
 } from "@great-minds/domain";
-import { Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
+import { HttpClientError, HttpClientRequest } from "effect/http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createReply, retryReply, stopReply, streamReply } from "#lib/api/replies.ts";
@@ -103,90 +104,113 @@ const snapshot = (
   updated_at: now,
 });
 const threads: Conversation[] = [];
-const make = (options?: ConversationOptions) => {
-  const thread = new Conversation(options);
+const vaultId = Uuid.make("00000000-0000-4000-8000-0000000000aa");
+const otherVault = Uuid.make("00000000-0000-4000-8000-0000000000bb");
+const make = (options: Partial<ConversationOptions> = {}) => {
+  const thread = new Conversation({ vault: () => vaultId, ...options });
   threads.push(thread);
   return thread;
 };
 
+const failure = (cause: unknown) =>
+  new HttpClientError.HttpClientError({
+    reason: new HttpClientError.TransportError({
+      request: HttpClientRequest.get("https://great-minds.invalid/fixture"),
+      cause,
+    }),
+  });
+const frames =
+  (generate: (vault: Uuid, id: Uuid) => AsyncIterable<ReplySnapshot>) => (vault: Uuid, id: Uuid) =>
+    Stream.fromAsyncIterable(generate(vault, id), failure);
+
 beforeEach(() => {
   vi.resetAllMocks();
   nextVersion = 0;
-  vi.mocked(createReply).mockImplementation(async (payload) => {
-    Schema.encodeSync(CreateReplyRequest)(payload);
-    return { session_id: sessionId, reply_id: payload.reply_id };
-  });
-  vi.mocked(retryReply).mockResolvedValue({
-    session_id: sessionId,
-    reply_id: nextReplyId,
-  });
-  vi.mocked(streamReply).mockImplementation(async function* (id) {
-    yield snapshot("Completed answer", "completed", id);
-  });
+  vi.mocked(createReply).mockImplementation((_vault, payload) =>
+    Effect.sync(() => {
+      Schema.encodeSync(CreateReplyRequest)(payload);
+      return { session_id: sessionId, reply_id: payload.reply_id };
+    }),
+  );
+  vi.mocked(retryReply).mockReturnValue(
+    Effect.succeed({ session_id: sessionId, reply_id: nextReplyId }),
+  );
+  vi.mocked(stopReply).mockReturnValue(Effect.void);
+  vi.mocked(streamReply).mockImplementation((_vault, id) =>
+    Stream.make(snapshot("Completed answer", "completed", id)),
+  );
 });
 afterEach(() => {
   for (const thread of threads.splice(0)) thread.destroy();
 });
 
 it.each(origins)(
-  "replays unacknowledged inline creation with $kind origin and original IDs, then follows up",
+  "replays unacknowledged inline creation with $kind origin and original IDs after a vault switch",
   async (origin) => {
-    vi.mocked(createReply).mockRejectedValueOnce(new Error("connection lost"));
-    const btw = make({ origin });
+    let selected = vaultId;
+    vi.mocked(createReply).mockReturnValueOnce(Effect.fail(failure("connection lost")));
+    const btw = make({ origin, vault: () => selected });
     expect(await btw.ask("First question", true)).toBe(false);
     expect(btw.submissionFailed).toBe(true);
     expect(btw.exchanges).toEqual([]);
-    const first = vi.mocked(createReply).mock.calls[0][0];
+    const first = vi.mocked(createReply).mock.calls[0][1];
     expect(first).toMatchObject({
       inline: true,
       session: { kind: "new", origin },
     });
     expect(first.origin_scope).toBe(origin.kind === "document" ? origin.origin_scope : "vault");
+    selected = otherVault;
     expect(await btw.ask("First question", true)).toBe(true);
     await vi.waitFor(() => expect(btw.exchanges[0].answer).toBe("Completed answer"));
-    expect(vi.mocked(createReply).mock.calls[1][0]).toEqual(first);
+    expect(vi.mocked(createReply).mock.calls[1][1]).toEqual(first);
     expect(btw.sessionId).toBe(sessionId);
     expect(btw.draft).toBe(false);
     await btw.ask("Follow-up question");
     await vi.waitFor(() => expect(btw.exchanges[1].answer).toBe("Completed answer"));
-    expect(vi.mocked(createReply).mock.calls[2][0]).toMatchObject({
+    expect(vi.mocked(createReply).mock.calls[2][1]).toMatchObject({
       inline: false,
       session: { kind: "existing", id: sessionId },
     });
+    expect(vi.mocked(createReply).mock.calls.map(([vault]) => vault)).toEqual([
+      vaultId,
+      vaultId,
+      vaultId,
+    ]);
+    expect(vi.mocked(streamReply).mock.calls.map(([vault]) => vault)).toEqual([vaultId, vaultId]);
     expect(btw.passage).toEqual(origin.passage);
     expect(btw.title).toBe("First question");
   },
 );
 
 it("reconnects observation before allowing a confirmed failure to create a new generation", async () => {
-  vi.mocked(streamReply).mockImplementationOnce(async function* () {
-    yield snapshot("Partial answer", "running");
-    throw new Error("connection lost");
-  });
+  vi.mocked(streamReply).mockImplementationOnce(
+    frames(async function* () {
+      yield snapshot("Partial answer", "running");
+      throw new Error("connection lost");
+    }),
+  );
   const btw = make({ saved: saved(origins[0]) });
   await vi.waitFor(() => expect(btw.connectionError).toBeTruthy());
   expect(await btw.ask("Do not replace")).toBe(false);
   btw.retry(exchangeId);
   expect(createReply).not.toHaveBeenCalled();
   expect(retryReply).not.toHaveBeenCalled();
-  expect(streamReply).toHaveBeenCalledWith(replyId, expect.any(AbortSignal));
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield {
-      ...snapshot("Partial answer", "failed", id),
-      error: "Saved failure",
-    };
-  });
+  expect(streamReply).toHaveBeenCalledWith(vaultId, replyId);
+  vi.mocked(streamReply).mockImplementationOnce((_vault, id) =>
+    Stream.make({ ...snapshot("Partial answer", "failed", id), error: "Saved failure" }),
+  );
   btw.reconnect();
   await vi.waitFor(() => expect(btw.exchanges[0].status).toBe("failed"));
   expect(retryReply).not.toHaveBeenCalled();
-  vi.mocked(retryReply).mockRejectedValueOnce(new Error("offline"));
-  btw.retry(exchangeId);
-  await vi.waitFor(() => expect(btw.exchanges[0].status).toBe("failed"));
-  expect(btw.exchanges[0]).toMatchObject({ answer: "Partial answer", replyId });
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield snapshot("New partial answer", "running", id);
-    throw new Error("connection lost again");
-  });
+  vi.mocked(retryReply).mockReturnValueOnce(Effect.fail(failure("offline")));
+  await btw.retry(exchangeId);
+  expect(btw.exchanges[0]).toMatchObject({ status: "failed", answer: "Partial answer", replyId });
+  vi.mocked(streamReply).mockImplementationOnce(
+    frames(async function* (_vault, id) {
+      yield snapshot("New partial answer", "running", id);
+      throw new Error("connection lost again");
+    }),
+  );
   btw.retry(exchangeId);
   await vi.waitFor(() => expect(btw.connectionError).toBeTruthy());
   expect(btw.exchanges[0]).toMatchObject({
@@ -199,30 +223,36 @@ it("reconnects observation before allowing a confirmed failure to create a new g
 
 it("aborts only the disposed conversation and leaves another streaming", async () => {
   const finish = Promise.withResolvers<void>();
-  vi.mocked(streamReply).mockImplementation(async function* () {
-    yield snapshot("Streaming", "running");
-    await finish.promise;
-    yield snapshot("Finished");
-  });
+  const closed = vi.fn<(vault: Uuid) => void>();
+  vi.mocked(streamReply).mockImplementation((vault) =>
+    Stream.make(snapshot("Streaming", "running")).pipe(
+      Stream.concat(
+        Stream.fromEffect(
+          Effect.promise(async () => {
+            await finish.promise;
+            return snapshot("Finished");
+          }),
+        ),
+      ),
+      Stream.ensuring(Effect.sync(() => closed(vault))),
+    ),
+  );
   const first = make({ saved: saved(origins[0]) });
-  const second = make({ saved: saved(origins[2]) });
-  await vi.waitFor(() => expect(streamReply).toHaveBeenCalledTimes(2));
+  const second = make({ saved: saved(origins[2]), vault: () => otherVault });
+  await vi.waitFor(() => expect(second.exchanges[0].answer).toBe("Streaming"));
   first.destroy();
-  expect(vi.mocked(streamReply).mock.calls[0][1]?.aborted).toBe(true);
-  expect(vi.mocked(streamReply).mock.calls[1][1]?.aborted).toBe(false);
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledExactlyOnceWith(vaultId));
   finish.resolve();
   await vi.waitFor(() => expect(second.exchanges[0].answer).toBe("Finished"));
+  expect(first.exchanges[0].answer).toBe("Streaming");
 });
 
 it("hydrates saved origin and attached BTW without resubmitting either conversation", async () => {
   const detail = saved(origins[2]);
   const childId = SessionId.make("00000000-0000-4000-8000-000000000009");
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield {
-      ...snapshot("Completed answer", "completed", id),
-      session_id: childId,
-    };
-  });
+  vi.mocked(streamReply).mockImplementationOnce((_vault, id) =>
+    Stream.make({ ...snapshot("Completed answer", "completed", id), session_id: childId }),
+  );
   const parent = saved(origins[0], "completed", "Parent answer");
   const session = make({
     saved: sessionData(
@@ -245,6 +275,7 @@ it("hydrates saved origin and attached BTW without resubmitting either conversat
 it.each([undefined, "wiki/test.md"])(
   "creates and follows up a conversation with origin %s without duplicating its creation callback",
   async (originPath) => {
+    let selected = vaultId;
     const onCreated = vi.fn();
     const origin =
       originPath === undefined
@@ -258,11 +289,12 @@ it.each([undefined, "wiki/test.md"])(
     const session = make({
       origin,
       onCreated,
+      vault: () => selected,
       initialQuery: originPath === undefined ? undefined : "Start here",
     });
     if (originPath === undefined) void session.ask("Start here");
     await vi.waitFor(() => expect(session.exchanges[0]?.answer).toBe("Completed answer"));
-    const first = vi.mocked(createReply).mock.calls[0][0];
+    const first = vi.mocked(createReply).mock.calls[0][1];
     expect(first).not.toHaveProperty("mode");
     expect(first).toMatchObject({
       inline: false,
@@ -271,9 +303,13 @@ it.each([undefined, "wiki/test.md"])(
     if (originPath === undefined) expect(first).not.toHaveProperty("origin_path");
     else expect(first).toMatchObject({ origin_path: originPath, session: { origin } });
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(sessionId);
+    selected = otherVault;
     await session.ask("Follow up");
     await vi.waitFor(() => expect(session.exchanges[1]?.answer).toBe("Completed answer"));
-    expect(vi.mocked(createReply).mock.calls[1][0].session).toEqual({
+    const [target, followUp] = vi.mocked(createReply).mock.calls[1];
+    expect(target).toBe(vaultId);
+    expect(streamReply).toHaveBeenLastCalledWith(vaultId, session.exchanges[1].replyId);
+    expect(followUp.session).toEqual({
       kind: "existing",
       id: sessionId,
     });
@@ -286,14 +322,16 @@ it.each(["stopped", "completed"] as const)(
   async (status) => {
     const settling = Promise.withResolvers<void>();
     const terminal = Promise.withResolvers<void>();
-    vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-      yield snapshot("Partial answer", "running", id);
-      await settling.promise;
-      yield snapshot("Partial answer", "settling", id);
-      await terminal.promise;
-      yield snapshot("Partial answer", status, id);
-    });
-    vi.mocked(stopReply).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(streamReply).mockImplementationOnce(
+      frames(async function* (_vault, id) {
+        yield snapshot("Partial answer", "running", id);
+        await settling.promise;
+        yield snapshot("Partial answer", "settling", id);
+        await terminal.promise;
+        yield snapshot("Partial answer", status, id);
+      }),
+    );
+    vi.mocked(stopReply).mockReturnValueOnce(Effect.fail(failure("offline")));
     const session = make();
     void session.ask("Question");
     expect(session.canStop).toBe(false);
@@ -302,14 +340,16 @@ it.each(["stopped", "completed"] as const)(
     expect(session.stopStatus).toBe("failed");
     expect(session.canStop).toBe(true);
     const receipt = Promise.withResolvers<void>();
-    vi.mocked(stopReply).mockReturnValueOnce(receipt.promise);
+    vi.mocked(stopReply).mockReturnValueOnce(
+      Effect.tryPromise({
+        try: () => receipt.promise,
+        catch: () => failure("Late Stop failure"),
+      }),
+    );
     const renewedStop = session.stop();
     await session.stop();
     expect(stopReply).toHaveBeenCalledTimes(2);
-    expect(stopReply).toHaveBeenLastCalledWith(
-      session.exchanges[0].replyId,
-      expect.any(AbortSignal),
-    );
+    expect(stopReply).toHaveBeenLastCalledWith(vaultId, session.exchanges[0].replyId);
     if (status === "stopped") {
       receipt.resolve();
       await renewedStop;
@@ -363,12 +403,14 @@ it("keeps a reply finalizing and preserves recorded content until terminal confi
   const observed = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   const detail = saved(origins[0], "completed", "Recorded answer");
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield snapshot("Stale running partial", "running", id, 6);
-    observed.resolve();
-    await finish.promise;
-    yield snapshot("Stale terminal cache", "completed", id, 7);
-  });
+  vi.mocked(streamReply).mockImplementationOnce(
+    frames(async function* (_vault, id) {
+      yield snapshot("Stale running partial", "running", id, 6);
+      observed.resolve();
+      await finish.promise;
+      yield snapshot("Stale terminal cache", "completed", id, 7);
+    }),
+  );
   const view = make({
     saved: {
       ...detail,
@@ -377,11 +419,13 @@ it("keeps a reply finalizing and preserves recorded content until terminal confi
     },
   });
   await observed.promise;
-  expect(view.exchanges[0]).toMatchObject({
-    answer: "Recorded answer",
-    status: "completed",
-    version: 6,
-  });
+  await vi.waitFor(() =>
+    expect(view.exchanges[0]).toMatchObject({
+      answer: "Recorded answer",
+      status: "completed",
+      version: 6,
+    }),
+  );
   expect(view.phase).toBe("finalizing");
   expect(view.canStop).toBe(false);
   expect(await view.ask("Must wait")).toBe(false);
@@ -395,14 +439,16 @@ it("keeps a reply finalizing and preserves recorded content until terminal confi
 it("rejects stale/wrong-identity snapshots and reconnects the earlier active turn without generating", async () => {
   const detail = saved(origins[0], "running", "Hydrated partial");
   const event = detail.exchanges[0];
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield snapshot("Older partial", "running", id, 4);
-    yield snapshot("Wrong attempt", "running", nextReplyId, 999);
-    throw new Error("Disconnected");
-  });
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield snapshot("Completed answer", "completed", id, 6);
-  });
+  vi.mocked(streamReply).mockImplementationOnce(
+    frames(async function* (_vault, id) {
+      yield snapshot("Older partial", "running", id, 4);
+      yield snapshot("Wrong attempt", "running", nextReplyId, 999);
+      throw new Error("Disconnected");
+    }),
+  );
+  vi.mocked(streamReply).mockImplementationOnce((_vault, id) =>
+    Stream.make(snapshot("Completed answer", "completed", id, 6)),
+  );
   const view = make({
     saved: {
       ...detail,
@@ -431,7 +477,7 @@ it("rejects stale/wrong-identity snapshots and reconnects the earlier active tur
   view.reconnect();
   await vi.waitFor(() => expect(view.activity).toBeNull());
   expect(view.connectionError).toBeNull();
-  expect(vi.mocked(streamReply).mock.calls.map(([id]) => id)).toEqual([replyId, replyId]);
+  expect(vi.mocked(streamReply).mock.calls.map(([, id]) => id)).toEqual([replyId, replyId]);
   expect(view.exchanges.map((turn) => turn.answer)).toEqual(["Completed answer", "Later exchange"]);
   expect(createReply).not.toHaveBeenCalled();
   expect(retryReply).not.toHaveBeenCalled();
@@ -440,32 +486,37 @@ it("rejects stale/wrong-identity snapshots and reconnects the earlier active tur
 it("allows Stop again when reconnect cancels an unconfirmed Stop request", async () => {
   const resumed = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield snapshot("Partial", "running", id);
-    throw new Error("Disconnected");
-  });
-  vi.mocked(streamReply).mockImplementationOnce(async function* (id) {
-    yield snapshot("Partial", "running", id);
-    resumed.resolve();
-    await finish.promise;
-    yield snapshot("Saved", "stopped", id);
-  });
-  vi.mocked(stopReply).mockImplementationOnce(
-    (_id, signal) =>
-      new Promise<void>((_resolve, reject) => {
-        if (!signal) throw new Error("Expected Stop signal");
-        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), {
-          once: true,
-        });
-      }),
+  vi.mocked(streamReply).mockImplementationOnce(
+    frames(async function* (_vault, id) {
+      yield snapshot("Partial", "running", id);
+      throw new Error("Disconnected");
+    }),
+  );
+  vi.mocked(streamReply).mockImplementationOnce(
+    frames(async function* (_vault, id) {
+      yield snapshot("Partial", "running", id);
+      resumed.resolve();
+      await finish.promise;
+      yield snapshot("Saved", "stopped", id);
+    }),
+  );
+  const interrupted = vi.fn();
+  const started = Promise.withResolvers<void>();
+  vi.mocked(stopReply).mockReturnValueOnce(
+    Effect.callback<never>((_resume) => {
+      started.resolve();
+      return Effect.sync(interrupted);
+    }),
   );
   const view = make({ saved: sessionData(saved(origins[0])) });
   await vi.waitFor(() => expect(view.connectionError).toBeTruthy());
   const stopping = view.stop();
   expect(view.stopStatus).toBe("requested");
+  await started.promise;
   view.reconnect();
   await resumed.promise;
   await stopping;
+  expect(interrupted).toHaveBeenCalledOnce();
   expect(view.canStop).toBe(true);
   expect(createReply).not.toHaveBeenCalled();
   expect(retryReply).not.toHaveBeenCalled();
@@ -479,35 +530,37 @@ describe("retry acknowledgment", () => {
     async (outcome) => {
       const accepted = new Map<Uuid, Uuid>();
       let loseAcknowledgment = true;
-      vi.mocked(retryReply).mockImplementation(async (previousId, nextId) => {
-        const existing = accepted.get(previousId);
-        if (existing !== undefined && existing !== nextId)
-          throw new Error("Retry already accepted");
-        accepted.set(previousId, nextId);
-        if (loseAcknowledgment) {
-          loseAcknowledgment = false;
-          throw new Error("Acknowledgment lost");
-        }
-        return { session_id: sessionId, reply_id: nextId };
-      });
-      vi.mocked(streamReply).mockImplementation(async function* (id) {
-        yield {
+      vi.mocked(retryReply).mockImplementation((_vault, previousId, nextId) =>
+        Effect.suspend(() => {
+          const existing = accepted.get(previousId);
+          if (existing !== undefined && existing !== nextId)
+            return Effect.fail(failure("Retry already accepted"));
+          accepted.set(previousId, nextId);
+          if (loseAcknowledgment) {
+            loseAcknowledgment = false;
+            return Effect.fail(failure("Acknowledgment lost"));
+          }
+          return Effect.succeed({ session_id: sessionId, reply_id: nextId });
+        }),
+      );
+      vi.mocked(streamReply).mockImplementation((_vault, id) =>
+        Stream.make({
           ...snapshot("Recorded retry", outcome, id),
           error: outcome === "failed" ? "Saved failure" : null,
-        };
-      });
+        }),
+      );
       const view = make({ saved: saved(origins[0], "failed", "Original partial") });
       const retry = () => view.retry(exchangeId);
-      retry();
-      await vi.waitFor(() => expect(view.exchanges[0].status).toBe("failed"));
+      await retry();
       expect(view.exchanges[0]).toMatchObject({
+        status: "failed",
         replyId,
         answer: "Original partial",
       });
       expect(streamReply).not.toHaveBeenCalled();
       retry();
-      expect(vi.mocked(retryReply).mock.calls[1].slice(0, 2)).toEqual(
-        vi.mocked(retryReply).mock.calls[0].slice(0, 2),
+      expect(vi.mocked(retryReply).mock.calls[1].slice(0, 3)).toEqual(
+        vi.mocked(retryReply).mock.calls[0].slice(0, 3),
       );
       await vi.waitFor(() => expect(view.exchanges[0].answer).toBe("Recorded retry"));
       expect(view.exchanges[0].status).toBe(outcome);
@@ -517,7 +570,7 @@ describe("retry acknowledgment", () => {
       if (outcome === "failed") {
         retry();
         await vi.waitFor(() => expect(view.exchanges[0].status).toBe("failed"));
-        const [previousId, nextId] = vi.mocked(retryReply).mock.calls[2];
+        const [, previousId, nextId] = vi.mocked(retryReply).mock.calls[2];
         expect(previousId).toBe(accepted.get(replyId));
         expect(nextId).not.toBe(previousId);
         expect(accepted.size).toBe(2);

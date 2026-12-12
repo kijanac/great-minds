@@ -9,6 +9,13 @@ const announce = () => window.dispatchEvent(new Event("auth:changed"));
 export const vaultIdFrom = (text: string | null): Uuid | null =>
   text === null ? null : Option.getOrNull(decodeVaultId(text));
 
+export function vaultHref(path: string, vaultId: Uuid | null): string {
+  if (vaultId === null) return path;
+  const url = new URL(path, "https://great-minds.invalid");
+  url.searchParams.set("vault", vaultId);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export function getVaultId(): Uuid | null {
   const stored = localStorage.getItem(VAULT_KEY);
   const id = vaultIdFrom(stored);

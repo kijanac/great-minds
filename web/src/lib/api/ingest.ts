@@ -8,8 +8,7 @@ import {
 import { Effect } from "effect";
 import { errorMessage, fingerprint, manifestOf, uploadTarget } from "@great-minds/client";
 
-import { api, connection, run } from "./app";
-import { inVault } from "./selected-vault";
+import { api, connection } from "./app";
 
 export type { UserSuggestionResult };
 
@@ -17,33 +16,24 @@ const PUT_CONCURRENCY = 4;
 
 export const hashFile = (file: File): Promise<FileFingerprint> => fingerprint(file);
 
-export function checkDupes(
-  vaultId: Uuid,
-  clientHashes: readonly FileFingerprint[],
-): Promise<Set<FileFingerprint>> {
-  if (clientHashes.length === 0) return Promise.resolve(new Set());
-  return run(
-    api.ingest
-      .checkFileIngestDupes({
-        params: { vault_id: vaultId },
-        payload: { client_hashes: clientHashes },
-      })
-      .pipe(Effect.map((response) => new Set(response.existing))),
-  );
-}
+export const checkDupes = (vaultId: Uuid, clientHashes: readonly FileFingerprint[]) =>
+  api.ingest
+    .checkFileIngestDupes({
+      params: { vault_id: vaultId },
+      payload: { client_hashes: clientHashes },
+    })
+    .pipe(Effect.map((response) => new Set(response.existing)));
 
 export interface HashedFile {
   file: File;
   hash: FileFingerprint;
 }
 
-export const hashFiles = (files: readonly File[]): Promise<readonly HashedFile[]> =>
-  run(
-    Effect.forEach(
-      files,
-      (file) => Effect.promise(async () => ({ file, hash: await hashFile(file) })),
-      { concurrency: PUT_CONCURRENCY },
-    ),
+export const hashFiles = (files: readonly File[]) =>
+  Effect.forEach(
+    files,
+    (file) => Effect.promise(async () => ({ file, hash: await hashFile(file) })),
+    { concurrency: PUT_CONCURRENCY },
   );
 
 export const fileIngestManifest = (files: readonly HashedFile[]): FileIngestBatchCreate["files"] =>
@@ -82,21 +72,15 @@ export function sendFileIngestFiles(batch: FileIngestBatch, files: readonly Hash
   return Effect.all(transfers, { concurrency: PUT_CONCURRENCY });
 }
 
-export function postUserSuggestion(params: {
-  body: string;
-  anchoredTo: string;
-  anchoredSection: string;
-}): Promise<UserSuggestionResult> {
-  return run(
-    inVault((vault_id) =>
-      api.ingest.ingestUserSuggestion({
-        params: { vault_id },
-        payload: {
-          body: params.body,
-          anchored_to: params.anchoredTo,
-          anchored_section: params.anchoredSection,
-        },
-      }),
-    ),
-  );
-}
+export const postUserSuggestion = (
+  vaultId: Uuid,
+  {
+    body,
+    anchoredTo,
+    anchoredSection,
+  }: { body: string; anchoredTo: string; anchoredSection: string },
+) =>
+  api.ingest.ingestUserSuggestion({
+    params: { vault_id: vaultId },
+    payload: { body, anchored_to: anchoredTo, anchored_section: anchoredSection },
+  });

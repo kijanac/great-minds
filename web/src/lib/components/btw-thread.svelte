@@ -6,18 +6,15 @@
   import Square from "@lucide/svelte/icons/square";
   import { tick } from "svelte";
 
-  import MarkdownView from "#lib/components/markdown-view.svelte";
-  import ReplyInterrupted from "#lib/components/reply-interrupted.svelte";
   import ReplySubmissionError from "#lib/components/reply-submission-error.svelte";
-  import ResearchTrace from "#lib/components/research-trace.svelte";
+  import SessionTurn from "#lib/components/session-turn.svelte";
   import ThreadSurface from "#lib/components/thread-surface.svelte";
-  import ThreadTurn from "#lib/components/thread-turn.svelte";
   import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Conversation } from "#lib/conversation.svelte.ts";
-  import { answerText } from "#lib/research-steps.ts";
   import { useSourceOpener } from "#lib/source-opener.ts";
   import type { ThreadLike } from "#lib/types.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
 
   let {
     btw,
@@ -113,67 +110,31 @@
 
       <Collapsible.Content>
         {#each btw.exchanges as exchange (exchange.id)}
-          {@const answer = answerText(exchange)}
-          <div class="mt-4">
-            <ThreadTurn query={exchange.query}>
-              <ResearchTrace
-                {exchange}
-                compact
-                onOpen={opener && live
-                  ? (source) => opener.openSource(exchange, source)
-                  : undefined}
-              />
-
-              {#if exchange.status === "running" && !answer && live?.phase === "finalizing"}
-                <div
-                  class="mb-[9px] animate-[pulse-fade_1.6s_ease-in-out_infinite] text-[length:var(--text-small)] leading-[1.72] text-warm-faint"
-                >
-                  saving response…
-                </div>
-              {:else}
-                {#if answer}
-                  <div class="mb-3 text-[length:var(--text-small)] leading-[1.85] text-warm-dim">
-                    <MarkdownView
-                      source={answer}
-                      variant="btw"
-                      onLinkClick={(link, event) => {
-                        if (opener && live && link.kind === "raw") {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          opener.openCitation(exchange, link.href);
-                        } else opener?.followLink?.(link, event);
-                      }}
-                    />
-                    {#if exchange.status === "running" && live?.phase !== "finalizing"}
-                      <span
-                        class="ml-px inline-block h-2.5 w-px animate-[blink_1s_step-end_infinite] bg-gold-muted align-middle"
-                      ></span>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if exchange.status === "stopped" || exchange.status === "failed"}
-                  <ReplyInterrupted
-                    stopped={exchange.status === "stopped"}
-                    partial={exchange.answer.length > 0}
-                    onRetry={live?.retryTarget?.exchange.id === exchange.id
-                      ? () => live.retry(exchange.id)
-                      : undefined}
-                  />
-                {:else if exchange.status === "completed" && !exchange.answer}
-                  <p class="text-[length:var(--text-small)] text-warm-faint">
-                    The response completed without an answer.
-                  </p>
-                {/if}
-              {/if}
-            </ThreadTurn>
-          </div>
+          <SessionTurn
+            {exchange}
+            onOpen={opener && live ? (source) => opener.openSource(exchange, source) : undefined}
+            onRetry={live?.retryTarget?.exchange.id === exchange.id
+              ? () => live.retry(exchange.id)
+              : undefined}
+            streaming={exchange.status === "running" && live?.phase !== "finalizing"}
+            compact={{
+              onLinkClick: (link, event) => {
+                if (opener && live && link.kind === "raw") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  opener.openCitation(exchange, link.href);
+                } else opener?.followLink?.(link, event);
+              },
+            }}
+          />
         {/each}
 
         {#if live?.unavailable}
           <p role="status" class="mt-3 text-[length:var(--text-small)] text-warm-faint">
             {live.unavailable}
-            <a class="text-gold underline underline-offset-4" href={`/sessions/${live.sessionId}`}
+            <a
+              class="text-gold underline underline-offset-4"
+              href={vaultHref(`/sessions/${live.sessionId}`, live.vaultId)}
               >Try loading this note again</a
             >
           </p>
@@ -265,7 +226,7 @@
             {#if live.sessionId && btw.exchanges.length > 0}
               <div class="mt-3 flex justify-start sm:justify-end">
                 <a
-                  href={`/sessions/${live.sessionId}`}
+                  href={vaultHref(`/sessions/${live.sessionId}`, live.vaultId)}
                   class="flex shrink-0 items-center gap-1 font-mono text-[length:var(--text-chrome)] text-gold transition-colors hover:text-foreground"
                 >
                   Open full page

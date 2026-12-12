@@ -45,6 +45,7 @@ const live = (
 ) =>
   Object.assign(
     new Conversation({
+      vault: () => null,
       saved: {
         availability: "available",
         session,
@@ -112,7 +113,7 @@ describe("conversation status markup", () => {
       session,
       detail: "History is unavailable.",
     };
-    const html = markup(new Conversation({ saved: detail }));
+    const html = markup(new Conversation({ vault: () => null, saved: detail }));
     expect(html).toContain("History is unavailable.");
     expect(html).toContain("Try loading this note again");
     expect(html).not.toContain("<textarea");

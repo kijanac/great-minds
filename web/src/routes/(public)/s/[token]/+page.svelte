@@ -4,12 +4,12 @@
 
   import { resolveShare } from "#lib/api/shares.ts";
   import AnswerBlock from "#lib/components/answer-block.svelte";
+  import SessionTurn from "#lib/components/session-turn.svelte";
   import { newUuid } from "@great-minds/client";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { ThreadLike } from "#lib/types.ts";
 
   const token = $derived(page.params.token);
-  const shareExchangeId = newUuid();
 
   const query = createQuery(() => ({
     queryKey: ["public", "share", token],
@@ -17,18 +17,10 @@
   }));
 
   const share = $derived(query.data?.status === "ok" ? query.data.share : null);
-  const title = $derived(
-    share?.title ??
-      (share?.subject_kind === "session" ? "Shared conversation" : "Shared reference"),
-  );
+  const firstTurn = $derived(share?.subject_kind === "session" ? share.turns[0] : undefined);
+  const title = $derived(share?.title ?? "Shared reference");
   const createdLabel = $derived(
-    share
-      ? share.created_at.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })
-      : "",
+    share?.created_at.toLocaleDateString("en-US", { dateStyle: "medium" }),
   );
   // Read-only annotation threads (same anchors + collapsed panels as the
   // reader, no reply box / open-session affordance).
@@ -41,9 +33,8 @@
           passage: annotation.passage,
           exchanges: annotation.exchanges.map((exchange) => ({
             id: newUuid(),
-            query: exchange.query,
+            ...exchange,
             sources: [],
-            answer: exchange.answer,
             citations: [],
             btws: [],
             status: "completed",
@@ -80,10 +71,10 @@
   </div>
 {:else if share}
   <article class="mx-auto max-w-[740px] px-4 pt-6 pb-20 select-text md:px-10 md:pt-10">
-    <header class="mb-10">
-      <h1 class="text-[length:var(--text-title)] font-bold text-foreground">
-        {title}
-      </h1>
+    <header class={firstTurn ? "mb-4" : "mb-10"}>
+      {#if firstTurn?.note || firstTurn?.query !== title}
+        <h1 class="text-[length:var(--text-title)] font-bold text-foreground">{title}</h1>
+      {/if}
       <p class="mt-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint">
         {createdLabel}
       </p>
@@ -104,16 +95,37 @@
         </p>
       {/if}
     </header>
-    <AnswerBlock
-      text={share.markdown}
-      exchangeId={shareExchangeId}
-      btws={threads}
-      streaming={false}
-      variant="article"
-      blockRefs
-      marginFootnotes={false}
-      readOnly
-      {onLinkClick}
-    />
+    {#if share.subject_kind === "session"}
+      {#each share.turns as exchange, index (exchange.anchor)}
+        {#if exchange.note && !share.turns[index - 1]?.note}
+          <h2 id={share.notes_anchor ?? undefined} class="mt-14 text-warm">Attached notes</h2>
+        {/if}
+        <SessionTurn
+          {exchange}
+          id={exchange.anchor}
+          level={index === 0 && exchange.query === title ? 1 : 2}
+          compact={exchange.note ? { headingIds: exchange.heading_ids, onLinkClick } : undefined}
+        >
+          {#snippet body(text)}
+            <AnswerBlock {text} headingIds={exchange.heading_ids} readOnly {onLinkClick} />
+          {/snippet}
+        </SessionTurn>
+      {/each}
+      {#if share.requires_vault}
+        <p class="mt-4 text-warm-faint">
+          Links to Great Minds require access to the original vault.
+        </p>
+      {/if}
+    {:else}
+      <AnswerBlock
+        text={share.markdown}
+        btws={threads}
+        variant="article"
+        blockRefs
+        marginFootnotes={false}
+        readOnly
+        {onLinkClick}
+      />
+    {/if}
   </article>
 {/if}

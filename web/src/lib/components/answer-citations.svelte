@@ -1,8 +1,10 @@
 <script lang="ts">
   import { browser } from "$app/env";
-  import { citedPassage, stripPassageMarkers } from "@great-minds/domain";
+  import { citedPassage, stripPassageMarkers, type Uuid } from "@great-minds/domain";
+  import { onDestroy } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
 
+  import { run } from "#lib/api/app.ts";
   import { fetchChunks, type DocChunk } from "#lib/api/doc.ts";
   import type { Citation } from "#lib/citations.ts";
   import MarkdownView from "#lib/components/markdown-view.svelte";
@@ -10,6 +12,7 @@
   import { displayTitle, sectionLabel } from "#lib/utils.ts";
 
   let {
+    vaultId,
     root,
     citations,
     panelDocked = false,
@@ -17,6 +20,7 @@
     onLinkClick,
     onOpen,
   }: {
+    vaultId: Uuid | null;
     root: HTMLElement | null;
     citations: readonly Citation[];
     panelDocked?: boolean;
@@ -29,6 +33,8 @@
   let peek = $state<{ citation: Citation; top: number } | null>(null);
   let selected = $state<Citation | null>(null);
   const passages = new SvelteMap<string, DocChunk | null | "loading">();
+  const abort = new AbortController();
+  onDestroy(() => abort.abort());
   const margin = $derived(wide && !panelDocked);
   let leaving = 0;
   let marked: HTMLElement | null = null;
@@ -53,10 +59,16 @@
   const load = (citation: Citation) => {
     const chunk = citedPassage(citation.href);
     if (chunk === null || passages.has(citation.href)) return;
+    if (vaultId === null) {
+      passages.set(citation.href, null);
+      return;
+    }
     passages.set(citation.href, "loading");
-    fetchChunks(citation.path, chunk, chunk).then(
+    void run(fetchChunks(vaultId, citation.path, chunk, chunk), { signal: abort.signal }).then(
       (chunks) => passages.set(citation.href, chunks[0] ?? null),
-      () => passages.set(citation.href, null),
+      () => {
+        if (!abort.signal.aborted) passages.set(citation.href, null);
+      },
     );
   };
 

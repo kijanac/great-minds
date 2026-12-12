@@ -1,11 +1,15 @@
 import { goto } from "$app/navigation";
-import { citationPath, citedPassage, passageId } from "@great-minds/domain";
+import { citationPath, citedPassage, passageId, type Uuid } from "@great-minds/domain";
 import type { DocumentScope } from "#lib/api/doc.ts";
 import type { LinkDestination } from "#lib/markdown-links.ts";
 import type { ReadingTrail } from "#lib/research-steps.ts";
 import type { SourceDocumentSummary, SourceRef, WikiArticleOverview } from "#lib/types.ts";
+import { vaultHref } from "#lib/vault-selection.ts";
 
-export function usePanelCard(scope: DocumentScope = "vault") {
+export function usePanelCard(
+  scope: DocumentScope = "vault",
+  vaultId: () => Uuid | null = () => null,
+) {
   let selectedCard = $state<SourceRef | null>(null);
   let trail = $state<ReadingTrail | null>(null);
 
@@ -60,9 +64,12 @@ export function usePanelCard(scope: DocumentScope = "vault") {
     const card = selectedCard;
     if (!card) return null;
     const hash = chunk === null ? "" : `#${passageId(chunk)}`;
-    return scope === "vault" && card.type === "raw" && card.document_id
-      ? `/source/${card.document_id}${hash}`
-      : `${scope === "personal" ? "/refs/" : "/doc/"}${card.label}${hash}`;
+    if (scope === "personal") return `/refs/${card.label}${hash}`;
+    const path =
+      card.type === "raw" && card.document_id
+        ? `/source/${card.document_id}`
+        : `/doc/${card.label}`;
+    return vaultHref(`${path}${hash}`, vaultId());
   }
 
   function maximize() {
@@ -90,7 +97,7 @@ export function usePanelCard(scope: DocumentScope = "vault") {
     onLinkClick(link: LinkDestination, event: MouseEvent) {
       if (link.kind !== "wiki" && link.kind !== "raw") return;
       event.preventDefault();
-      if (link.kind === "wiki") void goto(`/doc/${link.href}`);
+      if (link.kind === "wiki") void goto(vaultHref(`/doc/${link.href}`, vaultId()));
       else openPath(citationPath(link.href), citedPassage(link.href));
     },
     openArticle,

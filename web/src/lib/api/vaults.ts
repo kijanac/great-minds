@@ -1,7 +1,10 @@
 import {
-  AssignableMemberRole,
-  Email,
+  type AssignableMemberRole,
+  type Email,
+  type MemberAccount,
+  type MembershipAdd,
   type MemberWithEmail,
+  type PageParams,
   type Vault,
   type VaultConfig,
   type VaultConfigUpdate,
@@ -9,20 +12,26 @@ import {
   type VaultDetail,
   type Uuid,
 } from "@great-minds/domain";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
 import { api, run } from "./app";
-import { allVaults, decodeInput } from "@great-minds/client";
+import { allVaults } from "@great-minds/client";
 
 export type { VaultConfig, VaultConfigUpdate, VaultDetail };
 export type Membership = MemberWithEmail;
 export type VaultOverview = Vault;
 export type CreateVaultInput = VaultCreate;
 
-export const assignableRoles = AssignableMemberRole.literals;
-export const isAssignableRole = Schema.is(AssignableMemberRole);
-
-const firstPage = { limit: 50, offset: 0 } as const;
+async function allMembers<T>(
+  loadPage: (query: PageParams) => Promise<{ items: readonly T[]; pagination: { total: number } }>,
+): Promise<readonly T[]> {
+  const items: T[] = [];
+  for (;;) {
+    const page = await loadPage({ limit: 200, offset: items.length });
+    items.push(...page.items);
+    if (page.items.length === 0 || items.length >= page.pagination.total) return items;
+  }
+}
 
 export function fetchVaults(signal?: AbortSignal): Promise<readonly VaultOverview[]> {
   return run(allVaults(api).pipe(Effect.map((vaults) => vaults.items)), { signal });
@@ -40,27 +49,30 @@ export function getVaultDetail(vaultId: Uuid): Promise<VaultDetail> {
   return run(api.vaults.getVault({ params: { vault_id: vaultId } }));
 }
 
-export async function listMembers(vaultId: Uuid): Promise<readonly Membership[]> {
-  const page = await run(
-    api.vaults.listVaultMembers({ params: { vault_id: vaultId }, query: firstPage }),
+export function listMembers(vaultId: Uuid, signal?: AbortSignal): Promise<readonly Membership[]> {
+  return allMembers((query) =>
+    run(api.vaults.listVaultMembers({ params: { vault_id: vaultId }, query }), { signal }),
   );
-  return page.items;
 }
 
-export function inviteMember(
+export function listMemberCandidates(
   vaultId: Uuid,
-  address: string,
-  role: AssignableMemberRole,
-): Promise<Membership> {
-  return run(
-    Effect.gen(function* () {
-      const email = yield* decodeInput(Email, address);
-      return yield* api.vaults.inviteVaultMember({
+  email?: Email,
+  signal?: AbortSignal,
+): Promise<readonly MemberAccount[]> {
+  return allMembers((query) =>
+    run(
+      api.vaults.listMemberCandidates({
         params: { vault_id: vaultId },
-        payload: { email, role },
-      });
-    }),
+        query: email === undefined ? query : { ...query, email },
+      }),
+      { signal },
+    ),
   );
+}
+
+export function addMember(vaultId: Uuid, payload: MembershipAdd): Promise<Membership> {
+  return run(api.vaults.addVaultMember({ params: { vault_id: vaultId }, payload }));
 }
 
 export function updateMemberRole(

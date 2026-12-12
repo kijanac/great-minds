@@ -1,4 +1,4 @@
-import { AccountDatabase, users, webSessions } from "@great-minds/database";
+import { AccountDatabase, oidcIdentities, users, webSessions } from "@great-minds/database";
 import {
   Forbidden,
   NotFound,
@@ -9,7 +9,7 @@ import {
   type WebSessions,
   newUuid,
 } from "@great-minds/domain";
-import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
+import { and, desc, eq, lt, ne, or } from "drizzle-orm";
 import { Array, Context, DateTime, Effect, Layer, Option } from "effect";
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -17,6 +17,7 @@ import { reconcilerLoop } from "../platform/durable-operation.ts";
 import { AppConfig } from "../platform/config.ts";
 import { generateSecret, sha256Hex } from "../platform/crypto.ts";
 import { LAST_USED_RESOLUTION_MS, RECONCILE_EVERY } from "../platform/policy.ts";
+import { accountIdentity, accountModelAccess, activeAccount } from "./user-state.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -130,9 +131,10 @@ export const WebSessionServiceLive = Layer.effect(
               const active = yield* tx
                 .select({ id: users.id })
                 .from(users)
-                .where(and(eq(users.id, userId), isNull(users.deletedAt)));
+                .leftJoin(oidcIdentities, accountIdentity)
+                .where(and(eq(users.id, userId), activeAccount));
               if (active[0] === undefined)
-                return yield* new Unauthorized({ detail: "This account is being deleted" });
+                return yield* new Unauthorized({ detail: "This account doesn't have access." });
               yield* tx.insert(webSessions).values({
                 id: newUuid(),
                 userId,
@@ -158,11 +160,12 @@ export const WebSessionServiceLive = Layer.effect(
                   expiresAt: webSessions.expiresAt,
                   userId: users.id,
                   email: users.email,
-                  sponsored: users.sponsored,
+                  canUseModels: accountModelAccess,
                 })
                 .from(webSessions)
                 .innerJoin(users, eq(users.id, webSessions.userId))
-                .where(and(eq(webSessions.tokenHash, sha256Hex(token)), isNull(users.deletedAt)))
+                .leftJoin(oidcIdentities, accountIdentity)
+                .where(and(eq(webSessions.tokenHash, sha256Hex(token)), activeAccount))
                 .limit(1),
             )
             .pipe(Effect.orDie);
@@ -182,7 +185,7 @@ export const WebSessionServiceLive = Layer.effect(
             user_id: session.userId,
             email: session.email,
             credential_kind: "session",
-            sponsored: session.sponsored,
+            can_use_models: session.canUseModels,
             key_id: null,
             session_id: session.id,
             scope: null,
