@@ -418,7 +418,7 @@ export const OidcLive = Layer.effect(
           .pipe(Effect.orDie);
       if (confirm !== null) {
         const current = yield* sessions.owner(confirm);
-        if (current !== userId) return yield* refused("confirmed_other_account");
+        if (!Option.contains(current, userId)) return yield* refused("confirmed_other_account");
         yield* sessions.confirm(confirm);
         return yield* finish(page(next));
       }

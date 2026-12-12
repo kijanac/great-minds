@@ -21,7 +21,7 @@ import {
   Uuid,
 } from "@great-minds/domain";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Result } from "effect";
+import { Array, Context, Effect, Layer, Option, Result } from "effect";
 import { stringify as stringifyYaml } from "yaml";
 
 import { queueCompile } from "../runs/compile-intent-state.ts";
@@ -75,7 +75,7 @@ type ProposalsServiceShape = {
   readonly findPendingForDest: (
     vaultId: Uuid,
     destPath: string,
-  ) => Effect.Effect<Proposal | undefined>;
+  ) => Effect.Effect<Option.Option<Proposal>>;
   readonly createSourceDeletionRequest: (
     vaultId: Uuid,
     userId: Uuid,
@@ -441,10 +441,9 @@ export const ProposalsServiceLive = Layer.effect(
               )
               .limit(1),
           );
-          const row = rows[0];
-          return row === undefined
-            ? undefined
-            : proposalResponse(vaultId, liveProposal(row.proposal));
+          return Option.map(Array.head(rows), (row) =>
+            proposalResponse(vaultId, liveProposal(row.proposal)),
+          );
         }),
       createSourceDeletionRequest: (vaultId, userId, source) =>
         Effect.gen(function* () {

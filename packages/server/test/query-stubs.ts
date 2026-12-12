@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 
 import { EmbeddingsService } from "../src/platform/embeddings.ts";
 import { CostLookupService } from "../src/platform/llm-costs.ts";
@@ -122,7 +122,7 @@ export const makeCostLookup = (costs: ReadonlyMap<string, number>) => {
     layer: Layer.succeed(CostLookupService, {
       lookupGenerationCost: (generationId: string) => {
         lookups.push(generationId);
-        return Effect.succeed(costs.get(generationId) ?? null);
+        return Effect.succeed(Option.fromUndefinedOr(costs.get(generationId)));
       },
     }),
   };

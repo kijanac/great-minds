@@ -17,7 +17,7 @@ import {
   type UserSuggestionResult,
   Uuid,
 } from "@great-minds/domain";
-import { Context, DateTime, Effect, Layer } from "effect";
+import { Context, DateTime, Effect, Layer, Option } from "effect";
 import { queueCompile } from "../runs/compile-intent-state.ts";
 import { AppConfig } from "../platform/config.ts";
 import { markdownWithTitle } from "../platform/conversion.ts";
@@ -178,9 +178,9 @@ export const IngestServiceLive = Layer.effect(
           const reference = yield* userDocumentsRead.locate(userId, input.path);
           const sourceId = sourceIdForKey(vaultId, `reference:${reference.id}`);
           const existing = yield* sourceDocumentsWrite.getById(vaultId, sourceId);
-          if (existing !== undefined) {
+          if (Option.isSome(existing)) {
             return {
-              document: { id: sourceId, file_path: existing.filePath },
+              document: { id: sourceId, file_path: existing.value.filePath },
               created: false,
             };
           }

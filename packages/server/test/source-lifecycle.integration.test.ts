@@ -9,7 +9,7 @@ import {
 import { testDb } from "./fixtures/test-db.ts";
 import { Email, Uuid } from "@great-minds/domain";
 import { eq } from "drizzle-orm";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema, type Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, type Scope } from "effect";
 import { assert, beforeEach, expect, it } from "vitest";
 
 import { fileContentHash } from "../src/platform/crypto.ts";
@@ -77,14 +77,18 @@ const run = <A>(
     AccountDatabase | VaultFiles | SourceDocumentsService | Scope.Scope
   >,
 ) => runHistoryDatabase(effect.pipe(Effect.provide(SourcesLive)));
+const registered = SourceDocumentsService.use((sources) =>
+  Effect.map(sources.getById(id.vault, id.source), Option.getOrUndefined),
+);
+
 const publish = (body: string) =>
   Effect.gen(function* () {
     const sources = yield* SourceDocumentsService;
     const admission = yield* sources.admit(id.vault, id.source, path);
     yield* sources.write(id.vault, admission, body, null);
     const document = yield* sources.getById(id.vault, id.source);
-    assert(document !== undefined);
-    return document;
+    assert(Option.isSome(document));
+    return document.value;
   });
 const lifetimes = Effect.gen(function* () {
   const db = yield* testDb;
@@ -135,7 +139,7 @@ it("does not rediscover failed deletions or reuse their ownership on repeated im
       expect(yield* sources.deleteSource(id.vault, id.source)).toBe(true);
       expect(files.get(path)).toContain("Original private body.");
       expect(yield* sources.discover(id.vault)).toEqual({ sources: [], setAside: [] });
-      expect(yield* sources.getById(id.vault, id.source)).toBeUndefined();
+      expect(yield* registered).toBeUndefined();
       beforeWrite = () => Effect.void;
 
       const replacement = yield* publish("# Source\n\nReplacement body.");
@@ -156,7 +160,7 @@ it("does not rediscover failed deletions or reuse their ownership on repeated im
         ),
       ).toBe(false);
       expect(projected).toBe(false);
-      expect(yield* sources.readCurrent(id.vault, original)).toBeUndefined();
+      expect(Option.isNone(yield* sources.readCurrent(id.vault, original))).toBe(true);
 
       expect(yield* sources.deleteSource(id.vault, id.source, replacement.incarnationId)).toBe(
         true,
@@ -205,9 +209,7 @@ it("fences an already-started cleanup PUT against a replacement source", () =>
       ).toBeNull();
       expect(yield* sources.reconcileDeletionsOnce()).toBe(1);
       expect(files.get(path)).toBe(stored);
-      expect((yield* sources.getById(id.vault, id.source))?.incarnationId).toBe(
-        replacement.incarnationId,
-      );
+      expect((yield* registered)?.incarnationId).toBe(replacement.incarnationId);
     }),
   ));
 
@@ -247,9 +249,7 @@ it.each(["reservation", "body"] as const)(
         assert(Exit.isFailure(outcome));
         expect(Cause.squash(outcome.cause)).toMatchObject({ _tag: "Conflict" });
         expect(files.get(path)).toBe(stored);
-        expect((yield* sources.getById(id.vault, id.source))?.incarnationId).toBe(
-          replacement.incarnationId,
-        );
+        expect((yield* registered)?.incarnationId).toBe(replacement.incarnationId);
       }),
     ),
 );
@@ -269,7 +269,7 @@ it("repairs registration after an uncertain body PUT without repeating it", () =
         sources.write(id.vault, admission, "# Saved exactly once", null),
       );
       assert(Exit.isFailure(first));
-      expect(yield* sources.getById(id.vault, id.source)).toBeUndefined();
+      expect(yield* registered).toBeUndefined();
       const stored = files.get(path);
       const writes = writeCount;
       afterWrite = () => Effect.void;
@@ -278,9 +278,7 @@ it("repairs registration after an uncertain body PUT without repeating it", () =
       );
       expect(writeCount).toBe(writes);
       expect(files.get(path)).toBe(stored);
-      expect((yield* sources.getById(id.vault, id.source))?.incarnationId).toBe(
-        admission.incarnationId,
-      );
+      expect((yield* registered)?.incarnationId).toBe(admission.incarnationId);
     }),
   ));
 
@@ -297,6 +295,6 @@ it("sets aside a source file it cannot register and still discovers the rest", (
         `raw/docs/copy.md: it has the same source id as ${path}`,
         "raw/docs/no-id.md: its header has no valid source id",
       ]);
-      expect((yield* sources.getById(id.vault, id.source))?.filePath).toBe(path);
+      expect((yield* registered)?.filePath).toBe(path);
     }),
   ));
