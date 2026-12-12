@@ -11,12 +11,14 @@ import type {
   Uuid,
 } from "@great-minds/domain";
 
+import { run, stream } from "#lib/api/app.ts";
 import { createReply, retryReply, stopReply, streamReply } from "#lib/api/replies.ts";
 import { applyReplySnapshot } from "#lib/reply-turn.ts";
 import type { Exchange, Phase, SelectionInfo, StopStatus, ThreadLike } from "#lib/types.ts";
 import { genId, isAbortError } from "#lib/utils.ts";
 
 export interface ConversationOptions {
+  vault: () => Uuid | null;
   saved?: SessionDetail | SessionResponse;
   origin?: SessionOrigin | null;
   initialQuery?: string;
@@ -38,14 +40,18 @@ export class Conversation implements ThreadLike {
   readonly unavailable: string | null;
 
   #title: string | null;
+  #vault: () => Uuid | null;
+  #vaultId = $state<Uuid | null>(null);
   #onCreated: ((sessionId: SessionId) => void) | undefined;
   #idempotencyKey: Uuid | null = null;
   #retry: { previousReplyId: Uuid; replyId: Uuid } | null = null;
   #abortController: AbortController | null = null;
   #destroyed = false;
 
-  constructor(options: ConversationOptions = {}) {
+  constructor(options: ConversationOptions) {
     const { saved } = options;
+    this.#vault = options.vault;
+    this.#vaultId = saved ? options.vault() : null;
     this.sessionId = saved?.session.id ?? null;
     this.id = this.sessionId === null ? genId("thread") : `thread:${this.sessionId}`;
     this.origin = saved ? saved.session.origin : (options.origin ?? null);
@@ -74,7 +80,7 @@ export class Conversation implements ThreadLike {
       if (origin?.kind !== "answer") continue;
       this.exchanges
         .find((exchange) => exchange.id === origin.exchange_id)
-        ?.btws.push(new Conversation({ saved: child }));
+        ?.btws.push(new Conversation({ saved: child, vault: () => this.vaultId }));
     }
 
     if (browser) {
@@ -87,6 +93,10 @@ export class Conversation implements ThreadLike {
         }
       });
     }
+  }
+
+  get vaultId(): Uuid | null {
+    return this.#vaultId;
   }
 
   get title(): string {
@@ -151,9 +161,20 @@ export class Conversation implements ThreadLike {
     );
   };
 
-  #tailExchange = async (exchangeId: Uuid, replyId: Uuid, signal: AbortSignal): Promise<void> => {
+  #observe = (): AbortSignal => {
+    this.#abortController?.abort();
+    this.#abortController = new AbortController();
+    return this.#abortController.signal;
+  };
+
+  #tailExchange = async (
+    vaultId: Uuid,
+    exchangeId: Uuid,
+    replyId: Uuid,
+    signal: AbortSignal,
+  ): Promise<void> => {
     try {
-      for await (const snapshot of streamReply(replyId, signal)) {
+      for await (const snapshot of stream(streamReply(vaultId, replyId), signal)) {
         if (signal.aborted || snapshot.session_id !== this.sessionId) return;
         const current = this.exchanges.find((exchange) => exchange.id === exchangeId);
         if (current?.replyId !== replyId) return;
@@ -176,7 +197,6 @@ export class Conversation implements ThreadLike {
 
   reconnect = (): void => {
     if (this.#destroyed) return;
-    this.#abortController?.abort();
     if (this.stopStatus === "requested") this.#stopAction = null;
     this.connectionError = null;
     this.#resumePendingReplies();
@@ -186,10 +206,14 @@ export class Conversation implements ThreadLike {
     const pendingExchange = this.exchanges.find(
       (exchange) => exchange.replyId === this.activity?.reply_id,
     );
-    if (pendingExchange?.replyId) {
-      const controller = new AbortController();
-      this.#abortController = controller;
-      void this.#tailExchange(pendingExchange.id, pendingExchange.replyId, controller.signal);
+    const vaultId = this.#vaultId;
+    if (vaultId !== null && pendingExchange?.replyId) {
+      void this.#tailExchange(
+        vaultId,
+        pendingExchange.id,
+        pendingExchange.replyId,
+        this.#observe(),
+      );
     }
   };
 
@@ -219,9 +243,14 @@ export class Conversation implements ThreadLike {
       this.#failedSubmission?.question === question
         ? this.#failedSubmission
         : this.#makeRequest(question, inline);
+    const vaultId = (this.#vaultId ??= this.#vault());
+    this.connectionError = null;
+    if (vaultId === null) {
+      this.#failedSubmission = payload;
+      return false;
+    }
     const exchangeId = payload.exchange_id;
     this.#failedSubmission = null;
-    this.connectionError = null;
     this.exchanges = [
       ...this.exchanges,
       {
@@ -236,29 +265,26 @@ export class Conversation implements ThreadLike {
       },
     ];
 
-    this.#abortController?.abort();
-    const controller = new AbortController();
-    this.#abortController = controller;
-
+    const signal = this.#observe();
     let created;
     try {
-      created = await createReply(payload, controller.signal);
+      created = await run(createReply(vaultId, payload), { signal });
     } catch (error) {
       this.exchanges = this.exchanges.filter((exchange) => exchange.id !== exchangeId);
-      if (isAbortError(error) || controller.signal.aborted) return false;
+      if (isAbortError(error) || signal.aborted) return false;
       console.error("Query failed:", error);
       this.#failedSubmission = payload;
       return false;
     }
 
-    if (controller.signal.aborted) return false;
+    if (signal.aborted) return false;
     this.#updateExchange(exchangeId, { replyId: created.reply_id });
     this.activity = { reply_id: created.reply_id, status: "running" };
     if (this.sessionId === null) {
       this.sessionId = created.session_id;
       this.#onCreated?.(created.session_id);
     }
-    void this.#tailExchange(exchangeId, created.reply_id, controller.signal);
+    void this.#tailExchange(vaultId, exchangeId, created.reply_id, signal);
     return true;
   };
 
@@ -267,11 +293,13 @@ export class Conversation implements ThreadLike {
     return this.#runExchange(question, inline);
   };
 
-  retry = (exchangeId: Uuid): void => {
+  retry = async (exchangeId: Uuid): Promise<void> => {
     if (this.#destroyed) return;
     const target = this.retryTarget;
     if (target?.exchange.id !== exchangeId) return;
     const { exchange: previous, replyId } = target;
+    const vaultId = this.#vaultId;
+    if (vaultId === null) return;
     const attempt =
       this.#retry?.previousReplyId === replyId
         ? this.#retry
@@ -286,39 +314,31 @@ export class Conversation implements ThreadLike {
       error: null,
     });
     this.connectionError = null;
-    this.#abortController?.abort();
-    const controller = new AbortController();
-    this.#abortController = controller;
-
-    void (async () => {
-      try {
-        const created = await retryReply(
-          attempt.previousReplyId,
-          attempt.replyId,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        this.#retry = null;
-        this.#updateExchange(exchangeId, { replyId: created.reply_id });
-        this.activity = { reply_id: created.reply_id, status: "running" };
-        await this.#tailExchange(exchangeId, created.reply_id, controller.signal);
-      } catch (error) {
-        if (isAbortError(error) || controller.signal.aborted) return;
-        console.error("Reply retry failed:", error);
-        this.exchanges = this.exchanges.map((exchange) =>
-          exchange.id === exchangeId ? previous : exchange,
-        );
-      }
-    })();
+    const signal = this.#observe();
+    try {
+      const created = await run(retryReply(vaultId, attempt.previousReplyId, attempt.replyId), {
+        signal,
+      });
+      if (signal.aborted) return;
+      this.#retry = null;
+      this.#updateExchange(exchangeId, { replyId: created.reply_id });
+      this.activity = { reply_id: created.reply_id, status: "running" };
+      void this.#tailExchange(vaultId, exchangeId, created.reply_id, signal);
+    } catch (error) {
+      if (isAbortError(error) || signal.aborted) return;
+      console.error("Reply retry failed:", error);
+      this.#updateExchange(exchangeId, previous);
+    }
   };
 
   stop = async (): Promise<void> => {
     const replyId = this.activity?.reply_id;
-    if (this.#destroyed || replyId === undefined || !this.canStop) return;
+    const vaultId = this.#vaultId;
+    if (this.#destroyed || replyId === undefined || vaultId === null || !this.canStop) return;
     const action = { status: "requested" } as const;
     this.#stopAction = action;
     try {
-      await stopReply(replyId, this.#abortController?.signal);
+      await run(stopReply(vaultId, replyId), { signal: this.#abortController?.signal });
     } catch (error) {
       if (isAbortError(error) || this.#stopAction !== action) return;
       this.#stopAction = { status: "failed" };
@@ -342,6 +362,7 @@ export class Conversation implements ThreadLike {
 
     exchange.btws.push(
       new Conversation({
+        vault: () => this.vaultId,
         origin: {
           kind: "answer",
           session_id: this.sessionId,

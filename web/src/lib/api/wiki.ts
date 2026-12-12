@@ -1,27 +1,34 @@
-import type { WikiArticleOverview, WikiArticlePage, WikiContents } from "@great-minds/domain";
+import type {
+  Uuid,
+  WikiArticleOverview,
+  WikiArticlePage,
+  WikiListQuery,
+} from "@great-minds/domain";
 
-import { api, run } from "./app";
-import { inVault } from "./selected-vault";
+import { api } from "./app";
 
 export type { WikiArticleOverview, WikiArticlePage };
 
-export function fetchWikiArticles(params: {
-  contains?: string;
-  tag?: string;
-  sort?: "title" | "linked";
-  limit: number;
-  offset?: number;
-}): Promise<WikiArticlePage> {
-  const query = {
-    limit: params.limit,
-    offset: params.offset ?? 0,
-    ...(params.contains !== undefined ? { contains: params.contains } : {}),
-    ...(params.tag !== undefined ? { tag: params.tag } : {}),
-    ...(params.sort !== undefined ? { sort: params.sort } : {}),
-  };
-  return run(inVault((vault_id) => api.wiki.listWikiArticles({ params: { vault_id }, query })));
-}
+export const fetchWikiArticles = (
+  vaultId: Uuid,
+  {
+    limit,
+    offset = 0,
+    contains,
+    tag,
+    sort,
+  }: Omit<WikiListQuery, "run" | "offset"> & { offset?: number },
+) =>
+  api.wiki.listWikiArticles({
+    params: { vault_id: vaultId },
+    query: {
+      limit,
+      offset,
+      ...(contains === undefined ? {} : { contains }),
+      ...(tag === undefined ? {} : { tag }),
+      ...(sort === undefined ? {} : { sort }),
+    },
+  });
 
-export function fetchWikiContents(): Promise<WikiContents> {
-  return run(inVault((vault_id) => api.wiki.getWikiContents({ params: { vault_id } })));
-}
+export const fetchWikiContents = (vaultId: Uuid) =>
+  api.wiki.getWikiContents({ params: { vault_id: vaultId } });

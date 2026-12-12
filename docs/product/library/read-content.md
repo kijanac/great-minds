@@ -64,11 +64,9 @@ Selecting text but dismissing the popover creates no note. An empty note draft i
 
 #### Asking about the document
 
-Typing nonblank text enables **QUERY**. Enter/button trims the question, calls navigation to `/?q={question}&origin={current path}`, and clears the reader field immediately. Home consumes the query and starts a main research session; success later replaces the route with `/sessions/{id}`.
+Typing nonblank text enables **ASK**. Enter/button trims the question and passes it to Home with the document path and its `vault` or `personal` scope. Home starts a research session and replaces the route with `/sessions/{id}` after acceptance.
 
-For vault articles/sources, the initial query reads the origin path before general retrieval and stores an unanchored document origin. Returning to the document later lists this session under **conversations**; choosing **open** goes to the full session.
-
-For personal references, the current reader passes only the `refs/â€¦` path. It does not pass personal origin scope; home reconstructs it as vault scope. The model therefore attempts to read that path from the vault, the saved session origin points back through `/doc/`, and the personal reference may not ground the answer. This is a current scope-loss defect.
+The first reply reads the attached document from its own scope before general vault research. A personal reference is read from the ownerâ€™s readings, even though the conversation uses the active vault for research. The conversationâ€™s **about** link returns to the original vault document or personal reading. The reader lists these unanchored sessions under **conversations**.
 
 #### Creating an anchored note
 
@@ -157,7 +155,7 @@ A successful personal-reference promotion navigates to the new `/doc/raw/docs/â€
 
 **Notifications.** Skeleton, not-found copy, inline note state, panel loading, archive banner, and onboarding tip are visible feedback. Related/thread failures and background reply completion have no notification.
 
-**URL and navigation state.** Scope/path/hash identify body and exact block. Panels, selected text, footnotes, and thread expansion are local. Header Query constructs home `q`/`origin`; personal scope is currently lost.
+**URL and navigation state.** Scope/path/hash identify body and exact block. Panels, selected text, footnotes, and thread expansion are local. Header Ask passes `q`, `origin`, and `origin_scope` to Home.
 
 **Multi-tab and multi-user behavior.** Shared content can become stale; personal references cannot be changed by other accounts. Same-account tabs can create sessions/notes independently with no live merge.
 
@@ -170,8 +168,6 @@ A successful personal-reference promotion navigates to the new `/doc/raw/docs/â€
 - A source/reference with null title renders a blank H1 even though chrome/Library can derive a name from path.
 - Wiki tags exist server-side but the browser wiki schema drops them, so article headers never show tag chips.
 - Source type and explicit provenance fields (including parent session/exchange) are not shown in the header; only selected metadata/derived extras are.
-- Personal Query loses `origin_scope=personal`, can fail to read the reference as context, and later links **from {title}** to `/doc/refs/â€¦`.
-- Personal anchored BTW creation does carry correct personal scope, so the two research entry actions disagree from the same page.
 - The onboarding tip uses the same browser-global `onboarding-hint-seen` flag as session answer selection. Dismissing either suppresses the other.
 - Selection-collapse alone does not explicitly clear the reader popover; outside mouse-down or scrolling does.
 - A raw citation from a personal reference is resolved as a personal path and commonly shows **Not found**.
@@ -188,7 +184,6 @@ A successful personal-reference promotion navigates to the new `/doc/raw/docs/â€
 
 ## Open questions and verification
 
-- Preserve personal origin scope through header Query and session display/navigation. This is a P1 grounding/provenance defect.
 - Fix full-reader title fallback and wiki tag schema so reader metadata agrees with Library rows/filters.
 - Render differentiated error/retry states for not found, forbidden, offline/network, malformed response, and registry mismatch; surface related/thread failures.
 - Recreate/clear document-thread state when active vault changes, including personal-reference notes that are vault-scoped.

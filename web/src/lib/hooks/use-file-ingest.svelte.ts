@@ -31,10 +31,10 @@ type UploadCommand = Pick<UploadDraft, "batchId" | "vaultId"> & {
 type UploadInput = UploadCommand & { readonly userId: string };
 type Transfers = Effect.Success<ReturnType<typeof sendFileIngestFiles>>;
 
-export const fileIngestKey = (batchId: Uuid | null, userId = auth.userId) =>
-  ["file-ingest", userId, batchId] as const;
+export const fileIngestKey = (vaultId: Uuid | null, batchId: Uuid | null, userId: string | null) =>
+  ["file-ingest", userId, vaultId, batchId] as const;
 const uploadKey = ["file-ingest", "upload"];
-const isUpload = Schema.is(Schema.Struct({ batchId: Uuid }));
+const isUpload = Schema.is(Schema.Struct({ batchId: Uuid, vaultId: Uuid, userId: Schema.String }));
 
 export const missingUploadFiles = (batch: FileIngestBatch) =>
   batch.files.filter((file) => file.status === "pending");
@@ -54,7 +54,7 @@ export function useFileIngestBatch(
     const id = batchId();
     const vault = vaultId();
     const userId = auth.userId;
-    const queryKey = fileIngestKey(id, userId);
+    const queryKey = fileIngestKey(vault, id, userId);
     return {
       queryKey,
       queryFn: ({ signal }) =>
@@ -94,7 +94,7 @@ export function useFileUpload() {
     mutationKey: uploadKey,
     mutationFn: (input: UploadInput) => {
       const { action, batchId, vaultId, userId, files } = input;
-      const queryKey = fileIngestKey(batchId, userId);
+      const queryKey = fileIngestKey(vaultId, batchId, userId);
       const sameAccount = () => auth.userId === userId;
       const observe = (receipt: FileIngestBatch | null) => {
         if (!sameAccount()) return;
@@ -148,7 +148,10 @@ export function useFileUpload() {
         mutationKey: uploadKey,
         exact: true,
         predicate: ({ state: { variables } }) =>
-          isUpload(variables) && variables.batchId === command.batchId,
+          isUpload(variables) &&
+          variables.batchId === command.batchId &&
+          variables.vaultId === command.vaultId &&
+          variables.userId === userId,
       })
     )
       return;
@@ -177,13 +180,16 @@ export function useFileUpload() {
   };
 }
 
-export function useUploadState(batchId: () => Uuid | null) {
+export function useUploadState(vaultId: Uuid | null, batchId: () => Uuid | null) {
   const states = useMutationState<MutationState<Transfers, Error, UploadInput>>({
     filters: { mutationKey: uploadKey, exact: true },
   });
   const latest = $derived(
     states.findLast(
-      (state) => state.variables?.batchId === batchId() && state.variables?.userId === auth.userId,
+      (state) =>
+        state.variables?.batchId === batchId() &&
+        state.variables?.vaultId === vaultId &&
+        state.variables?.userId === auth.userId,
     ),
   );
 

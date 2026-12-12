@@ -17,8 +17,8 @@
   <ErrorState message={linkedVault.error} />
 {:else if linkedVault.pending}
   <LoadingState label="Opening document…" />
-{:else if path}
+{:else if path && linkedVault.id}
   {#key `${linkedVault.id}:${path}`}
-    <ArticleReader {path} scope="vault" />
+    <ArticleReader {path} scope="vault" vaultId={linkedVault.id} />
   {/key}
 {/if}

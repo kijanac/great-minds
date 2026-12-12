@@ -1,4 +1,4 @@
-import { citationPath, citedPassage, type ChunkRange } from "@great-minds/domain";
+import { citedSectionsOf, type ChunkRange } from "@great-minds/domain";
 
 import type { Exchange, SourceRef } from "#lib/types.ts";
 import { sectionLabel } from "#lib/utils.ts";
@@ -39,26 +39,13 @@ const sections = (ranges: readonly ChunkRange[] | undefined) =>
     Array.from({ length: range.end - range.start + 1 }, (_, index) => range.start + index),
   );
 
-const citedSections = (answer: string) => {
-  const cited = new Map<string, Set<number>>();
-  for (const [, href = ""] of answer.matchAll(/\]\(((?:raw|wiki)\/[^)\s]+)\)/g)) {
-    const chunk = citedPassage(href);
-    if (chunk === null) continue;
-    const path = citationPath(href);
-    const chunks = cited.get(path) ?? new Set<number>();
-    chunks.add(chunk);
-    cited.set(path, chunks);
-  }
-  return cited;
-};
-
 const isRead = (source: SourceRef) => source.type === "article" || source.type === "raw";
 
 export const researchRounds = (sources: readonly SourceRef[], answer = ""): ResearchRound[] => {
+  const cited = citedSectionsOf(answer);
   const resolved = new Map(
     sources.filter((source) => isRead(source) && !source.pending).map((s) => [s.label, s]),
   );
-  const cited = citedSections(answer);
   const reads = new Map<string, ReadStep & { fetching: Set<number> }>();
   const steps: ResearchStep[] = [];
   for (const source of sources) {
@@ -84,7 +71,7 @@ export const researchRounds = (sources: readonly SourceRef[], answer = ""): Rese
             : sections(doc.ranges),
       ),
       fetching: new Set(source.pending && source !== doc ? sections(source.ranges) : []),
-      cited: cited.get(source.label) ?? new Set<number>(),
+      cited: doc.cited ? new Set(doc.cited) : (cited.get(source.label) ?? new Set<number>()),
     };
     reads.set(source.label, step);
     steps.push(step);
@@ -132,7 +119,7 @@ export const readLabel = (step: ReadStep) => {
 
 // While tools run, the reply's answer still holds the text the model wrote
 // before calling them; that text is shown as the round's note instead.
-export const answerText = (exchange: Exchange) => {
+export const answerText = (exchange: Pick<Exchange, "answer" | "status" | "sources">) => {
   const answer = exchange.answer.trim();
   return exchange.status === "running" &&
     answer !== "" &&

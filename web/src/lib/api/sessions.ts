@@ -1,18 +1,14 @@
 import {
   type AccountConversationPage,
   type OriginScope,
-  type PromoteExchangeResponse,
-  type SessionDetail,
   type SessionExportRequest,
   type SessionOrigin,
   type SessionOverview,
-  type SessionResponse,
   type SessionId,
   type Uuid,
 } from "@great-minds/domain";
 
 import { api, run } from "./app";
-import { inVault } from "./selected-vault";
 import { exportSession as exportSessionFile, withApiErrors } from "@great-minds/client";
 
 export type { OriginScope, SessionOrigin };
@@ -32,21 +28,11 @@ export function deleteConversation(sessionId: SessionId): Promise<void> {
   return run(api.sessions.deleteConversation({ params: { session_id: sessionId } }));
 }
 
-export function listSessionsByOrigin(
-  docPath: string,
-  signal?: AbortSignal,
-): Promise<readonly SessionDetail[]> {
-  return run(
-    inVault((vault_id) =>
-      api.sessions.listSessionsByOrigin({ params: { vault_id }, query: { doc_path: docPath } }),
-    ),
-    { signal },
-  );
-}
-
-export function loadSession(sessionId: SessionId, vaultId?: Uuid): Promise<SessionResponse> {
-  return run(inVault((vault) => readSession(vault, sessionId), vaultId));
-}
+export const listSessionsByOrigin = (vaultId: Uuid, docPath: string) =>
+  api.sessions.listSessionsByOrigin({
+    params: { vault_id: vaultId },
+    query: { doc_path: docPath },
+  });
 
 export function readSession(vaultId: Uuid, sessionId: SessionId) {
   return withApiErrors(
@@ -58,15 +44,7 @@ export function exportSession(vaultId: Uuid, sessionId: SessionId, payload: Sess
   return withApiErrors(exportSessionFile(api, vaultId, sessionId, payload));
 }
 
-export function promoteExchange(
-  sessionId: SessionId,
-  exchangeId: Uuid,
-): Promise<PromoteExchangeResponse> {
-  return run(
-    inVault((vault_id) =>
-      api.sessions.promoteSessionExchange({
-        params: { vault_id, session_id: sessionId, exchange_id: exchangeId },
-      }),
-    ),
-  );
-}
+export const promoteExchange = (vaultId: Uuid, sessionId: SessionId, exchangeId: Uuid) =>
+  api.sessions.promoteSessionExchange({
+    params: { vault_id: vaultId, session_id: sessionId, exchange_id: exchangeId },
+  });

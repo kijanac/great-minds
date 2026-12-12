@@ -1,10 +1,12 @@
-import { CurrentAuth } from "@great-minds/domain";
-import { Effect } from "effect";
+import { CurrentAuth, SharedShareDetail } from "@great-minds/domain";
+import { Effect, Schema } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { SharesService } from "../../conversations/shares.ts";
 import { asUser, MountedGreatMindsApi } from "../handler.ts";
+
+const shareResponse = HttpServerResponse.schemaJson(Schema.toCodecJson(SharedShareDetail));
 
 export const SharesHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "shares", (handlers) =>
   handlers
@@ -25,10 +27,9 @@ export const SharesHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "sh
       Effect.gen(function* () {
         const shares = yield* SharesService;
         const detail = yield* shares.resolve(params.token);
-        return HttpServerResponse.setHeaders(HttpServerResponse.jsonUnsafe(detail), {
-          "X-Robots-Tag": "noindex",
-          "Referrer-Policy": "no-referrer",
-        });
+        return yield* shareResponse(detail, {
+          headers: { "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer" },
+        }).pipe(Effect.orDie);
       }),
     ),
 );

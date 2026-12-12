@@ -45,7 +45,7 @@ const setup = Effect.gen(function* () {
   const memberId = Uuid.make(randomUUID());
   const outsiderId = Uuid.make(randomUUID());
   const vaultId = Uuid.make(randomUUID());
-  yield* TestClock.setTime(Date.parse(timestamp));
+  yield* TestClock.setTime(timestamp.getTime());
 
   yield* Effect.acquireRelease(
     Effect.gen(function* () {

@@ -24,6 +24,6 @@
     "@sqliteai/sqlite-vector": "1.2.0",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.2.0",
-    "fs-native-extensions": "1.5.3"
+    "fs-native-extensions": "1.6.0"
   }
 }

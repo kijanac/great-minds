@@ -235,7 +235,7 @@ export const makeReplyAdmission = (
         if (parentReplyId !== null) context = { session_id: parent.id, reply_id: parentReplyId };
       }
       return {
-        created_at: HistoryTimestamp.make((yield* DateTime.nowAsDate).toISOString()),
+        created_at: yield* DateTime.nowAsDate,
         anchor_reply_id: anchorReplyId,
         context,
       } satisfies NewConversation;
@@ -311,7 +311,7 @@ export const makeReplyAdmission = (
             tx.select().from(replies).where(eq(replies.id, command.reply_id)).limit(1);
           let sessionId: SessionId;
           if (target.kind === "new") {
-            const createdAt = new Date(target.conversation.created_at);
+            const createdAt = target.conversation.created_at;
             const [created] = yield* openSession(tx, {
               id: SessionId.make(v7({ msecs: createdAt.getTime() })),
               vaultId,
@@ -393,7 +393,7 @@ export const makeReplyAdmission = (
           const request = {
             command,
             mode: command.inline === true ? "btw" : "query",
-            accepted_at: HistoryTimestamp.make(now.toISOString()),
+            accepted_at: now,
             previous_attempt_id: previousReplyId,
             parent_reply_id: parentReplyId,
             conversation: target.kind === "new" ? target.conversation : null,
@@ -452,12 +452,7 @@ export const makeReplyAdmission = (
             const verified = verifyHistoryReceipt(committed.history, receipt);
             if (Result.isFailure(verified)) return yield* verified.failure;
           }
-          yield* recordSessionHistory(
-            tx,
-            session,
-            committed.history.revision,
-            new Date(request.accepted_at),
-          );
+          yield* recordSessionHistory(tx, session, committed.history.revision, request.accepted_at);
           yield* admitReply(tx, replyId);
           return true;
         }),

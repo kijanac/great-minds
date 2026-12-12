@@ -18,7 +18,7 @@ export const AuthContext = Schema.Struct({
   user_id: Uuid,
   email: Schema.NullOr(Email),
   credential_kind: CredentialKind,
-  sponsored: Schema.Boolean,
+  can_use_models: Schema.Boolean,
   key_id: Schema.NullOr(Uuid),
   session_id: Schema.NullOr(Uuid),
   scope: Schema.NullOr(KeyScope),

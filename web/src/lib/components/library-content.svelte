@@ -79,8 +79,8 @@
       {feed}
       {search}
       results={library.showContents ? undefined : results}
-      articles={library.contents.data?.all ?? []}
-      startHere={library.contents.data?.startHere ?? []}
+      articles={library.contents.data?.articles ?? []}
+      startHere={library.contents.data?.start_here ?? []}
       loading={library.contents.isLoading}
       error={library.contents.error
         ? errorMessage(library.contents.error, "The contents could not load.")
@@ -95,7 +95,7 @@
         : null}
       onOpen={actions.openArticle}
       onSources={() => actions.chooseType(LIBRARY_SOURCES)}
-      onUpdate={() => library.update.mutate()}
+      onUpdate={library.startUpdate}
     />
   {:else}
     <div class="mb-8 flex items-center gap-3">

@@ -1,74 +1,27 @@
-import {
-  type JobProgressSnapshot,
-  type JobPage,
-  type JobResponse,
-  type Uuid,
-} from "@great-minds/domain";
 import { followJob as followJobSnapshots, newUuid } from "@great-minds/client";
+import type { Uuid } from "@great-minds/domain";
 
-import { api, run, stream } from "./app";
-import { inVault } from "./selected-vault";
+import { api } from "./app";
 
-export type { JobProgressSnapshot, JobResponse };
+export const listActiveJobs = (vaultId: Uuid, offset: number) =>
+  api.jobs.listJobs({
+    params: { vault_id: vaultId },
+    query: { limit: 50, offset, status: "active" },
+  });
 
-export function listActiveJobs(
-  vaultId: Uuid,
-  offset: number,
-  signal?: AbortSignal,
-): Promise<JobPage> {
-  return run(
-    api.jobs.listJobs({
-      params: { vault_id: vaultId },
-      query: { limit: 50, offset, status: "active" },
-    }),
-    { signal },
-  );
-}
+export const startUrlJob = (vaultId: Uuid, url: string, jobId = newUuid()) =>
+  api.jobs.startUrlJob({ params: { vault_id: vaultId }, payload: { job_id: jobId, url } });
 
-export function startUrlJob(url: string, jobId: Uuid = newUuid()): Promise<JobResponse> {
-  return run(
-    inVault((vault_id) =>
-      api.jobs.startUrlJob({ params: { vault_id }, payload: { job_id: jobId, url } }),
-    ),
-  );
-}
+export const retryUrlJob = (vaultId: Uuid, previousJobId: Uuid, jobId: Uuid) =>
+  api.jobs.retryUrlJob({
+    params: { vault_id: vaultId, job_id: previousJobId },
+    payload: { job_id: jobId },
+  });
 
-export function retryUrlJob(
-  previousJobId: Uuid,
-  jobId: Uuid = newUuid(),
-  vaultId?: Uuid,
-): Promise<JobResponse> {
-  return run(
-    inVault(
-      (vault_id) =>
-        api.jobs.retryUrlJob({
-          params: { vault_id, job_id: previousJobId },
-          payload: { job_id: jobId },
-        }),
-      vaultId,
-    ),
-  );
-}
+export const requestCompile = (vaultId: Uuid, jobId = newUuid()) =>
+  api.jobs.requestCompile({ params: { vault_id: vaultId }, payload: { job_id: jobId } });
 
-export function requestCompile(jobId: Uuid = newUuid(), vaultId?: Uuid): Promise<JobResponse> {
-  return run(
-    inVault(
-      (vault_id) => api.jobs.requestCompile({ params: { vault_id }, payload: { job_id: jobId } }),
-      vaultId,
-    ),
-  );
-}
+export const cancelJob = (vaultId: Uuid, runId: Uuid) =>
+  api.jobs.cancelCompile({ params: { vault_id: vaultId, run_id: runId } });
 
-export function cancelJob(runId: Uuid, vaultId?: Uuid): Promise<void> {
-  return run(
-    inVault((vault_id) => api.jobs.cancelCompile({ params: { vault_id, run_id: runId } }), vaultId),
-  );
-}
-
-export function followJob(
-  jobId: Uuid,
-  vaultId: Uuid,
-  signal?: AbortSignal,
-): AsyncIterable<JobProgressSnapshot> {
-  return stream(followJobSnapshots(api, vaultId, jobId), signal);
-}
+export const followJob = (vaultId: Uuid, jobId: Uuid) => followJobSnapshots(api, vaultId, jobId);
