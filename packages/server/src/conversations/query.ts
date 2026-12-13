@@ -25,7 +25,17 @@ import { recordGeneration, settleCosts } from "./research/costs.ts";
 import { makeSources } from "./research/sources.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 import type { ToolEnv, ToolResult } from "./research/tool.ts";
-import { jsonArguments, prepareTool, toolDefinitions } from "./research/tools.ts";
+import {
+  answerDirective,
+  answerNudge,
+  answerToolName,
+  jsonArguments,
+  maxAnswerNudges,
+  maxResearchNudges,
+  researchNudge,
+  prepareTool,
+  toolDefinitions,
+} from "./research/tools.ts";
 import { readDocument } from "./research/tools/read-document.ts";
 import { SearchService } from "../library/search.ts";
 import { ContentStorage } from "../platform/storage.ts";
@@ -42,6 +52,7 @@ export { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts"
 
 type QueryModelAttemptResult =
   | { readonly kind: "retryable" }
+  | { readonly kind: "continue" }
   | { readonly kind: "done" }
   | { readonly kind: "failed"; readonly error: string }
   | { readonly kind: "tool_calls"; readonly toolCalls: readonly QueryPreparedToolCall[] };
@@ -114,7 +125,7 @@ STAGE 3 — READ. Pull the exact text you will cite. Use only paths returned by 
 - read_document(path): read a document. A large document returns a heading OUTLINE, not its text. If read_document returns an outline, your NEXT call MUST be search_in_document(path, query) to locate the relevant section — do NOT expand_context from the start of the document.
 - expand_context(path, start, end): expand_context NEVER comes first. It reads a range of passages you have ALREADY located via a search hit or a specific outline section. If you are about to call it without a prior locating call, stop and call search_in_document first.
 
-STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then write. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link to the passage that supports it, using the \`path#^pN\` target the tools show, so the link opens the document at that passage. One passage per link: to support a claim with several passages, give several links. If sources are thin or conflict, say so.
+STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then call answer. Every message before that is private working; after it, write the answer. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link to the passage that supports it, using the \`path#^pN\` target the tools show, so the link opens the document at that passage. One passage per link: to support a claim with several passages, give several links. If sources are thin or conflict, say so.
 
 GROUNDING (non-negotiable):
 - Ground every substantive claim in the retrieved texts and cite them.
@@ -221,6 +232,39 @@ export const QueryServiceLive = Layer.effect(
         return prompt;
       });
 
+    // The loop's own instructions go to one request only; the stored conversation keeps the
+    // user's questions, research tool calls and answers.
+    const roundInstruction = (context: QueryExecutionState) =>
+      context.phase === "research"
+        ? context.nudges > 0
+          ? researchNudge
+          : undefined
+        : context.nudges > 0
+          ? answerNudge
+          : answerDirective;
+
+    const withInstruction = (context: QueryExecutionState): readonly LlmMessage[] => {
+      const instruction = roundInstruction(context);
+      const call = context.phase === "answer" ? context.answerCall : null;
+      if (call === null)
+        return instruction === undefined
+          ? context.messages
+          : [...context.messages, { role: "user", content: instruction }];
+      return [
+        ...context.messages,
+        {
+          role: "assistant",
+          content: null,
+          ...(call.reasoning.length === 0 ? {} : { reasoning_content: call.reasoning }),
+          tool_calls: [
+            { id: call.id, type: "function", function: { name: answerToolName, arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: call.id, content: answerDirective },
+        ...(context.nudges > 0 ? [{ role: "user" as const, content: answerNudge }] : []),
+      ];
+    };
+
     const runModelRound = (
       context: QueryExecutionState,
       model: string,
@@ -236,8 +280,12 @@ export const QueryServiceLive = Layer.effect(
         yield* languageModel
           .streamChat({
             model,
-            messages: context.messages,
+            messages: withInstruction(context),
             tools: context.tools,
+            // The answer round keeps the tools and uses "auto", not "none": serving stacks drop the
+            // tool definitions for "none", which come first in the prompt, so the round could not
+            // reuse the research rounds' prompt cache (measured on BaseTen GLM 5.3, 2026-12-13).
+            toolChoice: context.phase === "research" ? "required" : "auto",
             sessionId: context.correlationId,
             temperature: Option.getOrUndefined(appConfig.queryTemperature),
             reasoningEffort: Option.getOrUndefined(appConfig.queryReasoningEffort),
@@ -246,7 +294,7 @@ export const QueryServiceLive = Layer.effect(
             Stream.runForEach((part) => {
               if (part.type === "token") {
                 state.content += part.text;
-                return onToken(part.text);
+                return context.phase === "answer" ? onToken(part.text) : Effect.void;
               }
               if (part.type === "reasoning") {
                 state.reasoning += part.text;
@@ -334,10 +382,69 @@ export const QueryServiceLive = Layer.effect(
           return yield* modelRoundFailed(context, model, round.failure);
         }
         const roundState = round.success;
-        if (roundState.finishReason === "tool_calls" && roundState.toolCalls.size > 0) {
-          const rawToolCalls = [...roundState.toolCalls.entries()]
+        if (context.phase === "answer") {
+          // The answer instruction says to write; any tool calls the model makes anyway are
+          // dropped, and the text (if any) is the answer.
+          if (roundState.toolCalls.size > 0)
+            yield* logWarn("query.answer_round_tool_call_ignored", {
+              correlation_id: context.correlationId,
+              model,
+              tool_calls: roundState.toolCalls.size,
+            });
+          if (roundState.finishReason === "length")
+            return {
+              kind: "failed",
+              error: truncatedAnswerError,
+            } satisfies QueryModelAttemptResult;
+          if (roundState.content.length === 0) {
+            if (context.nudges >= maxAnswerNudges)
+              return {
+                kind: "failed",
+                error: sanitizedStreamError,
+              } satisfies QueryModelAttemptResult;
+            context.nudges += 1;
+            return { kind: "continue" } satisfies QueryModelAttemptResult;
+          }
+          messages.push({
+            role: "assistant",
+            content: roundState.content,
+            ...(roundState.reasoning.length === 0
+              ? {}
+              : { reasoning_content: roundState.reasoning }),
+          });
+          return { kind: "done" } satisfies QueryModelAttemptResult;
+        }
+        if (roundState.toolCalls.size === 0) {
+          // tool_choice "required" should prevent this; a provider that ignores it ends the
+          // round with text. The text is dropped, never shown or stored. The model is asked to
+          // call a tool and decides itself whether research is done; after maxResearchNudges
+          // in a row the reply moves on to the answer with what it has.
+          yield* logWarn("query.research_round_without_tool", {
+            correlation_id: context.correlationId,
+            model,
+            finish_reason: roundState.finishReason,
+            nudges: context.nudges,
+          });
+          if (context.nudges < maxResearchNudges) context.nudges += 1;
+          else {
+            context.phase = "answer";
+            context.nudges = 0;
+          }
+          return { kind: "continue" } satisfies QueryModelAttemptResult;
+        }
+        context.nudges = 0;
+        {
+          const calls = [...roundState.toolCalls.entries()]
             .sort(([left], [right]) => left - right)
             .map(([, toolCall]) => toolCall);
+          // `answer` ends research; it is a signal to the loop, not part of the conversation.
+          const rawToolCalls = calls.filter((toolCall) => toolCall.name !== answerToolName);
+          if (rawToolCalls.length < calls.length) context.phase = "answer";
+          if (rawToolCalls.length === 0) {
+            const call = calls[0]!;
+            context.answerCall = { id: call.id, reasoning: roundState.reasoning };
+            return { kind: "continue" } satisfies QueryModelAttemptResult;
+          }
           const toolCalls = yield* Effect.forEach(rawToolCalls, (toolCall) =>
             Effect.map(Effect.option(prepareTool(toolCall)), (tool): QueryPreparedToolCall => ({
               ...toolCall,
@@ -366,20 +473,6 @@ export const QueryServiceLive = Layer.effect(
             toolCalls,
           } satisfies QueryModelAttemptResult;
         }
-        if (roundState.finishReason === "length" || roundState.content.length === 0)
-          return {
-            kind: "failed",
-            error:
-              roundState.finishReason === "length" ? truncatedAnswerError : sanitizedStreamError,
-          } satisfies QueryModelAttemptResult;
-        messages.push({
-          role: "assistant",
-          content: roundState.content,
-          ...(roundState.reasoning.length === 0 ? {} : { reasoning_content: roundState.reasoning }),
-        });
-        return {
-          kind: "done",
-        } satisfies QueryModelAttemptResult;
       });
 
     const executeTool = (context: QueryExecutionState, toolCall: QueryPreparedToolCall) =>
@@ -479,6 +572,9 @@ export const QueryServiceLive = Layer.effect(
             fields: config.enrichedFields,
             webSearch: webSearchEnabled,
           }),
+          phase: "research",
+          nudges: 0,
+          answerCall: null,
           turnStart: 1 + prior.length,
           webSearchEnabled,
           trace: {

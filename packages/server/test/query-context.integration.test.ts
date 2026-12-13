@@ -11,6 +11,7 @@ import { ModelProviderError, type LlmMessage } from "../src/platform/llm.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 import { authHeaders, mcpKey } from "./fixtures/web-session.ts";
 import {
+  answerRound,
   finishPart,
   makeCostLookup,
   makeScriptedLanguageModel,
@@ -48,7 +49,7 @@ describe("what a reply is given and returns", () => {
   it("returns the saved answer and citations through MCP ask", async () => {
     const answer = "See [Alpha](wiki/alpha.md).";
     const language = makeScriptedLanguageModel({
-      streams: [{ kind: "parts", parts: [tokenPart(answer), finishPart("stop")] }],
+      streams: [answerRound(), { kind: "parts", parts: [tokenPart(answer), finishPart("stop")] }],
     });
     await startHarness({ language });
     const mcp = await openMcp(
@@ -82,7 +83,9 @@ describe("what a reply is given and returns", () => {
   it("builds personal origin context from user storage and degrades missing refs", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Stored answer."), finishPart("stop")] },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Missing answer."), finishPart("stop")] },
       ],
     });
@@ -116,7 +119,7 @@ describe("what a reply is given and returns", () => {
     });
     expect(missing.response.status).toBe(200);
     expect(missing.snapshots.at(-1)?.status).toBe("completed");
-    expect(JSON.stringify(language.streamCalls[1]?.messages)).toContain(
+    expect(JSON.stringify(language.streamCalls[2]?.messages)).toContain(
       "Document not found: refs/bogus.md",
     );
   });
@@ -124,6 +127,7 @@ describe("what a reply is given and returns", () => {
   it("records the clean question and inherits one anchored document read, stubbing it only when older", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Root answer."), finishPart("stop")] },
         {
           kind: "parts",
@@ -132,7 +136,9 @@ describe("what a reply is given and returns", () => {
             finishPart("tool_calls"),
           ],
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Second answer."), finishPart("stop")] },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Third answer."), finishPart("stop")] },
       ],
     });
@@ -198,23 +204,23 @@ describe("what a reply is given and returns", () => {
       );
     }
     expect(
-      language.streamCalls[1]!.messages.filter((message) => message.role === "user").map(
+      language.streamCalls[2]!.messages.filter((message) => message.role === "user").map(
         (message) => message.content,
       ),
     ).toEqual([lengthCue(composed), lengthCue("What follows?")]);
     expect(
-      language.streamCalls[1]!.messages.find(
+      language.streamCalls[2]!.messages.find(
         (message) => message.role === "tool" && message.tool_call_id === read.call.id,
       )?.content,
     ).toBe(toolContent);
-    const third = language.streamCalls[3]!.messages;
-    expect(language.streamCalls).toHaveLength(4);
+    const third = language.streamCalls[5]!.messages;
+    expect(language.streamCalls).toHaveLength(7);
     expect(third).toContainEqual({
       role: "tool",
       tool_call_id: read.call.id,
       content: "(tool result omitted from context; call the tool again if you need it)",
     });
-    const latest = language.streamCalls[2]!.messages.find(
+    const latest = language.streamCalls[3]!.messages.find(
       (message) => message.role === "tool" && message.tool_call_id === "tc-latest",
     );
     expect(latest?.content).toContain("Alpha article body with capital.");
@@ -232,7 +238,7 @@ describe("what a reply is given and returns", () => {
       third
         .filter((message) => message.role === "assistant" && !message.tool_calls)
         .map((message) => message.content),
-    ).toEqual(["Root answer.", "Second answer.", "Third answer."]);
+    ).toEqual(["Root answer.", "Second answer."]);
   });
 
   it("returns reasoning to the model within a reply and keeps it out of the conversation's history", async () => {
@@ -246,6 +252,7 @@ describe("what a reply is given and returns", () => {
             finishPart("tool_calls"),
           ],
         },
+        answerRound(),
         {
           kind: "parts",
           parts: [
@@ -254,6 +261,7 @@ describe("what a reply is given and returns", () => {
             finishPart("stop"),
           ],
         },
+        answerRound("follow-up-answer"),
         { kind: "parts", parts: [tokenPart("Follow-up answer."), finishPart("stop")] },
       ],
     });
@@ -273,7 +281,7 @@ describe("what a reply is given and returns", () => {
     expect(settled?.context_messages?.length).toBeGreaterThan(0);
     expect(JSON.stringify(settled?.context_messages)).not.toContain("reasoning_content");
     await runReply({ question: "And then?", session: { kind: "existing", id: sessionId } });
-    const followUp = JSON.stringify(language.streamCalls[2].messages);
+    const followUp = JSON.stringify(language.streamCalls[4].messages);
     expect(followUp).toContain("Alpha answer.");
     expect(followUp).not.toContain("Read the alpha article first.");
     expect(followUp).not.toContain("The article answers it.");
@@ -316,6 +324,7 @@ describe("what a reply is given and returns", () => {
             finishPart("tool_calls", "gen-round-2", { cost: 0.02 }),
           ],
         },
+        answerRound(),
         {
           kind: "parts",
           parts: [tokenPart("Answer."), finishPart("stop", "gen-final", { cost: 0.03 })],
@@ -447,7 +456,7 @@ describe("what a reply is given and returns", () => {
     expect(recorded.reply[0]).toMatchObject({
       status: "completed",
       dispatchedAt: expect.any(Date),
-      generationCursor: 10,
+      generationCursor: 11,
       activeGenerationStep: null,
     });
     await expect(
@@ -470,15 +479,21 @@ describe("what a reply is given and returns", () => {
   it("keeps branch context fixed, projects its saved notes, and answers each question in the mode it asked for", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Parent answer."), finishPart("stop")] },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Before answer."), finishPart("stop")] },
+        answerRound(),
         {
           kind: "parts",
           parts: [tokenPart("Partial BTW.")],
           errorAfterParts: new ModelProviderError({ message: "provider failure" }),
         },
-        ...["First BTW answer.", "Main answer.", "Second BTW answer.", "Continued answer."].map(
-          (answer) => ({ kind: "parts" as const, parts: [tokenPart(answer), finishPart("stop")] }),
+        ...["First BTW answer.", "Main answer.", "Second BTW answer.", "Continued answer."].flatMap(
+          (answer) => [
+            answerRound(),
+            { kind: "parts" as const, parts: [tokenPart(answer), finishPart("stop")] },
+          ],
         ),
       ],
     });
@@ -546,17 +561,15 @@ describe("what a reply is given and returns", () => {
       ["user", briefCue('Passage:\n> Parent answer.\n\nHighlighted: "answer"\n\nFirst BTW')],
       ["assistant", "First BTW answer."],
     ];
-    expect(String(language.streamCalls[3]!.messages[0].content)).toContain("This is a BTW");
-    expect(dialogue(language.streamCalls[3]!.messages)).toEqual(branch);
-    expect(dialogue(language.streamCalls[5]!.messages)).toEqual([
+    expect(String(language.streamCalls[6]!.messages[0].content)).toContain("This is a BTW");
+    expect(dialogue(language.streamCalls[6]!.messages)).toEqual(branch.slice(0, -1));
+    expect(dialogue(language.streamCalls[10]!.messages)).toEqual([
       ...branch,
       ["user", briefCue("Second BTW")],
-      ["assistant", "Second BTW answer."],
     ]);
-    expect(dialogue(language.streamCalls[4]!.messages)).toEqual([
+    expect(dialogue(language.streamCalls[8]!.messages)).toEqual([
       ...branch.slice(0, 4),
       ["user", lengthCue("Main follow-up")],
-      ["assistant", "Main answer."],
     ]);
     const path = `/vaults/${id.vault}/sessions/${root.session_id}`;
     const saved = Schema.decodeUnknownSync(SessionResponse)(
@@ -600,20 +613,20 @@ describe("what a reply is given and returns", () => {
       question: "Continue the thought",
       session: { kind: "existing", id: child.session_id },
     });
-    expect(language.streamCalls).toHaveLength(7);
-    expect(String(language.streamCalls[6]!.messages[0].content)).not.toContain("This is a BTW");
-    expect(dialogue(language.streamCalls[6]!.messages)).toEqual([
+    expect(language.streamCalls).toHaveLength(14);
+    expect(String(language.streamCalls[12]!.messages[0].content)).not.toContain("This is a BTW");
+    expect(dialogue(language.streamCalls[12]!.messages)).toEqual([
       ...branch,
       ["user", briefCue("Second BTW")],
       ["assistant", "Second BTW answer."],
       ["user", lengthCue("Continue the thought")],
-      ["assistant", "Continued answer."],
     ]);
   });
 
   it("preloads origin documents with raw frontmatter intact", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("A"), finishPart("stop", "origin-frontmatter")] },
       ],
     });
@@ -639,6 +652,7 @@ describe("what a reply is given and returns", () => {
             finishPart("tool_calls"),
           ],
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Not yet."), finishPart("stop")] },
       ],
     });
@@ -661,7 +675,10 @@ describe("what a reply is given and returns", () => {
 
   it("fails an ask on an invalid config.yaml with the reason, before asking the model", async () => {
     const language = makeScriptedLanguageModel({
-      streams: [{ kind: "parts", parts: [tokenPart("Unused"), finishPart("stop", "unused")] }],
+      streams: [
+        answerRound(),
+        { kind: "parts", parts: [tokenPart("Unused"), finishPart("stop", "unused")] },
+      ],
     });
     await startHarness({ language });
     await writeVaultFile(id.vault, "config.yaml", "web_search: sometimes\n");

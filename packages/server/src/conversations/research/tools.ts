@@ -27,8 +27,37 @@ export const jsonArguments = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
-export const toolDefinitions = (vault: VaultFacts) =>
-  tools.filter((tool) => tool.available(vault)).map((tool) => tool.definition(vault));
+export const answerToolName = "answer";
+
+// Loop instructions are appended to one round's request and never stored in the conversation.
+export const answerDirective =
+  "Research is complete. Write the answer to the user now; everything you write in this reply is shown to the user.";
+
+export const researchNudge =
+  "Continue your research by calling a tool. Call answer when your research is complete; text written before that is never shown to the user.";
+
+export const answerNudge =
+  "Write the answer to the user now, as text. Do not call any tools in this reply.";
+
+// Consecutive research rounds without a tool call before the reply moves on to the answer anyway.
+export const maxResearchNudges = 2;
+// Answer rounds without text before the reply fails.
+export const maxAnswerNudges = 1;
+
+const answerToolDefinition = {
+  type: "function",
+  function: {
+    name: answerToolName,
+    description:
+      "Call when your research is complete. Your next message is then the answer shown to the user. Text you write before calling this is never shown.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+} as const;
+
+export const toolDefinitions = (vault: VaultFacts) => [
+  ...tools.filter((tool) => tool.available(vault)).map((tool) => tool.definition(vault)),
+  answerToolDefinition,
+];
 
 export const prepareTool = (call: { readonly name: string; readonly arguments: string }) =>
   Option.match(jsonArguments(call.arguments), {

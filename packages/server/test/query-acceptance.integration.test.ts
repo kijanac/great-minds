@@ -18,7 +18,7 @@ import { RepliesService, ReplyWorkflow } from "../src/conversations/replies.ts";
 import { openMcp } from "./fixtures/mcp.ts";
 import { storageBackendError } from "../src/platform/storage/object-store.ts";
 import { mcpKey } from "./fixtures/web-session.ts";
-import { finishPart, makeScriptedLanguageModel, tokenPart } from "./query-stubs.ts";
+import { answerRound, finishPart, makeScriptedLanguageModel, tokenPart } from "./query-stubs.ts";
 import {
   initialTime,
   id,
@@ -52,8 +52,11 @@ describe("accepting and retrying a reply", () => {
   it("freezes an accepted inline question's mode and lets each later question choose", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Brief answer."), finishPart("stop")] },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Further answer."), finishPart("stop")] },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Brief again."), finishPart("stop")] },
       ],
     });
@@ -95,26 +98,29 @@ describe("accepting and retrying a reply", () => {
       session: { kind: "existing", id: accepted.session_id },
     });
     expect(next.snapshots.at(-1)?.status).toBe("completed");
-    expect(String(language.streamCalls[1].messages[0].content)).not.toContain("This is a BTW");
+    expect(String(language.streamCalls[2].messages[0].content)).not.toContain("This is a BTW");
     const inline = await runReply({
       question: "And briefly?",
       inline: true,
       session: { kind: "existing", id: accepted.session_id },
     });
     expect(inline.snapshots.at(-1)?.status).toBe("completed");
-    expect(String(language.streamCalls[2].messages[0].content)).toContain("This is a BTW");
+    expect(String(language.streamCalls[4].messages[0].content)).toContain("This is a BTW");
     const records = await readSessionEvents(accepted.session_id);
     expect(
       records
         .filter((record) => record.type === "settlement")
         .map((record) => record.generation?.mode),
     ).toEqual(["btw", "query", "btw"]);
-    expect(language.streamCalls).toHaveLength(3);
+    expect(language.streamCalls).toHaveLength(6);
   });
 
   it("redispatches a marked operation when its workflow is absent without generating twice", async () => {
     const language = makeScriptedLanguageModel({
-      streams: [{ kind: "parts", parts: [tokenPart("Reconciled once."), finishPart("stop")] }],
+      streams: [
+        answerRound(),
+        { kind: "parts", parts: [tokenPart("Reconciled once."), finishPart("stop")] },
+      ],
     });
     await startHarness({ language });
     const input = Schema.decodeUnknownSync(CreateReplyRequest)({
@@ -142,7 +148,7 @@ describe("accepting and retrying a reply", () => {
       status: "completed",
       answer: "Reconciled once.",
     });
-    expect(language.streamCalls).toHaveLength(1);
+    expect(language.streamCalls).toHaveLength(2);
   });
 
   it("revisits older obligations even while newer conversations are admitted", async () => {
@@ -194,6 +200,7 @@ describe("accepting and retrying a reply", () => {
     const diagnostic = "storage read refused";
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Recovered after storage."), finishPart("stop")] },
       ],
     });
@@ -255,7 +262,7 @@ describe("accepting and retrying a reply", () => {
       status: "completed",
       answer: "Recovered after storage.",
     });
-    expect(language.streamCalls).toHaveLength(1);
+    expect(language.streamCalls).toHaveLength(2);
   });
 
   it("returns HTTP errors before opening SSE for non-member, missing vault, and missing LLM key", async () => {
@@ -357,6 +364,7 @@ describe("accepting and retrying a reply", () => {
   it("replays client-keyed reply acceptance without duplicating work", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "parts",
           parts: [tokenPart("Accepted once."), finishPart("stop", "accepted-once")],
@@ -398,7 +406,7 @@ describe("accepting and retrying a reply", () => {
       status: "completed",
       answer: "Accepted once.",
     });
-    expect(language.streamCalls).toHaveLength(1);
+    expect(language.streamCalls).toHaveLength(2);
 
     const events = (await readSessionEvents(identifiers.session_id)).filter(
       (event) => event.type !== "conversation",
@@ -412,6 +420,7 @@ describe("accepting and retrying a reply", () => {
     const partial = "Private partial must not be shared.";
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "stream",
           stream: parseChatStream(
@@ -425,6 +434,7 @@ describe("accepting and retrying a reply", () => {
             ),
           ),
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Explicit retry."), finishPart("stop")] },
       ],
     });
@@ -490,7 +500,10 @@ describe("accepting and retrying a reply", () => {
     expect(publicBody).not.toContain(partial);
     expect(publicBody).not.toContain("context_messages");
     expect(publicBody).not.toContain("system_prompt_hash");
-    expect(language.streamCalls.map((call) => call.model)).toEqual(["primary/test-model"]);
+    expect(language.streamCalls.map((call) => call.model)).toEqual([
+      "primary/test-model",
+      "primary/test-model",
+    ]);
     const retried = await retryReply(identifiers.reply_id);
     expect(retried.response.status).toBe(202);
     const retriedTail = await tailReply(JSON.parse(retried.text).reply_id);
@@ -501,18 +514,23 @@ describe("accepting and retrying a reply", () => {
     expect(language.streamCalls.map((call) => call.model)).toEqual([
       "primary/test-model",
       "primary/test-model",
+      "primary/test-model",
+      "primary/test-model",
     ]);
   });
 
   it("retries the original document question without later context", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         {
           kind: "parts",
           parts: [tokenPart("Incomplete answer.")],
           errorAfterParts: new ModelProviderError({ message: "provider secret" }),
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("A later answer."), finishPart("stop")] },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Complete answer."), finishPart("stop")] },
       ],
     });
@@ -565,7 +583,7 @@ describe("accepting and retrying a reply", () => {
       answer: "Complete answer.",
       error: null,
     });
-    const messages = language.streamCalls[2]!.messages;
+    const messages = language.streamCalls[4]!.messages;
     expect(
       messages.filter((message) => message.role === "user").map((message) => message.content),
     ).toEqual([
@@ -574,7 +592,7 @@ describe("accepting and retrying a reply", () => {
       ),
     ]);
     expect(String(messages[0].content)).not.toContain("This is a BTW");
-    expect(language.streamCalls).toHaveLength(3);
+    expect(language.streamCalls).toHaveLength(6);
     expect((await readSessionEvents(first.session_id)).at(-2)).toMatchObject({
       type: "attempt",
       reply_id: retryId,
@@ -588,8 +606,10 @@ describe("accepting and retrying a reply", () => {
   it("chains past a failed reply without losing it from private history", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("A."), finishPart("stop")] },
         { kind: "fail", error: new ModelProviderError({ message: "provider secret" }) },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("C."), finishPart("stop")] },
       ],
     });
@@ -599,14 +619,13 @@ describe("accepting and retrying a reply", () => {
     await finishReply({ question: "Second question", session }, "failed");
     await finishReply({ question: "Third question", session });
     expect(
-      language.streamCalls[2]!.messages.filter((message) => message.role !== "system").map(
+      language.streamCalls[3]!.messages.filter((message) => message.role !== "system").map(
         (message) => [message.role, message.content],
       ),
     ).toEqual([
       ["user", lengthCue("First question")],
       ["assistant", "A."],
       ["user", lengthCue("Third question")],
-      ["assistant", "C."],
     ]);
     const saved = Schema.decodeUnknownSync(SessionResponse)(
       await (await getWithToken(`/vaults/${id.vault}/sessions/${root.session_id}`)).json(),

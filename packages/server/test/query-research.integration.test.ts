@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { searchQueryInput } from "../src/platform/embeddings.ts";
 import { authHeaders } from "./fixtures/web-session.ts";
 import {
+  answerRound,
   finishPart,
   makeEmbeddings,
   makeParallelSearch,
@@ -41,6 +42,7 @@ describe("research tools in a reply", () => {
             finishPart("tool_calls", "hybrid-round"),
           ],
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Hybrid"), finishPart("stop", "hybrid-final")] },
       ],
     });
@@ -170,7 +172,10 @@ describe("research tools in a reply", () => {
 
   it("gates web_search off and on, using Parallel facts extraction when enabled", async () => {
     const offLanguage = makeScriptedLanguageModel({
-      streams: [{ kind: "parts", parts: [tokenPart("Off"), finishPart("stop", "off")] }],
+      streams: [
+        answerRound(),
+        { kind: "parts", parts: [tokenPart("Off"), finishPart("stop", "off")] },
+      ],
     });
     await startHarness({ language: offLanguage });
     await runReply({ question: "Can you use the web?" });
@@ -182,6 +187,7 @@ describe("research tools in a reply", () => {
 
     const missingParallelLanguage = makeScriptedLanguageModel({
       streams: [
+        answerRound(),
         { kind: "parts", parts: [tokenPart("No parallel"), finishPart("stop", "no-parallel")] },
       ],
     });
@@ -211,6 +217,7 @@ describe("research tools in a reply", () => {
             finishPart("tool_calls", "web-round"),
           ],
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("On"), finishPart("stop", "web-final")] },
       ],
       completions: [
@@ -279,6 +286,7 @@ describe("research tools in a reply", () => {
               finishPart("tool_calls", "bad-tool-round"),
             ],
           },
+          answerRound(),
           { kind: "parts", parts: [tokenPart("Recovered"), finishPart("stop", "recovered")] },
         ],
       });
@@ -333,6 +341,7 @@ describe("research tools in a reply", () => {
             finishPart("tool_calls"),
           ],
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Resolved."), finishPart("stop")] },
       ],
     });
@@ -357,7 +366,7 @@ describe("research tools in a reply", () => {
     expect(terminal?.sources).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ pending: true })]),
     );
-    expect(language.streamCalls).toHaveLength(2);
+    expect(language.streamCalls).toHaveLength(3);
   });
 
   it("returns invalid tool arguments to the model as tool messages instead of failing the reply", async () => {
@@ -375,6 +384,7 @@ describe("research tools in a reply", () => {
             finishPart("tool_calls", "bad-args-round"),
           ],
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Recovered"), finishPart("stop", "bad-args-final")] },
       ],
     });
@@ -414,6 +424,7 @@ describe("research tools in a reply", () => {
             finishPart("tool_calls", "genre-round"),
           ],
         },
+        answerRound(),
         { kind: "parts", parts: [tokenPart("Done"), finishPart("stop", "genre-final")] },
       ],
     });

@@ -1,13 +1,7 @@
 import { citationsOf, Uuid } from "@great-minds/domain";
 import { expect, it } from "vitest";
 
-import {
-  answerText,
-  readLabel,
-  readingTrail,
-  researchRounds,
-  type ReadStep,
-} from "#lib/research-steps.ts";
+import { readLabel, readingTrail, researchRounds, type ReadStep } from "#lib/research-steps.ts";
 import type { Exchange, SourceRef } from "#lib/types.ts";
 
 const source = (fields: Partial<SourceRef> & Pick<SourceRef, "type" | "label">): SourceRef => ({
@@ -66,9 +60,9 @@ it("groups each round, merges a repeat read into its document and marks what was
     ranges: [{ start: 20, end: 21 }],
   });
   const rounds = researchRounds([...sources, pendingRepeat], answer);
-  expect(rounds.map((round) => [round.note, round.steps.map((step) => step.kind)])).toEqual([
-    [note, ["search", "read"]],
-    [null, ["read"]],
+  expect(rounds.map((round) => round.steps.map((step) => step.kind))).toEqual([
+    ["search", "read"],
+    ["read"],
   ]);
   const against = read([...sources, pendingRepeat], "raw/against.md");
   expect([...(against?.read ?? [])]).toEqual([9, 10, 11, 12, 13]);
@@ -96,10 +90,4 @@ it("traces how a document was found, searched inside and cited", () => {
   expect(trail).toMatchObject({ found: null, within: [sources[0]], focus: 9 });
   expect([...(trail?.cited ?? [])]).toEqual([[10, 1]]);
   expect(readingTrail(exchange(answer, "completed"), "raw/missing.md")).toBeNull();
-});
-
-it("treats text written before a tool call as the round's note, not the answer", () => {
-  expect(answerText(exchange(` ${note}`, "running"))).toBe("");
-  expect(answerText(exchange("The answer.", "running"))).toBe("The answer.");
-  expect(answerText(exchange(note, "completed"))).toBe(note);
 });
