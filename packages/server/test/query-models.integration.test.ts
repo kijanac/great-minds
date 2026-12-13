@@ -152,7 +152,7 @@ describe("model failures, fallback and cost", () => {
       "required",
       "required",
       "required",
-      "none",
+      "auto",
     ]);
     expect(language.streamCalls[1].messages.at(-1)).toMatchObject({
       role: "user",
@@ -183,11 +183,11 @@ describe("model failures, fallback and cost", () => {
       "required",
       "required",
       "required",
-      "none",
+      "auto",
     ]);
   });
 
-  it("drops tool calls from a provider that ignores tool_choice none and keeps the text", async () => {
+  it("drops tool calls made in the answer round and keeps the text", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
         answerRound(),
@@ -222,10 +222,10 @@ describe("model failures, fallback and cost", () => {
     });
     expect(language.streamCalls.map((call) => call.toolChoice)).toEqual([
       "required",
-      "none",
+      "auto",
       "required",
-      "none",
-      "none",
+      "auto",
+      "auto",
     ]);
   });
 

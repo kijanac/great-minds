@@ -100,7 +100,7 @@ export type ModelStreamPart =
       readonly usage?: LlmUsage;
     };
 
-export type ToolChoice = "required" | "none";
+export type ToolChoice = "required" | "auto";
 
 export type StreamChatInput = {
   readonly model: string;

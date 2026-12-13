@@ -37,7 +37,7 @@ export const researchNudge =
   "Continue your research by calling a tool. Call answer when your research is complete; text written before that is never shown to the user.";
 
 export const answerNudge =
-  "Write the answer to the user now, as text. No tools are available for this reply.";
+  "Write the answer to the user now, as text. Do not call any tools in this reply.";
 
 // Consecutive research rounds without a tool call before the reply moves on to the answer anyway.
 export const maxResearchNudges = 2;

@@ -282,7 +282,10 @@ export const QueryServiceLive = Layer.effect(
             model,
             messages: withInstruction(context),
             tools: context.tools,
-            toolChoice: context.phase === "research" ? "required" : "none",
+            // The answer round keeps the tools and uses "auto", not "none": serving stacks drop the
+            // tool definitions for "none", which come first in the prompt, so the round could not
+            // reuse the research rounds' prompt cache (measured on BaseTen GLM 5.3, 2026-12-13).
+            toolChoice: context.phase === "research" ? "required" : "auto",
             sessionId: context.correlationId,
             temperature: Option.getOrUndefined(appConfig.queryTemperature),
             reasoningEffort: Option.getOrUndefined(appConfig.queryReasoningEffort),
@@ -380,8 +383,8 @@ export const QueryServiceLive = Layer.effect(
         }
         const roundState = round.success;
         if (context.phase === "answer") {
-          // tool_choice "none" should prevent tool calls here; a provider that ignores it gets
-          // its calls dropped, and the text (if any) is the answer.
+          // The answer instruction says to write; any tool calls the model makes anyway are
+          // dropped, and the text (if any) is the answer.
           if (roundState.toolCalls.size > 0)
             yield* logWarn("query.answer_round_tool_call_ignored", {
               correlation_id: context.correlationId,

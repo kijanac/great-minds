@@ -231,7 +231,7 @@ describe("provider adapters", () => {
             model: "test",
             messages: [{ role: "user" as const, content: "question" }],
             tools: [],
-            toolChoice: "none" as const,
+            toolChoice: "auto" as const,
             temperature: 0,
           };
           if (kind === "stream") {
