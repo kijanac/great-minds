@@ -82,6 +82,21 @@ describe("openrouter stream protocol", () => {
     ]);
   });
 
+  it("reads OpenRouter's reasoning field, preferring it over reasoning_content", async () => {
+    const parts = await collect(
+      sseResponse([
+        'data: {"id":"gen-1","choices":[{"index":0,"delta":{"reasoning":"Look it up.","reasoning_details":[{"type":"reasoning.text","text":"Look it up."}]},"finish_reason":null}]}',
+        'data: {"id":"gen-1","choices":[{"index":0,"delta":{"reasoning":"Then","reasoning_content":"ignored"},"finish_reason":null}]}',
+        'data: {"id":"gen-1","choices":[{"index":0,"delta":{"content":"Done"},"finish_reason":"stop"}]}',
+        "data: [DONE]",
+      ]),
+    );
+    expect(parts.filter((part) => part.type === "reasoning")).toEqual([
+      { type: "reasoning", text: "Look it up." },
+      { type: "reasoning", text: "Then" },
+    ]);
+  });
+
   it("passes on reasoning and prices a direct provider's usage from its configured price", async () => {
     const response = sseResponse([
       'data: {"id":"direct-1","choices":[{"index":0,"delta":{"reasoning_content":"Think"},"finish_reason":null}]}',

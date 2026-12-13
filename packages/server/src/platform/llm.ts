@@ -267,6 +267,7 @@ const WireStreamChunk = Schema.Struct({
         delta: maybe(
           Schema.Struct({
             content: maybe(Schema.String),
+            reasoning: maybe(Schema.String),
             reasoning_content: maybe(Schema.String),
             tool_calls: maybe(Schema.Array(WireToolCallDelta)),
           }),
@@ -485,7 +486,8 @@ const foldStreamFrame =
         usage: usageFrom(chunk.usage, price) ?? trailer.usage,
       };
       const parts: ModelStreamPart[] = [];
-      const reasoning = choice?.delta?.reasoning_content;
+      // OpenRouter streams reasoning as `reasoning`; OpenAI-compatible providers use `reasoning_content`.
+      const reasoning = choice?.delta?.reasoning ?? choice?.delta?.reasoning_content;
       if (reasoning !== undefined && reasoning !== null && reasoning.length > 0) {
         parts.push({ type: "reasoning", text: reasoning });
       }
