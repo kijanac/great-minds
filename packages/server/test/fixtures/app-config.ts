@@ -18,6 +18,7 @@ export const testAppConfig = (
   openRouterApiUrl: "https://openrouter.ai/api/v1",
   providers: new Map(),
   modelPrices: new Map(),
+  openRouterProviders: new Map(),
   parallelApiKey: Option.none(),
   parallelSearchUrl: "https://api.parallel.ai/v1beta/search",
   queryModel: "z-ai/glm-5.2",
