@@ -24,6 +24,7 @@ import {
   type ModelPrice,
   type Provider,
   type ReasoningEffort,
+  type OpenRouterPin,
 } from "./config.ts";
 
 export const LlmToolDefinitionSchema = Schema.Struct({
@@ -358,7 +359,25 @@ const reasoningField = (provider: Provider, effort: ReasoningEffort | undefined)
       ? { reasoning: { effort } }
       : { reasoning_effort: effort };
 
-const streamRequestBody = (provider: Provider, model: string, input: StreamChatInput) => ({
+// A pinned model is served by its one provider, at its quantization, or not at all; otherwise
+// OpenRouter routes by throughput. require_parameters is part of the pin: in a live check on
+// 2026-12-13 (one request each) only the request with it was billed at the FP8 price.
+const openRouterRouting = (only: OpenRouterPin | undefined) =>
+  only === undefined
+    ? { allow_fallbacks: true, sort: "throughput" }
+    : {
+        order: [only.provider],
+        allow_fallbacks: false,
+        require_parameters: true,
+        ...(only.quantization === undefined ? {} : { quantizations: [only.quantization] }),
+      };
+
+const streamRequestBody = (
+  provider: Provider,
+  model: string,
+  input: StreamChatInput,
+  only: OpenRouterPin | undefined = undefined,
+) => ({
   model,
   messages: input.messages,
   tools: input.tools,
@@ -369,7 +388,7 @@ const streamRequestBody = (provider: Provider, model: string, input: StreamChatI
   ...(provider.kind === "openrouter"
     ? {
         usage: { include: true },
-        provider: { allow_fallbacks: true, sort: "throughput" },
+        provider: openRouterRouting(only),
         cache_control: { type: "ephemeral" },
         ...(input.sessionId === undefined ? {} : { session_id: input.sessionId }),
       }
@@ -380,6 +399,7 @@ export const completionRequestBody = (
   input: CompleteInput,
   provider: Provider = OPENROUTER_DEFAULTS,
   model: string = input.model,
+  only: OpenRouterPin | undefined = undefined,
 ) => {
   const responseFormat =
     typeof input.responseFormat === "string"
@@ -399,7 +419,7 @@ export const completionRequestBody = (
       ...common,
       ...session,
       usage: { include: true },
-      provider: { require_parameters: true },
+      provider: only === undefined ? { require_parameters: true } : openRouterRouting(only),
     };
   }
   return {
@@ -407,10 +427,7 @@ export const completionRequestBody = (
     ...session,
     stream: false,
     usage: { include: true },
-    provider: {
-      allow_fallbacks: true,
-      sort: "throughput",
-    },
+    provider: openRouterRouting(only),
   };
 };
 
@@ -555,7 +572,10 @@ const makeLanguageModel = Effect.gen(function* () {
     const target = resolveModel(config, input.model);
     return Stream.unwrap(
       Effect.map(
-        openChat(target.provider, streamRequestBody(target.provider, target.model, input)),
+        openChat(
+          target.provider,
+          streamRequestBody(target.provider, target.model, input, target.only),
+        ),
         (response) =>
           parseChatStream(response, target.price, target.provider.kind === "openrouter"),
       ),
@@ -567,7 +587,7 @@ const makeLanguageModel = Effect.gen(function* () {
       const target = resolveModel(config, input.model);
       const response = yield* openChat(
         target.provider,
-        completionRequestBody(input, target.provider, target.model),
+        completionRequestBody(input, target.provider, target.model, target.only),
       );
       const payload = yield* response.json.pipe(
         Effect.mapError(
