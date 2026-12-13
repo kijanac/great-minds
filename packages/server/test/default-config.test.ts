@@ -128,11 +128,17 @@ describe("server config defaults", () => {
 
   it("pins a model to one OpenRouter provider and refuses a malformed entry", async () => {
     expect((await loadConfig({})).openRouterProviders.size).toBe(0);
-    const config = await loadConfig({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3=z-ai" });
-    expect([...config.openRouterProviders]).toEqual([["z-ai/glm-5.3", "z-ai"]]);
-    await expect(loadConfig({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3" })).rejects.toThrow(
-      "must look like model=provider-slug",
-    );
+    const config = await loadConfig({
+      OPENROUTER_PROVIDERS: "z-ai/glm-5.3=baseten@fp8,deepseek/deepseek-v3.2=deepinfra",
+    });
+    expect([...config.openRouterProviders]).toEqual([
+      ["z-ai/glm-5.3", { provider: "baseten", quantization: "fp8" }],
+      ["deepseek/deepseek-v3.2", { provider: "deepinfra" }],
+    ]);
+    for (const bad of ["z-ai/glm-5.3", "z-ai/glm-5.3=baseten@", "z-ai/glm-5.3=BaseTen"])
+      await expect(loadConfig({ OPENROUTER_PROVIDERS: bad })).rejects.toThrow(
+        "must look like model=provider-slug",
+      );
   });
 
   it("asks the writer for high reasoning effort unless configured otherwise", async () => {

@@ -62,7 +62,7 @@ const runtime = ManagedRuntime.make(
 );
 const pinnedRuntime = ManagedRuntime.make(
   LanguageModelLive.pipe(
-    Layer.provide(providerDependencies({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3=z-ai" })),
+    Layer.provide(providerDependencies({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3=baseten@fp8" })),
   ),
 );
 const directRuntime = ManagedRuntime.make(
@@ -294,7 +294,12 @@ describe("provider adapters", () => {
       );
     const routing = fetch.mock.calls.map((call) => JSON.parse(String(call[1].body)).provider);
     expect(routing).toEqual([
-      { order: ["z-ai"], allow_fallbacks: false },
+      {
+        order: ["baseten"],
+        allow_fallbacks: false,
+        require_parameters: true,
+        quantizations: ["fp8"],
+      },
       { allow_fallbacks: true, sort: "throughput" },
     ]);
   });

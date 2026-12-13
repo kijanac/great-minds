@@ -23,6 +23,9 @@ export type Provider = {
 
 export type ModelPrice = { readonly inputPerMillion: number; readonly outputPerMillion: number };
 
+// One OpenRouter provider, optionally at one quantization, serving a model.
+export type OpenRouterPin = { readonly provider: string; readonly quantization?: string };
+
 export type SignInMethod = "passkey" | "email" | "oidc";
 
 export type OidcProvider = {
@@ -51,7 +54,7 @@ export type AppConfigShape = {
   readonly openRouterApiUrl: string;
   readonly providers: ReadonlyMap<string, Provider>;
   readonly modelPrices: ReadonlyMap<string, ModelPrice>;
-  readonly openRouterProviders: ReadonlyMap<string, string>;
+  readonly openRouterProviders: ReadonlyMap<string, OpenRouterPin>;
   readonly parallelApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly parallelSearchUrl: string;
   readonly queryModel: string;
@@ -211,23 +214,27 @@ const modelPrices = commaList("MODEL_PRICES", "").pipe(
   Config.map((entries) => new Map(entries)),
 );
 
-const ROUTE_ENTRY = /^([^=]+)=([a-z0-9][a-z0-9-]*)$/;
+const ROUTE_ENTRY = /^([^=]+)=([a-z0-9][a-z0-9-]*)(?:@([a-z0-9]+))?$/;
 
-// OPENROUTER_PROVIDERS=z-ai/glm-5.3=z-ai serves that model only from that OpenRouter provider.
+// OPENROUTER_PROVIDERS=z-ai/glm-5.3=baseten@fp8 serves that model only from that OpenRouter
+// provider, at that quantization when one is given.
 const openRouterProviders = commaList("OPENROUTER_PROVIDERS", "").pipe(
   Config.mapEffect((entries) =>
     Effect.forEach(entries, (entry) => {
-      const [, model, provider] = ROUTE_ENTRY.exec(entry) ?? [];
+      const [, model, provider, quantization] = ROUTE_ENTRY.exec(entry) ?? [];
       return model === undefined || provider === undefined
         ? Effect.fail(
             configError(
-              `OPENROUTER_PROVIDERS entry "${entry}" must look like model=provider-slug (e.g. z-ai/glm-5.3=z-ai)`,
+              `OPENROUTER_PROVIDERS entry "${entry}" must look like model=provider-slug or model=provider-slug@quantization (e.g. z-ai/glm-5.3=baseten@fp8)`,
             ),
           )
-        : Effect.succeed([model.trim(), provider] as const);
+        : Effect.succeed([
+            model.trim(),
+            quantization === undefined ? { provider } : { provider, quantization },
+          ] as const);
     }),
   ),
-  Config.map((entries) => new Map(entries)),
+  Config.map((entries) => new Map<string, OpenRouterPin>(entries)),
 );
 
 const storageConfig = Config.all({
@@ -367,7 +374,7 @@ export type ResolvedModel = {
   readonly model: string;
   readonly price: ModelPrice | undefined;
   // The one OpenRouter provider allowed to serve this model; undefined lets OpenRouter route.
-  readonly only: string | undefined;
+  readonly only: OpenRouterPin | undefined;
 };
 
 const namedProviderOf = (spec: string) => {
