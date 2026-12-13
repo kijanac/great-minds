@@ -22,6 +22,11 @@ export const QueryExecutionState = Schema.Struct({
   tools: Schema.Array(LlmToolDefinitionSchema),
   phase: Schema.mutableKey(Schema.Literals(["research", "answer"])),
   nudges: Schema.mutableKey(Schema.Number),
+  // The research round that only called `answer`, replayed in the answer round's request so the
+  // model keeps that round's reasoning; never stored in the conversation.
+  answerCall: Schema.mutableKey(
+    Schema.NullOr(Schema.Struct({ id: Schema.String, reasoning: Schema.String })),
+  ),
   messages: Schema.mutable(Schema.Array(LlmMessageSchema)),
   turnStart: Schema.Number,
   webSearchEnabled: Schema.Boolean,

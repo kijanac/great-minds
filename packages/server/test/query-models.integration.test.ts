@@ -229,6 +229,46 @@ describe("model failures, fallback and cost", () => {
     ]);
   });
 
+  it("replays the answer call's reasoning to the answer round without storing it", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [
+            { type: "reasoning", text: "Enough read; time to answer." },
+            toolCallPart(0, "end-research", "answer", {}),
+            finishPart("tool_calls"),
+          ],
+        },
+        { kind: "parts", parts: [tokenPart("The answer."), finishPart("stop")] },
+        answerRound(),
+        { kind: "parts", parts: [tokenPart("Second answer."), finishPart("stop")] },
+      ],
+    });
+    await startHarness({ language });
+    const first = await runReply({ question: "replay reasoning" });
+    expect(first.snapshots.at(-1)).toMatchObject({ status: "completed", answer: "The answer." });
+    expect(language.streamCalls[1].messages.slice(-2)).toEqual([
+      {
+        role: "assistant",
+        content: null,
+        reasoning_content: "Enough read; time to answer.",
+        tool_calls: [
+          { id: "end-research", type: "function", function: { name: "answer", arguments: "{}" } },
+        ],
+      },
+      { role: "tool", tool_call_id: "end-research", content: expect.any(String) },
+    ]);
+    await runReply({
+      question: "and next",
+      session: { kind: "existing", id: first.accepted!.session_id },
+    });
+    const followUp = JSON.stringify(language.streamCalls[2].messages);
+    expect(followUp).toContain("The answer.");
+    expect(followUp).not.toContain("end-research");
+    expect(followUp).not.toContain("Enough read; time to answer.");
+  });
+
   it("falls back to generation cost lookup after done when streamed cost is absent", async () => {
     const language = makeScriptedLanguageModel({
       streams: [

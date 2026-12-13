@@ -245,9 +245,24 @@ export const QueryServiceLive = Layer.effect(
 
     const withInstruction = (context: QueryExecutionState): readonly LlmMessage[] => {
       const instruction = roundInstruction(context);
-      return instruction === undefined
-        ? context.messages
-        : [...context.messages, { role: "user", content: instruction }];
+      const call = context.phase === "answer" ? context.answerCall : null;
+      if (call === null)
+        return instruction === undefined
+          ? context.messages
+          : [...context.messages, { role: "user", content: instruction }];
+      return [
+        ...context.messages,
+        {
+          role: "assistant",
+          content: null,
+          ...(call.reasoning.length === 0 ? {} : { reasoning_content: call.reasoning }),
+          tool_calls: [
+            { id: call.id, type: "function", function: { name: answerToolName, arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: call.id, content: answerDirective },
+        ...(context.nudges > 0 ? [{ role: "user" as const, content: answerNudge }] : []),
+      ];
     };
 
     const runModelRound = (
@@ -422,8 +437,11 @@ export const QueryServiceLive = Layer.effect(
           // `answer` ends research; it is a signal to the loop, not part of the conversation.
           const rawToolCalls = calls.filter((toolCall) => toolCall.name !== answerToolName);
           if (rawToolCalls.length < calls.length) context.phase = "answer";
-          if (rawToolCalls.length === 0)
+          if (rawToolCalls.length === 0) {
+            const call = calls[0]!;
+            context.answerCall = { id: call.id, reasoning: roundState.reasoning };
             return { kind: "continue" } satisfies QueryModelAttemptResult;
+          }
           const toolCalls = yield* Effect.forEach(rawToolCalls, (toolCall) =>
             Effect.map(Effect.option(prepareTool(toolCall)), (tool): QueryPreparedToolCall => ({
               ...toolCall,
@@ -553,6 +571,7 @@ export const QueryServiceLive = Layer.effect(
           }),
           phase: "research",
           nudges: 0,
+          answerCall: null,
           turnStart: 1 + prior.length,
           webSearchEnabled,
           trace: {
