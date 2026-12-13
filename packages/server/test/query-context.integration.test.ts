@@ -235,6 +235,50 @@ describe("what a reply is given and returns", () => {
     ).toEqual(["Root answer.", "Second answer.", "Third answer."]);
   });
 
+  it("returns reasoning to the model within a reply and keeps it out of the conversation's history", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [
+            { type: "reasoning", text: "Read the alpha article first." },
+            toolCallPart(0, "tc-read", "read_document", { path: "wiki/alpha.md" }),
+            finishPart("tool_calls"),
+          ],
+        },
+        {
+          kind: "parts",
+          parts: [
+            { type: "reasoning", text: "The article answers it." },
+            tokenPart("Alpha answer."),
+            finishPart("stop"),
+          ],
+        },
+        { kind: "parts", parts: [tokenPart("Follow-up answer."), finishPart("stop")] },
+      ],
+    });
+    await startHarness({ language });
+    const first = await runReply({ question: "What is alpha?" });
+    expect(first.snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Alpha answer." });
+    expect(language.streamCalls[1].messages).toContainEqual(
+      expect.objectContaining({
+        role: "assistant",
+        reasoning_content: "Read the alpha article first.",
+      }),
+    );
+    const sessionId = first.accepted!.session_id;
+    const settled = (await readSessionEvents(sessionId))
+      .filter((event) => event.type === "settlement")
+      .at(-1);
+    expect(settled?.context_messages?.length).toBeGreaterThan(0);
+    expect(JSON.stringify(settled?.context_messages)).not.toContain("reasoning_content");
+    await runReply({ question: "And then?", session: { kind: "existing", id: sessionId } });
+    const followUp = JSON.stringify(language.streamCalls[2].messages);
+    expect(followUp).toContain("Alpha answer.");
+    expect(followUp).not.toContain("Read the alpha article first.");
+    expect(followUp).not.toContain("The article answers it.");
+  });
+
   it("streams the full tool loop with exact SSE bytes and records cost", async () => {
     const language = makeScriptedLanguageModel({
       streams: [
