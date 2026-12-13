@@ -56,7 +56,8 @@ export const documentSource = (path: string) => ({
 type ToolRun = Effect.Effect<ToolResult, ToolMiss | ProviderFailure>;
 
 export type PreparedTool = {
-  readonly pending: QuerySourceData;
+  // What the research trace shows while the tool runs; undefined for tools it doesn't show.
+  readonly pending: QuerySourceData | undefined;
   readonly run: (env: ToolEnv, context: ResearchContext) => ToolRun;
 };
 
@@ -73,7 +74,7 @@ export const researchTool = <Args extends Schema.Codec<unknown, unknown>>(tool: 
   readonly describeVault?: (vault: VaultFacts) => string;
   readonly args: Args;
   readonly available?: (vault: VaultFacts) => boolean;
-  readonly pending: (args: Args["Type"]) => QuerySourceData;
+  readonly pending: (args: Args["Type"]) => QuerySourceData | undefined;
   readonly run: (env: ToolEnv, context: ResearchContext, args: Args["Type"]) => ToolRun;
 }): ResearchTool => {
   const decode = Schema.decodeUnknownEffect(tool.args);

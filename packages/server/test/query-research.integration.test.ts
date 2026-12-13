@@ -6,6 +6,11 @@ import { describe, expect, it } from "vitest";
 import { searchQueryInput } from "../src/platform/embeddings.ts";
 import { authHeaders } from "./fixtures/web-session.ts";
 import {
+  passageHandle,
+  registerQuote,
+  emptyRegistry,
+} from "../src/conversations/research/citations.ts";
+import {
   answerRound,
   finishPart,
   makeEmbeddings,
@@ -408,6 +413,74 @@ describe("research tools in a reply", () => {
       tool_call_id: "tc-expand",
       content: expect.stringContaining('"start"'),
     });
+  });
+
+  it("cites by handle and quotes through the quote tool, storing ordinary links", async () => {
+    const handles = emptyRegistry();
+    const passage = passageHandle(handles, "raw/texts/source.md", 1, "Raw Source");
+    const quote = registerQuote(handles, "raw/texts/source.md", 1, "More value context");
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "tc-expand", "expand_context", {
+              path: "raw/texts/source.md",
+              start: 0,
+              end: 1,
+            }),
+            finishPart("tool_calls"),
+          ],
+        },
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "tc-quote", "quote", {
+              quotes: [
+                { passage, start: "More value", end: "context" },
+                { passage, start: "Surplus value", end: "here" },
+              ],
+            }),
+            finishPart("tool_calls"),
+          ],
+        },
+        answerRound(),
+        {
+          kind: "parts",
+          parts: [
+            tokenPart(`Value is discussed [${passage.slice(0, 3)}`),
+            tokenPart(`${passage.slice(3)}], and in [the source's words](${passage}): [`),
+            tokenPart(`${quote}]. Unknown: [Pzzzz.4].`),
+            finishPart("stop"),
+          ],
+        },
+      ],
+    });
+    await startHarness({ language });
+
+    const { snapshots } = await runReply({ question: "What about value?" });
+
+    const expanded = String(
+      language.streamCalls[1]!.messages.find(
+        (message) => message.role === "tool" && message.tool_call_id === "tc-expand",
+      )?.content,
+    );
+    expect(expanded).toContain(`### ${passage} · raw/texts/source.md, passage 1`);
+    const quoted = String(
+      language.streamCalls[2]!.messages.find(
+        (message) => message.role === "tool" && message.tool_call_id === "tc-quote",
+      )?.content,
+    );
+    expect(quoted).toContain(`${quote} (${passage}): “More value context”`);
+    expect(quoted).toContain(`${passage}: no match`);
+    const answer =
+      "Value is discussed [Raw Source](raw/texts/source.md#^p1), and in [the source's words](raw/texts/source.md#^p1): “More value context” ([Raw Source](raw/texts/source.md#^p1)). Unknown: [source unavailable].";
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer });
+    expect(snapshots.every((snapshot) => !snapshot.answer.includes(passage))).toBe(true);
+    // quote calls register quotations; they are not research steps, so the trace shows only the read.
+    expect(snapshots.at(-1)?.sources?.map((source) => [source.type, source.label])).toEqual([
+      ["raw", "raw/texts/source.md"],
+    ]);
   });
 
   it("matches genre exactly and tags leniently while keeping query_documents limit clamped", async () => {
