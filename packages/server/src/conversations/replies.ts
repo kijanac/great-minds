@@ -240,6 +240,14 @@ const resolveSource = (
   else sources[pendingIndex] = { source: resolved };
 };
 
+// A reply's reasoning goes back to the model within that reply's tool loop, where interleaved
+// thinking needs it, but is not kept in the conversation's history for later questions.
+const withoutReasoning = (message: LlmMessage): LlmMessage => {
+  if (message.role === "tool" || message.reasoning_content === undefined) return message;
+  const { reasoning_content: _, ...rest } = message;
+  return rest;
+};
+
 const requestError = (error: ReplyAdmissionError): ReplyRequestError => {
   switch (error._tag) {
     case "BadRequest":
@@ -413,7 +421,7 @@ export const RepliesServiceLive = Layer.effect(
                   Effect.map((question) => [{ role: "user" as const, content: question }]),
                   Effect.catchTag("Forbidden", () => Effect.succeed(null)),
                 )
-            : checkpoint.query.messages.slice(checkpoint.query.turnStart);
+            : checkpoint.query.messages.slice(checkpoint.query.turnStart).map(withoutReasoning);
         let result: ReplySettlementResult;
         if (end.outcome === "stopped") {
           result = { status: "stopped", context_messages: messages, generation };
