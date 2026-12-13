@@ -14,6 +14,7 @@ WEBAUTHN_ORIGINS=https://greatmind.dev,https://www.greatmind.dev
 CLIENT_IP_HEADER=x-forwarded-for
 OPENROUTER_API_URL=https://openrouter.ai/api/v1
 QUERY_MODEL=z-ai/glm-5.3
+OPENROUTER_PROVIDERS=z-ai/glm-5.3=z-ai
 COMPILE_ENRICH_CONCURRENCY=30
 COMPILE_WRITE_CONCURRENCY=10
 COMPILE_EMBED_CONCURRENCY=4

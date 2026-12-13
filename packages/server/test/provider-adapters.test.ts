@@ -60,6 +60,11 @@ const runtime = ManagedRuntime.make(
     Layer.provide(providerDependencies({ PARALLEL_API_KEY: "search-test-key" })),
   ),
 );
+const pinnedRuntime = ManagedRuntime.make(
+  LanguageModelLive.pipe(
+    Layer.provide(providerDependencies({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3=z-ai" })),
+  ),
+);
 const directRuntime = ManagedRuntime.make(
   Layer.mergeAll(EmbeddingsLive, LanguageModelLive).pipe(
     Layer.provide(
@@ -79,7 +84,7 @@ const directRuntime = ManagedRuntime.make(
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-afterAll(() => Promise.all([runtime.dispose(), directRuntime.dispose()]));
+afterAll(() => Promise.all([runtime.dispose(), directRuntime.dispose(), pinnedRuntime.dispose()]));
 
 describe("direct providers", () => {
   it("sends a direct provider standard fields only, at its own address, priced from config", async () => {
@@ -271,6 +276,27 @@ describe("provider adapters", () => {
       cache_control: { type: "ephemeral" },
       session_id: "q-reply-1",
     });
+  });
+
+  it("sends a pinned model only to its provider and leaves other models to throughput routing", async () => {
+    const fetch = vi.fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response('data: {"id":"gen-1","choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'),
+    );
+    vi.stubGlobal("fetch", fetch);
+    for (const model of ["z-ai/glm-5.3", "deepseek/deepseek-v3.2"])
+      await pinnedRuntime.runPromise(
+        Effect.flatMap(LanguageModel, (language) =>
+          language
+            .streamChat({ model, messages: [{ role: "user", content: "question" }], tools: [] })
+            .pipe(Stream.runDrain),
+        ),
+      );
+    const routing = fetch.mock.calls.map((call) => JSON.parse(String(call[1].body)).provider);
+    expect(routing).toEqual([
+      { order: ["z-ai"], allow_fallbacks: false },
+      { allow_fallbacks: true, sort: "throughput" },
+    ]);
   });
 
   it("retries a rate-limited completion twice, backing off from half a second with jitter", async () => {

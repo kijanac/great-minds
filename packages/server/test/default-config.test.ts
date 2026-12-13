@@ -126,6 +126,15 @@ describe("server config defaults", () => {
     });
   });
 
+  it("pins a model to one OpenRouter provider and refuses a malformed entry", async () => {
+    expect((await loadConfig({})).openRouterProviders.size).toBe(0);
+    const config = await loadConfig({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3=z-ai" });
+    expect([...config.openRouterProviders]).toEqual([["z-ai/glm-5.3", "z-ai"]]);
+    await expect(loadConfig({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3" })).rejects.toThrow(
+      "must look like model=provider-slug",
+    );
+  });
+
   it("asks the writer for high reasoning effort unless configured otherwise", async () => {
     expect((await loadConfig({})).renderReasoningEffort).toEqual(Option.some("high"));
     expect((await loadConfig({ RENDER_REASONING_EFFORT: "none" })).renderReasoningEffort).toEqual(

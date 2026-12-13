@@ -51,6 +51,7 @@ export type AppConfigShape = {
   readonly openRouterApiUrl: string;
   readonly providers: ReadonlyMap<string, Provider>;
   readonly modelPrices: ReadonlyMap<string, ModelPrice>;
+  readonly openRouterProviders: ReadonlyMap<string, string>;
   readonly parallelApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly parallelSearchUrl: string;
   readonly queryModel: string;
@@ -210,6 +211,25 @@ const modelPrices = commaList("MODEL_PRICES", "").pipe(
   Config.map((entries) => new Map(entries)),
 );
 
+const ROUTE_ENTRY = /^([^=]+)=([a-z0-9][a-z0-9-]*)$/;
+
+// OPENROUTER_PROVIDERS=z-ai/glm-5.3=z-ai serves that model only from that OpenRouter provider.
+const openRouterProviders = commaList("OPENROUTER_PROVIDERS", "").pipe(
+  Config.mapEffect((entries) =>
+    Effect.forEach(entries, (entry) => {
+      const [, model, provider] = ROUTE_ENTRY.exec(entry) ?? [];
+      return model === undefined || provider === undefined
+        ? Effect.fail(
+            configError(
+              `OPENROUTER_PROVIDERS entry "${entry}" must look like model=provider-slug (e.g. z-ai/glm-5.3=z-ai)`,
+            ),
+          )
+        : Effect.succeed([model.trim(), provider] as const);
+    }),
+  ),
+  Config.map((entries) => new Map(entries)),
+);
+
 const storageConfig = Config.all({
   backend: Config.Literals(["local", "s3"] as const, "STORAGE_BACKEND").pipe(
     Config.withDefault("local" as const),
@@ -270,6 +290,7 @@ const appConfig = Config.all({
     Config.withDefault("https://openrouter.ai/api/v1"),
   ),
   modelPrices,
+  openRouterProviders,
   parallelApiKey: Config.option(redactedNonEmpty("PARALLEL_API_KEY")),
   parallelSearchUrl: nonEmptyString("PARALLEL_SEARCH_URL").pipe(
     Config.withDefault("https://api.parallel.ai/v1/search"),
@@ -345,6 +366,8 @@ export type ResolvedModel = {
   readonly provider: Provider;
   readonly model: string;
   readonly price: ModelPrice | undefined;
+  // The one OpenRouter provider allowed to serve this model; undefined lets OpenRouter route.
+  readonly only: string | undefined;
 };
 
 const namedProviderOf = (spec: string) => {
@@ -365,8 +388,9 @@ export const resolveModel = (config: AppConfigShape, spec: string): ResolvedMode
       },
       model: spec,
       price: config.modelPrices.get(spec),
+      only: config.openRouterProviders.get(spec),
     };
-  return { provider, model: named.model, price: config.modelPrices.get(spec) };
+  return { provider, model: named.model, price: config.modelPrices.get(spec), only: undefined };
 };
 
 export const missingModelKey = (config: AppConfigShape, spec: string) => {

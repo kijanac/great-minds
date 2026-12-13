@@ -358,7 +358,18 @@ const reasoningField = (provider: Provider, effort: ReasoningEffort | undefined)
       ? { reasoning: { effort } }
       : { reasoning_effort: effort };
 
-const streamRequestBody = (provider: Provider, model: string, input: StreamChatInput) => ({
+// A pinned model is served by its one provider or not at all; otherwise OpenRouter routes by throughput.
+const openRouterRouting = (only: string | undefined) =>
+  only === undefined
+    ? { allow_fallbacks: true, sort: "throughput" }
+    : { order: [only], allow_fallbacks: false };
+
+const streamRequestBody = (
+  provider: Provider,
+  model: string,
+  input: StreamChatInput,
+  only: string | undefined = undefined,
+) => ({
   model,
   messages: input.messages,
   tools: input.tools,
@@ -369,7 +380,7 @@ const streamRequestBody = (provider: Provider, model: string, input: StreamChatI
   ...(provider.kind === "openrouter"
     ? {
         usage: { include: true },
-        provider: { allow_fallbacks: true, sort: "throughput" },
+        provider: openRouterRouting(only),
         cache_control: { type: "ephemeral" },
         ...(input.sessionId === undefined ? {} : { session_id: input.sessionId }),
       }
@@ -380,6 +391,7 @@ export const completionRequestBody = (
   input: CompleteInput,
   provider: Provider = OPENROUTER_DEFAULTS,
   model: string = input.model,
+  only: string | undefined = undefined,
 ) => {
   const responseFormat =
     typeof input.responseFormat === "string"
@@ -399,7 +411,10 @@ export const completionRequestBody = (
       ...common,
       ...session,
       usage: { include: true },
-      provider: { require_parameters: true },
+      provider:
+        only === undefined
+          ? { require_parameters: true }
+          : { require_parameters: true, ...openRouterRouting(only) },
     };
   }
   return {
@@ -407,10 +422,7 @@ export const completionRequestBody = (
     ...session,
     stream: false,
     usage: { include: true },
-    provider: {
-      allow_fallbacks: true,
-      sort: "throughput",
-    },
+    provider: openRouterRouting(only),
   };
 };
 
@@ -555,7 +567,10 @@ const makeLanguageModel = Effect.gen(function* () {
     const target = resolveModel(config, input.model);
     return Stream.unwrap(
       Effect.map(
-        openChat(target.provider, streamRequestBody(target.provider, target.model, input)),
+        openChat(
+          target.provider,
+          streamRequestBody(target.provider, target.model, input, target.only),
+        ),
         (response) =>
           parseChatStream(response, target.price, target.provider.kind === "openrouter"),
       ),
@@ -567,7 +582,7 @@ const makeLanguageModel = Effect.gen(function* () {
       const target = resolveModel(config, input.model);
       const response = yield* openChat(
         target.provider,
-        completionRequestBody(input, target.provider, target.model),
+        completionRequestBody(input, target.provider, target.model, target.only),
       );
       const payload = yield* response.json.pipe(
         Effect.mapError(
