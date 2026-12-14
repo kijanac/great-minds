@@ -28,8 +28,6 @@ export const QueryExecutionState = Schema.Struct({
   answerCall: Schema.mutableKey(
     Schema.NullOr(Schema.Struct({ id: Schema.String, reasoning: Schema.String })),
   ),
-  // Passages the tools showed and quotations the model registered, by handle; the answer cites
-  // them by handle and the server writes the links.
   citations: CitationRegistry,
   messages: Schema.mutable(Schema.Array(LlmMessageSchema)),
   turnStart: Schema.Number,

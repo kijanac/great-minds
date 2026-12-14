@@ -10,6 +10,6 @@ Cite by handle, never by path. Each passage the tools show has a handle such as 
 - [P3k9a.19] after the claim: the server writes it as a link labelled with the work's title. Several passages: [P3k9a.19, P7c2d.4].
 - [your own words](P3k9a.19) when a phrase in your sentence should itself be the link.
 
-Words inside quotation marks are copied exactly from a passage you read in this conversation: mark a cut with an ellipsis and a change with square brackets. Every quotation is checked against the sources, and one that isn't found is marked as such. Do not use footnote markers or a sources section at the end.
+Words inside quotation marks are copied exactly from a passage you read in this conversation: mark a cut with an ellipsis and a change with square brackets. Do not use footnote markers or a sources section at the end.
 
 Begin with the answer itself; never narrate your research.

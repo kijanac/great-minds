@@ -190,7 +190,7 @@ describe("default prompts", () => {
       "pick_successor.md": "369765e89dead645646031824cbf2796eecdbb5d2d47f9358f47f1551612d7dd",
       "place_in_article.md": "c7467eb781f0e545298ca85da6cfc8cd33fdea301d8597b79e342efa064d67fc",
       "propose_topics.md": "d906ea9a0c763f7747f56fc9dcb2e8524e85780e9279e4a5669344881d6c1e49",
-      "query.md": "57c64fb0c60427afdf0406c18e58c01c92784153e7a6c992c03e040f40fe0968",
+      "query.md": "dfcd4f54e46791ab6d218f430fe3663a3724d80a8e600795a04bce4be41a2474",
       "query_btw.md": "340a1376c87b7353e1da78f408ea9bc7566acd9d8a8916c45ffb937659fe7a11",
       "write_article.md": "35ee32e8fcddf52457c77e542975f83ca429184318d2ba3000ddd9ce26540324",
     } as const;
