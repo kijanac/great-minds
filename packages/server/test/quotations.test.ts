@@ -41,6 +41,18 @@ describe("quotationFound", () => {
     expect(quotationFound(source, "[i]mperialism is the monopoly stage of capitalism")).toBe(true);
   });
 
+  it("ignores punctuation, inner quotation marks, footnote markers and line-break hyphens", () => {
+    const corpus = quotationCorpus([
+      'the realities of the situation proved "more convincingly than any number of arguments"[^156] that the Social- Democratic party',
+    ]);
+    expect(
+      quotationFound(
+        corpus,
+        "the realities of the situation proved, more convincingly than any number of arguments, that the Social-Democratic party",
+      ),
+    ).toBe(true);
+  });
+
   it("rejects an altered or invented quotation", () => {
     expect(quotationFound(source, "imperialism is the final stage of capitalism")).toBe(false);
     expect(quotationFound(source, "the dictatorship of the proletariat")).toBe(false);

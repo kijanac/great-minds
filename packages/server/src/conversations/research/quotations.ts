@@ -3,8 +3,7 @@
 // isn't found is kept as written and marked, so the reader can see it wasn't verified.
 //
 // Ordinary quoting conventions are accepted: an ellipsis marks a cut, and every piece around it
-// must be found; square brackets mark a change, and the bracketed text is not checked. Case and
-// spacing are ignored, as are the ^pN passage markers in source text.
+// must be found; square brackets mark a change, and the bracketed text is not checked.
 
 const MIN_WORDS = 6;
 // Text held after an opening quotation mark is released unchecked past this length.
@@ -12,28 +11,39 @@ const HOLD_LIMIT = 2000;
 
 export const unverifiedMark = " [quotation not found in the sources]";
 
-const normalize = (text: string) =>
+// Quotations are compared as word sequences: case, punctuation, quote style, spacing, line-break
+// hyphens, ^pN passage markers and [^N] footnote markers in the source are all ignored, so only a
+// change of words counts as a misquotation.
+const words = (text: string) =>
   text
     .normalize("NFKC")
+    .replace(/\[\^\d+\]|\^p\d+\b/g, " ")
     .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[ \t]*\^p\d+(?=\s|$)/g, "")
-    .replace(/[*_`]/g, "")
-    .replace(/\s+/g, " ")
     .toLowerCase()
-    .trim();
+    .match(/[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu) ?? [];
 
-const wordCount = (text: string) => text.split(/\s+/).filter((word) => /\w/.test(word)).length;
+const wordCount = (text: string) => words(text).length;
+
+// A bracketed change can sit inside a word ("[i]mperialism"); the part of that word outside the
+// brackets is not checked either.
+const FRAGMENT_START = /^[\p{L}\p{N}']+/u;
+const FRAGMENT_END = /[\p{L}\p{N}']+$/u;
 
 export const quotationFound = (corpus: string, quotation: string) => {
-  const pieces = quotation
-    .split(/\.\.\.|…|\[[^\]]*\]/)
-    .map((piece) => normalize(piece).replace(/^[\s.,;:!?'"()-]+|[\s.,;:!?'"()-]+$/g, ""))
-    .filter((piece) => piece.length > 0);
-  return pieces.length > 0 && pieces.every((piece) => corpus.includes(piece));
+  const parts = quotation.split(/(\.\.\.|…|\[[^\]]*\])/);
+  const pieces: string[] = [];
+  for (let index = 0; index < parts.length; index += 2) {
+    let piece = parts[index] ?? "";
+    if (parts[index - 1]?.startsWith("[")) piece = piece.replace(FRAGMENT_START, "");
+    if (parts[index + 1]?.startsWith("[")) piece = piece.replace(FRAGMENT_END, "");
+    const joined = words(piece).join(" ");
+    if (joined.length > 0) pieces.push(joined);
+  }
+  return pieces.length > 0 && pieces.every((piece) => corpus.includes(` ${piece} `));
 };
 
-export const quotationCorpus = (texts: readonly string[]) => normalize(texts.join("\n\n"));
+export const quotationCorpus = (texts: readonly string[]) =>
+  ` ${texts.map((text) => words(text).join(" ")).join(" | ")} `;
 
 const PAIRS: Readonly<Record<string, string>> = { "“": "”", '"': '"' };
 
