@@ -8,7 +8,6 @@ import { queryDocumentsTool } from "./tools/query-documents.ts";
 import { readDocumentTool } from "./tools/read-document.ts";
 import { searchContentTool } from "./tools/search-content.ts";
 import { searchInDocumentTool } from "./tools/search-in-document.ts";
-import { quoteTool } from "./tools/quote.ts";
 import { webSearchTool } from "./tools/web-search.ts";
 
 const tools = [
@@ -20,7 +19,6 @@ const tools = [
   searchInDocumentTool,
   queryDocumentsTool,
   webSearchTool,
-  quoteTool,
 ];
 
 const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -33,7 +31,7 @@ export const answerToolName = "answer";
 
 // Loop instructions are appended to one round's request and never stored in the conversation.
 export const answerDirective =
-  "Research is complete. Write the answer to the user now; everything you write in this reply is shown to the user. Cite by handle as the system prompt describes; quotation handles are only those the quote tool returned.";
+  "Research is complete. Write the answer to the user now; everything you write in this reply is shown to the user. Cite by handle as the system prompt describes.";
 
 export const researchNudge =
   "Continue your research by calling a tool. Call answer when your research is complete; text written before that is never shown to the user.";

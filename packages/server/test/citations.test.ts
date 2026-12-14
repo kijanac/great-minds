@@ -4,12 +4,8 @@ import {
   CitationRenderer,
   documentHandle,
   emptyRegistry,
-  findQuote,
   passageHandle,
   passageHeading,
-  quoteLine,
-  quoteLines,
-  registerQuote,
   renderCitations,
   shownPaths,
   unavailable,
@@ -20,8 +16,7 @@ const registry = () => {
   const p19 = passageHandle(r, "raw/docs/imperialism.md", 19, "Imperialism, the Highest Stage");
   const p4 = passageHandle(r, "raw/docs/balkans.md", 4, "Behind U.S. policy in the Balkans");
   const doc = documentHandle(r, "wiki/monopoly.md", "Imperialism as Monopoly Capitalism");
-  const q = registerQuote(r, "raw/docs/imperialism.md", 19, "the monopoly stage of capitalism");
-  return { r, p19, p4, doc, q };
+  return { r, p19, p4, doc };
 };
 
 describe("citation handles", () => {
@@ -46,48 +41,12 @@ describe("citation handles", () => {
     expect(passageHeading(r, "raw/a.md", -1, "A")).toBe("raw/a.md (document details)");
   });
 
-  it("can be recovered from earlier tool results and quote lines", () => {
+  it("can be recovered from earlier tool results", () => {
     const r = emptyRegistry();
     const heading = passageHeading(r, "raw/a.md", 3, "A");
     const doc = documentHandle(r, "raw/b.md", "B");
     const content = `### ${heading} — Intro\nbody\n\n# raw/b.md [Vault]\nCite this document as ${doc}; ...`;
     expect(shownPaths(content)).toEqual(["raw/a.md", "raw/b.md"]);
-    const line = quoteLine("Qabcde", "Pabcd.3", "a quoted phrase");
-    expect(quoteLines(`${line}\nPzzzz.1: no match — ...`)).toEqual([
-      { handle: "Qabcde", passage: "Pabcd.3", text: "a quoted phrase" },
-    ]);
-  });
-});
-
-describe("findQuote", () => {
-  const body =
-    "Imperialism is the monopoly\nstage of capitalism. It  grows by the export of capital.";
-
-  it("returns the exact span from the first words through the last words", () => {
-    expect(findQuote(body, "the monopoly stage", "of capitalism.")).toEqual({
-      kind: "found",
-      text: "the monopoly stage of capitalism.",
-    });
-    expect(findQuote(body, "It grows", "capital.")).toEqual({
-      kind: "found",
-      text: "It grows by the export of capital.",
-    });
-  });
-
-  it("accepts a one-phrase quotation where end lies inside start", () => {
-    expect(findQuote(body, "the monopoly stage", "stage")).toEqual({
-      kind: "found",
-      text: "the monopoly stage",
-    });
-  });
-
-  it("reports a miss instead of repairing it", () => {
-    expect(findQuote(body, "the monopolist stage", "capitalism")).toMatchObject({
-      kind: "missing",
-    });
-    expect(findQuote(body, "the monopoly stage", "socialism")).toMatchObject({ kind: "missing" });
-    expect(findQuote(body, "export of capital", "monopoly")).toMatchObject({ kind: "missing" });
-    expect(findQuote(body, "  ", "capital")).toMatchObject({ kind: "missing" });
   });
 });
 
@@ -107,17 +66,17 @@ describe("CitationRenderer", () => {
     );
   });
 
+  it("writes a link whose label is only a handle as the bare form, so no handle shows as text", () => {
+    const { r, p19, p4 } = registry();
+    expect(renderCitations(r, `as he put it [${p4}](${p19}).`).text).toBe(
+      "as he put it [Behind U.S. policy in the Balkans](raw/docs/balkans.md#^p4).",
+    );
+  });
+
   it("writes a document handle without an anchor, and a list of handles", () => {
     const { r, p19, doc } = registry();
     expect(renderCitations(r, `[${doc}, ${p19}]`).text).toBe(
       "[Imperialism as Monopoly Capitalism](wiki/monopoly.md), [Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19)",
-    );
-  });
-
-  it("writes a quote handle as the exact words in quotation marks with their citation", () => {
-    const { r, q } = registry();
-    expect(renderCitations(r, `He called it [${q}].`).text).toBe(
-      "He called it “the monopoly stage of capitalism” ([Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19)).",
     );
   });
 
@@ -127,22 +86,22 @@ describe("CitationRenderer", () => {
       text: `A claim ${unavailable}.`,
       unknown: ["Pzzzz.9"],
     });
-    expect(renderCitations(r, "a [phrase](Qzzzzz) here")).toEqual({
+    expect(renderCitations(r, "a [phrase](Pzzzz.2) here")).toEqual({
       text: "a phrase here",
-      unknown: ["Qzzzzz"],
+      unknown: ["Pzzzz.2"],
     });
   });
 
   it("leaves model-written links, footnotes and plain brackets untouched", () => {
     const { r } = registry();
     const text =
-      "See [State and Revolution](raw/docs/sr.md#^p3), a note[^1], an [aside] and [P] or [Pzz] or [x](https://example.com).";
+      "See [State and Revolution](raw/docs/sr.md#^p3), a note[^1], an [aside] and [P] or [Pzz] or [sic] or [x](https://example.com).";
     expect(renderCitations(r, text)).toEqual({ text, unknown: [] });
   });
 
   it("gives the same output however the stream is split", () => {
-    const { r, p19, p4, q } = registry();
-    const answer = `Lenin [${p19}] and [Marcy's reading](${p4}); in his words [${q}]. Done [aside](raw/x.md) [`;
+    const { r, p19, p4 } = registry();
+    const answer = `Lenin [${p19}] and [Marcy's reading](${p4}); see [${p4}](${p4}). Done [aside](raw/x.md) [`;
     const whole = renderCitations(r, answer).text;
     for (let size = 1; size <= 7; size++) {
       const renderer = new CitationRenderer(r);

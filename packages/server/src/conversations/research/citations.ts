@@ -3,16 +3,14 @@ import { createHash } from "node:crypto";
 import { passageId } from "@great-minds/domain";
 import { Schema } from "effect";
 
-// Documents and quotations the model can cite in this reply. The model cites by handle; the server
-// writes every link, label and quotation, so an answer can't carry a malformed link, a passage
-// code as a label, or a misquotation.
+// Documents the model can cite in this reply. The model cites by handle; the server writes every
+// link and label, so an answer can't carry a malformed link or a passage code as a label.
 //
-// Handles are derived from the document's path (and the passage number, and the quoted words), not
-// counted, so the same passage has the same handle in every reply of a conversation: a handle an
-// earlier reply showed can never resolve to a different passage.
+// Handles are derived from the document's path (and the passage number), not counted, so the same
+// passage has the same handle in every reply of a conversation: a handle an earlier reply showed
+// can never resolve to a different passage.
 //   P3k9a      a whole document
 //   P3k9a.19   passage 19 of it (the ^p19 anchor)
-//   Q7m2cx     a registered quotation
 
 export const CitedDocument = Schema.Struct({
   prefix: Schema.String,
@@ -21,21 +19,12 @@ export const CitedDocument = Schema.Struct({
 });
 export type CitedDocument = typeof CitedDocument.Type;
 
-export const CitedQuote = Schema.Struct({
-  handle: Schema.String,
-  path: Schema.String,
-  passage: Schema.Int,
-  text: Schema.String,
-});
-export type CitedQuote = typeof CitedQuote.Type;
-
 export const CitationRegistry = Schema.Struct({
   documents: Schema.mutable(Schema.Array(CitedDocument)),
-  quotes: Schema.mutable(Schema.Array(CitedQuote)),
 });
 export type CitationRegistry = typeof CitationRegistry.Type;
 
-export const emptyRegistry = (): CitationRegistry => ({ documents: [], quotes: [] });
+export const emptyRegistry = (): CitationRegistry => ({ documents: [] });
 
 const digest = (text: string, length: number) =>
   BigInt(`0x${createHash("sha256").update(text).digest("hex").slice(0, 24)}`)
@@ -53,17 +42,6 @@ const documentOf = (registry: CitationRegistry, path: string, title: string) => 
   return document;
 };
 
-// Paths whose handles appear in earlier tool results, so a follow-up can cite what an earlier
-// reply showed.
-export const shownPaths = (content: string) => [
-  ...new Set([
-    ...[...content.matchAll(/^### P[0-9a-z]{4,}\.\d+ · (\S+), passage \d+/gm)].map((m) => m[1]!),
-    ...[...content.matchAll(/^# (\S+) \[[^\]]*\]\nCite this document as P[0-9a-z]{4,}/gm)].map(
-      (m) => m[1]!,
-    ),
-  ]),
-];
-
 export const documentHandle = (registry: CitationRegistry, path: string, title: string) =>
   `P${documentOf(registry, path, title).prefix}`;
 
@@ -74,17 +52,16 @@ export const passageHandle = (
   title: string,
 ) => `P${documentOf(registry, path, title).prefix}.${passage}`;
 
-export const registerQuote = (
-  registry: CitationRegistry,
-  path: string,
-  passage: number,
-  text: string,
-) => {
-  const handle = `Q${digest(`${path}#${passage}\n${text}`, 5)}`;
-  if (!registry.quotes.some((entry) => entry.handle === handle))
-    registry.quotes.push({ handle, path, passage, text });
-  return handle;
-};
+// Paths whose handles appear in earlier tool results, so a follow-up can cite what an earlier
+// reply showed.
+export const shownPaths = (content: string) => [
+  ...new Set([
+    ...[...content.matchAll(/^### P[0-9a-z]{4,}\.\d+ · (\S+), passage \d+/gm)].map((m) => m[1]!),
+    ...[...content.matchAll(/^# (\S+) \[[^\]]*\]\nCite this document as P[0-9a-z]{4,}/gm)].map(
+      (m) => m[1]!,
+    ),
+  ]),
+];
 
 const PASSAGE_HANDLE = /^P([0-9a-z]{4,})(?:\.(\d+))?$/;
 
@@ -118,80 +95,22 @@ export const passageHeading = (
     ? `${path} (document details)`
     : `${passageHandle(registry, path, passage, title)} · ${path}, passage ${passage}`;
 
-// The line the quote tool returns for a registered quotation; prior replies' tool results are
-// read back with quoteLines to restore quotations a follow-up may cite.
-export const quoteLine = (handle: string, passage: string, text: string) =>
-  `${handle} (${passage}): “${text}”`;
-
-export const quoteLines = (content: string) =>
-  [...content.matchAll(/^(Q[0-9a-z]{5,}) \((P[0-9a-z]{4,}\.\d+)\): “(.*)”$/gm)].map((match) => ({
-    handle: match[1]!,
-    passage: match[2]!,
-    text: match[3]!,
-  }));
-
-const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
-
-export type QuoteMatch =
-  | { readonly kind: "found"; readonly text: string }
-  | { readonly kind: "missing"; readonly reason: string };
-
-// The span of `body` from `start` through the first `end` after it, compared exactly after
-// collapsing whitespace. No fuzzy matching: a miss is reported, not repaired.
-export const findQuote = (body: string, start: string, end: string): QuoteMatch => {
-  const text = collapse(body);
-  const from = collapse(start);
-  const to = collapse(end);
-  if (from.length === 0 || to.length === 0)
-    return { kind: "missing", reason: "start and end must each contain words from the passage" };
-  const at = text.indexOf(from);
-  if (at < 0) return { kind: "missing", reason: `"${from}" does not occur in this passage` };
-  const after = text.indexOf(to, at + from.length);
-  // A one-phrase quotation: end lies within (or equals) start.
-  const close = after >= 0 ? after : from.includes(to) ? at + from.indexOf(to) : -1;
-  if (close < 0)
-    return { kind: "missing", reason: `"${to}" does not occur after "${from}" in this passage` };
-  return { kind: "found", text: text.slice(at, Math.max(at + from.length, close + to.length)) };
-};
-
-const HANDLE = /^(?:P[0-9a-z]{4,}(?:\.\d+)?|Q[0-9a-z]{5,})$/;
-const HANDLE_LIST =
-  /^\s*(?:P[0-9a-z]{4,}(?:\.\d+)?|Q[0-9a-z]{5,})(?:\s*,\s*(?:P[0-9a-z]{4,}(?:\.\d+)?|Q[0-9a-z]{5,}))*\s*$/;
+const HANDLE = /^P[0-9a-z]{4,}(?:\.\d+)?$/;
+const HANDLE_LIST = /^\s*P[0-9a-z]{4,}(?:\.\d+)?(?:\s*,\s*P[0-9a-z]{4,}(?:\.\d+)?)*\s*$/;
 // Text that waits for the rest of a citation is released unchanged past this length.
 const HOLD_LIMIT = 600;
 
 const escapeLabel = (text: string) => text.replace(/[[\]\\]/g, (char) => `\\${char}`);
-const quoted = (text: string) => `“${text.replace(/[“”]/g, '"')}”`;
-const target = (ref: { readonly path: string; readonly passage: number | null }) =>
+const target = (ref: PassageRef) =>
   ref.passage === null ? ref.path : `${ref.path}#${passageId(ref.passage)}`;
-
-const targetOf = (registry: CitationRegistry, handle: string) => {
-  if (handle.startsWith("Q")) {
-    const quote = registry.quotes.find((entry) => entry.handle === handle);
-    return quote === undefined ? undefined : target(quote);
-  }
-  const ref = lookupPassage(registry, handle);
-  return ref === null ? undefined : target(ref);
-};
-
-const markdownOf = (registry: CitationRegistry, handle: string) => {
-  if (handle.startsWith("Q")) {
-    const quote = registry.quotes.find((entry) => entry.handle === handle);
-    const title = registry.documents.find((entry) => entry.path === quote?.path)?.title;
-    return quote === undefined || title === undefined
-      ? undefined
-      : `${quoted(quote.text)} ([${escapeLabel(title)}](${target(quote)}))`;
-  }
-  const ref = lookupPassage(registry, handle);
-  return ref === null ? undefined : `[${escapeLabel(ref.title)}](${target(ref)})`;
-};
 
 export const unavailable = "[source unavailable]";
 
 // Rewrites citations in a streamed answer. Text passes straight through except from a `[` until
-// it is clear whether a citation follows: `[P3k9a.19]`, `[P3k9a.19, Q7m2cx]` and
+// it is clear whether a citation follows: `[P3k9a.19]`, `[P3k9a.19, P7c2d.4]` and
 // `[your words](P3k9a.19)` are written out; any other bracket (a model-written link, a footnote,
-// plain brackets) is released unchanged.
+// plain brackets) is released unchanged. A link whose label is itself only handles is written as
+// the bare form, so a handle never shows as link text.
 export class CitationRenderer {
   private held = "";
   private readonly registry: CitationRegistry;
@@ -241,7 +160,11 @@ export class CitationRenderer {
       const handle = rest.slice(1, end).trim();
       const after = rest.slice(end + 1);
       this.held = "";
-      const link = HANDLE.test(handle) ? this.link(inner, handle) : held.slice(0, close + end + 2);
+      const link = !HANDLE.test(handle)
+        ? held.slice(0, close + end + 2)
+        : HANDLE_LIST.test(inner)
+          ? this.list(inner)
+          : this.link(inner, handle);
       return link + this.continueWith(after, final);
     }
     this.held = "";
@@ -255,8 +178,8 @@ export class CitationRenderer {
   }
 
   private link(text: string, handle: string) {
-    const resolved = targetOf(this.registry, handle);
-    if (resolved !== undefined) return `[${text}](${resolved})`;
+    const ref = lookupPassage(this.registry, handle);
+    if (ref !== null) return `[${text}](${target(ref)})`;
     this.unknown.push(handle);
     return text;
   }
@@ -266,8 +189,8 @@ export class CitationRenderer {
       .split(",")
       .map((part) => part.trim())
       .map((handle) => {
-        const markdown = markdownOf(this.registry, handle);
-        if (markdown !== undefined) return markdown;
+        const ref = lookupPassage(this.registry, handle);
+        if (ref !== null) return `[${escapeLabel(ref.title)}](${target(ref)})`;
         this.unknown.push(handle);
         return unavailable;
       })

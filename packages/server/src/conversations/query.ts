@@ -27,11 +27,9 @@ import {
   CitationRenderer,
   documentHandle,
   emptyRegistry,
-  lookupPassage,
-  quoteLines,
-  registerQuote,
   shownPaths,
 } from "./research/citations.ts";
+import { QuotationChecker, quotationCorpus } from "./research/quotations.ts";
 import { documentLabels, titleOf } from "./research/labels.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 import type { ToolEnv, ToolResult } from "./research/tool.ts";
@@ -137,7 +135,7 @@ STAGE 3 — READ. Pull the exact text you will cite. Use only paths returned by 
 - read_document(path): read a document. A large document returns a heading OUTLINE, not its text. If read_document returns an outline, your NEXT call MUST be search_in_document(path, query) to locate the relevant section — do NOT expand_context from the start of the document.
 - expand_context(path, start, end): expand_context NEVER comes first. It reads a range of passages you have ALREADY located via a search hit or a specific outline section. If you are about to call it without a prior locating call, stop and call search_in_document first.
 
-STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then call answer. Every message before that is private working; after it, write the answer. Open with the answer itself — no preamble about your process. Cite the source behind each claim by the handle of the passage that supports it, as the tools show it (e.g. P3k9a.19); the server writes the link. One handle per passage: to support a claim with several passages, give several handles. To quote, register the quotation with quote before calling answer and put its handle where the quotation goes. If sources are thin or conflict, say so.
+STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then call answer. Every message before that is private working; after it, write the answer. Open with the answer itself — no preamble about your process. Cite the source behind each claim by the handle of the passage that supports it, as the tools show it (e.g. P3k9a.19); the server writes the link. One handle per passage: to support a claim with several passages, give several handles. If sources are thin or conflict, say so.
 
 GROUNDING (non-negotiable):
 - Ground every substantive claim in the retrieved texts and cite them.
@@ -290,8 +288,22 @@ export const QueryServiceLive = Layer.effect(
           finishReason: null,
           toolCalls: new Map(),
         };
+        // The answer streams through two filters: quotations are checked against what the reply
+        // was given, then citations by handle are written out as links.
         const renderer =
           context.phase === "answer" ? new CitationRenderer(context.citations) : null;
+        const checker =
+          context.phase === "answer"
+            ? new QuotationChecker(
+                quotationCorpus(
+                  context.messages.flatMap((message) =>
+                    message.role !== "system" && typeof message.content === "string"
+                      ? [message.content]
+                      : [],
+                  ),
+                ),
+              )
+            : null;
         yield* languageModel
           .streamChat({
             model,
@@ -309,8 +321,8 @@ export const QueryServiceLive = Layer.effect(
             Stream.runForEach((part) => {
               if (part.type === "token") {
                 state.content += part.text;
-                if (renderer === null) return Effect.void;
-                const shown = renderer.push(part.text);
+                if (renderer === null || checker === null) return Effect.void;
+                const shown = renderer.push(checker.push(part.text));
                 state.rendered += shown;
                 return shown.length === 0 ? Effect.void : onToken(shown);
               }
@@ -345,8 +357,8 @@ export const QueryServiceLive = Layer.effect(
               });
             }),
           );
-        if (renderer !== null) {
-          const rest = renderer.end();
+        if (renderer !== null && checker !== null) {
+          const rest = renderer.push(checker.end()) + renderer.end();
           state.rendered += rest;
           if (rest.length > 0) yield* onToken(rest);
           if (renderer.unknown.length > 0)
@@ -354,6 +366,13 @@ export const QueryServiceLive = Layer.effect(
               correlation_id: context.correlationId,
               model,
               handles: renderer.unknown.join(","),
+            });
+          if (checker.checked > 0)
+            yield* logInfo("query.quotations_checked", {
+              correlation_id: context.correlationId,
+              model,
+              checked: checker.checked,
+              unverified: checker.unverified.length,
             });
         }
         return state;
@@ -479,9 +498,7 @@ export const QueryServiceLive = Layer.effect(
           const toolCalls = yield* Effect.forEach(rawToolCalls, (toolCall) =>
             Effect.map(Effect.option(prepareTool(toolCall)), (tool): QueryPreparedToolCall => ({
               ...toolCall,
-              ...(Option.isSome(tool) && tool.value.pending !== undefined
-                ? { pendingSource: tool.value.pending }
-                : {}),
+              ...(Option.isSome(tool) ? { pendingSource: tool.value.pending } : {}),
             })),
           );
           messages.push({
@@ -585,11 +602,6 @@ export const QueryServiceLive = Layer.effect(
             Effect.orElseSucceed(() => new Map()),
           );
           for (const path of paths) documentHandle(context.citations, path, titleOf(labels, path));
-        }
-        for (const line of shown.flatMap(quoteLines)) {
-          const ref = lookupPassage(context.citations, line.passage);
-          if (ref !== null && ref.passage !== null)
-            registerQuote(context.citations, ref.path, ref.passage, line.text);
         }
       });
 
