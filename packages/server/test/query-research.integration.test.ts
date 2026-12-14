@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { searchQueryInput } from "../src/platform/embeddings.ts";
 import { authHeaders } from "./fixtures/web-session.ts";
 import { passageHandle, emptyRegistry } from "../src/conversations/research/citations.ts";
-import { unverifiedMark } from "../src/conversations/research/quotations.ts";
 import {
   answerRound,
   finishPart,
@@ -412,7 +411,7 @@ describe("research tools in a reply", () => {
     });
   });
 
-  it("cites by handle, checks quotations against what was read, and stores ordinary links", async () => {
+  it("cites by handle and stores ordinary links", async () => {
     const passage = passageHandle(emptyRegistry(), "raw/texts/source.md", 1, "Raw Source");
     const language = makeScriptedLanguageModel({
       streams: [
@@ -452,10 +451,9 @@ describe("research tools in a reply", () => {
       )?.content,
     );
     expect(expanded).toContain(`### ${passage} · raw/texts/source.md, passage 1`);
-    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”${unverifiedMark}. Unknown: [source unavailable].`;
+    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”. Unknown: [source unavailable].`;
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer });
     expect(snapshots.every((snapshot) => !snapshot.answer.includes(passage))).toBe(true);
-    expect(language.streamCalls[0]!.tools.map((tool) => tool.function.name)).not.toContain("quote");
   });
 
   it("matches genre exactly and tags leniently while keeping query_documents limit clamped", async () => {

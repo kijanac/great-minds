@@ -29,7 +29,7 @@ import {
   emptyRegistry,
   shownPaths,
 } from "./research/citations.ts";
-import { QuotationChecker, quotationCorpus } from "./research/quotations.ts";
+import { quotationCounts } from "./research/quotations.ts";
 import { documentLabels, titleOf } from "./research/labels.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 import type { ToolEnv, ToolResult } from "./research/tool.ts";
@@ -108,7 +108,6 @@ type ToolCallState = {
 
 type ModelRoundState = {
   content: string;
-  // The answer as shown: citations by handle written out as links and quotations.
   rendered: string;
   reasoning: string;
   finishReason: string | null;
@@ -288,22 +287,8 @@ export const QueryServiceLive = Layer.effect(
           finishReason: null,
           toolCalls: new Map(),
         };
-        // The answer streams through two filters: quotations are checked against what the reply
-        // was given, then citations by handle are written out as links.
         const renderer =
           context.phase === "answer" ? new CitationRenderer(context.citations) : null;
-        const checker =
-          context.phase === "answer"
-            ? new QuotationChecker(
-                quotationCorpus(
-                  context.messages.flatMap((message) =>
-                    message.role !== "system" && typeof message.content === "string"
-                      ? [message.content]
-                      : [],
-                  ),
-                ),
-              )
-            : null;
         yield* languageModel
           .streamChat({
             model,
@@ -321,8 +306,8 @@ export const QueryServiceLive = Layer.effect(
             Stream.runForEach((part) => {
               if (part.type === "token") {
                 state.content += part.text;
-                if (renderer === null || checker === null) return Effect.void;
-                const shown = renderer.push(checker.push(part.text));
+                if (renderer === null) return Effect.void;
+                const shown = renderer.push(part.text);
                 state.rendered += shown;
                 return shown.length === 0 ? Effect.void : onToken(shown);
               }
@@ -357,8 +342,8 @@ export const QueryServiceLive = Layer.effect(
               });
             }),
           );
-        if (renderer !== null && checker !== null) {
-          const rest = renderer.push(checker.end()) + renderer.end();
+        if (renderer !== null) {
+          const rest = renderer.end();
           state.rendered += rest;
           if (rest.length > 0) yield* onToken(rest);
           if (renderer.unknown.length > 0)
@@ -366,13 +351,6 @@ export const QueryServiceLive = Layer.effect(
               correlation_id: context.correlationId,
               model,
               handles: renderer.unknown.join(","),
-            });
-          if (checker.checked > 0)
-            yield* logInfo("query.quotations_checked", {
-              correlation_id: context.correlationId,
-              model,
-              checked: checker.checked,
-              unverified: checker.unverified.length,
             });
         }
         return state;
@@ -453,8 +431,20 @@ export const QueryServiceLive = Layer.effect(
             context.nudges += 1;
             return { kind: "continue" } satisfies QueryModelAttemptResult;
           }
-          // The stored answer is the rendered one: ordinary Markdown links and quotations, the
-          // same format as before handles, for history, shares and exports.
+          const counts = quotationCounts(
+            roundState.content,
+            messages.flatMap((message) =>
+              message.role !== "system" && typeof message.content === "string"
+                ? [message.content]
+                : [],
+            ),
+          );
+          if (counts.checked > 0)
+            yield* logInfo("query.quotations_checked", {
+              correlation_id: context.correlationId,
+              model,
+              ...counts,
+            });
           messages.push({
             role: "assistant",
             content: roundState.rendered,
