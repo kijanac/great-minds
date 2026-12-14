@@ -10,21 +10,21 @@
     "admin": "node --experimental-strip-types src/main.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1185.0",
-    "@aws-sdk/s3-request-presigner": "3.1185.0",
-    "@effect/platform-node": "4.2.0",
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/s3-request-presigner": "3.1189.0",
+    "@effect/platform-node": "4.2.1",
     "@great-minds/database": "workspace:*",
     "@great-minds/domain": "workspace:*",
-    "@simplewebauthn/server": "14.1.0",
+    "@simplewebauthn/server": "14.2.0",
     "defuddle": "0.19.13",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "github-slugger": "2.0.0",
     "ipaddr.js": "2.5.0",
-    "jsdom": "31.0.1",
+    "jsdom": "31.1.0",
     "mdast-util-to-string": "4.0.0",
     "officeparser": "8.9.0",
-    "oidc-provider": "9.16.0",
+    "oidc-provider": "9.16.1",
     "openid-client": "6.9.1",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
@@ -38,6 +38,6 @@
   "devDependencies": {
     "@types/jsdom": "28.0.3",
     "@types/mdast": "4.0.4",
-    "@types/oidc-provider": "9.16.0"
+    "@types/oidc-provider": "9.16.1"
   }
 }
