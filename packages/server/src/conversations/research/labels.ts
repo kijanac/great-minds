@@ -30,11 +30,21 @@ const sourceLabel = (row: SourceLabelRow, fields: readonly string[]) => {
   return [head.join(" — "), ...details].join("\n");
 };
 
+export type DocumentLabel = {
+  // What the tools show the model about the document.
+  readonly label: string;
+  // The work's name, used as the visible label of a citation link.
+  readonly title: string;
+};
+
+const fileTitle = (path: string) =>
+  (path.split("/").at(-1) ?? path).replace(/\.md$/, "").replaceAll("-", " ");
+
 export const documentLabels = (
   env: ToolEnv,
   context: ResearchContext,
   paths: readonly string[],
-): Effect.Effect<ReadonlyMap<string, string>, ToolMiss> =>
+): Effect.Effect<ReadonlyMap<string, DocumentLabel>, ToolMiss> =>
   Effect.gen(function* () {
     const wanted = [...new Set(paths)];
     const raw = wanted.filter((path) => !path.startsWith("wiki/"));
@@ -73,13 +83,31 @@ export const documentLabels = (
       ],
       { concurrency: "unbounded" },
     );
-    return new Map<string, string>([
-      ...sources.map((row) => [row.filePath, sourceLabel(row, fields)] as const),
-      ...articles.map((row) => [row.filePath, `${row.title} — article`] as const),
+    return new Map<string, DocumentLabel>([
+      ...sources.map(
+        (row) =>
+          [
+            row.filePath,
+            {
+              label: sourceLabel(row, fields),
+              title: present(row.title) ? row.title : fileTitle(row.filePath),
+            },
+          ] as const,
+      ),
+      ...articles.map(
+        (row) =>
+          [
+            row.filePath,
+            { label: `${row.title} — article`, title: row.title || fileTitle(row.filePath) },
+          ] as const,
+      ),
     ]);
   });
 
-export const labelled = (labels: ReadonlyMap<string, string>, path: string) => {
+export const labelled = (labels: ReadonlyMap<string, DocumentLabel>, path: string) => {
   const label = labels.get(path);
-  return label === undefined ? "" : `${label}\n`;
+  return label === undefined ? "" : `${label.label}\n`;
 };
+
+export const titleOf = (labels: ReadonlyMap<string, DocumentLabel>, path: string) =>
+  labels.get(path)?.title ?? fileTitle(path);

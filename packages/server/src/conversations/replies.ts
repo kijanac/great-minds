@@ -122,7 +122,7 @@ const ReplyAccumulator = Schema.Struct({
 });
 type ReplyAccumulator = typeof ReplyAccumulator.Type;
 
-const checkpointVersion = 3;
+const checkpointVersion = 4;
 const ReplyCheckpoint = Schema.Struct({
   version: Schema.Literal(checkpointVersion),
   cursor: Schema.Number,

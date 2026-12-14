@@ -2,7 +2,8 @@ import type { OriginScope } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
 import { userOwner, vaultOwner } from "../../../platform/storage.ts";
-import { documentLabels, labelled } from "../labels.ts";
+import { documentHandle } from "../citations.ts";
+import { documentLabels, labelled, titleOf } from "../labels.ts";
 import type { SourceDetail } from "../sources.ts";
 import {
   documentSource,
@@ -41,17 +42,23 @@ export const readDocument = (
             ...(chunks === undefined ? {} : { chunks }),
           })
         : Effect.succeed(undefined);
-    if (scope === "personal" || content.length <= readWholeLimit) {
+    if (scope === "personal")
       return {
         content: `# ${path} [${context.vaultLabel}]\n\n${content}`,
         source: yield* readSource({ full: true }),
       };
+    const labels = yield* documentLabels(env, context, [path]);
+    const handle = documentHandle(context.citations, path, titleOf(labels, path));
+    if (content.length <= readWholeLimit) {
+      return {
+        content:
+          `# ${path} [${context.vaultLabel}]\nCite this document as ${handle}; cite one passage as ${handle}.N, where N is the number after ^p at the end of that passage.\n\n` +
+          content,
+        source: yield* readSource({ full: true }),
+      };
     }
     const outline = yield* env.sources.outline(context.vaultId, path);
-    const header = `# ${path} [${context.vaultLabel}]\n${labelled(
-      yield* documentLabels(env, context, [path]),
-      path,
-    )}\n`;
+    const header = `# ${path} [${context.vaultLabel}]\n${labelled(labels, path)}Cite this document as ${handle}; cite one passage as ${handle}.N.\n`;
     if (outline.length === 0)
       return {
         content:
@@ -60,7 +67,8 @@ export const readDocument = (
         source: yield* readSource({}),
       };
     const lines = outline.map(
-      (section) => `- #^p${section.start}–#^p${section.end}: ${section.heading || "(no heading)"}`,
+      (section) =>
+        `- passages ${section.start}–${section.end}: ${section.heading || "(no heading)"}`,
     );
     return {
       content:

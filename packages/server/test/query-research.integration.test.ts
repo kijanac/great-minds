@@ -5,6 +5,8 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { searchQueryInput } from "../src/platform/embeddings.ts";
 import { authHeaders } from "./fixtures/web-session.ts";
+import { passageHandle, emptyRegistry } from "../src/conversations/research/citations.ts";
+import { unverifiedMark } from "../src/conversations/research/quotations.ts";
 import {
   answerRound,
   finishPart,
@@ -408,6 +410,52 @@ describe("research tools in a reply", () => {
       tool_call_id: "tc-expand",
       content: expect.stringContaining('"start"'),
     });
+  });
+
+  it("cites by handle, checks quotations against what was read, and stores ordinary links", async () => {
+    const passage = passageHandle(emptyRegistry(), "raw/texts/source.md", 1, "Raw Source");
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "tc-expand", "expand_context", {
+              path: "raw/texts/source.md",
+              start: 0,
+              end: 1,
+            }),
+            finishPart("tool_calls"),
+          ],
+        },
+        answerRound(),
+        {
+          kind: "parts",
+          parts: [
+            tokenPart(`Value is discussed [${passage.slice(0, 3)}`),
+            tokenPart(`${passage.slice(3)}], and [the source's words](${passage}): “More value`),
+            tokenPart(
+              ` context appears here” but not “Surplus value context appears everywhere here”.`,
+            ),
+            tokenPart(" Unknown: [Pzzzz.4]."),
+            finishPart("stop"),
+          ],
+        },
+      ],
+    });
+    await startHarness({ language });
+
+    const { snapshots } = await runReply({ question: "What about value?" });
+
+    const expanded = String(
+      language.streamCalls[1]!.messages.find(
+        (message) => message.role === "tool" && message.tool_call_id === "tc-expand",
+      )?.content,
+    );
+    expect(expanded).toContain(`### ${passage} · raw/texts/source.md, passage 1`);
+    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”${unverifiedMark}. Unknown: [source unavailable].`;
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer });
+    expect(snapshots.every((snapshot) => !snapshot.answer.includes(passage))).toBe(true);
+    expect(language.streamCalls[0]!.tools.map((tool) => tool.function.name)).not.toContain("quote");
   });
 
   it("matches genre exactly and tags leniently while keeping query_documents limit clamped", async () => {

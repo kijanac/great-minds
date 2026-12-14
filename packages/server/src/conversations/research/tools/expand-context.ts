@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 
 import { chunkRange } from "../../../library/documents.ts";
-import { documentLabels, labelled } from "../labels.ts";
-import { passageTarget } from "../passage-target.ts";
+import { passageHeading } from "../citations.ts";
+import { documentLabels, labelled, titleOf } from "../labels.ts";
 import { documentSource, researchTool, ToolInteger, ToolMiss, type ToolResult } from "../tool.ts";
 
 const maxRangeChunks = 40;
@@ -24,16 +24,16 @@ const pending = (args: {
 export const expandContextTool = researchTool({
   name: "expand_context",
   description:
-    "Use to fetch a specific `start`-`end` range of passages (the N in `#^pN`) you ALREADY obtained from a search hit or a read_document outline. Do NOT use it to explore a document — guessing a range (e.g. chunks 1-10) wastes turns; run search_in_document(path, query) first and expand only the chunks it returns.",
+    "Use to fetch a specific `start`-`end` range of passage numbers you ALREADY obtained from a search hit or a read_document outline. Do NOT use it to explore a document — guessing a range (e.g. chunks 1-10) wastes turns; run search_in_document(path, query) first and expand only the chunks it returns.",
   args: Schema.Struct({
     path: Schema.NonEmptyString.annotate({
       description: "Document path from a search result or outline",
     }),
     start: ToolInteger.annotate({
-      description: "First passage number to read, the N in #^pN (inclusive)",
+      description: "First passage number to read (inclusive)",
     }),
     end: ToolInteger.annotate({
-      description: "Last passage number to read, the N in #^pN (inclusive)",
+      description: "Last passage number to read (inclusive)",
     }),
   }),
   pending,
@@ -50,17 +50,17 @@ export const expandContextTool = researchTool({
       );
       if (chunks.length === 0) {
         return yield* new ToolMiss({
-          message: `No indexed passages at ${path} for #^p${start}–#^p${end}. Check the path and range against a search hit or document outline.`,
+          message: `No indexed passages at ${path} for passages ${start}–${end}. Check the path and range against a search hit or document outline.`,
         });
       }
+      const labels = yield* documentLabels(env, context, [path]);
       const sections = chunks.map((chunk) => {
         const heading = chunk.heading.length > 0 ? `${chunk.heading}\n` : "";
-        return `### ${passageTarget(path, chunk.chunkIndex)}\n${heading}${chunk.body}`;
+        return `### ${passageHeading(context.citations, path, chunk.chunkIndex, titleOf(labels, path))}\n${heading}${chunk.body}`;
       });
-      const labels = yield* documentLabels(env, context, [path]);
       return {
         content:
-          `# ${path} [${context.vaultLabel}] (#^p${chunks[0].chunkIndex}–#^p${chunks[chunks.length - 1].chunkIndex})\n${labelled(labels, path)}\n` +
+          `# ${path} [${context.vaultLabel}] (passages ${chunks[0].chunkIndex}–${chunks[chunks.length - 1].chunkIndex})\n${labelled(labels, path)}\n` +
           sections.join("\n\n"),
         source: yield* env.sources.resolve(
           context.vaultId,

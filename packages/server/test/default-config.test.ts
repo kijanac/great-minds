@@ -163,7 +163,7 @@ describe("default vault config", () => {
 describe("hardcoded query prompts", () => {
   it("stay byte-exact", () => {
     expect(sha256(retrievalCore)).toBe(
-      "43504712ccac17dc202738aa065d556c48881603674e40f33277b1620bcc9b44",
+      "4575ef5e477cbc1b5b8842c4e6815edbd1d1e4aaac2ced68691412dbb1fe7150",
     );
     expect(sha256(webSearchGuidance)).toBe(
       "bf27e028c94049d58ec0add50236bb09db24d52114001156eb07c2295885d0a9",
@@ -190,7 +190,7 @@ describe("default prompts", () => {
       "pick_successor.md": "369765e89dead645646031824cbf2796eecdbb5d2d47f9358f47f1551612d7dd",
       "place_in_article.md": "c7467eb781f0e545298ca85da6cfc8cd33fdea301d8597b79e342efa064d67fc",
       "propose_topics.md": "d906ea9a0c763f7747f56fc9dcb2e8524e85780e9279e4a5669344881d6c1e49",
-      "query.md": "9d80b35f2fecff80ef7d6e5c9a6a35667542059750a320071627360d672d3f08",
+      "query.md": "57c64fb0c60427afdf0406c18e58c01c92784153e7a6c992c03e040f40fe0968",
       "query_btw.md": "340a1376c87b7353e1da78f408ea9bc7566acd9d8a8916c45ffb937659fe7a11",
       "write_article.md": "35ee32e8fcddf52457c77e542975f83ca429184318d2ba3000ddd9ce26540324",
     } as const;

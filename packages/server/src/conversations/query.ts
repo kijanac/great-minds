@@ -23,6 +23,14 @@ import { ParallelSearchService } from "../platform/parallel.ts";
 import { makePromptLoader } from "../vaults/prompts.ts";
 import { recordGeneration, settleCosts } from "./research/costs.ts";
 import { makeSources } from "./research/sources.ts";
+import {
+  CitationRenderer,
+  documentHandle,
+  emptyRegistry,
+  shownPaths,
+} from "./research/citations.ts";
+import { QuotationChecker, quotationCorpus } from "./research/quotations.ts";
+import { documentLabels, titleOf } from "./research/labels.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 import type { ToolEnv, ToolResult } from "./research/tool.ts";
 import {
@@ -100,6 +108,8 @@ type ToolCallState = {
 
 type ModelRoundState = {
   content: string;
+  // The answer as shown: citations by handle written out as links and quotations.
+  rendered: string;
   reasoning: string;
   finishReason: string | null;
   readonly toolCalls: Map<number, ToolCallState>;
@@ -125,7 +135,7 @@ STAGE 3 — READ. Pull the exact text you will cite. Use only paths returned by 
 - read_document(path): read a document. A large document returns a heading OUTLINE, not its text. If read_document returns an outline, your NEXT call MUST be search_in_document(path, query) to locate the relevant section — do NOT expand_context from the start of the document.
 - expand_context(path, start, end): expand_context NEVER comes first. It reads a range of passages you have ALREADY located via a search hit or a specific outline section. If you are about to call it without a prior locating call, stop and call search_in_document first.
 
-STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then call answer. Every message before that is private working; after it, write the answer. Open with the answer itself — no preamble about your process. Cite the source behind each claim with an inline markdown link to the passage that supports it, using the \`path#^pN\` target the tools show, so the link opens the document at that passage. One passage per link: to support a claim with several passages, give several links. If sources are thin or conflict, say so.
+STAGE 4 — VERIFY & ANSWER. Re-read the strongest passages, then call answer. Every message before that is private working; after it, write the answer. Open with the answer itself — no preamble about your process. Cite the source behind each claim by the handle of the passage that supports it, as the tools show it (e.g. P3k9a.19); the server writes the link. One handle per passage: to support a claim with several passages, give several handles. If sources are thin or conflict, say so.
 
 GROUNDING (non-negotiable):
 - Ground every substantive claim in the retrieved texts and cite them.
@@ -273,10 +283,27 @@ export const QueryServiceLive = Layer.effect(
       Effect.gen(function* () {
         const state: ModelRoundState = {
           content: "",
+          rendered: "",
           reasoning: "",
           finishReason: null,
           toolCalls: new Map(),
         };
+        // The answer streams through two filters: quotations are checked against what the reply
+        // was given, then citations by handle are written out as links.
+        const renderer =
+          context.phase === "answer" ? new CitationRenderer(context.citations) : null;
+        const checker =
+          context.phase === "answer"
+            ? new QuotationChecker(
+                quotationCorpus(
+                  context.messages.flatMap((message) =>
+                    message.role !== "system" && typeof message.content === "string"
+                      ? [message.content]
+                      : [],
+                  ),
+                ),
+              )
+            : null;
         yield* languageModel
           .streamChat({
             model,
@@ -294,7 +321,10 @@ export const QueryServiceLive = Layer.effect(
             Stream.runForEach((part) => {
               if (part.type === "token") {
                 state.content += part.text;
-                return context.phase === "answer" ? onToken(part.text) : Effect.void;
+                if (renderer === null || checker === null) return Effect.void;
+                const shown = renderer.push(checker.push(part.text));
+                state.rendered += shown;
+                return shown.length === 0 ? Effect.void : onToken(shown);
               }
               if (part.type === "reasoning") {
                 state.reasoning += part.text;
@@ -327,6 +357,24 @@ export const QueryServiceLive = Layer.effect(
               });
             }),
           );
+        if (renderer !== null && checker !== null) {
+          const rest = renderer.push(checker.end()) + renderer.end();
+          state.rendered += rest;
+          if (rest.length > 0) yield* onToken(rest);
+          if (renderer.unknown.length > 0)
+            yield* logWarn("query.citation_unknown_handle", {
+              correlation_id: context.correlationId,
+              model,
+              handles: renderer.unknown.join(","),
+            });
+          if (checker.checked > 0)
+            yield* logInfo("query.quotations_checked", {
+              correlation_id: context.correlationId,
+              model,
+              checked: checker.checked,
+              unverified: checker.unverified.length,
+            });
+        }
         return state;
       });
 
@@ -405,9 +453,11 @@ export const QueryServiceLive = Layer.effect(
             context.nudges += 1;
             return { kind: "continue" } satisfies QueryModelAttemptResult;
           }
+          // The stored answer is the rendered one: ordinary Markdown links and quotations, the
+          // same format as before handles, for history, shares and exports.
           messages.push({
             role: "assistant",
-            content: roundState.content,
+            content: roundState.rendered,
             ...(roundState.reasoning.length === 0
               ? {}
               : { reasoning_content: roundState.reasoning }),
@@ -539,6 +589,22 @@ export const QueryServiceLive = Layer.effect(
         ] satisfies LlmMessage[];
       });
 
+    // Handles shown in earlier replies of this conversation stay citable: they are derived from
+    // paths, so registering the same documents again gives the same handles.
+    const restoreCitations = (context: QueryExecutionState) =>
+      Effect.gen(function* () {
+        const shown = context.messages.flatMap((message) =>
+          message.role === "tool" ? [message.content] : [],
+        );
+        const paths = [...new Set(shown.flatMap(shownPaths))];
+        if (paths.length > 0) {
+          const labels = yield* documentLabels(env, context, paths).pipe(
+            Effect.orElseSucceed(() => new Map()),
+          );
+          for (const path of paths) documentHandle(context.citations, path, titleOf(labels, path));
+        }
+      });
+
     const setupContext = (
       userId: Uuid,
       vaultId: Uuid,
@@ -575,6 +641,7 @@ export const QueryServiceLive = Layer.effect(
           phase: "research",
           nudges: 0,
           answerCall: null,
+          citations: emptyRegistry(),
           turnStart: 1 + prior.length,
           webSearchEnabled,
           trace: {
@@ -604,6 +671,7 @@ export const QueryServiceLive = Layer.effect(
         }
         messages.push(...prior);
         messages.push({ role: "user", content: input.question + lengthCues[input.mode] });
+        yield* restoreCitations(context);
         return context;
       });
 
