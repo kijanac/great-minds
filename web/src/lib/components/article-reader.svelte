@@ -29,6 +29,7 @@
     usePersonalDocument,
     useSourceDocument,
   } from "#lib/hooks/use-document.svelte.ts";
+  import { useDocumentTitles } from "#lib/hooks/use-document-titles.svelte.ts";
   import { usePanelCard } from "#lib/hooks/use-panel-card.svelte.ts";
   import { usePanelContent } from "#lib/hooks/use-panel-content.svelte.ts";
   import type { SelectionInfo } from "#lib/types.ts";
@@ -111,6 +112,10 @@
       : null,
   );
 
+  const sourceTitle = useDocumentTitles(
+    () => (readerScope === "vault" ? readerVault : null),
+    () => card.selectedCard,
+  );
   const panelQuery = usePanelContent(
     () => readerVault,
     () => card.selectedCard,
@@ -207,10 +212,10 @@
     {#if card.selectedCard}
       <ArticlePanel
         card={card.selectedCard}
+        title={sourceTitle(card.selectedCard.label)}
         trail={card.trail}
         content={panelQuery.data ?? null}
         loading={panelQuery.isLoading}
-        context="citation"
         onClose={card.close}
         onFullScreen={card.maximize}
         focus={card.focus}

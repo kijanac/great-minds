@@ -1,7 +1,13 @@
 import { citationsOf, Uuid } from "@great-minds/domain";
 import { expect, it } from "vitest";
 
-import { readLabel, readingTrail, researchRounds, type ReadStep } from "#lib/research-steps.ts";
+import {
+  readLabel,
+  readingTrail,
+  researchRounds,
+  researchTitles,
+  type ReadStep,
+} from "#lib/research-steps.ts";
 import type { Exchange, SourceRef } from "#lib/types.ts";
 
 const source = (fields: Partial<SourceRef> & Pick<SourceRef, "type" | "label">): SourceRef => ({
@@ -50,6 +56,19 @@ const read = (list: readonly SourceRef[], label: string) =>
   researchRounds(list, answer)
     .flatMap((round) => round.steps)
     .find((step): step is ReadStep => step.kind === "read" && step.source.label === label);
+
+it("resolves titles from hits and scoped searches even when a read has no title", () => {
+  const path = "raw/against.md";
+  expect(researchTitles(sources).get(path)).toBe("Against Boycott");
+  expect(
+    researchTitles([source({ type: "search", label: "words", path, title: "A book" })]).get(path),
+  ).toBe("A book");
+  expect(
+    researchTitles([source({ type: "raw", label: path, title: "A direct read" }), ...sources]).get(
+      path,
+    ),
+  ).toBe("A direct read");
+});
 
 it("groups each round, merges a repeat read into its document and marks what was cited", () => {
   const pendingRepeat = source({

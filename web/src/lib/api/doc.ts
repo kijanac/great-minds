@@ -2,6 +2,7 @@ import {
   type Chunk,
   type DerivedExtras,
   type DocResponse,
+  documentTitleBatchSize,
   type LinkedArticles,
   type ReferenceOverview,
   type SourceDocument,
@@ -69,6 +70,19 @@ export function articleMeta(article: Article): ArticleMeta {
     derived_extras: article.derived_extras,
   };
 }
+
+export const fetchDocumentTitles = (vaultId: Uuid, paths: readonly string[]) =>
+  Effect.gen(function* () {
+    const titles = new Map<string, string>();
+    for (let i = 0; i < paths.length; i += documentTitleBatchSize) {
+      const rows = yield* api.documents.documentTitles({
+        params: { vault_id: vaultId },
+        payload: { paths: paths.slice(i, i + documentTitleBatchSize) },
+      });
+      for (const { path, title } of rows) if (title?.trim()) titles.set(path, title);
+    }
+    return titles;
+  });
 
 export const readDocument = (vaultId: Uuid, path: string) =>
   api.documents.resolveDocument({ params: { vault_id: vaultId }, query: { path } });

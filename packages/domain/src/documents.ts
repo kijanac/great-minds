@@ -54,8 +54,27 @@ export const Chunk = Schema.Struct({
 });
 export type Chunk = typeof Chunk.Type;
 
+export const documentTitleBatchSize = 200;
+
+export const DocumentTitle = Schema.Struct({
+  path: Schema.String,
+  title: Schema.NullOr(Schema.String),
+});
+export type DocumentTitle = typeof DocumentTitle.Type;
+
 export const DocumentsApi = HttpApiGroup.make("documents")
   .add(
+    HttpApiEndpoint.post("documentTitles", "/vaults/:vault_id/doc/titles", {
+      params: VaultIdParams,
+      payload: Schema.Struct({
+        paths: Schema.Array(Schema.String).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(documentTitleBatchSize),
+        ),
+      }),
+      success: Schema.Array(DocumentTitle),
+      error: [Forbidden, Validation],
+    }).annotate(Requires, "read"),
     HttpApiEndpoint.get("resolveDocument", "/vaults/:vault_id/doc", {
       params: VaultIdParams,
       query: DocumentPathQuery,
