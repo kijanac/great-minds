@@ -13,7 +13,7 @@ import {
 import { successorPickFormat } from "../src/update/compile-successors.ts";
 import { documentTopicsFormat, topicRelationFormat } from "../src/update/compile-themes.ts";
 import { articleFormat } from "../src/update/compile-write.ts";
-import { AppConfig, AppConfigLive } from "../src/platform/config.ts";
+import { AppConfig, AppConfigLive, resolveModel } from "../src/platform/config.ts";
 import { draftHintSystem, retrievalCore, webSearchGuidance } from "../src/conversations/query.ts";
 import { webFactExtractionPrompt } from "../src/conversations/research/tools/web-search.ts";
 import { defaultVaultConfigText } from "../src/vaults/vaults.ts";
@@ -135,6 +135,10 @@ describe("server config defaults", () => {
       ["z-ai/glm-5.3", { provider: "baseten", quantization: "fp8" }],
       ["deepseek/deepseek-v3.2", { provider: "deepinfra" }],
     ]);
+    expect(resolveModel(config, "z-ai/glm-5.3", "compile").only).toEqual({
+      provider: "baseten",
+      quantization: "fp8",
+    });
     for (const bad of ["z-ai/glm-5.3", "z-ai/glm-5.3=baseten@", "z-ai/glm-5.3=BaseTen"])
       await expect(loadConfig({ OPENROUTER_PROVIDERS: bad })).rejects.toThrow(
         "must look like model=provider-slug",
@@ -192,7 +196,7 @@ describe("default prompts", () => {
       "propose_topics.md": "d906ea9a0c763f7747f56fc9dcb2e8524e85780e9279e4a5669344881d6c1e49",
       "query.md": "dfcd4f54e46791ab6d218f430fe3663a3724d80a8e600795a04bce4be41a2474",
       "query_btw.md": "340a1376c87b7353e1da78f408ea9bc7566acd9d8a8916c45ffb937659fe7a11",
-      "write_article.md": "35ee32e8fcddf52457c77e542975f83ca429184318d2ba3000ddd9ce26540324",
+      "write_article.md": "a3f677e3a9660e19de102b43abfdd3a63d49cf80a3ca0d9d3d49d3649fead9a1",
     } as const;
     const names = (await readdir(directory)).filter((name) => name.endsWith(".md")).sort();
     expect(names).toEqual(Object.keys(expected));
