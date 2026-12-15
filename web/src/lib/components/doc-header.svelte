@@ -9,6 +9,7 @@
 
   import { articleMeta, type Article, type DocumentScope } from "#lib/api/doc.ts";
   import { errorMessage } from "@great-minds/client";
+  import Byline from "#lib/components/byline.svelte";
   import ReferencePromoteAction from "#lib/components/reference-promote-action.svelte";
   import ShareDialog from "#lib/components/share-dialog.svelte";
   import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
@@ -63,11 +64,6 @@
   const metadata = $derived(articleMeta(document));
   const sourceHref = $derived(webHref(metadata.url));
   const sourceLabel = $derived(metadata.origin || metadata.url);
-  const metaParts = $derived(
-    [metadata.author, metadata.published_date, metadata.genre].filter(
-      (part): part is string => !!part,
-    ),
-  );
   const extraEntries = $derived(
     Object.entries(metadata.derived_extras).filter(([key]) => key !== "topic_id"),
   );
@@ -172,7 +168,7 @@
         bind:this={titleInput}
         bind:value={titleDraft}
         onkeydown={handleRenameKeydown}
-        class="w-full rounded-sm border border-gold-dim bg-ink-raised px-3 py-2 font-serif text-[length:var(--text-title)] font-bold text-foreground caret-gold outline-none focus:border-gold"
+        class="w-full rounded-sm border border-gold-dim bg-ink-raised px-3 py-2 font-serif text-title tracking-[-0.04em] text-foreground caret-gold outline-none focus:border-gold"
         aria-label="reference title"
       />
       {#if renameError}
@@ -182,7 +178,7 @@
       {/if}
     </div>
   {:else if showTitle}
-    <h1 class="group mb-3 min-w-0 text-[length:var(--text-title)] font-bold text-foreground">
+    <h1 class="editorial-title group mb-3 min-w-0 text-foreground">
       {document.title}{#if scope === "personal" && document.kind === "reference"}<button
           type="button"
           onclick={() => void startRename()}
@@ -200,11 +196,7 @@
     </p>
   {/if}
 
-  {#if metaParts.length > 0}
-    <p class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint">
-      {metaParts.join(" · ")}
-    </p>
-  {/if}
+  <Byline author={metadata.author} published={metadata.published_date} genre={metadata.genre} />
 
   {#if metadata.tags.length > 0}
     <div class="mb-3 flex flex-wrap gap-2">
@@ -231,14 +223,6 @@
       {:else}
         from {sourceLabel}
       {/if}
-    </p>
-  {/if}
-
-  {#if document.kind === "reference" && (document.author || document.published)}
-    <p class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint">
-      {[document.author !== null ? `by ${document.author}` : null, document.published]
-        .filter((part): part is string => part !== null)
-        .join(" · ")}
     </p>
   {/if}
 

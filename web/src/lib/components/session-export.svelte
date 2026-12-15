@@ -47,7 +47,7 @@
     <div class="mx-auto max-w-3xl pb-8">
       {#if publication.messages.length === 0}
         {#if publication.pending}
-          <div class="py-12" role="status"><LoadingState label="Loading messages…" /></div>
+          <div class="py-12"><LoadingState label="Loading messages…" /></div>
         {:else if publication.error}
           <p class="pt-4 text-warm-faint" role="alert">{publication.error}</p>
           <Button

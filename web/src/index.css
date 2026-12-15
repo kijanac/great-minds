@@ -180,6 +180,16 @@
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
+@utility editorial-title {
+  @apply font-serif font-normal leading-tight tracking-[-0.04em] text-balance;
+  font-size: 1.625rem;
+  overflow-wrap: anywhere;
+
+  @media (width >= 40rem) {
+    font-size: 1.875rem;
+  }
+}
+
 :root {
   --radius: 0.25rem;
 }

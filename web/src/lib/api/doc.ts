@@ -45,8 +45,8 @@ export function articleMeta(article: Article): ArticleMeta {
   if (article.kind !== "source") {
     return {
       title: article.title,
-      author: null,
-      published_date: null,
+      author: article.kind === "reference" ? article.author : null,
+      published_date: article.kind === "reference" ? article.published : null,
       url: article.kind === "reference" ? article.url : null,
       origin: article.kind === "reference" ? article.origin : null,
       genre: null,

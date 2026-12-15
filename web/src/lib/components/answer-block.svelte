@@ -9,6 +9,7 @@
   import BtwThread from "#lib/components/btw-thread.svelte";
   import { numberCitations, type Citation } from "#lib/citations.ts";
   import FootnoteNotes from "#lib/components/footnote-notes.svelte";
+  import Gathering from "#lib/components/gathering.svelte";
   import HastNodeView from "#lib/components/hast-node.svelte";
   import { clearAnchorHighlights, setAnchorHighlights } from "#lib/highlight.ts";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
@@ -347,7 +348,7 @@
     resetKey={`${streaming}:${displayText}`}
     {onLinkClick}
     class={leadingTitle
-      ? "select-text [&>h1:first-child]:mb-3 [&>h1:first-child]:text-[length:var(--text-title)]"
+      ? "select-text [&>h1:first-child]:mb-3 [&>h1:first-child]:editorial-title"
       : "select-text"}
   >
     {#snippet children({
@@ -407,6 +408,9 @@
       {/if}
     {/snippet}
   </FootnoteNotes>
+  {#if variant === "article" && !streaming && displayText}
+    <Gathering class="mt-9 size-[30px]" />
+  {/if}
   {#if onCitation && !streaming}
     <AnswerCitations
       vaultId={citationVault}

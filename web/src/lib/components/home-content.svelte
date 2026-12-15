@@ -15,8 +15,10 @@
   import ArticlePanel from "#lib/components/article-panel.svelte";
   import AttentionIndicator from "#lib/components/attention-indicator.svelte";
   import ConversationDelete from "#lib/components/conversation-delete.svelte";
+  import Gathering from "#lib/components/gathering.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
   import PanelHost from "#lib/components/panel-host.svelte";
+  import Reveal from "#lib/components/reveal.svelte";
   import VaultRoll from "#lib/components/vault-roll.svelte";
   import VaultSwitcher from "#lib/components/vault-switcher.svelte";
   import SearchBar from "#lib/components/search-bar.svelte";
@@ -351,17 +353,21 @@
           {#if !isActive}
             <div bind:this={scroller} class="absolute inset-0 overflow-y-auto px-4 pb-24 md:px-10">
               <div
-                class={`mx-auto grid w-full max-w-[640px] justify-items-center transition-[padding-top] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-                  list.current ? "pt-6" : "pt-[clamp(56px,16vh,170px)]"
+                class={`mx-auto grid w-full max-w-[640px] grid-cols-1 justify-items-center transition-[padding-top] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  list.current ? "pt-6" : "pt-[clamp(24px,16vh-54px,116px)]"
                 }`}
               >
+                <Reveal open={!list.current}>
+                  <Gathering class="mb-3 size-[42px]" />
+                </Reveal>
                 {#if currentVault}
-                  <div
-                    class="mb-3.5 flex items-center gap-2.5 font-mono text-[length:var(--text-chrome)] leading-[1.6] text-muted-foreground"
-                  >
-                    asking
-                    <a href="/library" class="tracking-[0.04em] text-gold hover:underline">
-                      <VaultRoll name={currentVault.name} />
+                  <div class="mb-3.5 flex max-w-full min-w-0 items-center gap-2.5">
+                    <span class="text-small text-warm-dim italic">asking</span>
+                    <a
+                      href="/library"
+                      class="min-w-0 text-[1.1875rem] leading-[1.4] tracking-[-0.035em] text-gold hover:underline"
+                    >
+                      <VaultRoll name={currentVault.name} compact />
                     </a>
                     <AttentionIndicator
                       status={attention.status}
