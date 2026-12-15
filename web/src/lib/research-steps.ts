@@ -110,6 +110,21 @@ export const readLabel = (step: ReadStep) => {
   return read === "" ? "" : `${read}${chunks === undefined ? "" : ` of ${chunks}`}`;
 };
 
+export function researchTitles(sources: readonly SourceRef[]) {
+  const titles = new Map<string, string>();
+  for (const source of sources) {
+    for (const hit of source.hits ?? []) {
+      if (hit.title?.trim()) titles.set(hit.path, hit.title);
+    }
+  }
+  for (const source of sources) {
+    if (!source.title?.trim()) continue;
+    const path = source.type === "search" ? source.path : source.label;
+    if (path) titles.set(path, source.title);
+  }
+  return titles;
+}
+
 export const readingTrail = (
   exchange: Exchange,
   label: string,

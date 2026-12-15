@@ -33,16 +33,16 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
     },
   );
   const opened: Citation[] = [];
+  const text =
+    "Lenin wrote [to Martov](raw/docs/abcdef123456.md#^p4) and [the article](wiki/rsdlp.md).";
   const onLinkClick = vi.fn();
   const target = document.createElement("div");
   document.body.append(target);
   const component = mount(AnswerBlock, {
     target,
     props: {
-      text: "Lenin wrote [to Martov](raw/docs/a.md#^p4) and [the article](wiki/rsdlp.md).",
-      citations: citationsOf(
-        "Lenin wrote [to Martov](raw/docs/a.md#^p4) and [the article](wiki/rsdlp.md).",
-      ),
+      text,
+      citations: citationsOf(text),
       exchangeId: "00000000-0000-4000-8000-000000000001" as never,
       btws: [],
       streaming: false,
@@ -62,7 +62,7 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
   await vi.waitFor(() =>
     expect(
       target.querySelector("[data-citation-card]")?.textContent?.replace(/\s+/g, " ").trim(),
-    ).toBe("1docs/a The cited passage. source · §5 open"),
+    ).toBe("1Untitled source The cited passage. source · §5 open"),
   );
   expect(onLinkClick).not.toHaveBeenCalled();
   refs[1]?.click();

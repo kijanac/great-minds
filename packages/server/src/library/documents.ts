@@ -15,13 +15,14 @@ import {
   type Chunk,
   type ChunkRangeQuery,
   type DocResponse,
+  type DocumentTitle,
   type LinkedArticles,
   type LinkQuery,
   type Uuid,
   type WikiArticle,
 } from "@great-minds/domain";
 import { alias } from "drizzle-orm/sqlite-core";
-import { and, asc, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { stripFrontmatter } from "../platform/markdown.ts";
@@ -35,6 +36,10 @@ const MAX_CHUNK_SPAN = 100;
 const RELATED_ARTICLES = 5;
 
 type DocumentsServiceShape = {
+  readonly documentTitles: (
+    grant: MemberGrant,
+    paths: readonly string[],
+  ) => Effect.Effect<readonly DocumentTitle[]>;
   readonly readDocument: (
     grant: MemberGrant,
     path: string,
@@ -352,6 +357,29 @@ export const DocumentsServiceLive = Layer.effect(
       });
 
     return {
+      documentTitles: ({ vaultId }, paths) =>
+        vaultFiles.vault(vaultId).query((d) =>
+          d
+            .select({ path: sourceDocuments.filePath, title: sourceDocuments.title })
+            .from(sourceDocuments)
+            .where(
+              inArray(
+                sourceDocuments.filePath,
+                paths.filter((path) => path.startsWith("raw/")),
+              ),
+            )
+            .unionAll(
+              d
+                .select({ path: wikiArticles.filePath, title: wikiArticles.title })
+                .from(wikiArticles)
+                .where(
+                  inArray(
+                    wikiArticles.filePath,
+                    paths.filter((path) => path.startsWith("wiki/")),
+                  ),
+                ),
+            ),
+        ),
       readDocument,
       readSource,
       readChunks,

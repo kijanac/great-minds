@@ -33,6 +33,7 @@
   import { MENU_ITEM_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
   import { unsponsoredNotice, useMe } from "#lib/hooks/use-me.svelte.ts";
   import { useAttention } from "#lib/hooks/use-attention.svelte.ts";
+  import { useDocumentTitles } from "#lib/hooks/use-document-titles.svelte.ts";
   import { usePanelCard } from "#lib/hooks/use-panel-card.svelte.ts";
   import { usePanelContent } from "#lib/hooks/use-panel-content.svelte.ts";
   import {
@@ -137,6 +138,11 @@
   const isActive = $derived(session.phase !== "idle");
   const vaultDetail = useVaultDetail(conversationVault, () => isActive);
   const panelQuery = usePanelContent(conversationVault, () => card.selectedCard);
+  const sourceTitle = useDocumentTitles(
+    () => (readOnly ? null : session.vaultId),
+    () => card.selectedCard,
+    () => session.exchanges,
+  );
 
   function handleSessionCreated(id: SessionId) {
     void goto(vaultHref(`/sessions/${id}`, session.vaultId), { shallow: true, replace: true });
@@ -185,10 +191,10 @@
     {#if card.selectedCard}
       <ArticlePanel
         card={card.selectedCard}
+        title={sourceTitle(card.selectedCard.label)}
         trail={card.trail}
         content={panelQuery.data ?? null}
         loading={panelQuery.isLoading}
-        context="agent"
         onClose={card.close}
         onFullScreen={card.maximize}
         focus={card.focus}
@@ -442,7 +448,7 @@
                 bind:hasOutline
                 bind:contentsOpen
                 {session}
-                activeCard={card.selectedCard?.label ?? null}
+                {sourceTitle}
                 {readOnly}
                 vaultRole={readOnly ? null : (vaultDetail.data?.role ?? null)}
                 panelDocked={!!card.selectedCard}

@@ -27,10 +27,12 @@
   import type { ReadingTrail } from "#lib/research-steps.ts";
   import { provideSourceOpener } from "#lib/source-opener.ts";
   import type { Exchange, SelectionInfo, SourceRef } from "#lib/types.ts";
+  import { displayTitle } from "#lib/utils.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
 
   let {
     session,
-    activeCard,
+    sourceTitle,
     vaultRole = null,
     readOnly = false,
     panelDocked = false,
@@ -42,7 +44,7 @@
     contentsOpen = $bindable(false),
   }: {
     session: Conversation;
-    activeCard: string | null;
+    sourceTitle: (path: string) => string | null;
     vaultRole?: MemberRole | null;
     readOnly?: boolean;
     panelDocked?: boolean;
@@ -283,10 +285,9 @@
             onSelection={(info) => (popover = info)}
             onBtwDismiss={session.dismissBtw}
             {onLinkClick}
-            citationVault={session.vaultId}
+            citationVault={readOnly ? null : session.vaultId}
             onCitation={(citation) => opener.openCitation(exchange, citation.href)}
-            sourceTitle={(path) =>
-              exchange.sources.find((source) => source.label === path)?.title ?? null}
+            {sourceTitle}
           />
         {/snippet}
         {#if exchange.answer && (exchange.status === "completed" || exchange.status === "stopped")}
@@ -294,17 +295,16 @@
           <div
             class="mt-5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-dashed border-ink-subtle pt-3"
           >
-            {#if more.length > 0}
+            {#if !readOnly && session.vaultId && more.length > 0}
               <div class="font-serif text-[length:var(--text-small)] leading-[1.7]">
                 <span class="mr-2 font-mono text-[10px] tracking-[0.14em] text-gold-muted uppercase"
                   >Read more</span
                 >{#each more as source, position (source.label)}{#if position > 0}<span
                       class="mx-1.5 text-ink-border">·</span
-                    >{/if}<button
-                    type="button"
-                    onclick={() => opener.openSource(exchange, source)}
-                    class={`underline decoration-gold-dim underline-offset-[3px] hover:text-gold ${activeCard === source.label ? "text-gold" : "text-gold-muted"}`}
-                    >{source.title ?? source.label}</button
+                    >{/if}<a
+                    href={vaultHref(`/doc/${source.label}`, session.vaultId)}
+                    class="text-gold-muted underline decoration-gold-dim underline-offset-[3px] hover:text-gold"
+                    >{displayTitle(source.label, sourceTitle(source.label))}</a
                   >{/each}
               </div>
             {/if}

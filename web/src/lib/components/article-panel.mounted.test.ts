@@ -17,9 +17,10 @@ it.each(["doc", "chunks"] as const)(
     const body = "[Cited source](raw/docs/source.md#%5Ep64)";
     const content: PanelContent =
       mode === "doc"
-        ? { mode, body }
+        ? { mode, body, title: "The full document" }
         : {
             mode,
+            title: "The full document",
             chunks: [
               {
                 path: "wiki/overview.md",
@@ -46,6 +47,7 @@ it.each(["doc", "chunks"] as const)(
     });
     try {
       flushSync();
+      expect(target.textContent).toContain("The full document");
       const link = target.querySelector("a");
       expect(link?.textContent).toBe("Cited source");
       const event = new MouseEvent("click", {
