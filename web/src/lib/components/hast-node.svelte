@@ -3,6 +3,7 @@
   import type { FootnoteDefinitions } from "#lib/footnote-notes.ts";
   import { linkDestination, webHref, type MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { HastNode } from "#lib/markdown-plugins.ts";
+  import type { Paragraph } from "#lib/typeset.ts";
   import { cn } from "#lib/utils.ts";
   import HastNodeView from "./hast-node.svelte";
 
@@ -13,6 +14,7 @@
     variant,
     onLinkClick,
     blockOffset,
+    layout,
     onBlockMouseUp,
     topLevel = false,
     footnoteMode = "popover",
@@ -25,6 +27,7 @@
     variant: Variant;
     onLinkClick?: MarkdownLinkClick;
     blockOffset?: number;
+    layout?: Paragraph;
     onBlockMouseUp?: (event: MouseEvent) => void;
     topLevel?: boolean;
     footnoteMode?: "margin" | "popover";
@@ -156,6 +159,7 @@
   {#each node.children ?? [] as child, index (`${index}-${child.position?.start?.offset ?? ""}`)}
     <HastNodeView
       node={child}
+      {layout}
       {variant}
       {onLinkClick}
       topLevel={node.type === "root"}
@@ -171,7 +175,20 @@
 {#if node.type === "root"}
   {@render childNodes()}
 {:else if node.type === "text"}
-  {node.value ?? ""}
+  {@const pieces = layout?.get(node)}
+  {#if pieces}
+    {#each pieces as piece}
+      <span
+        class="typeset"
+        data-end={piece.end}
+        style:letter-spacing={`${piece.letterSpacing}px`}
+        style:word-spacing={`${piece.wordSpacing}px`}
+        style:margin-left={`${-piece.hang}px`}>{piece.text}</span
+      >
+    {/each}
+  {:else}
+    {node.value ?? ""}
+  {/if}
 {:else if node.type === "element" && tag === "a"}
   {#if !link}
     {@render childNodes()}
@@ -265,3 +282,26 @@
     {@render childNodes()}
   </svelte:element>
 {/if}
+
+<style>
+  @media screen {
+    .typeset {
+      font-variant-ligatures: none;
+      white-space: nowrap;
+    }
+    .typeset[data-end]::after {
+      content: "\A";
+      white-space: pre;
+    }
+    .typeset[data-end="hyphen"]::after {
+      content: "-\A";
+    }
+  }
+  @media print {
+    .typeset {
+      margin-left: 0 !important;
+      letter-spacing: normal !important;
+      word-spacing: normal !important;
+    }
+  }
+</style>

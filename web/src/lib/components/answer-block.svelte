@@ -19,6 +19,7 @@
   import { selectionExcerpt } from "#lib/selection-passage.ts";
   import { splitStreamingMarkdown } from "#lib/streaming-markdown.ts";
   import type { SelectionInfo, ThreadLike } from "#lib/types.ts";
+  import type { Paragraph } from "#lib/typeset.ts";
 
   let {
     text,
@@ -99,6 +100,32 @@
       : parseSettled(displayText),
   );
   const fullTree = $derived(fullParsed.tree);
+  const layouts = $state<Record<number, Paragraph | undefined>>({});
+  $effect(() => {
+    const element = root;
+    if (
+      !element ||
+      variant !== "article" ||
+      streaming ||
+      !document.fonts ||
+      typeof ResizeObserver === "undefined" ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+    const tree = fullTree;
+    let dispose: (() => void) | undefined;
+    let active = true;
+    void Promise.all([import("#lib/typeset.ts"), document.fonts.ready]).then(
+      ([module]) => {
+        if (active) dispose = module.typeset(element, tree, layouts);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      dispose?.();
+    };
+  });
   const leadingTitle = $derived.by(() => {
     const first = fullTree.children?.[0];
     return (
@@ -170,6 +197,10 @@
     const currentRoot = root;
     const currentBtws = bodyThreads.filter((btw) => btw.draft);
     const currentPlaced = placed;
+    for (const btw of currentBtws) {
+      const place = currentPlaced.get(btw.id);
+      if (place) void layouts[place.offset];
+    }
     const id = exchangeId;
     if (!currentRoot || !id) return;
 
@@ -363,6 +394,11 @@
           {node}
           {variant}
           blockOffset={node.position?.start?.offset}
+          layout={variant === "article" &&
+          node.tagName === "p" &&
+          node.position?.start?.offset != null
+            ? layouts[node.position.start.offset]
+            : undefined}
           topLevel
           onBlockMouseUp={handleSelect}
           {onLinkClick}
