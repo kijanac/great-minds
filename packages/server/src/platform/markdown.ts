@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import type { RootContent } from "mdast";
+import type { Heading, PhrasingContent, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -50,6 +50,30 @@ const endsInText = (node: RootContent | undefined): boolean =>
   ((node?.type === "blockquote" || node?.type === "list" || node?.type === "listItem") &&
     endsInText(node.children.at(-1)));
 
+const headingPart = (node: PhrasingContent): string => {
+  if (
+    node.type === "link" &&
+    /#(?:[^#]*[_-])?(?:footnote|fn)[_-]?\d+$/i.test(node.url) &&
+    /^\d+$/.test(toString(node))
+  )
+    return "";
+  if (node.type === "text") return node.value.replace(/\[\^\d+\]/g, "");
+  if ("children" in node) return node.children.map(headingPart).join("");
+  return toString(node, { includeHtml: false });
+};
+
+const headingText = (heading: Heading) => heading.children.map(headingPart).join("").trim();
+
+export const documentTitle = (body: string) => {
+  for (const [line] of body.matchAll(/^#[ \t].*$/gm)) {
+    const heading = blockParser.parse(stripPassageMarkers(line)).children[0];
+    if (heading?.type !== "heading") continue;
+    const title = headingText(heading);
+    if (title) return title;
+  }
+  return null;
+};
+
 const walkBlocks = (content: string): readonly Block[] => {
   const source = stripPassageMarkers(content);
   const blocks: Block[] = [];
@@ -60,7 +84,7 @@ const walkBlocks = (content: string): readonly Block[] => {
       const { start, end } = part.position;
       const raw = source.slice((start.offset ?? 0) - start.column + 1, end.offset).trimEnd();
       if (part.type === "heading") {
-        blocks.push({ raw, chunkIndex: null, heading: toString(part), endsInText: false });
+        blocks.push({ raw, chunkIndex: null, heading: headingText(part), endsInText: false });
         continue;
       }
       blocks.push({ raw, chunkIndex: paragraph, heading: null, endsInText: endsInText(part) });
