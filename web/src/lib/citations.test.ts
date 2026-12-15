@@ -58,10 +58,11 @@ describe("answer citations", () => {
     expect(answerForClipboard(answer, "https://gm.example")).toContain("(https://example.com)");
   });
 
-  it("outlines a conversation's follow-ups and headings once there are three entries", () => {
+  it("outlines a conversation's follow-ups and headings once there are two entries", () => {
     expect(outlineOf(answer)).toEqual(["I. Origins", "Later years"]);
     const first = { id: "a", query: "Why?", answer };
-    expect(conversationOutline([first])).toEqual([]);
+    expect(conversationOutline([{ ...first, answer: "## Only heading" }])).toEqual([]);
+    expect(conversationOutline([first])).toHaveLength(2);
     expect(
       conversationOutline([first, { id: "b", query: "And then?", answer: "No headings." }]).map(
         (entry) => [entry.label, entry.question, entry.id],

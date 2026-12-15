@@ -38,6 +38,7 @@
     onOpenTrail,
     onOpenPath,
     onLinkClick,
+    hasOutline = $bindable(false),
     contentsOpen = $bindable(false),
   }: {
     session: Conversation;
@@ -49,6 +50,7 @@
     onOpenTrail: (trail: ReadingTrail) => void;
     onOpenPath: (path: string, chunk: number | null) => void;
     onLinkClick: MarkdownLinkClick;
+    hasOutline?: boolean;
     contentsOpen?: boolean;
   } = $props();
 
@@ -72,7 +74,8 @@
       .slice(0, 3);
   };
 
-  const outline = $derived(conversationOutline(session.exchanges));
+  let scrollable = $state(false);
+  const outline = $derived(scrollable ? conversationOutline(session.exchanges) : []);
 
   const outlineTarget = (id: string, heading: number) => {
     const section = document.getElementById(id);
@@ -110,7 +113,8 @@
   }
 
   $effect(() => {
-    void outline;
+    hasOutline = outline.length > 0;
+    if (!hasOutline) contentsOpen = false;
     spyOutline();
     return () => cancelAnimationFrame(spyFrame);
   });
@@ -171,11 +175,15 @@
   }
 
   $effect(() => {
-    if (!content) return;
+    if (!content || !viewport) return;
     const observer = new ResizeObserver(() => {
+      if (!content || !viewport) return;
+      scrollable = content.offsetHeight > viewport.clientHeight;
       if (following && session.phase === "streaming") followBottom();
+      spyOutline();
     });
     observer.observe(content);
+    observer.observe(viewport);
     return () => observer.disconnect();
   });
 
@@ -232,7 +240,7 @@
 
 <ReadingPane label="Conversation" bind:ref={viewport} onscroll={handleScroll}>
   <div bind:this={content} data-lean class="relative mx-auto max-w-[740px] px-4 pt-9 pb-8 md:px-10">
-    {#if outline.length > 0 && !panelDocked}
+    {#if hasOutline && !panelDocked}
       <aside
         class="absolute top-0 right-[calc(100%+1rem)] hidden h-full w-[190px] min-[1200px]:block"
       >

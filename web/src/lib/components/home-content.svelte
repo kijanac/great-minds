@@ -26,7 +26,6 @@
   import SessionThread from "#lib/components/session-thread.svelte";
   import SessionExport from "#lib/components/session-export.svelte";
   import ShareDialog from "#lib/components/share-dialog.svelte";
-  import { conversationOutline } from "#lib/citations.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
   import { MENU_ITEM_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
@@ -118,6 +117,7 @@
     card.close();
     publication.begin();
   };
+  let hasOutline = $state(false);
   let contentsOpen = $state(false);
   async function closeExport() {
     publication.close();
@@ -126,7 +126,6 @@
   }
   const exportBusy = $derived(session.phase !== "done");
   const exportDisabled = $derived(session.sessionId === null || exportBusy || publication.pending);
-  const hasOutline = $derived(conversationOutline(session.exchanges).length > 0);
   let query = $state(initial.initialQuery ?? session.exchanges[0]?.query ?? "");
 
   const currentVault = $derived(
@@ -434,6 +433,7 @@
           {:else}
             <div class="flex h-full min-h-0 flex-col">
               <SessionThread
+                bind:hasOutline
                 bind:contentsOpen
                 {session}
                 activeCard={card.selectedCard?.label ?? null}
