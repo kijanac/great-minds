@@ -35,6 +35,16 @@ describe("selectionExcerpt", () => {
     expect(selectionExcerpt(range)).toBe("Discipline must be tightened at once.");
   });
 
+  it("completes words across visual line breaks without changing the anchored quote", () => {
+    const block = paragraph(
+      '<span class="typeset">On justi</span><span class="typeset">fication and para</span><span class="typeset">graphs today.</span>',
+    );
+    const range = document.createRange();
+    range.selectNodeContents(block.children[1]!);
+    expect(selectionExcerpt(range)).toBe("justification and paragraphs");
+    expect(capturePassage(range, block).quote).toBe("fication and para");
+  });
+
   it("captures a selection's paragraph, section and which repeat of the quote it is", () => {
     document.body.innerHTML = [
       '<p data-block-offset="0" id="^p4">The claim matters.</p>',
