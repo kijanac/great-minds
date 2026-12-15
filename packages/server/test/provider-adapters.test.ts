@@ -62,7 +62,12 @@ const runtime = ManagedRuntime.make(
 );
 const pinnedRuntime = ManagedRuntime.make(
   LanguageModelLive.pipe(
-    Layer.provide(providerDependencies({ OPENROUTER_PROVIDERS: "z-ai/glm-5.3=baseten@fp8" })),
+    Layer.provide(
+      providerDependencies({
+        OPENROUTER_PROVIDERS: "z-ai/glm-5.3=baseten@fp8",
+        OPENROUTER_COMPILE_PROVIDERS: "z-ai/glm-5.3=baseten@fp4",
+      }),
+    ),
   ),
 );
 const directRuntime = ManagedRuntime.make(
@@ -311,6 +316,32 @@ describe("provider adapters", () => {
       },
       { allow_fallbacks: true, sort: "throughput", require_parameters: true },
     ]);
+  });
+
+  it("routes structured compilation separately from ordinary completions on the same model", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ choices: [{ message: { content: "{}" }, finish_reason: "stop" }] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    for (const requestProfile of ["default", "compile"] as const)
+      await pinnedRuntime.runPromise(
+        Effect.flatMap(LanguageModel, (language) =>
+          language.complete({
+            model: "z-ai/glm-5.3",
+            messages: [{ role: "user", content: "question" }],
+            requestProfile,
+            responseFormat: "json_object",
+          }),
+        ),
+      );
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)).provider)).toEqual(
+      ["fp8", "fp4"].map((precision) => ({
+        order: ["baseten"],
+        allow_fallbacks: false,
+        require_parameters: true,
+        quantizations: [precision],
+      })),
+    );
   });
 
   it("retries a rate-limited completion twice, backing off from half a second with jitter", async () => {
