@@ -274,7 +274,7 @@
         supersededBy={documentQuery.data?.superseded_by ?? null}
         onSupersessorClick={(slug) => void goto(vaultHref(`/doc/wiki/${slug}.md`, readerVault))}
         related={articleLinks.data?.related ?? []}
-        onRelatedClick={(filePath) => void goto(vaultHref(`/doc/${filePath}`, readerVault))}
+        relatedHref={(filePath) => vaultHref(`/doc/${filePath}`, readerVault)}
         onLinkClick={card.onLinkClick}
         panelDocked={!!card.selectedCard}
         threads={docThreads.threads}
