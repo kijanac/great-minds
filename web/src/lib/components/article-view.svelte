@@ -4,8 +4,8 @@
   import type { Article, DocumentScope, LinkItem } from "#lib/api/doc.ts";
   import AnswerBlock from "#lib/components/answer-block.svelte";
   import DocHeader from "#lib/components/doc-header.svelte";
+  import FurtherReading from "#lib/components/further-reading.svelte";
   import PassageLink from "#lib/components/passage-link.svelte";
-  import { Button } from "#lib/components/ui/button/index.ts";
   import type { Conversation } from "#lib/conversation.svelte.ts";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { ReferencePromotionAction, SelectionInfo } from "#lib/types.ts";
@@ -19,7 +19,7 @@
     supersededBy = null,
     onSupersessorClick,
     related = [],
-    onRelatedClick,
+    relatedHref,
     onLinkClick,
     panelDocked = false,
     threads = [],
@@ -39,7 +39,7 @@
     supersededBy?: string | null;
     onSupersessorClick?: (slug: string) => void;
     related?: readonly LinkItem[];
-    onRelatedClick?: (filePath: string) => void;
+    relatedHref: (filePath: string) => string;
     onLinkClick?: MarkdownLinkClick;
     panelDocked?: boolean;
     threads?: Conversation[];
@@ -92,35 +92,7 @@
       />
     {/snippet}
   </AnswerBlock>
-  {#if !archived && related.length > 0}
-    <footer class="mt-14 border-t border-ink-subtle pt-6">
-      <div
-        class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-interactive-dim uppercase"
-      >
-        related
-      </div>
-      <ul class="space-y-3">
-        {#each related as item (item.file_path)}
-          <li>
-            <Button
-              variant="ghost"
-              onclick={() => onRelatedClick?.(item.file_path)}
-              class="flex h-auto w-full flex-col items-start gap-0.5 px-0 py-0 text-left whitespace-normal hover:bg-transparent"
-            >
-              <span
-                class="text-[length:var(--text-body)] text-warm-dim transition-colors group-hover:text-gold hover:text-gold"
-              >
-                {item.title}
-              </span>
-              {#if item.precis}
-                <span class="text-[length:var(--text-small)] text-warm-ghost">
-                  {item.precis}
-                </span>
-              {/if}
-            </Button>
-          </li>
-        {/each}
-      </ul>
-    </footer>
+  {#if !archived}
+    <FurtherReading articles={related} href={relatedHref} />
   {/if}
 </article>
