@@ -47,6 +47,12 @@ export function docDisplayName(path: string): string {
   const parts = path.split("/").filter(Boolean);
   if (parts.length === 0) return path;
   const last = parts[parts.length - 1].replace(/\.md$/, "");
+  if (
+    parts[0] === "raw" &&
+    /^(?:[\da-f]{12}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.test(last)
+  ) {
+    return "Untitled source";
+  }
   if (parts[0] === "wiki") {
     return slugToTitle(last);
   }
@@ -57,7 +63,7 @@ export function docDisplayName(path: string): string {
 }
 
 export function displayTitle(path: string, title?: string | null): string {
-  return title || docDisplayName(path);
+  return title?.trim() || docDisplayName(path);
 }
 
 export const sectionLabel = (from: number, to: number = from) =>

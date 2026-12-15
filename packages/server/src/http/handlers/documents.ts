@@ -9,6 +9,11 @@ export const DocumentsHandlersLive = HttpApiBuilder.group(
   "documents",
   (handlers) =>
     handlers
+      .handle("documentTitles", ({ params, payload }) =>
+        asMember(DocumentsService, params.vault_id, (documents, grant) =>
+          documents.documentTitles(grant, payload.paths),
+        ),
+      )
       .handle("resolveDocument", ({ params, query }) =>
         asMember(DocumentsService, params.vault_id, (documents, grant) =>
           documents.readDocument(grant, query.path),

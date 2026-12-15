@@ -81,7 +81,7 @@
 
   <div class="mb-2 flex items-start justify-between gap-4">
     <div class="min-w-0">
-      <h1 class="font-serif text-[length:var(--text-title)] text-warm">
+      <h1 class="editorial-title text-warm">
         <VaultRoll name={vaultName} />
       </h1>
       <div class="flex flex-wrap items-center gap-x-4">
@@ -154,11 +154,7 @@
 {:else}
   {#if startHere.length > 0}
     <section class="mb-12">
-      <h2
-        class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.16em] text-gold-muted uppercase"
-      >
-        Start here
-      </h2>
+      <h2 class="mb-3 text-heading leading-snug tracking-tight text-gold italic">Start here</h2>
       <ol>
         {#each startHere as article, index (article.file_path)}
           <li class="border-t border-ink-subtle">
@@ -191,11 +187,7 @@
   {/if}
 
   <section>
-    <h2
-      class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.16em] text-gold-muted uppercase"
-    >
-      All articles
-    </h2>
+    <h2 class="mb-3 text-heading leading-snug tracking-tight text-gold italic">All articles</h2>
     <nav
       aria-label="jump to letter"
       class="mb-2 flex flex-wrap gap-x-3 gap-y-1 border-y border-ink-subtle py-2.5 font-mono text-[length:var(--text-caption)] text-gold-muted"

@@ -13,6 +13,7 @@
   import { loginWithCode, loginWithLink, requestCode } from "#lib/api/auth.ts";
   import { auth } from "#lib/auth.svelte.ts";
   import { domainErrorDetail } from "@great-minds/client";
+  import Gathering from "#lib/components/gathering.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import { Label } from "#lib/components/ui/label/index.ts";
   import { providerSignInUrl, useSignInMethods } from "#lib/hooks/use-sign-in-methods.svelte.ts";
@@ -167,10 +168,15 @@
   }
 </script>
 
-<div class="flex h-dvh items-center justify-center bg-ink">
-  <div class="w-full max-w-sm space-y-8 px-6">
+<div class="flex h-dvh flex-col overflow-y-auto bg-ink">
+  <div class="m-auto w-full max-w-sm shrink-0 space-y-8 px-6 py-8">
     <div class="text-center">
-      <h1 class="font-serif text-title text-warm">Great Minds</h1>
+      <h1 class="text-warm">
+        <Gathering motion="open" class="size-[66px]" />
+        <span class="sr-only">Great Minds</span>
+        <span class="wordmark mx-auto mt-4 block aspect-[5932/840] w-[170px] max-w-full bg-current"
+        ></span>
+      </h1>
       {#if codeSignIn}
         <p class="mt-2 text-small text-warm-faint">
           {step === "email"
@@ -290,3 +296,9 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .wordmark {
+    mask: url("./great-minds.svg") center / contain no-repeat;
+  }
+</style>

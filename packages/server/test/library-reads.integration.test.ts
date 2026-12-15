@@ -24,6 +24,28 @@ const expectMembersOnly = async (path: string) => {
 describe("library reads", () => {
   useReadEndpoints();
 
+  it("looks up source and wiki titles together within a member's vault", async () => {
+    const { aliceToken, malloryToken } = currentFixture();
+    const endpoint = `/vaults/${id.vaultAlpha}/doc/titles`;
+    const paths = [
+      "raw/books/capital.md",
+      "wiki/alpha-practice.md",
+      "raw/books/missing.md",
+      "raw/books/capital.md",
+    ];
+    const result = await api("POST", endpoint, aliceToken, { paths });
+    expect(result.status).toBe(200);
+    expect(asArray(result.body)).toHaveLength(2);
+    expect(result.body).toEqual(
+      expect.arrayContaining([
+        { path: "raw/books/capital.md", title: "Capital Volume" },
+        { path: "wiki/alpha-practice.md", title: "alpha Practice" },
+      ]),
+    );
+    expect((await api("POST", endpoint, malloryToken, { paths })).status).toBe(403);
+    expect((await api("POST", endpoint, aliceToken, { paths: [] })).status).toBe(422);
+  });
+
   it("lists wiki articles alphabetically, filters archived/index/run rows, and enforces authz", async () => {
     const { aliceToken, aliceApiKey: rawKey } = currentFixture();
     const listed = await api("GET", `/vaults/${id.vaultAlpha}/wiki`, aliceToken);

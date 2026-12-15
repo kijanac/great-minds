@@ -48,7 +48,7 @@
       this={`h${level}`}
       data-morph={level === 1 ? "conv-title" : undefined}
       class={level === 1
-        ? "mb-3 font-serif text-[length:var(--text-title)] leading-[1.3] text-warm whitespace-pre-wrap [overflow-wrap:anywhere]"
+        ? "mb-3 font-serif text-2xl leading-[1.3] tracking-tight text-warm whitespace-pre-wrap sm:text-title [overflow-wrap:anywhere]"
         : "mt-14 mb-3 border-t border-ink-subtle pt-7 font-serif text-[length:var(--text-heading)] leading-[1.4] text-warm italic whitespace-pre-wrap [overflow-wrap:anywhere]"}
     >
       {level === 1

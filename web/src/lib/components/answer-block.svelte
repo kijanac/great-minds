@@ -9,6 +9,7 @@
   import BtwThread from "#lib/components/btw-thread.svelte";
   import { numberCitations, type Citation } from "#lib/citations.ts";
   import FootnoteNotes from "#lib/components/footnote-notes.svelte";
+  import Gathering from "#lib/components/gathering.svelte";
   import HastNodeView from "#lib/components/hast-node.svelte";
   import { clearAnchorHighlights, setAnchorHighlights } from "#lib/highlight.ts";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
@@ -18,6 +19,7 @@
   import { selectionExcerpt } from "#lib/selection-passage.ts";
   import { splitStreamingMarkdown } from "#lib/streaming-markdown.ts";
   import type { SelectionInfo, ThreadLike } from "#lib/types.ts";
+  import type { Paragraph } from "#lib/typeset.ts";
 
   let {
     text,
@@ -98,6 +100,32 @@
       : parseSettled(displayText),
   );
   const fullTree = $derived(fullParsed.tree);
+  const layouts = $state<Record<number, Paragraph | undefined>>({});
+  $effect(() => {
+    const element = root;
+    if (
+      !element ||
+      variant !== "article" ||
+      streaming ||
+      !document.fonts ||
+      typeof ResizeObserver === "undefined" ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+    const tree = fullTree;
+    let dispose: (() => void) | undefined;
+    let active = true;
+    void Promise.all([import("#lib/typeset.ts"), document.fonts.ready]).then(
+      ([module]) => {
+        if (active) dispose = module.typeset(element, tree, layouts);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      dispose?.();
+    };
+  });
   const leadingTitle = $derived.by(() => {
     const first = fullTree.children?.[0];
     return (
@@ -169,6 +197,10 @@
     const currentRoot = root;
     const currentBtws = bodyThreads.filter((btw) => btw.draft);
     const currentPlaced = placed;
+    for (const btw of currentBtws) {
+      const place = currentPlaced.get(btw.id);
+      if (place) void layouts[place.offset];
+    }
     const id = exchangeId;
     if (!currentRoot || !id) return;
 
@@ -347,7 +379,7 @@
     resetKey={`${streaming}:${displayText}`}
     {onLinkClick}
     class={leadingTitle
-      ? "select-text [&>h1:first-child]:mb-3 [&>h1:first-child]:text-[length:var(--text-title)]"
+      ? "select-text [&>h1:first-child]:mb-3 [&>h1:first-child]:editorial-title"
       : "select-text"}
   >
     {#snippet children({
@@ -362,6 +394,11 @@
           {node}
           {variant}
           blockOffset={node.position?.start?.offset}
+          layout={variant === "article" &&
+          node.tagName === "p" &&
+          node.position?.start?.offset != null
+            ? layouts[node.position.start.offset]
+            : undefined}
           topLevel
           onBlockMouseUp={handleSelect}
           {onLinkClick}
@@ -407,6 +444,9 @@
       {/if}
     {/snippet}
   </FootnoteNotes>
+  {#if variant === "article" && !streaming && displayText}
+    <Gathering class="mt-9 size-[30px]" />
+  {/if}
   {#if onCitation && !streaming}
     <AnswerCitations
       vaultId={citationVault}
