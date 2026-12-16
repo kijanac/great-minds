@@ -585,7 +585,9 @@ Errors: `403 Forbidden` (limited credential), `404 NotFound` (expired, or starte
 
 Auth: session, with the same interaction cookie.
 
-Request: `{ "approve": boolean }`.
+Request: `{ "approve": boolean, "can_ask"?: boolean, "can_change"?: boolean }`.
+Reading is always granted on approval. Asking and changing are granted only when
+the app requested them and the matching field is `true`; both default to off.
 
 Response: `200` with `{ "redirect_to": "<authorization server resume URL>" }`;
 the browser follows it back to the client with a code (or to `/cli`), or with
