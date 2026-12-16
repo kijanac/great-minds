@@ -17,6 +17,7 @@
     DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SETTINGS_ACTION_CLASS,
+    SETTINGS_FIELD_LABEL_CLASS,
     SETTINGS_EMPTY_CLASS,
     SETTINGS_LIST_CLASS,
   } from "#lib/control-styles.ts";
@@ -81,48 +82,33 @@
 
 <SettingsSection title="Connected apps">
   {#snippet action()}
-    {#if !connecting}
-      <Button variant="ghost" onclick={() => (connecting = true)} class={SETTINGS_ACTION_CLASS}>
-        <Plus class="size-3" />
-        connect an app
-      </Button>
-    {/if}
+    <Button
+      variant="ghost"
+      onclick={() => (connecting = !connecting)}
+      aria-expanded={connecting}
+      class={SETTINGS_ACTION_CLASS}
+    >
+      {#if connecting}<X class="size-3" />close{:else}<Plus class="size-3" />connect an app{/if}
+    </Button>
   {/snippet}
 
   {#if connecting}
-    <div class="mb-6 rounded-sm border border-ink-subtle bg-ink-raised p-4">
-      <div class="mb-3 flex items-start justify-between gap-3">
-        <div class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-          Add this address in your app, then approve it here.
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onclick={() => (connecting = false)}
-          aria-label="close"
-          class="shrink-0 text-warm-ghost hover:text-warm"
-        >
-          <X size={12} />
-        </Button>
-      </div>
-      <div class="flex items-center gap-2">
-        <code
-          class="flex-1 rounded-sm bg-ink px-3 py-2 font-mono text-[length:var(--text-small)] break-all text-warm"
-        >
-          {mcpAddress}
-        </code>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onclick={() => void copyAddress()}
-          class="shrink-0 text-warm-ghost hover:text-gold"
-          aria-label="copy"
-        >
+    <div class="mb-6">
+      <span class={SETTINGS_FIELD_LABEL_CLASS}>Add this address in your app</span>
+      <button
+        type="button"
+        onclick={() => void copyAddress()}
+        aria-label="Copy address"
+        class="group flex w-full items-center justify-between gap-3 rounded-sm border border-gold-dim px-3 py-2.5 text-left font-mono text-[length:var(--text-small)] text-warm outline-gold hover:border-gold focus-visible:outline-1"
+      >
+        <span class="min-w-0 break-all">{mcpAddress}</span>
+        <span class="shrink-0 text-warm-ghost group-hover:text-gold">
           {#if copied}<Check size={14} />{:else}<Copy size={14} />{/if}
-        </Button>
-      </div>
+        </span>
+      </button>
     </div>
   {/if}
+
   {#if connectionsQuery.isLoading && connections.length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
   {:else if connections.length === 0}
