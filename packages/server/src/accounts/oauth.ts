@@ -248,6 +248,18 @@ export const OAuthLive = Layer.effect(
           redirect_uris: [],
         },
       ],
+      // A client may register for the access scopes the MCP challenge names. They are scopes of
+      // the resource, granted per sign-in on the approval page, so they are not kept on the
+      // client, whose own scope list only limits the sign-in scopes.
+      extraClientMetadata: {
+        properties: ["scope"],
+        validator: (_ctx, _key, value, metadata) => {
+          if (typeof value !== "string") return;
+          const kept = value.split(" ").filter((scope) => scope !== "" && !SCOPES.includes(scope));
+          if (kept.length === 0) delete metadata.scope;
+          else metadata.scope = kept.join(" ");
+        },
+      },
       extraParams: {
         computer: (_ctx, value) => {
           if (value !== undefined && value.length > COMPUTER_NAME_LIMIT)
