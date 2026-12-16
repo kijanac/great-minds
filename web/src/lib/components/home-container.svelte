@@ -4,7 +4,7 @@
   import { untrack } from "svelte";
 
   import HomeContent from "#lib/components/home-content.svelte";
-  import { ErrorState, LoadingState } from "#lib/components/ui/feedback/index.ts";
+  import { ErrorState, Opening } from "#lib/components/ui/feedback/index.ts";
   import { useSavedSession } from "#lib/hooks/use-saved-session.svelte.ts";
   import { useVaults } from "#lib/hooks/use-vault.svelte.ts";
 
@@ -46,12 +46,10 @@
 
 {#if vaults.error}
   <ErrorState message="Couldn't load your vaults." onRetry={() => void vaults.refetch()} />
-{:else if vaults.isPending}
-  <LoadingState label="Loading…" />
+{:else if vaults.isPending || (sessionId && saved.isPending)}
+  <Opening />
 {:else if sessionId && saved.error}
   <ErrorState message="Couldn't load this conversation." onRetry={() => void saved.refetch()} />
-{:else if sessionId && saved.isLoading}
-  <LoadingState label="Loading conversation…" />
 {:else}
   {#key `${sessionId ?? "new"}:${visit}`}
     <HomeContent

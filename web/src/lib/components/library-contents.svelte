@@ -6,7 +6,8 @@
   import VaultSwitcher from "#lib/components/vault-switcher.svelte";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
   import { activeVault } from "#lib/hooks/use-vault.svelte.ts";
-  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { LoadingState, ErrorState } from "#lib/components/ui/feedback/index.ts";
+  import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
   import type { WikiArticleOverview } from "#lib/types.ts";
   import { formatShortDate } from "#lib/utils.ts";
 
@@ -25,7 +26,8 @@
     canUpdate,
     updating,
     updateError,
-    onOpen,
+    articleLink,
+    onRetry,
     onSources,
     onUpdate,
   }: {
@@ -43,7 +45,8 @@
     canUpdate: boolean;
     updating: boolean;
     updateError: string | null;
-    onOpen: (article: WikiArticleOverview) => void;
+    articleLink: ArticleLink;
+    onRetry: () => void;
     onSources: () => void;
     onUpdate: () => void;
   } = $props();
@@ -132,18 +135,9 @@
 {#if results}
   {@render results()}
 {:else if loading && articles.length === 0}
-  <div class="space-y-4">
-    {#each [0, 1, 2, 3, 4] as row (row)}
-      <div class="space-y-2 py-2">
-        <Skeleton class="h-5 w-2/3 bg-ink-raised" />
-        <Skeleton class="h-3 w-full bg-ink-raised" />
-      </div>
-    {/each}
-  </div>
-{:else if error}
-  <p class="font-mono text-[length:var(--text-chrome)] text-destructive">
-    {error}
-  </p>
+  <LoadingState inline label="Opening library…" />
+{:else if error && articles.length === 0}
+  <ErrorState message={error} {onRetry} />
 {:else if articles.length === 0}
   <div class="pt-6 text-center">
     <p class="mb-2 font-serif text-[length:var(--text-body)] text-warm-dim">No articles yet</p>
@@ -158,9 +152,8 @@
       <ol>
         {#each startHere as article, index (article.file_path)}
           <li class="border-t border-ink-subtle">
-            <button
-              type="button"
-              onclick={() => onOpen(article)}
+            <a
+              {...articleLink(article)}
               class="group flex w-full gap-4 py-4 text-left focus-visible:outline-none"
             >
               <span
@@ -179,7 +172,7 @@
                   >
                 {/if}
               </span>
-            </button>
+            </a>
           </li>
         {/each}
       </ol>
@@ -214,10 +207,9 @@
           >
         </h3>
         {#each group as article (article.file_path)}
-          <button
-            type="button"
-            onclick={() => onOpen(article)}
-            class="group block w-full border-t border-ink-subtle py-2.5 text-left focus-visible:outline-none"
+          <a
+            {...articleLink(article)}
+            class="group block w-full border-t border-ink-subtle py-2.5 text-left"
           >
             <span
               class="block font-serif text-[length:var(--text-body)] leading-snug text-warm-dim group-hover:text-warm group-focus-visible:text-warm [overflow-wrap:anywhere]"
@@ -229,7 +221,7 @@
                 >{article.precis}</span
               >
             {/if}
-          </button>
+          </a>
         {/each}
       </div>
     {/each}

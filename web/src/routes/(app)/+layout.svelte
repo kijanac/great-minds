@@ -32,5 +32,7 @@
 </script>
 
 {#if auth.ready && auth.isAuthenticated}
-  {@render children()}
+  {#key auth.userId}
+    {@render children()}
+  {/key}
 {/if}
