@@ -20,12 +20,7 @@
   import * as Select from "#lib/components/ui/select/index.ts";
   import { Textarea } from "#lib/components/ui/textarea/index.ts";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.ts";
-  import {
-    FILTER_CHIP_CLASS,
-    SELECT_CONTENT_CLASS,
-    SELECT_ITEM_CLASS,
-    SELECT_TRIGGER_CLASS,
-  } from "#lib/control-styles.ts";
+  import { FILTER_CHIP_CLASS } from "#lib/control-styles.ts";
   import { formatShortDate } from "#lib/utils.ts";
 
   let {
@@ -235,7 +230,7 @@
 
   {#if canPropose && showSubmit}
     <form onsubmit={submit} class="mt-4 space-y-3">
-      <div class="flex flex-col gap-3 sm:flex-row">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
         <Input
           bind:value={title}
           placeholder="title (optional)"
@@ -249,14 +244,10 @@
           class="h-8 flex-1 rounded-sm border-ink-border bg-transparent px-3 font-mono text-[length:var(--text-small)] text-warm caret-gold placeholder:text-warm-ghost focus-visible:border-gold-dim focus-visible:ring-0 dark:bg-transparent"
         />
         <Select.Root type="single" bind:value={contentType} disabled={create.isPending}>
-          <Select.Trigger size="sm" class={`h-8 ${SELECT_TRIGGER_CLASS}`}>
-            {contentType}
-          </Select.Trigger>
-          <Select.Content class={SELECT_CONTENT_CLASS}>
+          <Select.Trigger aria-label="Content type" class="sm:w-28">{contentType}</Select.Trigger>
+          <Select.Content>
             {#each ["texts", "news", "ideas"] as value (value)}
-              <Select.Item {value} label={value} class={SELECT_ITEM_CLASS}>
-                {value}
-              </Select.Item>
+              <Select.Item {value} />
             {/each}
           </Select.Content>
         </Select.Root>

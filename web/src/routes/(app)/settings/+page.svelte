@@ -13,7 +13,11 @@
   import { Button } from "#lib/components/ui/button/index.ts";
   import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
-  import { SETTINGS_ACTION_CLASS, SETTINGS_EMPTY_CLASS } from "#lib/control-styles.ts";
+  import {
+    SETTINGS_ACTION_CLASS,
+    SETTINGS_EMPTY_CLASS,
+    SETTINGS_LIST_CLASS,
+  } from "#lib/control-styles.ts";
   import { auth } from "#lib/auth.svelte.ts";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
   import { useSignInMethods } from "#lib/hooks/use-sign-in-methods.svelte.ts";
@@ -35,10 +39,13 @@
 </svelte:head>
 
 <div class="flex h-dvh flex-col overflow-hidden">
-  <PageHeader title="settings" />
+  <PageHeader />
 
-  <div class="min-h-0 flex-1 overflow-y-auto">
-    <div class="mx-auto flex max-w-[640px] flex-col gap-14 px-5 pt-10 pb-24 md:px-10">
+  <main class="min-h-0 flex-1 overflow-y-auto">
+    <div
+      class="mx-auto flex max-w-[640px] flex-col gap-[26px] px-4 pt-6 pb-24 sm:gap-9 sm:px-10 sm:pt-10"
+    >
+      <h1 class="editorial-title -mb-1.5">Settings</h1>
       <SettingsSection title="Vaults">
         {#snippet action()}
           <Button
@@ -47,7 +54,7 @@
             class={SETTINGS_ACTION_CLASS}
           >
             <Plus class="size-3" />
-            new vault
+            New vault
           </Button>
         {/snippet}
 
@@ -59,14 +66,14 @@
         {:else if vaults.isError}
           <ErrorState message="Couldn't load your vaults." onRetry={() => void vaults.refetch()} />
         {:else if list.length === 0}
-          <p class={SETTINGS_EMPTY_CLASS}>no vaults yet</p>
+          <p class={SETTINGS_EMPTY_CLASS}>No vaults yet</p>
         {:else}
-          <ul class="divide-y divide-ink-subtle border-y border-ink-subtle">
+          <ul class={SETTINGS_LIST_CLASS}>
             {#each list as vault (vault.id)}
               <li>
                 <a
                   href={`/vaults/${vault.id}/settings`}
-                  class="group flex w-full items-center justify-between gap-4 py-3 outline-none focus-visible:ring-1 focus-visible:ring-gold-dim"
+                  class="group flex min-h-[51px] w-full items-center justify-between gap-2.5 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-gold-dim"
                 >
                   <span class="flex min-w-0 items-baseline gap-3">
                     <span
@@ -83,7 +90,7 @@
                     {/if}
                   </span>
                   <span
-                    class="flex shrink-0 items-center gap-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost group-hover:text-warm-faint"
+                    class="flex shrink-0 items-center gap-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost group-hover:text-gold"
                   >
                     {formatShortDate(vault.created_at)}
                     <ChevronRight size={14} />
@@ -105,5 +112,5 @@
       <ConnectedAppsSection />
       <ApiKeysSection />
     </div>
-  </div>
+  </main>
 </div>

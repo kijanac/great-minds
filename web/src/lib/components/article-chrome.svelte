@@ -44,7 +44,7 @@
 
 <div class="flex h-dvh flex-col overflow-hidden">
   <header
-    class="flex shrink-0 items-center justify-between gap-3 border-b border-ink-subtle px-4 pt-4 pb-3 md:px-6"
+    class="flex shrink-0 items-center justify-between gap-1.5 border-b border-ink-subtle px-1.5 py-1.5 md:gap-3 md:px-4 md:py-3"
   >
     <div class="flex shrink-0 items-center gap-4">
       <Button
@@ -52,9 +52,9 @@
         size="icon-xs"
         onclick={onHome}
         aria-label="home"
-        class="text-muted-foreground hover:bg-transparent hover:text-gold"
+        class="size-11 text-muted-foreground hover:bg-transparent hover:text-gold md:size-6"
       >
-        <Home size={14} />
+        <Home class="size-[19px] stroke-[1.75] md:size-3.5" />
       </Button>
       <span
         title={label}

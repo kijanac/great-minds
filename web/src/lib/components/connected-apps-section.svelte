@@ -64,9 +64,9 @@
 
 <SettingsSection title="Connected apps">
   {#if connectionsQuery.isLoading && connections.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
+    <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
   {:else if connections.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>no apps signed in</p>
+    <p class={SETTINGS_EMPTY_CLASS}>No apps signed in</p>
   {:else}
     <ul class={SETTINGS_LIST_CLASS}>
       {#each connections as connection (connection.grant_id)}

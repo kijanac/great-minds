@@ -6,11 +6,7 @@
 
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import {
-    MENU_ITEM_CLASS,
-    POPOVER_SURFACE_CLASS,
-    SETTINGS_ACTION_CLASS,
-  } from "#lib/control-styles.ts";
+  import { SETTINGS_ACTION_CLASS } from "#lib/control-styles.ts";
 
   const {
     name,
@@ -29,7 +25,6 @@
   } = $props();
   let open = $state(false);
   const action = $derived(role ?? (saving ? "Adding…" : "Add as…"));
-  const itemClass = `${MENU_ITEM_CLASS} min-h-11 px-3 tracking-[0.04em]`;
 </script>
 
 <DropdownMenu.Root
@@ -46,7 +41,7 @@
         aria-label={`${action} · ${name}`}
         aria-disabled={disabled}
         aria-busy={saving !== undefined}
-        class={`${SETTINGS_ACTION_CLASS} min-h-11 w-24 justify-between gap-1 font-normal`}
+        class={`${SETTINGS_ACTION_CLASS} w-24 justify-between gap-1`}
       >
         {action}
         {#if saving}
@@ -57,28 +52,25 @@
       </Button>
     {/snippet}
   </DropdownMenu.Trigger>
-  <DropdownMenu.Content
-    align="end"
-    class={`${POPOVER_SURFACE_CLASS} w-max min-w-36 motion-reduce:animate-none`}
-  >
+  <DropdownMenu.Content variant="choice">
     {#each AssignableMemberRole.literals as item (item)}
       <DropdownMenu.Item
-        class={itemClass}
+        class={item === role ? "text-gold" : undefined}
         onSelect={() => {
           if (!disabled && item !== role) onChoose(item);
         }}
       >
         {role === undefined ? `Add as ${item}` : item}
         {#if item === role}
-          <Check class="ml-auto size-3" />
+          <Check class="ml-auto" />
           <span class="sr-only">(current)</span>
         {/if}
       </DropdownMenu.Item>
     {/each}
     {#if onRemove}
+      <DropdownMenu.Separator />
       <DropdownMenu.Item
         variant="destructive"
-        class={`${itemClass} mt-1 border-t border-ink-subtle text-destructive`}
         onSelect={() => {
           if (!disabled) onRemove();
         }}

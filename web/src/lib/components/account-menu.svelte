@@ -7,9 +7,8 @@
 
   import { goto } from "$app/navigation";
   import { auth } from "#lib/auth.svelte.ts";
-  import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import { MENU_ITEM_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import { COMMAND_TRIGGER_CLASS } from "#lib/control-styles.ts";
   import { theme } from "#lib/theme.svelte.ts";
 
   let signOutFailed = $state(false);
@@ -26,51 +25,29 @@
 
 {#if auth.isAuthenticated}
   <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon-sm"
-          aria-label="menu"
-          class="shrink-0 rounded-sm text-warm-ghost hover:bg-ink-raised hover:text-gold"
-        >
-          <Settings class="size-4" />
-        </Button>
-      {/snippet}
+    <DropdownMenu.Trigger aria-label="Account settings" class={COMMAND_TRIGGER_CLASS}>
+      <Settings
+        class="group-aria-expanded:rotate-30 motion-safe:transition-transform motion-safe:duration-[280ms] motion-safe:ease-[cubic-bezier(.22,1,.36,1)]"
+      />
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content
-      side="bottom"
-      align="end"
-      sideOffset={8}
-      class={`w-auto min-w-0 p-1 ${POPOVER_SURFACE_CLASS}`}
-    >
-      <DropdownMenu.Item
-        onclick={() => theme.toggle()}
-        class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
-      >
+    <DropdownMenu.Content>
+      <DropdownMenu.Item onSelect={() => void goto("/settings")}>
+        <SlidersHorizontal />
+        Settings
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => theme.toggle()}>
         {#if theme.current === "dark"}
-          <Sun class="size-3.5" />
-          light mode
+          <Sun />
+          Light mode
         {:else}
-          <Moon class="size-3.5" />
-          dark mode
+          <Moon />
+          Dark mode
         {/if}
       </DropdownMenu.Item>
-      <DropdownMenu.Item
-        onclick={() => void goto("/settings")}
-        class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
-      >
-        <SlidersHorizontal class="size-3.5" />
-        settings
-      </DropdownMenu.Item>
-      <DropdownMenu.Item
-        closeOnSelect={false}
-        onclick={() => void signOut()}
-        class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
-      >
-        <LogOut class="size-3.5" />
-        {signOutFailed ? "couldn’t sign out, try again" : "sign out"}
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item closeOnSelect={false} onSelect={() => void signOut()}>
+        <LogOut />
+        {signOutFailed ? "Couldn’t sign out, try again" : "Sign out"}
       </DropdownMenu.Item>
     </DropdownMenu.Content>
   </DropdownMenu.Root>
