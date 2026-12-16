@@ -273,7 +273,12 @@ export const WebSessions = Schema.Struct({
 });
 export type WebSessions = typeof WebSessions.Type;
 
-export const OAuthDecision = Schema.Struct({ approve: Schema.Boolean });
+export const OAuthDecision = Schema.Struct({
+  approve: Schema.Boolean,
+  can_ask: Schema.optionalKey(Schema.Boolean),
+  can_change: Schema.optionalKey(Schema.Boolean),
+});
+export type OAuthDecision = typeof OAuthDecision.Type;
 
 export const OAuthDecided = Schema.Struct({ redirect_to: Schema.String });
 

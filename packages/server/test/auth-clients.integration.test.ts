@@ -96,7 +96,7 @@ describe("API keys and signed-in clients", () => {
     const decided = await tab.go(`${base}/v1/auth/oauth/${uid}/decision`, {
       method: "POST",
       headers: { ...asUser, "content-type": "application/json" },
-      body: JSON.stringify({ approve: true }),
+      body: JSON.stringify({ approve: true, can_ask: true, can_change: true }),
     });
     const finished = await tab.go(String(asRecord(await decided.json()).redirect_to));
     expect(finished.headers.get("location")).toBe("http://localhost:5173/cli?status=approved");
@@ -235,7 +235,7 @@ describe("API keys and signed-in clients", () => {
       client_id: clientId,
       response_type: "code",
       redirect_uri: callback,
-      scope: "read ask",
+      scope: "read ask change",
       code_challenge: challenge,
       code_challenge_method: "S256",
       resource: "http://localhost:5173/v1/mcp",
@@ -258,12 +258,12 @@ describe("API keys and signed-in clients", () => {
       user_code: null,
       computer: null,
       can_ask: true,
-      can_change: false,
+      can_change: true,
     });
     const decided = await go(`${base}/v1/auth/oauth/${uid}/decision`, {
       method: "POST",
       headers: { ...asUser, "content-type": "application/json" },
-      body: JSON.stringify({ approve: true }),
+      body: JSON.stringify({ approve: true, can_ask: true }),
     });
     const resumed = await go(String(asRecord(await decided.json()).redirect_to));
     const returned = new URL(resumed.headers.get("location") ?? "");

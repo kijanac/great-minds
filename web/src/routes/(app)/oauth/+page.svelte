@@ -14,15 +14,11 @@
   const uid = $derived(page.url.searchParams.get("uid") ?? "");
   let view = $state<View>({ kind: "loading" });
   let busy = $state(false);
+  let canAsk = $state(false);
+  let canChange = $state(false);
 
-  const access = (request: OAuthRequest) =>
-    request.can_change
-      ? request.can_ask
-        ? "Read, ask and make changes in your vaults"
-        : "Read and make changes in your vaults"
-      : request.can_ask
-        ? "Read and ask in your vaults"
-        : "Read your vaults";
+  const optionClass = "flex items-center gap-2";
+  const boxClass = "h-4 w-4 shrink-0 accent-gold disabled:opacity-70";
 
   const failure = (reason: unknown) =>
     domainErrorDetail(reason) ?? "Something went wrong. Start the sign-in again from your app.";
@@ -42,7 +38,10 @@
     busy = true;
     try {
       const decided = await run(
-        api.auth.decideOAuthRequest({ params: { uid }, payload: { approve } }),
+        api.auth.decideOAuthRequest({
+          params: { uid },
+          payload: { approve, can_ask: canAsk, can_change: canChange },
+        }),
       );
       view = { kind: "leaving" };
       window.location.assign(decided.redirect_to);
@@ -87,7 +86,24 @@
           <dd class="break-all text-warm-dim">{view.request.redirect_host}</dd>
         {/if}
         <dt class="font-mono text-caption text-warm-ghost">Access</dt>
-        <dd class="text-warm-dim">{access(view.request)}</dd>
+        <dd class="space-y-1.5 text-warm-dim">
+          <label class={optionClass}>
+            <input type="checkbox" class={boxClass} checked disabled />
+            Read your vaults
+          </label>
+          {#if view.request.can_ask}
+            <label class={optionClass}>
+              <input type="checkbox" class={boxClass} bind:checked={canAsk} />
+              Ask questions
+            </label>
+          {/if}
+          {#if view.request.can_change}
+            <label class={optionClass}>
+              <input type="checkbox" class={boxClass} bind:checked={canChange} />
+              Add documents and make changes
+            </label>
+          {/if}
+        </dd>
       </dl>
       <div class="flex items-center gap-4">
         <button
