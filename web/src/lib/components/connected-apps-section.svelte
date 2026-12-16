@@ -2,17 +2,21 @@
   import type { OAuthConnection } from "@great-minds/domain";
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
+  import Plus from "@lucide/svelte/icons/plus";
+  import X from "@lucide/svelte/icons/x";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { api, run } from "#lib/api/app.ts";
   import { API_BASE } from "#lib/api/base-url.ts";
   import AccessRow from "#lib/components/access-row.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
     DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
+    SETTINGS_ACTION_CLASS,
     SETTINGS_EMPTY_CLASS,
     SETTINGS_LIST_CLASS,
   } from "#lib/control-styles.ts";
@@ -33,6 +37,7 @@
 
   const mcpAddress = new URL(`${API_BASE}/mcp`, window.location.origin).href;
   let copied = $state(false);
+  let connecting = $state(false);
 
   async function copyAddress(): Promise<void> {
     await navigator.clipboard.writeText(mcpAddress);
@@ -75,6 +80,49 @@
 </script>
 
 <SettingsSection title="Connected apps">
+  {#snippet action()}
+    {#if !connecting}
+      <Button variant="ghost" onclick={() => (connecting = true)} class={SETTINGS_ACTION_CLASS}>
+        <Plus class="size-3" />
+        connect an app
+      </Button>
+    {/if}
+  {/snippet}
+
+  {#if connecting}
+    <div class="mb-6 rounded-sm border border-ink-subtle bg-ink-raised p-4">
+      <div class="mb-3 flex items-start justify-between gap-3">
+        <div class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
+          Add this address in your app, then approve it here.
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onclick={() => (connecting = false)}
+          aria-label="close"
+          class="shrink-0 text-warm-ghost hover:text-warm"
+        >
+          <X size={12} />
+        </Button>
+      </div>
+      <div class="flex items-center gap-2">
+        <code
+          class="flex-1 rounded-sm bg-ink px-3 py-2 font-mono text-[length:var(--text-small)] break-all text-warm"
+        >
+          {mcpAddress}
+        </code>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onclick={() => void copyAddress()}
+          class="shrink-0 text-warm-ghost hover:text-gold"
+          aria-label="copy"
+        >
+          {#if copied}<Check size={14} />{:else}<Copy size={14} />{/if}
+        </Button>
+      </div>
+    </div>
+  {/if}
   {#if connectionsQuery.isLoading && connections.length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
   {:else if connections.length === 0}
@@ -92,15 +140,6 @@
       {/each}
     </ul>
   {/if}
-  <button
-    type="button"
-    onclick={() => void copyAddress()}
-    aria-label="Copy the address apps connect to"
-    class="group mt-3 flex w-full items-center justify-between gap-3 text-left font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost hover:text-gold"
-  >
-    <span class="min-w-0 break-all">{mcpAddress}</span>
-    {#if copied}<Check size={14} class="shrink-0" />{:else}<Copy size={14} class="shrink-0" />{/if}
-  </button>
 </SettingsSection>
 
 <AlertDialog.Root bind:open={confirmOpen}>
