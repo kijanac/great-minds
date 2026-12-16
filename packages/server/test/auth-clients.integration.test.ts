@@ -162,6 +162,32 @@ describe("API keys and signed-in clients", () => {
     expect(cancelled.headers.get("location")).toBe("http://localhost:5173/cli?status=cancelled");
     expect((await poll(String(declined.device_code))).body.error).toBe("access_denied");
 
+    const plain = (await start("tablet")).body;
+    const reader = browser();
+    const entered3 = await reader.go(`${oauth}/device?user_code=${String(plain.user_code)}`);
+    const handoff3 = await reader.submit(
+      `${oauth}/device`,
+      await reader.submit(`${oauth}/device`, entered3),
+    );
+    const uid3 =
+      /\/v1\/auth\/oauth\/([^/?]+)/.exec(handoff3.headers.get("location") ?? "")?.[1] ?? "";
+    const untouched = await reader.go(`${base}/v1/auth/oauth/${uid3}/decision`, {
+      method: "POST",
+      headers: { ...asUser, "content-type": "application/json" },
+      body: JSON.stringify({ approve: true }),
+    });
+    const settled = await reader.go(String(asRecord(await untouched.json()).redirect_to));
+    expect(settled.headers.get("location")).toBe("http://localhost:5173/cli?status=approved");
+    const readOnly = String((await poll(String(plain.device_code))).body.access_token);
+    expect((await api("GET", "/vaults", undefined, readOnly)).status).toBe(200);
+    expect((await api("GET", "/auth/connections", undefined, pair)).body).toEqual([
+      expect.objectContaining({ computer: "tablet", can_ask: false, can_change: false }),
+    ]);
+    const limited = await openMcp(base, readOnly);
+    expect(
+      (await limited.call("save_reference", { url: "https://example.com/" })).error,
+    ).toMatchObject({ message: "This app's sign-in can't add documents or make changes." });
+
     const third = browser();
     const unknown = await third.go(`${oauth}/device?user_code=BBBB-BBBB`);
     const missing = await third.submit(`${oauth}/device`, unknown);

@@ -1,8 +1,11 @@
 <script lang="ts">
   import type { OAuthConnection } from "@great-minds/domain";
+  import Check from "@lucide/svelte/icons/check";
+  import Copy from "@lucide/svelte/icons/copy";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { api, run } from "#lib/api/app.ts";
+  import { API_BASE } from "#lib/api/base-url.ts";
   import AccessRow from "#lib/components/access-row.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
@@ -27,6 +30,15 @@
       await queryClient.invalidateQueries({ queryKey: ["connections"] });
     },
   }));
+
+  const mcpAddress = new URL(`${API_BASE}/mcp`, window.location.origin).href;
+  let copied = $state(false);
+
+  async function copyAddress(): Promise<void> {
+    await navigator.clipboard.writeText(mcpAddress);
+    copied = true;
+    window.setTimeout(() => (copied = false), 1500);
+  }
 
   let confirmOpen = $state(false);
   let selected = $state<OAuthConnection | null>(null);
@@ -80,6 +92,15 @@
       {/each}
     </ul>
   {/if}
+  <button
+    type="button"
+    onclick={() => void copyAddress()}
+    aria-label="Copy the address apps connect to"
+    class="group mt-3 flex w-full items-center justify-between gap-3 text-left font-mono text-[length:var(--text-chrome)] tracking-[0.04em] text-warm-ghost hover:text-gold"
+  >
+    <span class="min-w-0 break-all">{mcpAddress}</span>
+    {#if copied}<Check size={14} class="shrink-0" />{:else}<Copy size={14} class="shrink-0" />{/if}
+  </button>
 </SettingsSection>
 
 <AlertDialog.Root bind:open={confirmOpen}>
