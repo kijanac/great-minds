@@ -439,11 +439,20 @@ describe("research tools in a reply", () => {
             finishPart("stop"),
           ],
         },
+        answerRound(),
+        {
+          kind: "parts",
+          parts: [
+            tokenPart("[Both](raw/texts/source.md#^p0, "),
+            tokenPart(`^p1) [again](${passage}) [unseen](raw/texts/source.md#^p9)`),
+            finishPart("stop"),
+          ],
+        },
       ],
     });
     await startHarness({ language });
 
-    const { snapshots } = await runReply({ question: "What about value?" });
+    const { snapshots, accepted } = await runReply({ question: "What about value?" });
 
     const expanded = String(
       language.streamCalls[1]!.messages.find(
@@ -454,6 +463,14 @@ describe("research tools in a reply", () => {
     const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”. Unknown: [source unavailable].`;
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer });
     expect(snapshots.every((snapshot) => !snapshot.answer.includes(passage))).toBe(true);
+    const next = await runReply({
+      question: "Which passages?",
+      session: { kind: "existing", id: accepted!.session_id },
+    });
+    const rendered =
+      "[Both](raw/texts/source.md) ([§1](raw/texts/source.md#^p0), [§2](raw/texts/source.md#^p1)) [again](raw/texts/source.md#^p1) unseen";
+    expect(next.snapshots.at(-1)).toMatchObject({ status: "completed", answer: rendered });
+    expect(next.snapshots.every((snapshot) => rendered.startsWith(snapshot.answer))).toBe(true);
   });
 
   it("matches genre exactly and tags leniently while keeping query_documents limit clamped", async () => {

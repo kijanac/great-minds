@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 
-import { citationsOf } from "@great-minds/domain";
+import { citationsOf, citedPassage } from "@great-minds/domain";
 
 import type { Citation } from "#lib/citations.ts";
 import AnswerBlock from "./answer-block.svelte";
@@ -34,7 +34,7 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
   );
   const opened: Citation[] = [];
   const text =
-    "Lenin wrote [to Martov](raw/docs/abcdef123456.md#^p4) and [the article](wiki/rsdlp.md).";
+    "Lenin wrote [to Martov](raw/docs/abcdef123456.md) ([§5](raw/docs/abcdef123456.md#^p4), [§11](raw/docs/abcdef123456.md#^p10)) and [the article](wiki/rsdlp.md).";
   const onLinkClick = vi.fn();
   const target = document.createElement("div");
   document.body.append(target);
@@ -58,12 +58,21 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
     "2 sources",
   );
 
-  target.querySelector<HTMLAnchorElement>('a[data-citation="1"]')?.click();
+  const links = target.querySelectorAll<HTMLAnchorElement>('a[data-citation="1"]');
+  expect([...links].map((link) => citedPassage(link.getAttribute("href")!))).toEqual([null, 4, 10]);
+  links[1]!.click();
   await vi.waitFor(() =>
     expect(
       target.querySelector("[data-citation-card]")?.textContent?.replace(/\s+/g, " ").trim(),
     ).toBe("1Untitled source The cited passage. source · §5 open"),
   );
+  links[2]!.click();
+  await vi.waitFor(() =>
+    expect(target.querySelector("[data-citation-card]")?.textContent).toContain("§11"),
+  );
+  target.querySelector<HTMLButtonElement>("[data-citation-card] button")?.click();
+  flushSync();
+  expect(citedPassage(opened[0]!.href)).toBe(10);
   expect(onLinkClick).not.toHaveBeenCalled();
   refs[1]?.click();
   flushSync();
@@ -71,7 +80,10 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
   expect(card?.textContent?.replace(/\s+/g, " ").trim()).toBe("2Rsdlp article open");
   card?.querySelector("button")?.click();
   flushSync();
-  expect(opened.map((citation) => citation.path)).toEqual(["wiki/rsdlp.md"]);
+  expect(opened.map((citation) => citation.path)).toEqual([
+    "raw/docs/abcdef123456.md",
+    "wiki/rsdlp.md",
+  ]);
   expect(target.querySelector("[data-citation-card]")).toBeNull();
 
   unmount(component);

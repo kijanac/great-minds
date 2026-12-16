@@ -1,21 +1,19 @@
 import { createHash } from "node:crypto";
 
-import { passageId } from "@great-minds/domain";
-import { Schema } from "effect";
+import { searchIndex, type VaultDatabase } from "@great-minds/database";
+import { passageId, passageMarkers } from "@great-minds/domain";
+import { sql } from "drizzle-orm";
+import { Effect, Schema } from "effect";
 
-// Documents the model can cite in this reply. The model cites by handle; the server writes every
-// link and label, so an answer can't carry a malformed link or a passage code as a label.
-//
-// Handles are derived from the document's path (and the passage number), not counted, so the same
-// passage has the same handle in every reply of a conversation: a handle an earlier reply showed
-// can never resolve to a different passage.
-//   P3k9a      a whole document
-//   P3k9a.19   passage 19 of it (the ^p19 anchor)
+import type { LlmMessage } from "../../platform/llm.ts";
 
-export const CitedDocument = Schema.Struct({
+const CitedDocument = Schema.Struct({
   prefix: Schema.String,
   path: Schema.String,
   title: Schema.String,
+  passages: Schema.mutable(Schema.Array(Schema.Int)).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.sync((): number[] => [])),
+  ),
 });
 export type CitedDocument = typeof CitedDocument.Type;
 
@@ -32,59 +30,40 @@ const digest = (text: string, length: number) =>
     .padStart(length, "0")
     .slice(0, length);
 
-const documentOf = (registry: CitationRegistry, path: string, title: string) => {
-  const existing = registry.documents.find((entry) => entry.path === path);
-  if (existing !== undefined) return existing;
-  let length = 4;
-  while (registry.documents.some((entry) => entry.prefix === digest(path, length))) length += 1;
-  const document = { prefix: digest(path, length), path, title };
-  registry.documents.push(document);
-  return document;
+const addPassages = (passages: number[], indices: number[]) => {
+  for (const i of indices) {
+    if (Number.isSafeInteger(i) && i >= 0 && !passages.includes(i)) passages.push(i);
+  }
 };
 
-export const documentHandle = (registry: CitationRegistry, path: string, title: string) =>
-  `P${documentOf(registry, path, title).prefix}`;
+const uniquePrefix = (documents: readonly CitedDocument[], path: string) => {
+  let prefix = digest(path, 4);
+  while (documents.some((doc) => doc.prefix === prefix)) prefix = digest(path, prefix.length + 1);
+  return prefix;
+};
+
+export const documentHandle = (
+  { documents }: CitationRegistry,
+  path: string,
+  title: string,
+  passages: number[] = [],
+) => {
+  let doc = documents.find((entry) => entry.path === path);
+  if (!doc) {
+    doc = { prefix: uniquePrefix(documents, path), path, title, passages: [] };
+    documents.push(doc);
+  }
+  addPassages(doc.passages, passages);
+  return `P${doc.prefix}`;
+};
 
 export const passageHandle = (
   registry: CitationRegistry,
   path: string,
   passage: number,
   title: string,
-) => `P${documentOf(registry, path, title).prefix}.${passage}`;
+) => `${documentHandle(registry, path, title, [passage])}.${passage}`;
 
-// Paths whose handles appear in earlier tool results, so a follow-up can cite what an earlier
-// reply showed.
-export const shownPaths = (content: string) => [
-  ...new Set([
-    ...[...content.matchAll(/^### P[0-9a-z]{4,}\.\d+ · (\S+), passage \d+/gm)].map((m) => m[1]!),
-    ...[...content.matchAll(/^# (\S+) \[[^\]]*\]\nCite this document as P[0-9a-z]{4,}/gm)].map(
-      (m) => m[1]!,
-    ),
-  ]),
-];
-
-const PASSAGE_HANDLE = /^P([0-9a-z]{4,})(?:\.(\d+))?$/;
-
-export type PassageRef = {
-  readonly path: string;
-  readonly title: string;
-  readonly passage: number | null;
-};
-
-export const lookupPassage = (registry: CitationRegistry, handle: string): PassageRef | null => {
-  const match = PASSAGE_HANDLE.exec(handle);
-  if (match === null) return null;
-  const document = registry.documents.find((entry) => entry.prefix === match[1]);
-  if (document === undefined) return null;
-  return {
-    path: document.path,
-    title: document.title,
-    passage: match[2] === undefined ? null : Number(match[2]),
-  };
-};
-
-// The heading a research tool shows above a passage. The metadata entry (passage -1) describes the
-// document and is not citable.
 export const passageHeading = (
   registry: CitationRegistry,
   path: string,
@@ -95,111 +74,74 @@ export const passageHeading = (
     ? `${path} (document details)`
     : `${passageHandle(registry, path, passage, title)} · ${path}, passage ${passage}`;
 
-const HANDLE = /^P[0-9a-z]{4,}(?:\.\d+)?$/;
-const HANDLE_LIST = /^\s*P[0-9a-z]{4,}(?:\.\d+)?(?:\s*,\s*P[0-9a-z]{4,}(?:\.\d+)?)*\s*$/;
-// Text that waits for the rest of a citation is released unchanged past this length.
-const HOLD_LIMIT = 600;
-
-const escapeLabel = (text: string) => text.replace(/[[\]\\]/g, (char) => `\\${char}`);
-const target = (ref: PassageRef) =>
-  ref.passage === null ? ref.path : `${ref.path}#${passageId(ref.passage)}`;
-
-export const unavailable = "[source unavailable]";
-
-// Rewrites citations in a streamed answer. Text passes straight through except from a `[` until
-// it is clear whether a citation follows: `[P3k9a.19]`, `[P3k9a.19, P7c2d.4]` and
-// `[your words](P3k9a.19)` are written out; any other bracket (a model-written link, a footnote,
-// plain brackets) is released unchanged. A link whose label is itself only handles is written as
-// the bare form, so a handle never shows as link text.
-export class CitationRenderer {
-  private held = "";
-  private readonly registry: CitationRegistry;
-  readonly unknown: string[] = [];
-
-  constructor(registry: CitationRegistry) {
-    this.registry = registry;
-  }
-
-  push(text: string): string {
-    let out = "";
-    for (const char of text) {
-      if (this.held.length === 0) {
-        if (char === "[") this.held = char;
-        else out += char;
-        continue;
+export const shownPassages = (messages: readonly LlmMessage[]) => {
+  const seen = new Map<string, Omit<CitedDocument, "title">>();
+  const calls = new Map<string, string>();
+  const record = (path: string, prefix: string, indices: number[]) => {
+    if (!/^(?:raw|wiki)\//.test(path) || digest(path, prefix.length) !== prefix) return;
+    const doc = seen.get(path) ?? { path, prefix, passages: [] };
+    addPassages(doc.passages, indices);
+    seen.set(path, doc);
+  };
+  for (const message of messages) {
+    if (message.role === "assistant") {
+      for (const call of message.tool_calls ?? []) calls.set(call.id, call.function.name);
+    }
+    if (message.role !== "tool") continue;
+    const tool = calls.get(message.tool_call_id);
+    const text = message.content;
+    if (tool === "read_document") {
+      const header = /^# (\S+) \[.*\]\n(?!\n)/.exec(text);
+      const cite = /^Cite this document as P([0-9a-z]{4,}); cite one passage as P\1\.N([.,])/m.exec(
+        text,
+      );
+      if (!header || !cite) continue;
+      const full = cite.index === header[0].length && cite[2] === ",";
+      record(header[1]!, cite[1]!, full ? passageMarkers(text).map((m) => m.passage) : []);
+    } else if (tool && ["expand_context", "search_content", "search_in_document"].includes(tool)) {
+      for (const match of text.matchAll(
+        /^### P([0-9a-z]{4,})\.(\d+) · (\S+), passage \2(?= — |$)/gm,
+      )) {
+        record(match[3]!, match[1]!, [Number(match[2])]);
       }
-      this.held += char;
-      out += this.settle(false);
     }
-    return out;
   }
-
-  end(): string {
-    return this.settle(true);
-  }
-
-  private settle(final: boolean): string {
-    const held = this.held;
-    if (held.length === 0) return "";
-    const close = held.indexOf("]");
-    if (close < 0) {
-      if (!final && held.length < HOLD_LIMIT) return "";
-      this.held = "";
-      return held;
-    }
-    const inner = held.slice(1, close);
-    const rest = held.slice(close + 1);
-    if (rest.length === 0 && !final) return "";
-    if (rest.startsWith("(")) {
-      const end = rest.indexOf(")");
-      if (end < 0) {
-        if (!final && held.length < HOLD_LIMIT) return "";
-        this.held = "";
-        return held;
-      }
-      const handle = rest.slice(1, end).trim();
-      const after = rest.slice(end + 1);
-      this.held = "";
-      const link = !HANDLE.test(handle)
-        ? held.slice(0, close + end + 2)
-        : HANDLE_LIST.test(inner)
-          ? this.list(inner)
-          : this.link(inner, handle);
-      return link + this.continueWith(after, final);
-    }
-    this.held = "";
-    const replaced = HANDLE_LIST.test(inner) ? this.list(inner) : held.slice(0, close + 1);
-    return replaced + this.continueWith(rest, final);
-  }
-
-  private continueWith(text: string, final: boolean) {
-    const out = this.push(text);
-    return final ? out + this.settle(true) : out;
-  }
-
-  private link(text: string, handle: string) {
-    const ref = lookupPassage(this.registry, handle);
-    if (ref !== null) return `[${text}](${target(ref)})`;
-    this.unknown.push(handle);
-    return text;
-  }
-
-  private list(inner: string) {
-    return inner
-      .split(",")
-      .map((part) => part.trim())
-      .map((handle) => {
-        const ref = lookupPassage(this.registry, handle);
-        if (ref !== null) return `[${escapeLabel(ref.title)}](${target(ref)})`;
-        this.unknown.push(handle);
-        return unavailable;
-      })
-      .join(", ");
-  }
-}
-
-// Renders a complete answer in one pass, for text that is not streamed.
-export const renderCitations = (registry: CitationRegistry, text: string) => {
-  const renderer = new CitationRenderer(registry);
-  return { text: renderer.push(text) + renderer.end(), unknown: renderer.unknown };
+  return seen;
 };
+
+type Target = { doc: CitedDocument; index?: number };
+export type CitationTargets = ReadonlyMap<string, Target>;
+
+export const citationTargets = (
+  docs: readonly CitedDocument[],
+  rows: readonly { path: string; index: number }[],
+): CitationTargets => {
+  const targets = new Map<string, Target>();
+  for (const doc of docs) {
+    const target = { doc };
+    targets.set(`P${doc.prefix}`, target).set(doc.path, target);
+  }
+  for (const { path, index } of rows) {
+    const doc = targets.get(path)?.doc;
+    if (!doc) continue;
+    const target = { doc, index };
+    targets.set(`P${doc.prefix}.${index}`, target).set(`${path}#${passageId(index)}`, target);
+  }
+  return targets;
+};
+
+export const indexedCitations = (db: VaultDatabase, registry: CitationRegistry) =>
+  Effect.gen(function* () {
+    const shown = registry.documents.filter((doc) => /^(?:raw|wiki)\//.test(doc.path));
+    const targets = shown.flatMap((doc) => doc.passages.map((index) => [doc.path, index]));
+    if (!targets.length) return citationTargets(shown, []);
+    const rows = yield* db.query((d) =>
+      d
+        .select({ path: searchIndex.path, index: searchIndex.chunkIndex })
+        .from(searchIndex)
+        .where(
+          sql`(${searchIndex.path}, ${searchIndex.chunkIndex}) in (select value ->> 0, value ->> 1 from json_each(${JSON.stringify(targets)}))`,
+        ),
+    );
+    return citationTargets(shown, rows);
+  });
