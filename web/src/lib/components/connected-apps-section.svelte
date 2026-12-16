@@ -94,7 +94,8 @@
 
   {#if connecting}
     <div class="mb-6">
-      <span class={SETTINGS_FIELD_LABEL_CLASS}>Add this address in your app</span>
+      <span class={SETTINGS_FIELD_LABEL_CLASS}>Add as a connector in Claude or another MCP app</span
+      >
       <button
         type="button"
         onclick={() => void copyAddress()}
