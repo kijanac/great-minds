@@ -202,6 +202,7 @@ describe("API keys and signed-in clients", () => {
             redirect_uris: [callback],
             grant_types: ["authorization_code", "refresh_token"],
             token_endpoint_auth_method: "none",
+            scope: "read ask change offline_access",
           }),
         })
       ).json(),
