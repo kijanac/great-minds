@@ -4,7 +4,8 @@
   import { linkDestination, webHref, type MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { HastNode } from "#lib/markdown-plugins.ts";
   import type { Paragraph } from "#lib/typeset.ts";
-  import { cn } from "#lib/utils.ts";
+  import { cn, sectionLabel } from "#lib/utils.ts";
+  import { citedPassage } from "@great-minds/domain";
   import HastNodeView from "./hast-node.svelte";
 
   type Variant = "panel" | "article" | "answer" | "btw";
@@ -151,6 +152,12 @@
   const citation = $derived(
     typeof node.properties?.dataCitation === "string" ? node.properties.dataCitation : null,
   );
+  const section = $derived(citation && link ? citedPassage(link.href) : null);
+  const sectionLink = $derived(
+    section !== null &&
+      node.children?.length === 1 &&
+      node.children[0]?.value === sectionLabel(section),
+  );
   const elementId = $derived(typeof node.properties?.id === "string" ? node.properties.id : null);
   const footnoteContent = $derived(footnoteId ? (footnoteDefinitions?.[footnoteId] ?? null) : null);
 </script>
@@ -251,7 +258,7 @@
       )}
     >
       {@render childNodes()}
-    </a>{#if citation}<sup class="ml-px"
+    </a>{#if citation && !sectionLink}<sup class="ml-px"
         ><button
           type="button"
           data-citation-ref={citation}

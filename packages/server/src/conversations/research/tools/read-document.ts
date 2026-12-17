@@ -1,4 +1,4 @@
-import type { OriginScope } from "@great-minds/domain";
+import { passageMarkers, type OriginScope } from "@great-minds/domain";
 import { Effect, Schema } from "effect";
 
 import { userOwner, vaultOwner } from "../../../platform/storage.ts";
@@ -48,8 +48,14 @@ export const readDocument = (
         source: yield* readSource({ full: true }),
       };
     const labels = yield* documentLabels(env, context, [path]);
-    const handle = documentHandle(context.citations, path, titleOf(labels, path));
-    if (content.length <= readWholeLimit) {
+    const full = content.length <= readWholeLimit;
+    const handle = documentHandle(
+      context.citations,
+      path,
+      titleOf(labels, path),
+      full ? passageMarkers(content).map((marker) => marker.passage) : [],
+    );
+    if (full) {
       return {
         content:
           `# ${path} [${context.vaultLabel}]\nCite this document as ${handle}; cite one passage as ${handle}.N, where N is the number after ^p at the end of that passage.\n\n` +
