@@ -11,12 +11,14 @@
 
   let {
     label,
+    viewport = $bindable(),
     onHome,
     onQuery,
     children,
     footer,
   }: {
     label: string;
+    viewport?: HTMLElement;
     onHome: () => void;
     onQuery: (question: string) => void;
     children: Snippet;
@@ -86,7 +88,7 @@
     <AccountMenu />
   </header>
 
-  <ReadingPane label="Article">
+  <ReadingPane label="Article" bind:ref={viewport}>
     {@render children()}
   </ReadingPane>
 

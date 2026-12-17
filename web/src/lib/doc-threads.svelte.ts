@@ -104,10 +104,11 @@ export class DocThreads {
   /** Expand a thread and scroll its anchor mark into view (chip "jump").
    * Drafts have no mark yet — fall back to scrolling their block (the
    * painted highlight). */
-  jumpTo = (threadId: string): void => {
+  jumpTo = (threadId: string, { scroll } = { scroll: true }): void => {
     const target = this.#findThread(threadId);
     if (!target) return;
     this.expanded = new Set([...this.expanded, threadId]);
+    if (!scroll) return;
     requestAnimationFrame(() => {
       const element = passageMark(threadId) ?? threadCard(threadId);
       if (element) revealPassage(element);
