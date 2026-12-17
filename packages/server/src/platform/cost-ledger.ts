@@ -85,17 +85,15 @@ export const insertCost = (
   values: Omit<typeof llmCostEvents.$inferInsert, "userId">,
 ) =>
   account.write((d) =>
-    d
-      .insert(llmCostEvents)
-      .values({
-        ...values,
-        userId: owner === null ? null : existingUser(owner),
-        replyId: existingReply(values.replyId ?? undefined, owner, values.vaultId),
-        sessionId:
-          values.sessionId == null
-            ? null
-            : sql<SessionId | null>`(select ${sessions.id} from ${sessions} where ${sessions.id} = ${values.sessionId} and ${sessions.userId} = ${owner} and ${sessions.vaultId} = ${values.vaultId})`,
-      }),
+    d.insert(llmCostEvents).values({
+      ...values,
+      userId: owner === null ? null : existingUser(owner),
+      replyId: existingReply(values.replyId ?? undefined, owner, values.vaultId),
+      sessionId:
+        values.sessionId == null
+          ? null
+          : sql<SessionId | null>`(select ${sessions.id} from ${sessions} where ${sessions.id} = ${values.sessionId} and ${sessions.userId} = ${owner} and ${sessions.vaultId} = ${values.vaultId})`,
+    }),
   );
 
 export const vaultOwnerId = (vaultFiles: VaultFiles["Service"], vaultId: Uuid) =>
