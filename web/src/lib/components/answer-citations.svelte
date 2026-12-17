@@ -32,8 +32,9 @@
   } = $props();
 
   let wide = $state(false);
-  let peek = $state<{ citation: Citation; top: number } | null>(null);
-  let selected = $state<Citation | null>(null);
+  type Reference = Citation & { hrefs?: string[]; sourceLabel?: string };
+  let peek = $state<{ citation: Reference; top: number } | null>(null);
+  let selected = $state<Reference | null>(null);
   const passages = new SvelteMap<string, DocChunk | null | "loading">();
   const abort = new AbortController();
   onDestroy(() => abort.abort());
@@ -55,8 +56,8 @@
     };
   });
 
-  const title = (citation: Citation) =>
-    sourceTitle?.(citation.path) ?? displayTitle(citation.path, null);
+  const title = (citation: Reference) =>
+    sourceTitle?.(citation.path) ?? citation.sourceLabel ?? displayTitle(citation.path, null);
 
   const load = (citation: Citation) => {
     const chunk = citedPassage(citation.href);
@@ -81,13 +82,22 @@
   };
 
   const linkOf = (element: HTMLElement) => {
-    const link = element.matches("a") ? element : element.closest("sup")?.previousElementSibling;
+    const link = element.matches("a, [data-hrefs]")
+      ? element
+      : element.closest("sup")?.parentElement?.previousElementSibling;
     return link instanceof HTMLElement ? link : element;
   };
-  const cited = (citation: Citation, element: HTMLElement): Citation => ({
-    ...citation,
-    href: linkOf(element).getAttribute("href") ?? citation.href,
-  });
+  const cited = (citation: Citation, element: HTMLElement): Reference => {
+    const hrefs = element.dataset.hrefs?.split(" ");
+    if (hrefs?.length)
+      return {
+        ...citation,
+        href: hrefs[0],
+        hrefs,
+        sourceLabel: element.dataset.label ?? citation.label,
+      };
+    return { ...citation, href: linkOf(element).getAttribute("href") ?? citation.href };
+  };
 
   const show = (citation: Citation, element: HTMLElement, current: HTMLElement) => {
     clearTimeout(leaving);
@@ -111,7 +121,7 @@
     const current = root;
     if (!current) return;
     const target = (event: Event) =>
-      event.target instanceof Element
+      event.target instanceof Element && event.target.closest(".answer-prose") === current
         ? event.target.closest<HTMLElement>("a[data-citation], [data-citation-ref]")
         : null;
     const citationOf = (element: HTMLElement) => {
@@ -121,7 +131,7 @@
     const enter = (event: Event) => {
       const element = target(event);
       const citation = element && citationOf(element);
-      if (margin && element && citation) show(citation, element, current);
+      if (margin && !selected && element && citation) show(citation, element, current);
     };
     const leave = (event: MouseEvent | FocusEvent) => {
       const element = target(event);
@@ -135,13 +145,15 @@
       if (!element || !citation) return;
       event.preventDefault();
       event.stopPropagation();
-      if (wide) {
-        clearTimeout(leaving);
-        peek = null;
-        mark(null);
-        onOpen(cited(citation, element));
+      const ref = cited(citation, element);
+      clearTimeout(leaving);
+      peek = null;
+      mark(null);
+      if (wide && (ref.hrefs?.length ?? 0) < 2) {
+        selected = null;
+        onOpen(ref);
       } else {
-        selected = cited(citation, element);
+        selected = ref;
         load(selected);
       }
     };
@@ -162,8 +174,7 @@
   });
 
   $effect(() => {
-    if (margin) selected = null;
-    else peek = null;
+    if (!margin) peek = null;
   });
 
   function dismiss(event: MouseEvent) {
@@ -184,11 +195,29 @@
   }}
 />
 
-{#snippet source(citation: Citation)}
+{#snippet source(citation: Reference)}
   {@const passage = passages.get(citation.href)}
   <div class="font-serif text-[length:var(--text-small)] leading-[1.45] text-warm">
     <span class="mr-1.5 font-mono text-[10px] text-gold">{citation.n}</span>{title(citation)}
   </div>
+  {#if citation.hrefs && citation.hrefs.length > 1}
+    <div class="flex flex-wrap gap-1 font-mono text-[12px] text-gold">
+      {#each citation.hrefs as href}
+        {@const section = citedPassage(href)}
+        {#if section !== null}<button
+            type="button"
+            class="min-h-10 min-w-10 cursor-pointer aria-pressed:underline underline-offset-4"
+            aria-pressed={citation.href === href}
+            onclick={() => {
+              const next = { ...citation, href };
+              if (peek) peek.citation = next;
+              else selected = next;
+              load(next);
+            }}>{sectionLabel(section)}</button
+          >{/if}
+      {/each}
+    </div>
+  {/if}
   {#if passage === "loading"}
     <div
       class="mt-2 h-10 animate-[pulse-fade_1.6s_ease-in-out_infinite] rounded-sm bg-ink-raised"
@@ -261,7 +290,7 @@
   </details>
 {/if}
 
-{#if selected && !margin}
+{#if selected}
   <div
     data-citation-card
     role="dialog"

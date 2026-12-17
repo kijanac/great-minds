@@ -193,7 +193,19 @@
   $effect(() => {
     if (session.phase !== "done") return;
     void tick().then(() => {
-      if (following) followBottom();
+      if (following && viewport) {
+        const last = session.exchanges.at(-1);
+        const prose =
+          last?.status === "completed"
+            ? content?.querySelector(`#exchange-${last.id} [data-answer] .answer-prose`)
+            : null;
+        if (!prose) followBottom();
+        else
+          viewport.scrollTop += Math.max(
+            0,
+            prose.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom,
+          );
+      }
       following = false;
     });
   });

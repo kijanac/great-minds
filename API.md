@@ -2450,6 +2450,8 @@ The reader checks the current receipt around each history read, then rechecks ow
 | `version` | number or `null` | DB observation version for the active attempt; null for history-only content. Compare only within the same `reply_id`. |
 | `ts` | ISO 8601 or `null` | Recorded timestamp; unknown historical time remains null. |
 
+A Markdown link such as `[Work title](raw/work.md#^p3 "citation")` uses the link title `citation` to mark an automatically inserted source label. A reader can show its citation number instead of the label. Preserve unmarked link text: it can be part of the sentence. Multiple passages of a work may follow its link as individual section links.
+
 BTWs are separate conversations in `threads`.
 
 `ThinkingSource`:

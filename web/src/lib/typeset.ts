@@ -1,4 +1,11 @@
-import { addHyphenation, breakLines, InvalidInputError, prepare } from "fast-justify";
+import {
+  addHyphenation,
+  breakLines,
+  InvalidInputError,
+  prepare,
+  type Line,
+  type Run as TextRun,
+} from "fast-justify";
 import { hyphenate } from "fast-justify/english";
 import { tick } from "svelte";
 
@@ -15,7 +22,9 @@ type Fragment = {
 
 export type Paragraph = Map<HastNode, Fragment[]>;
 
-type Run = { node: HastNode; text: string; style: string };
+type Run = TextRun<string> & { node: HastNode };
+type Row = Line & { from: number; until: number };
+export type LineHistory = { text: string; rows: Row[] };
 
 const inline = new Set(["p", "a", "em", "strong", "mark", "sup", "span", "del"]);
 
@@ -37,9 +46,61 @@ function prose(node: HastNode, noteSize: string) {
     if (child.tagName === "em") style = `italic ${style}`;
     if (child.tagName === "strong") style = `bold ${style}`;
     if (child.tagName === "sup") style = noteSize;
-    return (child.children ?? []).every((nested) => visit(nested, style));
+    if (!(child.children ?? []).every((nested) => visit(nested, style))) return false;
+    const n = child.properties?.dataCitation;
+    if (typeof n === "string") {
+      if (!child.reference && child.children?.[0]?.value?.startsWith("§")) return false;
+      runs.push({ node: child, text: n, style: "citation", kind: "unbreakable", startEdge: 1 });
+    }
+    return true;
   }
   return visit(node, "") ? runs : [];
+}
+
+function breakRows(
+  runs: Run[],
+  width: number,
+  measure: (text: string, style?: string) => number,
+  history?: LineHistory,
+) {
+  const text = history ? runs.map((run) => run.text).join("") : "";
+  const rows: Row[] = [];
+  let start = 0;
+  if (history) {
+    for (const row of history.rows) {
+      if (
+        row.until >= text.length ||
+        text.slice(start, row.until) !== history.text.slice(start, row.until)
+      )
+        break;
+      rows.push(row);
+      start = row.until;
+    }
+  }
+  let skip = start;
+  const tail = start
+    ? runs.flatMap((run) => {
+        const from = skip;
+        skip = Math.max(0, skip - run.text.length);
+        return from >= run.text.length ? [] : [{ ...run, text: run.text.slice(from) }];
+      })
+    : runs;
+  const prepared = prepare(tail, measure);
+  const starts = prepared.starts;
+  if (!starts || prepared.words.length < (start ? 1 : 2)) return null;
+  const { lines } = breakLines(addHyphenation(prepared, hyphenate, measure), width);
+  if (rows.length + lines.length < 2 || lines.some((line) => line.residual < 0)) return null;
+  const position = (line: Line) => start + starts[line.start] + (line.startOffset ?? 0);
+  for (const [i, line] of lines.entries()) {
+    const next = lines[i + 1];
+    rows.push({ ...line, from: position(line), until: next ? position(next) : Infinity });
+  }
+  if (history) {
+    history.text = text;
+    history.rows = rows.slice(0, -1);
+  }
+
+  return rows;
 }
 
 export function setParagraph(
@@ -47,15 +108,12 @@ export function setParagraph(
   width: number,
   measure: (text: string, style?: string) => number,
   noteSize: string,
+  history?: LineHistory,
 ): Paragraph | null {
   const runs = prose(node, noteSize);
   if (!runs.length || width <= 0) return null;
-  const prepared = prepare(runs, measure);
-  const starts = prepared.starts;
-  if (!starts || prepared.words.length < 2) return null;
-  const { lines } = breakLines(addHyphenation(prepared, hyphenate, measure), width);
-  if (lines.length < 2 || lines.some((line) => line.residual < 0)) return null;
-
+  const rows = breakRows(runs, width, measure, history);
+  if (!rows) return null;
   const parts: Paragraph = new Map();
   let index = 0;
   let offset = 0;
@@ -64,17 +122,16 @@ export function setParagraph(
     const limit = offset + run.text.length;
     let from = offset;
     while (from < limit) {
-      const line = lines[index];
+      const line = rows[index];
       if (!line) return null;
-      const next = lines[index + 1];
-      const until = next ? starts[next.start] + (next.startOffset ?? 0) : Infinity;
+      const { until } = line;
       const to = Math.min(until, limit);
       if (!(to > from)) return null;
       fragments.push({
         text: run.text.slice(from - offset, to - offset),
         wordSpacing: line.wordSpacing,
         letterSpacing: line.letterSpacing,
-        hang: from === starts[line.start] + (line.startOffset ?? 0) ? line.startHang : 0,
+        hang: from === line.from ? line.startHang : 0,
         end: to !== until ? undefined : line.isHyphenated ? "hyphen" : "break",
       });
       if (to === until) index++;
@@ -114,69 +171,89 @@ function preserveSelection(root: HTMLElement, reflow: () => void) {
   });
 }
 
-export function typeset(
-  root: HTMLElement,
-  tree: HastNode,
-  layouts: Record<number, Paragraph | undefined>,
-) {
+export function typeset(root: HTMLElement, layouts: Map<HastNode, Paragraph>, streamed: boolean) {
   const canvas = document.createElement("canvas").getContext("2d");
   if (!canvas) return;
-  const paragraphs = new Map<number, HastNode>();
-  for (const node of tree.children ?? []) {
-    const offset = node.position?.start?.offset;
-    if (node.tagName === "p" && offset !== undefined) paragraphs.set(offset, node);
-  }
+  let paragraphs = new Map<number, HastNode>();
+  const histories = new Map<number, LineHistory>();
   const pane = root.closest("[data-reading-pane]");
   const visible = new Set<Element>();
-  const clear = () => {
-    for (const offset of Object.keys(layouts)) delete layouts[Number(offset)];
-  };
   const fit = (element: Element) => {
     const offset = Number(element.getAttribute("data-block-offset"));
     const node = paragraphs.get(offset);
-    if (!node || layouts[offset]) return;
+    if (!node || layouts.has(node)) return;
     const viewportHeight = pane?.clientHeight ?? window.innerHeight;
     if (element.clientHeight > 3 * viewportHeight) return;
     const style = getComputedStyle(element);
     const width =
       element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     if (width <= 0 || style.direction !== "ltr") return;
+    const ref = element.querySelector("[data-citation-ref]");
+    const mono = ref ? getComputedStyle(ref).fontFamily : null;
     const note = element.querySelector("sup a, .footnote-sep");
     const noteSize = note ? getComputedStyle(note).fontSize : style.fontSize;
     const measure = (text: string, face = "") => {
-      canvas.font = `${face.endsWith("px") ? face : face + style.fontSize} ${style.fontFamily}`;
+      canvas.font =
+        face === "citation"
+          ? `10px ${mono}`
+          : `${face.endsWith("px") ? face : face + style.fontSize} ${style.fontFamily}`;
       return canvas.measureText(text).width;
     };
     try {
-      const parts = setParagraph(node, width, measure, noteSize);
-      if (parts) layouts[offset] = parts;
+      const history = streamed ? (histories.get(offset) ?? { text: "", rows: [] }) : undefined;
+      const parts = setParagraph(node, width, measure, noteSize, history);
+      if (history) histories.set(offset, history);
+      if (parts) layouts.set(node, parts);
     } catch (error) {
       if (!(error instanceof InvalidInputError)) throw error;
     }
   };
-  const viewport = new IntersectionObserver(
-    (entries) => {
-      preserveSelection(root, () => {
-        for (const { target, isIntersecting } of entries) {
-          if (isIntersecting) {
-            visible.add(target);
-            fit(target);
-          } else {
-            visible.delete(target);
-          }
-        }
-      });
-    },
-    { root: pane, rootMargin: "100% 0px" },
-  );
-  for (const element of root.querySelectorAll(":scope > p[data-block-offset]"))
-    viewport.observe(element);
+  const viewport = streamed
+    ? null
+    : new IntersectionObserver(
+        (entries) => {
+          preserveSelection(root, () => {
+            for (const { target, isIntersecting } of entries) {
+              if (isIntersecting) {
+                visible.add(target);
+                fit(target);
+              } else {
+                visible.delete(target);
+              }
+            }
+          });
+        },
+        { root: pane, rootMargin: "100% 0px" },
+      );
+  const update = (tree: HastNode, tail: HastNode | null) => {
+    const previous = paragraphs;
+    paragraphs = new Map();
+    for (const node of [...(tree.children ?? []), ...(tail?.children ?? [])]) {
+      const offset = node.position?.start?.offset;
+      if (node.tagName === "p" && offset !== undefined) paragraphs.set(offset, node);
+    }
+    for (const [key, node] of previous) {
+      if (paragraphs.get(key) !== node) layouts.delete(node);
+      if (!paragraphs.has(key)) histories.delete(key);
+    }
+    viewport?.disconnect();
+    visible.clear();
+    for (const element of root.querySelectorAll(":scope > p[data-block-offset]")) {
+      if (viewport) viewport.observe(element);
+      else {
+        visible.add(element);
+        const offset = Number(element.getAttribute("data-block-offset"));
+        if (paragraphs.get(offset) !== previous.get(offset)) fit(element);
+      }
+    }
+  };
   let frame: number;
   const remeasure = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() =>
       preserveSelection(root, () => {
-        clear();
+        layouts.clear();
+        histories.clear();
         visible.forEach(fit);
       }),
     );
@@ -189,11 +266,14 @@ export function typeset(
   });
   resize.observe(root);
   document.fonts.addEventListener("loadingdone", remeasure);
-  return () => {
-    document.fonts.removeEventListener("loadingdone", remeasure);
-    cancelAnimationFrame(frame);
-    viewport.disconnect();
-    resize.disconnect();
-    clear();
+  return {
+    update,
+    destroy() {
+      document.fonts.removeEventListener("loadingdone", remeasure);
+      cancelAnimationFrame(frame);
+      viewport?.disconnect();
+      resize.disconnect();
+      layouts.clear();
+    },
   };
 }
