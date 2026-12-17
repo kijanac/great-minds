@@ -150,7 +150,7 @@
   {#if (step.kind === "read" || step.kind === "links") && onOpen && !step.pending}
     <button
       type="button"
-      class={`${serif} underline decoration-ink-border decoration-dotted underline-offset-4 transition-colors hover:text-gold hover:decoration-gold hover:decoration-solid`}
+      class={`${serif} min-w-0 text-left underline decoration-ink-border decoration-dotted underline-offset-4 transition-colors hover:text-gold hover:decoration-gold hover:decoration-solid`}
       onclick={() => onOpen?.(step.source)}>{title(step.source)}</button
     >
   {:else if step.kind === "read" || step.kind === "links"}
@@ -193,7 +193,7 @@
         >
       {/if}
       {#if step.kind === "search" && step.source.path !== null && step.source.hits?.[0]}
-        <span class="whitespace-nowrap tabular-nums">
+        <span class="min-w-0 tabular-nums">
           {step.source.hits[0].chunks
             .filter((chunk) => chunk >= 0)
             .map((chunk) => sectionLabel(chunk))
@@ -202,10 +202,10 @@
       {/if}
     </div>
     {#if step.kind === "read"}
-      <div class="mt-[3px] mb-0.5 flex items-center gap-2.5">
+      <div class="mt-[3px] mb-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <SourceStrip {step} reading={glowing(step)} />
         {#if !(step.source.full === true && step.source.chunks)}
-          <span class="whitespace-nowrap tabular-nums">{readLabel(step)}</span>
+          <span class="min-w-0 tabular-nums">{readLabel(step)}</span>
         {/if}
       </div>
     {:else if step.kind === "search" && step.source.path === null && step.source.hits?.length}
