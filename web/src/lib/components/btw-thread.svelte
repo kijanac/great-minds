@@ -60,11 +60,15 @@
       if (newDraft) focusedDraft = true;
       void tick().then(() => {
         if (!element.isConnected || element.disabled) return;
-        const active = document.activeElement;
-        if (newDraft || active === null || active === document.body) {
-          element.focus({ preventScroll: true });
-          element.scrollIntoView({ block: "nearest" });
+        if (!newDraft) {
+          const active = document.activeElement;
+          if (active && active !== document.body) return;
+          const pane = element.closest("[data-reading-pane]")?.getBoundingClientRect();
+          const field = element.getBoundingClientRect();
+          if (field.top < (pane?.top ?? 0) || field.bottom > (pane?.bottom ?? innerHeight)) return;
         }
+        element.focus({ preventScroll: true });
+        if (newDraft) element.scrollIntoView({ block: "nearest" });
       });
     }
   });
