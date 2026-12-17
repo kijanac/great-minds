@@ -1,30 +1,56 @@
-import type { HastNode } from "#lib/markdown-plugins.ts";
-import { citationPath, type Citation } from "@great-minds/domain";
+import { hastText, type HastNode } from "#lib/markdown-plugins.ts";
+import { citationPath, citedPassage, type Citation } from "@great-minds/domain";
 
 export type { Citation };
 
+function takeSections(nodes: HastNode[], at: number, path: string) {
+  const hrefs: string[] = [];
+  if (nodes[at]?.value !== " (") return hrefs;
+  for (let i = at + 1; i < nodes.length; i += 2) {
+    const link = nodes[i],
+      href = link.properties?.href;
+    if (link.tagName !== "a" || typeof href !== "string" || citationPath(href) !== path) break;
+    const section = citedPassage(href);
+    if (section === null || hastText(link) !== `§${section + 1}`) break;
+    hrefs.push(href);
+    const after = nodes[i + 1];
+    if (after?.value?.startsWith(")") && hrefs.length > 1) {
+      after.value = after.value.slice(1);
+      nodes.splice(at, i + 1 - at);
+      return hrefs;
+    }
+    if (after?.value !== ", ") break;
+  }
+  return [];
+}
+
 export function numberCitations(tree: HastNode, citations: readonly Citation[]): HastNode {
   const numbers = new Map(citations.map((citation) => [citation.path, citation.n]));
-  const walk = (node: HastNode): void => {
-    const href = node.properties?.href;
-    if (
-      node.type === "element" &&
-      node.tagName === "a" &&
-      typeof href === "string" &&
-      (href.startsWith("raw/") || href.startsWith("wiki/"))
-    ) {
-      const n = numbers.get(citationPath(href));
-      if (n !== undefined) node.properties = { ...node.properties, dataCitation: String(n) };
+  function walk(nodes: HastNode[]) {
+    for (const [index, node] of nodes.entries()) {
+      if (node.children) walk(node.children);
+      const href = node.properties?.href;
+      if (node.tagName !== "a" || typeof href !== "string") continue;
+      const path = citationPath(href),
+        n = numbers.get(path);
+      if (n === undefined) continue;
+      node.properties = { ...node.properties, dataCitation: String(n) };
+      if (node.properties.title === "citation") {
+        const previous = nodes[index - 1];
+        if (previous?.type === "text" && previous.value) previous.value = previous.value.trimEnd();
+        const sections = takeSections(nodes, index + 1, path);
+        node.reference = { label: hastText(node), hrefs: sections.length ? sections : [href] };
+        node.children = [];
+      }
     }
-    node.children?.forEach(walk);
-  };
-  walk(tree);
+  }
+  walk(tree.children ?? []);
   return tree;
 }
 
 export const answerForClipboard = (markdown: string, origin: string) =>
   markdown.replace(
-    /\]\(((?:raw|wiki)\/[^)\s]+)\)/g,
+    /\]\(((?:raw|wiki)\/[^)\s]+)(?: "citation")?\)/g,
     (_, href: string) => `](${new URL(`/doc/${href}`, origin).href})`,
   );
 

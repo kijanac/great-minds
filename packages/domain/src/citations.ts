@@ -12,7 +12,7 @@ export const Citation = Schema.Struct({
 export type Citation = typeof Citation.Type;
 
 const LINK =
-  /(`+|~{3,})[\s\S]*?\1|\[((?:\\.|[^\\[\]]|\[[^\]\n]*\])+)\]\(((?:raw|wiki)\/[^)\s]+)\)/g;
+  /(`+|~{3,})[\s\S]*?\1|\[((?:\\.|[^\\[\]]|\[[^\]\n]*\])+)\]\(((?:raw|wiki)\/[^)\s]+)(?: "citation")?\)/g;
 
 export const citationPath = (href: string) => {
   const hash = href.indexOf("#");

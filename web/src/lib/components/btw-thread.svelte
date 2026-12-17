@@ -6,6 +6,7 @@
   import Square from "@lucide/svelte/icons/square";
   import { tick } from "svelte";
 
+  import AnswerBlock from "#lib/components/answer-block.svelte";
   import ReplySubmissionError from "#lib/components/reply-submission-error.svelte";
   import SessionTurn from "#lib/components/session-turn.svelte";
   import ThreadSurface from "#lib/components/thread-surface.svelte";
@@ -18,6 +19,7 @@
 
   let {
     btw,
+    sourceTitle,
     onDismiss,
     readOnly = false,
     open = true,
@@ -25,6 +27,7 @@
     hideWhenClosed = false,
   }: {
     btw: ThreadLike;
+    sourceTitle?: (path: string) => string | null;
     onDismiss?: (btwId: string) => void;
     readOnly?: boolean;
     open?: boolean;
@@ -110,23 +113,35 @@
 
       <Collapsible.Content>
         {#each btw.exchanges as exchange (exchange.id)}
+          {@const streaming = exchange.status === "running" && live?.phase !== "finalizing"}
           <SessionTurn
             {exchange}
             onOpen={opener && live ? (source) => opener.openSource(exchange, source) : undefined}
             onRetry={live?.retryTarget?.exchange.id === exchange.id
               ? () => live.retry(exchange.id)
               : undefined}
-            streaming={exchange.status === "running" && live?.phase !== "finalizing"}
-            compact={{
-              onLinkClick: (link, event) => {
-                if (opener && live && link.kind === "raw") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  opener.openCitation(exchange, link.href);
-                } else opener?.followLink?.(link, event);
-              },
-            }}
-          />
+            {streaming}
+            compact
+          >
+            {#snippet body(text)}
+              <AnswerBlock
+                {text}
+                {streaming}
+                variant="btw"
+                marginFootnotes={false}
+                citations={exchange.citations}
+                citationVault={live?.vaultId ?? null}
+                sourceTitle={(path) =>
+                  sourceTitle?.(path) ??
+                  exchange.sources.find((s) => s.label === path)?.title ??
+                  null}
+                onLinkClick={opener?.followLink}
+                onCitation={opener && live
+                  ? (citation) => opener.openCitation(exchange, citation.href)
+                  : undefined}
+              />
+            {/snippet}
+          </SessionTurn>
         {/each}
 
         {#if live?.unavailable}

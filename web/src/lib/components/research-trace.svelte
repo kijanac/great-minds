@@ -231,7 +231,7 @@
   </li>
 {/snippet}
 
-{#if steps.length > 0 || running}
+{#if steps.length > 0 || (running && !answering)}
   <section
     class={`${compact ? "mb-2.5" : "mb-7"} font-mono text-[length:var(--text-chrome)] leading-[1.7] tracking-[0.02em] text-warm-ghost`}
     aria-label="How this answer was researched"

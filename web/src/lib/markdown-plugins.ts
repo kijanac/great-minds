@@ -9,6 +9,7 @@ export interface HastNode {
   tagName?: string;
   value?: string;
   properties?: Record<string, unknown>;
+  reference?: { label: string; hrefs: string[] };
   children?: HastNode[];
   position?: {
     start?: { line?: number; column?: number; offset?: number };

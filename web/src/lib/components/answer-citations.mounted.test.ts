@@ -34,7 +34,7 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
   );
   const opened: Citation[] = [];
   const text =
-    "Lenin wrote [to Martov](raw/docs/abcdef123456.md) ([§5](raw/docs/abcdef123456.md#^p4), [§11](raw/docs/abcdef123456.md#^p10)) and [the article](wiki/rsdlp.md).";
+    'Lenin wrote [to Martov](raw/docs/abcdef123456.md) ([§5](raw/docs/abcdef123456.md#^p4), [§11](raw/docs/abcdef123456.md#^p10)) and [the article](wiki/rsdlp.md). A claim [Letter](raw/docs/abcdef123456.md "citation") ([§5](raw/docs/abcdef123456.md#^p4), [§11](raw/docs/abcdef123456.md#^p10)).';
   const onLinkClick = vi.fn();
   const target = document.createElement("div");
   document.body.append(target);
@@ -53,7 +53,8 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
   });
   flushSync();
   const refs = [...target.querySelectorAll<HTMLButtonElement>("[data-citation-ref]")];
-  expect(refs.map((ref) => ref.textContent)).toEqual(["1", "2"]);
+  expect(refs.map((ref) => ref.textContent)).toEqual(["1", "2", "1"]);
+  expect(target.querySelector("p")?.textContent).toContain("A claim1.");
   expect(target.querySelector("summary")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
     "2 sources",
   );
@@ -85,6 +86,16 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
     "wiki/rsdlp.md",
   ]);
   expect(target.querySelector("[data-citation-card]")).toBeNull();
+  refs[2]!.click();
+  flushSync();
+  const preview = target.querySelector("[data-citation-card]")!;
+  expect(preview.textContent).toContain("Letter");
+  const buttons = preview.querySelectorAll("button");
+  expect([...buttons].map((button) => button.textContent?.trim())).toEqual(["§5", "§11", "open"]);
+  buttons[1]!.click();
+  flushSync();
+  buttons[2]!.click();
+  expect(citedPassage(opened[2]!.href)).toBe(10);
 
   unmount(component);
   target.remove();

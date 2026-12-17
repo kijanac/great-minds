@@ -1,6 +1,6 @@
 <script lang="ts">
   import { stripPassageMarkers, type Uuid } from "@great-minds/domain";
-  import { tick, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
 
   import { capturePassage, rangeFromOffsets } from "#lib/anchor.ts";
   import { placeAnchors, type Placement, type ThreadAnchor } from "#lib/anchor-marks.ts";
@@ -55,7 +55,7 @@
     onSelection?: (info: SelectionInfo) => void;
     onBtwDismiss?: (btwId: string) => void;
     onLinkClick?: MarkdownLinkClick;
-    variant?: "answer" | "article";
+    variant?: "answer" | "article" | "btw";
     marginFootnotes?: boolean;
     blockRefs?: boolean;
     headingIds?: Readonly<Record<string, string>>;
@@ -101,11 +101,11 @@
   );
   const fullTree = $derived(fullParsed.tree);
   const layouts = $state<Record<number, Paragraph | undefined>>({});
+  const streamed = untrack(() => streaming);
   $effect(() => {
     const element = root;
     if (
       !element ||
-      variant !== "article" ||
       streaming ||
       !document.fonts ||
       typeof ResizeObserver === "undefined" ||
@@ -117,7 +117,7 @@
     let active = true;
     void Promise.all([import("#lib/typeset.ts"), document.fonts.ready]).then(
       ([module]) => {
-        if (active) dispose = module.typeset(element, tree, layouts);
+        if (active) dispose = module.typeset(element, tree, layouts, streamed);
       },
       () => undefined,
     );
@@ -380,7 +380,7 @@
     {onLinkClick}
     class={leadingTitle
       ? "select-text [&>h1:first-child]:mb-3 [&>h1:first-child]:editorial-title"
-      : "select-text"}
+      : "select-text answer-prose"}
   >
     {#snippet children({
       footnoteMode,
@@ -394,9 +394,7 @@
           {node}
           {variant}
           blockOffset={node.position?.start?.offset}
-          layout={variant === "article" &&
-          node.tagName === "p" &&
-          node.position?.start?.offset != null
+          layout={node.tagName === "p" && node.position?.start?.offset != null
             ? layouts[node.position.start.offset]
             : undefined}
           topLevel
@@ -430,6 +428,7 @@
                 onOpenChange={() => toggleThread(btw.id)}
                 hideWhenClosed={!btw.draft}
                 {readOnly}
+                {sourceTitle}
                 onDismiss={onBtwDismiss}
               />
             {/each}

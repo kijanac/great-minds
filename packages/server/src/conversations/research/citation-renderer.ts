@@ -33,12 +33,17 @@ const titleOf = ({ title }: CitedDocument) => {
   return (plain || "Untitled source").replace(/[[\]\\]/g, (char) => `\\${char}`);
 };
 
-const group = (doc: CitedDocument, indices: Set<number>, label = titleOf(doc)) => {
+const group = (doc: CitedDocument, indices: Set<number>, label?: string) => {
   const path = encodeURI(doc.path).replaceAll("(", "%28").replaceAll(")", "%29");
   const anchor = (index: number) => `${path}#${passageId(index)}`;
   const sections = [...indices];
   const href = sections.length === 1 ? anchor(sections[0]!) : path;
-  const link = label === "" ? `](${href})` : `[${label}](${href})`;
+  const link =
+    label === undefined
+      ? `[${titleOf(doc)}](${href} "citation")`
+      : label === ""
+        ? `](${href})`
+        : `[${label}](${href})`;
   if (sections.length <= 1) return link;
   const links = sections.map((i) => `[§${i + 1}](${anchor(i)})`);
   return `${link} (${links.join(", ")})`;

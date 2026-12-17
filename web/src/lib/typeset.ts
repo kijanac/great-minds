@@ -1,4 +1,10 @@
-import { addHyphenation, breakLines, InvalidInputError, prepare } from "fast-justify";
+import {
+  addHyphenation,
+  breakLines,
+  InvalidInputError,
+  prepare,
+  type Run as TextRun,
+} from "fast-justify";
 import { hyphenate } from "fast-justify/english";
 import { tick } from "svelte";
 
@@ -15,7 +21,7 @@ type Fragment = {
 
 export type Paragraph = Map<HastNode, Fragment[]>;
 
-type Run = { node: HastNode; text: string; style: string };
+type Run = TextRun<string> & { node: HastNode };
 
 const inline = new Set(["p", "a", "em", "strong", "mark", "sup", "span", "del"]);
 
@@ -37,7 +43,13 @@ function prose(node: HastNode, noteSize: string) {
     if (child.tagName === "em") style = `italic ${style}`;
     if (child.tagName === "strong") style = `bold ${style}`;
     if (child.tagName === "sup") style = noteSize;
-    return (child.children ?? []).every((nested) => visit(nested, style));
+    if (!(child.children ?? []).every((nested) => visit(nested, style))) return false;
+    const n = child.properties?.dataCitation;
+    if (typeof n === "string") {
+      if (!child.reference && child.children?.[0]?.value?.startsWith("§")) return false;
+      runs.push({ node: child, text: n, style: "citation", kind: "unbreakable", startEdge: 1 });
+    }
+    return true;
   }
   return visit(node, "") ? runs : [];
 }
@@ -118,6 +130,7 @@ export function typeset(
   root: HTMLElement,
   tree: HastNode,
   layouts: Record<number, Paragraph | undefined>,
+  streamed = false,
 ) {
   const canvas = document.createElement("canvas").getContext("2d");
   if (!canvas) return;
@@ -141,10 +154,15 @@ export function typeset(
     const width =
       element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     if (width <= 0 || style.direction !== "ltr") return;
+    const ref = element.querySelector("[data-citation-ref]");
+    const mono = ref ? getComputedStyle(ref).fontFamily : null;
     const note = element.querySelector("sup a, .footnote-sep");
     const noteSize = note ? getComputedStyle(note).fontSize : style.fontSize;
     const measure = (text: string, face = "") => {
-      canvas.font = `${face.endsWith("px") ? face : face + style.fontSize} ${style.fontFamily}`;
+      canvas.font =
+        face === "citation"
+          ? `10px ${mono}`
+          : `${face.endsWith("px") ? face : face + style.fontSize} ${style.fontFamily}`;
       return canvas.measureText(text).width;
     };
     try {
@@ -169,8 +187,10 @@ export function typeset(
     },
     { root: pane, rootMargin: "100% 0px" },
   );
-  for (const element of root.querySelectorAll(":scope > p[data-block-offset]"))
-    viewport.observe(element);
+  const edge = streamed ? (pane?.getBoundingClientRect().bottom ?? window.innerHeight) : -Infinity;
+  for (const element of root.querySelectorAll(":scope > p[data-block-offset]")) {
+    if (!streamed || element.getBoundingClientRect().top >= edge) viewport.observe(element);
+  }
   let frame: number;
   const remeasure = () => {
     cancelAnimationFrame(frame);

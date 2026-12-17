@@ -460,7 +460,7 @@ describe("research tools in a reply", () => {
       )?.content,
     );
     expect(expanded).toContain(`### ${passage} · raw/texts/source.md, passage 1`);
-    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”. Unknown: [source unavailable].`;
+    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1 "citation"), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”. Unknown: [source unavailable].`;
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer });
     expect(snapshots.every((snapshot) => !snapshot.answer.includes(passage))).toBe(true);
     const next = await runReply({
