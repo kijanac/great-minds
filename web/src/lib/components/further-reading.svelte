@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { LinkItem } from "#lib/api/doc.ts";
 
-  let { articles, href }: { articles: readonly LinkItem[]; href: (path: string) => string } =
+  import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
+  let { articles, articleLink }: { articles: readonly LinkItem[]; articleLink: ArticleLink } =
     $props();
   const [lead, ...others] = $derived(articles);
 </script>
@@ -14,7 +15,7 @@
 
 {#snippet invitation(item: LinkItem, featured = false)}
   <a
-    href={href(item.file_path)}
+    {...articleLink(item)}
     aria-label={`Read article: ${item.title}`}
     class={featured
       ? "featured mx-auto mt-5.5 block max-w-xl text-center outline-offset-4"
@@ -64,7 +65,7 @@
                 {@render invitation(item)}
               </details>
             {:else}
-              <a class="row" href={href(item.file_path)}>
+              <a class="row" {...articleLink(item)}>
                 <span class="label">{item.title}</span>
                 {@render arrow()}
               </a>

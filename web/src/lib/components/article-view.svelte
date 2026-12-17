@@ -7,6 +7,7 @@
   import FurtherReading from "#lib/components/further-reading.svelte";
   import PassageLink from "#lib/components/passage-link.svelte";
   import type { Conversation } from "#lib/conversation.svelte.ts";
+  import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { ReferencePromotionAction, SelectionInfo } from "#lib/types.ts";
 
@@ -19,7 +20,7 @@
     supersededBy = null,
     onSupersessorClick,
     related = [],
-    relatedHref,
+    articleLink,
     onLinkClick,
     panelDocked = false,
     threads = [],
@@ -39,7 +40,7 @@
     supersededBy?: string | null;
     onSupersessorClick?: (slug: string) => void;
     related?: readonly LinkItem[];
-    relatedHref: (filePath: string) => string;
+    articleLink: ArticleLink;
     onLinkClick?: MarkdownLinkClick;
     panelDocked?: boolean;
     threads?: Conversation[];
@@ -93,6 +94,6 @@
     {/snippet}
   </AnswerBlock>
   {#if !archived}
-    <FurtherReading articles={related} href={relatedHref} />
+    <FurtherReading articles={related} {articleLink} />
   {/if}
 </article>

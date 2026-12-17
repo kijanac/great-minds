@@ -42,11 +42,7 @@
   } from "#lib/hooks/use-sessions.svelte.ts";
   import { useSettledText } from "#lib/hooks/use-settled-text.svelte.ts";
   import { useReferences } from "#lib/hooks/use-references.svelte.ts";
-  import {
-    rememberListScroll,
-    takeListScroll,
-    useWorkbookList,
-  } from "#lib/hooks/use-workbook-list.svelte.ts";
+  import { useWorkbookList } from "#lib/hooks/use-workbook-list.svelte.ts";
   import { morph } from "#lib/morph.ts";
   import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { ExportController } from "#lib/hooks/use-session-export.svelte.ts";
@@ -70,7 +66,7 @@
 
   const queryClient = useQueryClient();
   const list = useWorkbookList();
-  let find = $state("");
+  let find = $state(list.previous?.find ?? "");
   const findText = useSettledText(() => find);
   const accountConversations = useAccountConversations(() =>
     list.current === "conversations" ? findText.value : "",
@@ -86,9 +82,9 @@
       ? { label: conversation.vault_name, lost: false }
       : { label: `${conversation.vault_name} · read only`, lost: true };
   };
-  function openConversation(conversation: AccountConversation) {
-    if (list.current) rememberListScroll(scroller?.scrollTop ?? 0);
-    void goto(vaultHref(`/sessions/${conversation.id}`, conversation.vault_id));
+  function openFromList(href: string) {
+    list.remember({ top: scroller?.scrollTop ?? 0, find });
+    void goto(href);
   }
   let askBox: HTMLDivElement | null = $state(null);
   let scroller: HTMLDivElement | null = $state(null);
@@ -174,15 +170,14 @@
   const openReading = (url: string) =>
     readings.create(url, (reading) => void goto(`/refs/${reading.file_path}`));
 
+  let lastList = untrack(() => list.current);
   $effect(() => {
-    void list.current;
-    find = "";
+    if (lastList !== list.current) find = "";
+    lastList = list.current;
   });
 
   $effect(() => {
-    if (!scroller) return;
-    const top = takeListScroll();
-    if (top !== null) scroller.scrollTop = top;
+    if (scroller && list.previous) scroller.scrollTop = list.previous.top;
   });
 </script>
 
@@ -405,6 +400,9 @@
                   {#snippet conversations(full)}
                     <WorkbookConversations
                       items={conversationItems}
+                      active={full
+                        ? list.current === "conversations" && find.trim() === findText.value
+                        : !query.trim() && session.phase === "idle"}
                       {full}
                       filtered={findText.value !== ""}
                       loading={accountConversations.isLoading}
@@ -414,7 +412,8 @@
                       deleting={deletion.pending}
                       deleteError={deletion.error}
                       {place}
-                      onOpen={openConversation}
+                      onOpen={(item) =>
+                        openFromList(vaultHref(`/sessions/${item.id}`, item.vault_id))}
                       onDelete={(conversation, done) => deletion.remove(conversation.id, done)}
                       onLoadMore={() => void accountConversations.fetchNextPage()}
                       onRetry={() => void accountConversations.refetch()}
@@ -429,7 +428,7 @@
                       hasNextPage={readings.references.hasNextPage}
                       fetchingNextPage={readings.references.isFetchingNextPage}
                       onLoadMore={readings.references.fetchNextPage}
-                      onOpen={(reading) => void goto(`/refs/${reading.file_path}`)}
+                      onOpen={(reading) => openFromList(`/refs/${reading.file_path}`)}
                     />
                   {/snippet}
                 </SearchBar>
