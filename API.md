@@ -2317,7 +2317,7 @@ Auth: required.
 
 Lists every conversation the caller owns, standalone and anchored alike, most recently updated first. Use it to find a conversation without first selecting its vault; open it at `GET /v1/vaults/:vault_id/sessions/:session_id` with the returned `vault_id`.
 
-Query parameters: `limit`, `offset` (see [Pagination](#pagination)); optional `search` (at most 200 characters), a case-insensitive substring matched against the opening question and the anchored passage's quote. `pagination.total` counts the matches.
+Query parameters: `limit`, `offset` (see [Pagination](#pagination)); optional `search` (at most 200 characters), a case-insensitive substring matched against the conversation title, opening question and anchored passage's quote. `pagination.total` counts the matches.
 
 Response: `200` with a standard page envelope. Each item is a `SessionOverview` plus `vault_id` (`Uuid`) and `vault_name` (string or `null`): the vault the conversation searched.
 
@@ -2355,16 +2355,27 @@ Response: `200` with a `SessionPage` (standard page envelope). Each item is a
 | Field | Type | Description |
 | --- | --- | --- |
 | `id` | `SessionId` | Session id. |
+| `title` | string or `null` | Private display title. Fall back to the opening question when absent. |
 | `query` | string | The first exchange's question. |
 | `created_at` | ISO 8601 | Creation time. |
 | `updated_at` | ISO 8601 | Last update time. |
 | `user_id` | `Uuid` | Owner of the session. |
 | `origin` | `SessionOrigin` or `null` | The document the session originated from, if any. |
-| `origin_title` | string or `null` | The current title of the origin document, resolved at read time; `null` when the origin document cannot be resolved. |
+| `origin_title` | string or `null` | Current document title or parent conversation title (otherwise its opening question), resolved at read time. `null` when unresolved. |
 
 `SessionOrigin` is a tagged union. A document origin has `kind: "document"`, `doc_path`, `origin_scope` (`"vault"` or `"personal"`) and `passage`, which is `null` for a conversation about the whole document. An answer origin has `kind: "answer"`, parent `session_id`, parent `exchange_id` and `passage`. A `Passage` is `{quote, context, section, occurrence}`: `quote` is the selected text, `context` is the paragraph it was selected in (empty when not recorded), `section` is the passage's section index or `null`, and `occurrence` says which match of the quote is meant, counted from 1.
 
 Errors: `403 Forbidden`, `422 Validation`.
+
+#### PATCH /v1/vaults/:vault_id/sessions/:session_id
+
+Rename a conversation you own in a vault you belong to. Requires `change`. Body: `{ "title": "The Paris Commune" }`. The trimmed title must be a single line of 1–120 characters. Returns `200` with `{ "title": "The Paris Commune" }`.
+
+#### POST /v1/vaults/:vault_id/sessions/:session_id/title
+
+Generate a private title for an untitled conversation you own in a vault you belong to. Requires `ask` and model access. No body. Returns `200` with `{ "title": "…" }`. An existing title wins even if saved during generation. The web app requests this separately after creating a conversation (including a BTW). Existing conversations can request one explicitly; opening the Workbook or reading a conversation never triggers a model call.
+
+The model sees the question and, where available, the source title and selected words. Each field is limited to the first and last 2,000 characters, keeping both the setup and the final request without sending full sources or a transcript. Output is capped at four tokens per allowed title character to accommodate byte-level tokenization. An incomplete or invalid result leaves the conversation untitled (`503`). Both title operations leave the history, sharing, and last activity timestamp unchanged.
 
 #### GET /v1/vaults/:vault_id/sessions/by-origin
 
@@ -3046,6 +3057,8 @@ Every error body has the same shape:
 | GET | `/v1/vaults/:vault_id/sessions` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions/by-origin` | required | sessions |
 | GET | `/v1/vaults/:vault_id/sessions/:session_id` | required | sessions |
+| PATCH | `/v1/vaults/:vault_id/sessions/:session_id` | required | sessions |
+| POST | `/v1/vaults/:vault_id/sessions/:session_id/title` | required | sessions |
 | POST | `/v1/vaults/:vault_id/sessions/:session_id/export` | required | sessions |
 | POST | `/v1/vaults/:vault_id/replies` | required | replies |
 | POST | `/v1/vaults/:vault_id/replies/:reply_id/retry` | required | replies |

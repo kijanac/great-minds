@@ -17,6 +17,7 @@
   import PromoteButton from "#lib/components/promote-button.svelte";
   import ReadingPane from "#lib/components/reading-pane.svelte";
   import SelectionPopover from "#lib/components/selection-popover.svelte";
+  import SessionTitle from "#lib/components/session-title.svelte";
   import SessionTurn from "#lib/components/session-turn.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { unsponsoredNotice, useMe } from "#lib/hooks/use-me.svelte.ts";
@@ -259,6 +260,7 @@
         </nav>
       </aside>
     {/if}
+    <SessionTitle {session} {readOnly} canGenerate={me.canUseModels} />
     {#if origin}
       <ConversationAbout {origin} title={session.originTitle} href={originHref} />
     {/if}
@@ -267,7 +269,7 @@
       <SessionTurn
         {exchange}
         id={`exchange-${exchange.id}`}
-        level={index === 0 ? 1 : 2}
+        opening={index === 0}
         onOpen={(source) => opener.openSource(exchange, source)}
         onRetry={!readOnly && session.retryTarget?.exchange.id === exchange.id
           ? () => session.retry(exchange.id)

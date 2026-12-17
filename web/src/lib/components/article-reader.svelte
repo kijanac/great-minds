@@ -240,9 +240,10 @@
       onQuery={(question) =>
         void goto(
           vaultHref(
-            `/?${new URLSearchParams({ q: question, origin: resolvedPath, origin_scope: readerScope })}`,
+            `/?${new URLSearchParams({ origin: resolvedPath, origin_scope: readerScope })}`,
             readerScope === "vault" ? readerVault : activeVault.id,
           ),
+          { state: { articleQuestion: question } },
         )}
     >
       {#snippet footer()}

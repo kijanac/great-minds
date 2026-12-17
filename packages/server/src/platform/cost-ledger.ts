@@ -15,7 +15,7 @@ export type CostScope = {
   readonly vaultId: Uuid;
   readonly runId?: Uuid;
   readonly userId?: Uuid;
-  readonly eventType: "compile" | "query.embed";
+  readonly eventType: "compile" | "query.embed" | "query.title";
   readonly phase: string;
   readonly correlationId?: string;
 };

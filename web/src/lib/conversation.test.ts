@@ -16,6 +16,9 @@ import { createReply, retryReply, stopReply, streamReply } from "#lib/api/replie
 import { Conversation, type ConversationOptions } from "#lib/conversation.svelte.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
+vi.mock("#lib/api/sessions.ts", () => ({
+  generateSessionTitle: vi.fn().mockRejectedValue(new Error("unavailable")),
+}));
 vi.mock("#lib/api/replies.ts", () => ({
   createReply: vi.fn(),
   retryReply: vi.fn(),
@@ -64,6 +67,7 @@ const saved = (
     updated_at: now,
     user_id: exchangeId,
     origin,
+    title: null,
     origin_title: null,
   },
   exchanges: [

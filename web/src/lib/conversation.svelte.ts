@@ -13,6 +13,8 @@ import type {
 
 import { run, stream } from "#lib/api/app.ts";
 import { createReply, retryReply, stopReply, streamReply } from "#lib/api/replies.ts";
+import { generateSessionTitle, renameSession } from "#lib/api/sessions.ts";
+import { queryClient } from "#lib/query-client.ts";
 import { applyReplySnapshot } from "#lib/reply-turn.ts";
 import type { Exchange, Phase, SelectionInfo, StopStatus, ThreadLike } from "#lib/types.ts";
 import { genId, isAbortError } from "#lib/utils.ts";
@@ -39,7 +41,9 @@ export class Conversation implements ThreadLike {
   readonly createdAt: Date | null;
   readonly unavailable: string | null;
 
-  #title: string | null;
+  savedTitle = $state<string | null>(null);
+  generatingTitle = $state(false);
+  readonly #opening: string | undefined;
   #vault: () => Uuid | null;
   #vaultId = $state<Uuid | null>(null);
   #onCreated: ((sessionId: SessionId) => void) | undefined;
@@ -56,7 +60,8 @@ export class Conversation implements ThreadLike {
     this.id = this.sessionId === null ? genId("thread") : `thread:${this.sessionId}`;
     this.origin = saved ? saved.session.origin : (options.origin ?? null);
     this.originTitle = saved?.session.origin_title ?? null;
-    this.#title = saved?.session.query ?? null;
+    this.savedTitle = saved?.session.title ?? null;
+    this.#opening = saved?.session.query;
     this.createdAt = saved?.session.created_at ?? null;
     this.unavailable = saved?.availability === "unavailable" ? saved.detail : null;
     this.passage = this.origin?.passage ?? null;
@@ -100,7 +105,27 @@ export class Conversation implements ThreadLike {
   }
 
   get title(): string {
-    return this.#title ?? this.exchanges[0]?.query ?? "";
+    return this.savedTitle ?? this.#opening ?? this.exchanges[0]?.query ?? "";
+  }
+
+  async saveTitle(name?: string): Promise<boolean> {
+    const vault = this.vaultId;
+    const id = this.sessionId;
+    if (!vault || !id || (name === undefined && (this.generatingTitle || this.savedTitle !== null)))
+      return false;
+    if (name === undefined) this.generatingTitle = true;
+    try {
+      const { title } = await (name === undefined
+        ? generateSessionTitle(vault, id)
+        : renameSession(vault, id, name));
+      if (name !== undefined || this.savedTitle === null) this.savedTitle = title;
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (name === undefined) this.generatingTitle = false;
+    }
   }
 
   get draft(): boolean {
@@ -283,6 +308,7 @@ export class Conversation implements ThreadLike {
     if (this.sessionId === null) {
       this.sessionId = created.session_id;
       this.#onCreated?.(created.session_id);
+      void this.saveTitle();
     }
     void this.#tailExchange(vaultId, exchangeId, created.reply_id, signal);
     return true;

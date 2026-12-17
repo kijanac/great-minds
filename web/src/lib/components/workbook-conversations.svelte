@@ -86,7 +86,7 @@
 >
   {#snippet action(conversation)}
     <ConversationDelete
-      question={conversation.query}
+      question={conversation.title ?? conversation.query}
       busy={deleting === conversation.id}
       error={deleteError}
       onDelete={(done) => onDelete(conversation, done)}

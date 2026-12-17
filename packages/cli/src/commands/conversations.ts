@@ -57,7 +57,7 @@ export const listConversations = (input: AccountListOptions) =>
       input.json,
       Option.isSome(input.search) ? "No conversations match." : "No conversations yet.",
       (conversation) =>
-        `${conversation.id}  ${shortDate(conversation.updated_at)}  ${conversation.vault_name ?? conversation.vault_id}  ${conversation.query}`,
+        `${conversation.id}  ${shortDate(conversation.updated_at)}  ${conversation.vault_name ?? conversation.vault_id}  ${conversation.title ?? conversation.query}`,
     );
   });
 
@@ -86,7 +86,8 @@ export const listSessions = (input: ReadOptions & PageParams) =>
       page,
       input.json,
       "No sessions yet.",
-      (session) => `${session.id}  ${shortDate(session.updated_at)}  ${session.query}`,
+      (session) =>
+        `${session.id}  ${shortDate(session.updated_at)}  ${session.title ?? session.query}`,
     );
   });
 

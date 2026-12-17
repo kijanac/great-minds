@@ -66,8 +66,17 @@ export const SessionExchange = Schema.Struct({
 });
 export type SessionExchange = typeof SessionExchange.Type;
 
+export const sessionTitleLimit = 120;
+export const SessionTitle = Schema.Trim.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(sessionTitleLimit),
+  Schema.isPattern(/^[^\r\n\u2028\u2029]+$/),
+);
+const TitleResponse = Schema.Struct({ title: SessionTitle });
+
 export const SessionOverview = Schema.Struct({
   id: SessionId,
+  title: Schema.NullOr(SessionTitle),
   query: Schema.String,
   created_at: IsoDateTime,
   updated_at: IsoDateTime,
@@ -193,6 +202,19 @@ export const SessionsApi = HttpApiGroup.make("sessions")
       success: HttpApiSchema.NoContent,
       error: [Forbidden, NotFound, Conflict, Validation],
     }).annotate(Requires, "change"),
+    HttpApiEndpoint.patch("renameSession", "/vaults/:vault_id/sessions/:session_id", {
+      params: { vault_id: Uuid, session_id: SessionId },
+      payload: TitleResponse,
+      success: TitleResponse,
+      error: [Forbidden, NotFound, Validation],
+    }).annotate(Requires, "change"),
+    HttpApiEndpoint.post("generateSessionTitle", "/vaults/:vault_id/sessions/:session_id/title", {
+      params: { vault_id: Uuid, session_id: SessionId },
+      success: TitleResponse,
+      error: [Forbidden, NotFound, ServiceUnavailable, Validation],
+    })
+      .annotate(Requires, "ask")
+      .annotate(UsesModels, true),
     HttpApiEndpoint.get("listSessions", "/vaults/:vault_id/sessions", {
       params: VaultIdParams,
       query: PageParamsQuery,

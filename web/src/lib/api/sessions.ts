@@ -24,6 +24,21 @@ export function listAccountConversations(params: {
   return run(api.sessions.listAccountConversations({ query: params }));
 }
 
+export function generateSessionTitle(vaultId: Uuid, sessionId: SessionId) {
+  return run(
+    api.sessions.generateSessionTitle({ params: { vault_id: vaultId, session_id: sessionId } }),
+  );
+}
+
+export function renameSession(vaultId: Uuid, sessionId: SessionId, title: string) {
+  return run(
+    api.sessions.renameSession({
+      params: { vault_id: vaultId, session_id: sessionId },
+      payload: { title },
+    }),
+  );
+}
+
 export function deleteConversation(sessionId: SessionId): Promise<void> {
   return run(api.sessions.deleteConversation({ params: { session_id: sessionId } }));
 }

@@ -291,6 +291,7 @@ export const sessions = defineTable(
     vaultId: uuidColumn("vault_id").notNull(),
     userId: uuidColumn("user_id").notNull(),
     query: text("query").notNull(),
+    title: text("title"),
     origin: json("origin").$type<SessionOrigin>(),
     historySeq: integer("history_seq"),
     historySha256: boundedText("history_sha256", { length: 64 }).$type<FileFingerprint>(),

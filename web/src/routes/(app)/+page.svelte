@@ -22,7 +22,11 @@
       }),
     );
   });
-  const initialQuery = $derived(originPath && !origin ? undefined : (params.get("q") ?? undefined));
+  const initialQuery = $derived(
+    originPath && !origin
+      ? undefined
+      : ((origin && page.state.articleQuestion) ?? params.get("q") ?? undefined),
+  );
   const requested = $derived(params.get("vault"));
   const vaultId = $derived(vaultIdFrom(requested));
 </script>

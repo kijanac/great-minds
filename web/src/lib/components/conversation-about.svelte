@@ -46,11 +46,11 @@
         <a
           {href}
           title={passage ? "Return to passage" : undefined}
-          class="text-gold-muted underline decoration-ink-border underline-offset-[3px] [overflow-wrap:anywhere] hover:text-gold"
+          class="min-w-0 line-clamp-2 text-gold-muted underline decoration-ink-border underline-offset-[3px] [overflow-wrap:anywhere] hover:text-gold"
           >{name}</a
         >
       {:else}
-        <span class="[overflow-wrap:anywhere]">{name}</span>
+        <span class="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">{name}</span>
       {/if}
       <span aria-hidden="true" class="text-ink-border">›</span>
       {#if passage && context}

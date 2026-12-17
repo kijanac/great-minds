@@ -53,10 +53,14 @@ export const makePlatformLive = (overrides: PlatformOverrides = {}) => {
     StorageLive,
     overrides.mailer ?? MailerLive,
     overrides.languageModel ?? LanguageModelLive,
-    overrides.embeddings ?? EmbeddingsLive.pipe(Layer.provide(CostLedgerLive)),
+    overrides.embeddings ?? EmbeddingsLive,
     overrides.costLookup ?? CostLookupLive,
     overrides.parallelSearch ?? ParallelSearchLive,
-  ).pipe(Layer.provide(HttpClientLive), Layer.provideMerge(RuntimeLive));
+  ).pipe(
+    Layer.provideMerge(CostLedgerLive),
+    Layer.provide(HttpClientLive),
+    Layer.provideMerge(RuntimeLive),
+  );
 };
 
 export const PlatformLoopsLive = StorageMaintenanceLoopLive;

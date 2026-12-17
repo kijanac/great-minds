@@ -56,7 +56,9 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <div class="rounded-sm border border-gold-dim/70 bg-gold/5 px-3 py-2">
-      <p class="font-serif text-[length:var(--text-small)] text-warm-dim [overflow-wrap:anywhere]">
+      <p
+        class="line-clamp-3 font-serif text-[length:var(--text-small)] text-warm-dim [overflow-wrap:anywhere]"
+      >
         {question}
       </p>
     </div>
