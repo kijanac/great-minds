@@ -100,7 +100,7 @@ web_search: false
 #     description: the people the document discusses at length
 `;
 
-const userMemberships = (vaultFiles: VaultFiles["Service"], userId: Uuid, guard?: SQL) =>
+export const userMemberships = (vaultFiles: VaultFiles["Service"], userId: Uuid, guard?: SQL) =>
   Effect.flatMap(vaultFiles.all, (files) =>
     Effect.map(
       Effect.forEach(files, (db) =>
