@@ -35,6 +35,7 @@ import {
   finishReply,
   tailReply,
   retryReply,
+  readSessionBytes,
   readSessionEvents,
   getWithToken,
   originReadHits,
@@ -42,6 +43,15 @@ import {
   briefCue,
   useQuery,
 } from "./fixtures/query.ts";
+
+const readRound = (callId: string, path: string) => ({
+  kind: "parts" as const,
+  parts: [toolCallPart(0, callId, "read_document", { path }), finishPart("tool_calls")],
+});
+const modelText = (content: string) => ({
+  kind: "parts" as const,
+  parts: [tokenPart(content), finishPart("stop")],
+});
 
 describe("what a reply is given and returns", () => {
   useQuery();
@@ -134,7 +144,7 @@ describe("what a reply is given and returns", () => {
     );
   });
 
-  it("records the clean question and inherits one anchored document read, stubbing it only when older", async () => {
+  it("records the clean question and keeps the original document read on later turns while it fits", async () => {
     const modelAnswer =
       "[Seen](raw/texts/source.md#^p0), [unseen](raw/texts/source.md#^p1), [unindexed](raw/texts/source.md#^p99).";
     const rendered = "[Seen](raw/texts/source.md#^p0), unseen, unindexed.";
@@ -195,7 +205,7 @@ describe("what a reply is given and returns", () => {
     });
     expect(followup.snapshots.at(-1)).toMatchObject({
       status: "completed",
-      answer: "Seen, unseen, unindexed.",
+      answer: rendered,
     });
     const rootMessages = language.streamCalls[0]!.messages;
     const [read] = originReadHits(rootMessages);
@@ -235,7 +245,7 @@ describe("what a reply is given and returns", () => {
     expect(third).toContainEqual({
       role: "tool",
       tool_call_id: read.call.id,
-      content: "(tool result omitted from context; call the tool again if you need it)",
+      content: toolContent,
     });
     const latest = language.streamCalls[3]!.messages.find(
       (message) => message.role === "tool" && message.tool_call_id === "tc-latest",
@@ -256,6 +266,197 @@ describe("what a reply is given and returns", () => {
         .filter((message) => message.role === "assistant" && !message.tool_calls)
         .map((message) => message.content),
     ).toEqual([rendered, rendered]);
+  });
+
+  it("compacts twice during BTW research without changing the saved turns or citing recap-only evidence", async () => {
+    const raw = "raw/texts/source.md";
+    const wiki = "wiki/alpha.md";
+    const recap = `Corrected date: May 17, not May 7. Check ${raw}#^p0.`;
+    const nextRecap = `${recap} The other lead was ${wiki}#^p0.`;
+    const language = makeScriptedLanguageModel({
+      streams: [
+        readRound("old-read", raw),
+        answerRound(),
+        modelText("Root answered."),
+        ...[
+          "Earlier answer.",
+          "Recent answer.",
+          "First note answered.",
+          "Later main answer.",
+        ].flatMap((answer) => [answerRound(), modelText(answer)]),
+        readRound("earlier-research", wiki),
+        modelText(recap),
+        readRound("current-reread", raw),
+        modelText(nextRecap),
+        answerRound(),
+        modelText(`[Reread](${raw}#^p0) and [recap only](${wiki}#^p0).`),
+      ],
+    });
+    await startHarness({ language, configOverrides: { queryContextTokens: 32_768 } });
+    const personal = "refs/minutes.md";
+    await writeUserFile(id.alice, personal, "Exact wording from the personal origin.");
+    await writeVaultFile(id.vault, personal, "Wrong vault document with the same path.");
+    await writeVaultFile(id.vault, raw, `The original receipt. ${"raw text ".repeat(730)}^p0`);
+    await writeVaultFile(id.vault, wiki, `Alpha evidence. ${"wiki text ".repeat(740)}^p0`);
+    const root = await finishReply({
+      exchange_id: EX_BRANCH_PARENT,
+      question: "The corrected date is May 17.",
+      origin_path: personal,
+      origin_scope: "personal",
+    });
+    const main = { kind: "existing", id: root.session_id };
+    await finishReply({ question: "Earlier main question", session: main });
+    await finishReply({ question: "Recent main question", session: main });
+    const branch = await finishReply({
+      question: "First note",
+      inline: true,
+      session: {
+        kind: "new",
+        idempotency_key: "compact-branch",
+        origin: {
+          kind: "answer",
+          session_id: root.session_id,
+          exchange_id: EX_BRANCH_PARENT,
+          passage: {
+            quote: "Root answered.",
+            context: "Root answered.",
+            section: null,
+            occurrence: 1,
+          },
+        },
+      },
+    });
+    await finishReply({ question: "Not in the branch: later main fact", session: main });
+    const mainBefore = await readSessionBytes(root.session_id);
+    const branchBefore = await readSessionBytes(branch.session_id);
+    const result = await runReply({
+      question: "Check the sources again",
+      inline: true,
+      session: { kind: "existing", id: branch.session_id },
+    });
+    expect(result.snapshots.at(-1)).toMatchObject({
+      status: "completed",
+      answer: `[Reread](${raw}#^p0) and recap only.`,
+    });
+    const followup = language.streamCalls.slice(11);
+    const recaps = followup.filter(({ tools }) => tools.length === 0);
+    expect(recaps).toHaveLength(2);
+    for (const { messages, tools, maxTokens } of followup) {
+      expect(Buffer.byteLength(JSON.stringify({ messages, tools }))).toBeLessThanOrEqual(24_576);
+      expect(maxTokens).toBe(tools.length === 0 ? 8192 : undefined);
+      const pending: string[] = [];
+      for (const message of messages) {
+        if (message.role === "tool") expect(message.tool_call_id).toBe(pending.shift());
+        else {
+          expect(pending).toEqual([]);
+          if (message.role === "assistant")
+            pending.push(...(message.tool_calls ?? []).map(({ id }) => id));
+        }
+      }
+      expect(pending).toEqual([]);
+    }
+    const recapInputs = recaps.map(({ messages }) => JSON.stringify(messages));
+    expect(recapInputs[0]).toContain("The corrected date is May 17.");
+    expect(recapInputs[1]).toContain(recap);
+    expect(recapInputs[1]).toContain("Alpha evidence.");
+    expect(JSON.stringify(followup)).not.toContain("later main fact");
+    const answerInput = followup.at(-1)!.messages;
+    expect(answerInput).toContainEqual({
+      role: "user",
+      content: lengthCue("Recent main question"),
+    });
+    expect(answerInput).toContainEqual({ role: "assistant", content: "First note answered." });
+    expect(JSON.stringify(answerInput)).toContain("Original selected passages");
+    expect(JSON.stringify(answerInput)).toContain("Exact wording from the personal origin.");
+    expect(JSON.stringify(answerInput)).not.toContain("Wrong vault document");
+    expect(
+      answerInput.some(
+        (message) => message.role === "tool" && message.tool_call_id === "earlier-research",
+      ),
+    ).toBe(false);
+    expect(
+      answerInput.some(
+        (message) => message.role === "tool" && message.tool_call_id === "current-reread",
+      ),
+    ).toBe(true);
+    const branchAfter = await readSessionBytes(branch.session_id);
+    expect(branchAfter.subarray(0, branchBefore.length).equals(branchBefore)).toBe(true);
+    expect((await readSessionBytes(root.session_id)).equals(mainBefore)).toBe(true);
+    const settlement = (await readSessionEvents(branch.session_id)).at(-1);
+    assert(settlement?.type === "settlement");
+    expect(settlement.context_messages).toContainEqual(
+      expect.objectContaining({ role: "tool", tool_call_id: "earlier-research" }),
+    );
+    expect(JSON.stringify(settlement.context_messages)).not.toContain(nextRecap);
+  });
+
+  it("can follow up on an exchange whose full saved research is bigger than one recap request", async () => {
+    const path = "raw/texts/source.md";
+    const rounds = [
+      ...[1, 2, 3, 4].map((n) => readRound(`read-${n}`, path)),
+      answerRound(),
+      modelText("Completed long research."),
+      answerRound(),
+      modelText("Follow-up answered."),
+    ];
+    const language = makeScriptedLanguageModel({
+      streams: ({ tools }) =>
+        tools.length === 0 ? modelText("Prior research reviewed the receipt.") : rounds.shift(),
+    });
+    await startHarness({ language, configOverrides: { queryContextTokens: 32_768 } });
+    await writeVaultFile(id.vault, path, "Receipt: " + "body text ".repeat(830) + "^p0");
+    const root = await finishReply({ question: "Review the receipt" });
+    const saved = (await readSessionEvents(root.session_id)).at(-1);
+    assert(saved?.type === "settlement" && saved.outcome.status === "completed");
+    expect(Buffer.byteLength(JSON.stringify(saved.context_messages))).toBeGreaterThan(32_768);
+    const offset = language.streamCalls.length;
+    const followed = await runReply({
+      question: "What did we learn?",
+      session: { kind: "existing", id: root.session_id },
+    });
+    expect(followed.snapshots.at(-1)).toMatchObject({
+      status: "completed",
+      answer: "Follow-up answered.",
+    });
+    const recaps = language.streamCalls.slice(offset).filter(({ tools }) => tools.length === 0);
+    expect(recaps.length).toBeGreaterThan(1);
+    const inputs = recaps.map(({ messages }) => JSON.stringify(messages));
+    expect(inputs[0]).toContain("Review the receipt");
+    expect(inputs[0]).toContain("read-1");
+    expect(inputs[0]).not.toContain("read-4");
+    expect(inputs[1]).toContain("Prior research reviewed the receipt.");
+    expect(inputs[1]).not.toContain("read-1");
+    expect(inputs[1]).toContain("read-3");
+    expect(rounds).toHaveLength(0);
+  });
+
+  it("fails a truncated recap once and rejects an oversized question without calling the model", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        answerRound(),
+        { kind: "parts", parts: [tokenPart("Saved reply."), finishPart("stop")] },
+        { kind: "parts", parts: [tokenPart("Incomplete recap"), finishPart("length")] },
+      ],
+    });
+    await startHarness({ language, configOverrides: { queryContextTokens: 32_768 } });
+    const root = await finishReply({ question: "First question. " + "old detail ".repeat(740) });
+    const earlier = await readSessionEvents(root.session_id);
+    const failed = await runReply({
+      question: "Follow-up question. " + "new detail ".repeat(740),
+      session: { kind: "existing", id: root.session_id },
+    });
+    expect(failed.snapshots.at(-1)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("couldn't condense"),
+    });
+    expect((await readSessionEvents(root.session_id)).slice(0, earlier.length)).toEqual(earlier);
+    const tooBig = await runReply({ question: "oversized ".repeat(3400) });
+    expect(tooBig.snapshots.at(-1)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("couldn't fit"),
+    });
+    expect(language.streamCalls).toHaveLength(3);
+    expect(language.streamCalls[2].tools).toHaveLength(0);
   });
 
   it("returns reasoning to the model within a reply and keeps it out of the conversation's history", async () => {

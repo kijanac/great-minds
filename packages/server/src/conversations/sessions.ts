@@ -74,6 +74,7 @@ export type ReplyTranscript = {
   readonly prior: readonly LlmMessage[];
   readonly question: string;
   readonly typedQuestion: string;
+  readonly originPassages: readonly string[];
 };
 
 type SessionsServiceShape = {
@@ -125,16 +126,6 @@ type SessionsServiceShape = {
 export class SessionsService extends Context.Service<SessionsService, SessionsServiceShape>()(
   "@great-minds/server/SessionsService",
 ) {}
-
-const stubToolResults = (messages: readonly LlmMessage[]): readonly LlmMessage[] =>
-  messages.map((message) =>
-    message.role === "tool"
-      ? {
-          ...message,
-          content: "(tool result omitted from context; call the tool again if you need it)",
-        }
-      : message,
-  );
 
 const attemptFor = (history: ConversationHistory, replyId: Uuid) =>
   history.turns
@@ -440,6 +431,7 @@ const makeSessions = Effect.gen(function* () {
     readTranscript: (userId, vaultId, sessionId, replyId) =>
       Effect.gen(function* () {
         let history = yield* ownedHistory(userId, vaultId, sessionId);
+        const passages = [history.header.origin?.passage];
         const attempt = yield* requireAttempt(history, replyId);
         const question = questionOf(history, attempt);
         let parent =
@@ -457,6 +449,7 @@ const makeSessions = Effect.gen(function* () {
           visited.add(key);
           if (history.header.session_id !== parent.session_id) {
             history = yield* ownedHistory(userId, vaultId, parent.session_id);
+            passages.push(history.header.origin?.passage);
           }
           const previous = attemptFor(history, parent.reply_id);
           if (!hasUsableAnswer(previous) || previous.settlement.context_messages === null) {
@@ -476,11 +469,17 @@ const makeSessions = Effect.gen(function* () {
         return {
           question,
           typedQuestion: attempt.accepted.question,
-          prior: chain
-            .reverse()
-            .flatMap((messages, index) =>
-              index === chain.length - 1 ? messages : stubToolResults(messages),
+          prior: chain.reverse().flat(),
+          originPassages: [
+            ...new Set(
+              passages
+                .reverse()
+                .map((passage) =>
+                  passage == null ? "" : composeAnchoredQuestion(passage, "").trim(),
+                )
+                .filter(Boolean),
             ),
+          ],
         };
       }),
     promoteExchange: ({ userId, vaultId, role }, sessionId, exchangeId) =>

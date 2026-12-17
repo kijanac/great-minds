@@ -25,6 +25,7 @@ import { recordGeneration, settleCosts } from "./research/costs.ts";
 import { makeSources } from "./research/sources.ts";
 import { CitationRenderer } from "./research/citation-renderer.ts";
 import { emptyRegistry, indexedCitations, shownPassages } from "./research/citations.ts";
+import { askBudget, planAskContext, recapTextBytes } from "./research/compaction.ts";
 import { quotationCounts } from "./research/quotations.ts";
 import { documentLabels } from "./research/labels.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
@@ -68,6 +69,7 @@ export type QueryInput = {
   readonly vaultLabel: string;
   readonly originPath: string | undefined;
   readonly originScope: OriginScope;
+  readonly originPassages?: readonly string[];
 };
 
 type QueryServiceShape = {
@@ -113,6 +115,10 @@ type ModelRoundState = {
 export const sanitizedStreamError = "Something went wrong while answering. Try again in a minute.";
 export const truncatedAnswerError =
   "The answer was cut off at the model's length limit. Try again, or ask a narrower question.";
+const contextLimitError =
+  "This reply couldn't fit in the model's context. Your conversation is saved. Try a narrower question or start a new conversation.";
+const recapError =
+  "Ask couldn't condense the earlier context for this reply. Your conversation is saved. You can try again or start a new conversation.";
 
 export const retrievalCore = `You answer questions over a knowledge base by researching its documents with tools, then writing a cited answer. Work in four stages — each stage tells you which tool to reach for. Don't jump straight to whole-base search.
 
@@ -248,15 +254,12 @@ export const QueryServiceLive = Layer.effect(
           ? answerNudge
           : answerDirective;
 
-    const withInstruction = (context: QueryExecutionState): readonly LlmMessage[] => {
+    const requestTail = (context: QueryExecutionState): readonly LlmMessage[] => {
       const instruction = roundInstruction(context);
       const call = context.phase === "answer" ? context.answerCall : null;
       if (call === null)
-        return instruction === undefined
-          ? context.messages
-          : [...context.messages, { role: "user", content: instruction }];
+        return instruction === undefined ? [] : [{ role: "user", content: instruction }];
       return [
-        ...context.messages,
         {
           role: "assistant",
           content: null,
@@ -273,6 +276,7 @@ export const QueryServiceLive = Layer.effect(
     const runModelRound = (
       context: QueryExecutionState,
       model: string,
+      work: Extract<ReturnType<typeof planAskContext>, { kind: "ready" }>,
       onToken: (text: string) => Effect.Effect<void>,
     ) =>
       Effect.gen(function* () {
@@ -286,13 +290,17 @@ export const QueryServiceLive = Layer.effect(
         const renderer =
           context.phase === "answer"
             ? new CitationRenderer(
-                yield* indexedCitations(vaultFiles.vault(context.vaultId), context.citations),
+                yield* indexedCitations(
+                  vaultFiles.vault(context.vaultId),
+                  context.citations,
+                  work.verbatim,
+                ),
               )
             : null;
         yield* languageModel
           .streamChat({
             model,
-            messages: withInstruction(context),
+            messages: work.messages,
             tools: context.tools,
             // The answer round keeps the tools and uses "auto", not "none": serving stacks drop the
             // tool definitions for "none", which come first in the prompt, so the round could not
@@ -378,6 +386,63 @@ export const QueryServiceLive = Layer.effect(
         return { kind: "retryable" };
       });
 
+    const runRecap = (
+      context: QueryExecutionState,
+      model: string,
+      plan: Extract<ReturnType<typeof planAskContext>, { kind: "recap" }>,
+      maxTokens: number,
+    ): Effect.Effect<QueryModelAttemptResult> =>
+      Effect.gen(function* () {
+        let text: string | undefined = "";
+        let finishReason: string | null = null;
+        let requestedTool = false;
+        const result = yield* Effect.result(
+          languageModel
+            .streamChat({
+              model,
+              messages: plan.messages,
+              tools: [],
+              toolChoice: "auto",
+              maxTokens,
+              sessionId: context.correlationId,
+            })
+            .pipe(
+              Stream.runForEach((part) =>
+                Effect.sync(() => {
+                  if (part.type === "token" && text !== undefined) {
+                    text += part.text;
+                    if (Buffer.byteLength(text) > recapTextBytes) text = undefined;
+                  } else if (part.type === "tool_call_delta") requestedTool = true;
+                  else if (part.type === "finish") {
+                    finishReason = part.finishReason;
+                    recordGeneration(context, part);
+                  }
+                }),
+              ),
+            ),
+        );
+        if (
+          result._tag === "Success" &&
+          finishReason === "stop" &&
+          !requestedTool &&
+          text !== undefined &&
+          plan.accept(text)
+        ) {
+          yield* logInfo("query.context_compacted", {
+            correlation_id: context.correlationId,
+            model,
+          });
+          return { kind: "continue" };
+        }
+        yield* logWarn("query.context_compaction_failed", {
+          correlation_id: context.correlationId,
+          model,
+          finish_reason: finishReason,
+          provider_error: result._tag === "Failure" ? result.failure._tag : undefined,
+        });
+        return { kind: "failed", error: recapError };
+      });
+
     const executeModelAttempt = (
       context: QueryExecutionState,
       onToken: (text: string) => Effect.Effect<void>,
@@ -386,8 +451,11 @@ export const QueryServiceLive = Layer.effect(
         const model = context.models[context.modelIndex];
         if (model === undefined)
           return { kind: "failed", error: sanitizedStreamError } satisfies QueryModelAttemptResult;
-        const messages = context.messages;
+        const { input, output } = askBudget(appConfig, model);
+        const work = planAskContext(context, requestTail(context), input);
         context.selectedModel = model;
+        if (work.kind === "too-large") return { kind: "failed", error: contextLimitError };
+        if (work.kind === "recap") return yield* runRecap(context, model, work, output);
         context.trace.llmRounds += 1;
         yield* logInfo("query.stream_tool_round_start", {
           correlation_id: context.correlationId,
@@ -395,7 +463,7 @@ export const QueryServiceLive = Layer.effect(
           round: context.trace.llmRounds,
         });
         const round = yield* Effect.result(
-          runModelRound(context, model, onToken).pipe(
+          runModelRound(context, model, work, onToken).pipe(
             Effect.tapDefect((defect) =>
               logError("query.stream_failed", {
                 correlation_id: context.correlationId,
@@ -434,7 +502,7 @@ export const QueryServiceLive = Layer.effect(
           }
           const counts = quotationCounts(
             roundState.content,
-            messages.flatMap((message) =>
+            work.verbatim.flatMap((message) =>
               message.role !== "system" && typeof message.content === "string"
                 ? [message.content]
                 : [],
@@ -446,7 +514,7 @@ export const QueryServiceLive = Layer.effect(
               model,
               ...counts,
             });
-          messages.push({
+          context.messages.push({
             role: "assistant",
             content: roundState.rendered,
             ...(roundState.reasoning.length === 0
@@ -492,7 +560,7 @@ export const QueryServiceLive = Layer.effect(
               ...(Option.isSome(tool) ? { pendingSource: tool.value.pending } : {}),
             })),
           );
-          messages.push({
+          context.messages.push({
             role: "assistant",
             content: roundState.content.length === 0 ? null : roundState.content,
             ...(roundState.reasoning.length === 0
@@ -618,6 +686,7 @@ export const QueryServiceLive = Layer.effect(
           answerCall: null,
           citations: emptyRegistry(),
           turnStart: 1 + prior.length,
+          originPassages: input.originPassages,
           webSearchEnabled,
           trace: {
             articlesRead: 0,
