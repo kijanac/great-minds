@@ -1,8 +1,16 @@
-import { AccountDatabase, llmCostEvents, users, VaultFiles } from "@great-minds/database";
+import {
+  AccountDatabase,
+  llmCostEvents,
+  replies,
+  sessions,
+  users,
+  VaultFiles,
+} from "@great-minds/database";
 import {
   Forbidden,
   type CostAggregate,
   type CostQuery,
+  sessionLabel,
   type Usage,
   type UsageQuery,
   type Uuid,
@@ -136,6 +144,53 @@ export const CostsServiceLive = Layer.effect(
                     .where(window)
                     .groupBy(day, activity, users.email),
                 );
+          const model = sql<
+            string | null
+          >`case when ${activity} = 'query.stream' and ${e.phase} is not 'reply' then null else ${e.model} end`;
+          const models =
+            scope === "admin"
+              ? yield* db.query((d) =>
+                  d
+                    .select({ day, activity, micros, model })
+                    .from(e)
+                    .where(window)
+                    .groupBy(day, activity, model),
+                )
+              : [];
+          const linked =
+            scope === "personal"
+              ? yield* db.query((d) =>
+                  d
+                    .select({
+                      day,
+                      micros,
+                      vaultId: sessions.vaultId,
+                      session_id: sessions.id,
+                      title: sessions.title,
+                      query: sessions.query,
+                    })
+                    .from(e)
+                    .innerJoin(
+                      replies,
+                      and(
+                        eq(e.replyId, replies.id),
+                        eq(replies.userId, userId),
+                        eq(e.vaultId, replies.vaultId),
+                      ),
+                    )
+                    .innerJoin(
+                      sessions,
+                      and(
+                        eq(replies.sessionId, sessions.id),
+                        eq(sessions.userId, userId),
+                        eq(e.vaultId, sessions.vaultId),
+                      ),
+                    )
+                    .where(and(window, eq(activity, "query.stream")))
+                    .groupBy(day, replies.id)
+                    .orderBy(replies.createdAt, replies.id),
+                )
+              : [];
           const entries = rows.map(({ vaultId, run, ...row }) => {
             const vault = vaultId && names.get(vaultId);
             return {
@@ -150,6 +205,15 @@ export const CostsServiceLive = Layer.effect(
             previous_micros: previous?.micros ?? 0,
             entries,
             people,
+            models,
+            replies: linked
+              .filter((r) => names.has(r.vaultId))
+              .map((row) => ({
+                day: row.day,
+                micros: row.micros,
+                session_id: row.session_id,
+                title: sessionLabel(row),
+              })),
           };
         }),
       forUser: (userId, query) => aggregate(eq(llmCostEvents.userId, userId), query),

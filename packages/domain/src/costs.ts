@@ -48,6 +48,15 @@ export const Usage = Schema.Struct({
     }),
   ),
   people: Schema.Array(Schema.Struct({ ...daily, person: Schema.NullOr(Schema.String) })),
+  models: Schema.Array(Schema.Struct({ ...daily, model: Schema.NullOr(Schema.String) })),
+  replies: Schema.Array(
+    Schema.Struct({
+      day: Schema.Int,
+      micros: Schema.Int,
+      session_id: Schema.String,
+      title: Schema.String,
+    }),
+  ),
 });
 export type Usage = typeof Usage.Type;
 

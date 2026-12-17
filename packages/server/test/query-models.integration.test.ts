@@ -286,7 +286,7 @@ describe("model failures, fallback and cost", () => {
     const costs = makeCostLookup(new Map([["lookup-gen", 0.042]]));
     await startHarness({ language, costs });
 
-    const { snapshots } = await runReply({ question: "cost fallback" });
+    const { snapshots, accepted } = await runReply({ question: "cost fallback" });
 
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Lookup" });
     expect(costs.lookups).toEqual(["lookup-gen"]);
@@ -299,7 +299,9 @@ describe("model failures, fallback and cost", () => {
           }),
         ),
       )
-      .toMatchObject([{ costUsd: "0.042000" }]);
+      .toMatchObject([
+        { costUsd: "0.042000", model: "primary/test-model", replyId: accepted?.reply_id },
+      ]);
   });
 
   it("does not write a cost row or lookup fallback for zero streamed cost", async () => {

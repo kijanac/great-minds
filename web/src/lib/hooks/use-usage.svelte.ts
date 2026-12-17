@@ -16,7 +16,9 @@ export function useUsage() {
     Schema.is(UsageMonth)(requested) && requested <= current ? requested : current,
   );
   const admin = $derived(me.admin && params.get("scope") === "admin");
-  const tabs = $derived(admin ? ["Activity", "People", "Vaults"] : ["Activity", "Vaults"]);
+  const tabs = $derived(
+    admin ? ["Activity", "People", "Vaults", "Models"] : ["Activity", "Vaults", "Conversations"],
+  );
   const by = $derived(tabs.find((tab) => tab === params.get("by")) ?? "Activity");
   const query = createQuery(() => {
     const query: UsageQuery = { month, scope: admin ? "admin" : "personal" };

@@ -90,6 +90,31 @@ function updates(rows: Entry[], month: string) {
 export function ledger(data: Usage, month: string, by: string, day: number) {
   const selected = (r: { day: number }) => !day || day === r.day;
   const rows = data.entries.filter(selected);
+  if (by === "Conversations") {
+    const conversations = buckets(data.replies, (r) => r.session_id);
+    return Array.from(conversations.values(), (turns) => {
+      const children = turns.flatMap((turn, index) =>
+        selected(turn)
+          ? [
+              {
+                label: `${monthName(month, true)} ${turn.day} · Reply ${index + 1} this month`,
+                micros: turn.micros,
+                children: [],
+              },
+            ]
+          : [],
+      );
+      return { label: turns[0].title, micros: total(children), children };
+    })
+      .filter((row) => row.children.length)
+      .sort((a, b) => b.micros - a.micros);
+  }
+  if (by === "Models")
+    return grouped(
+      data.models.filter(selected),
+      (row) => row.model ?? "Unattributed",
+      (items) => grouped(items, activity),
+    );
   if (by === "People")
     return grouped(
       data.people.filter(selected),

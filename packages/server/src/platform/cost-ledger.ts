@@ -2,6 +2,7 @@ import {
   AccountDatabase,
   type DatabaseHandle,
   llmCostEvents,
+  replies,
   users,
   type VaultDatabase,
   VaultFiles,
@@ -49,12 +50,23 @@ export const ownerOf = (db: VaultDatabase) =>
 export const saveQueryCost = (
   account: DatabaseHandle,
   userId: Uuid,
-  values: Omit<typeof llmCostEvents.$inferInsert, "userId" | "eventType">,
+  replyId: Uuid | undefined,
+  values: readonly Omit<typeof llmCostEvents.$inferInsert, "userId" | "eventType" | "replyId">[],
 ) =>
   account.write((d) =>
     d
       .insert(llmCostEvents)
-      .values({ ...values, eventType: "query.stream", userId: existingUser(userId) })
+      .values(
+        values.map((row) => ({
+          ...row,
+          eventType: "query.stream",
+          userId: existingUser(userId),
+          replyId:
+            replyId === undefined
+              ? null
+              : sql<Uuid | null>`(select ${replies.id} from ${replies} where ${replies.id} = ${replyId} and ${replies.userId} = ${userId} and ${replies.vaultId} = ${row.vaultId})`,
+        })),
+      )
       .onConflictDoNothing(),
   );
 
