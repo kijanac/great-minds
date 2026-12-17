@@ -1,8 +1,16 @@
-import { AccountDatabase, llmCostEvents, users, VaultFiles } from "@great-minds/database";
+import {
+  AccountDatabase,
+  llmCostEvents,
+  replies,
+  sessions,
+  users,
+  VaultFiles,
+} from "@great-minds/database";
 import {
   Forbidden,
   type CostAggregate,
   type CostQuery,
+  sessionLabel,
   type Usage,
   type UsageQuery,
   type Uuid,
@@ -107,7 +115,7 @@ export const CostsServiceLive = Layer.effect(
           const window = and(owner, gte(e.createdAt, start), lt(e.createdAt, at(0, days + 1)));
           const micros = sql<number>`coalesce(sum(cast(round(${e.costUsd} * 1000000) as integer)), 0)`;
           const day = sql<number>`cast(substr(${e.createdAt}, 9, 2) as integer)`;
-          const activity = e.eventType;
+          const activity = sql<string>`case when ${e.eventType} = 'query.embed' and ${e.phase} = 'embed:ask' then 'query.search' else ${e.eventType} end`;
           const [previous] = yield* db.query((d) =>
             d
               .select({ micros })
@@ -136,6 +144,54 @@ export const CostsServiceLive = Layer.effect(
                     .where(window)
                     .groupBy(day, activity, users.email),
                 );
+          const model = sql<
+            string | null
+          >`case when ${activity} = 'query.stream' and ${e.phase} is not 'reply' then null else ${e.model} end`;
+          const models =
+            scope === "admin"
+              ? yield* db.query((d) =>
+                  d
+                    .select({ day, activity, micros, model })
+                    .from(e)
+                    .where(window)
+                    .groupBy(day, activity, model),
+                )
+              : [];
+          const linked =
+            scope === "personal"
+              ? yield* db.query((d) =>
+                  d
+                    .select({
+                      day,
+                      activity,
+                      micros,
+                      vaultId: sessions.vaultId,
+                      session_id: sessions.id,
+                      title: sessions.title,
+                      query: sessions.query,
+                    })
+                    .from(e)
+                    .leftJoin(
+                      replies,
+                      and(
+                        eq(e.replyId, replies.id),
+                        eq(replies.userId, userId),
+                        eq(e.vaultId, replies.vaultId),
+                      ),
+                    )
+                    .innerJoin(
+                      sessions,
+                      and(
+                        eq(sessions.id, sql`coalesce(${replies.sessionId}, ${e.sessionId})`),
+                        eq(sessions.userId, userId),
+                        eq(e.vaultId, sessions.vaultId),
+                      ),
+                    )
+                    .where(window)
+                    .groupBy(day, sessions.id, activity, replies.id)
+                    .orderBy(day, sql`min(${e.createdAt})`, replies.id),
+                )
+              : [];
           const entries = rows.map(({ vaultId, run, ...row }) => {
             const vault = vaultId && names.get(vaultId);
             return {
@@ -150,6 +206,16 @@ export const CostsServiceLive = Layer.effect(
             previous_micros: previous?.micros ?? 0,
             entries,
             people,
+            models,
+            conversations: linked
+              .filter((r) => names.has(r.vaultId))
+              .map((row) => ({
+                day: row.day,
+                activity: row.activity,
+                micros: row.micros,
+                session_id: row.session_id,
+                title: sessionLabel(row),
+              })),
           };
         }),
       forUser: (userId, query) => aggregate(eq(llmCostEvents.userId, userId), query),

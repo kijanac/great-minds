@@ -267,6 +267,8 @@ export const llmCostEvents = defineTable(
     eventType: text("event_type").notNull(),
     costUsd: decimalText("cost_usd", { precision: 12, scale: 6 }).notNull(),
     correlationId: text("correlation_id"),
+    replyId: uuidColumn("reply_id"),
+    sessionId: sessionIdColumn("session_id"),
     phase: text("phase"),
     model: text("model"),
     promptHash: text("prompt_hash"),
@@ -277,6 +279,10 @@ export const llmCostEvents = defineTable(
   },
   (table) => [
     references(table.userId, users.id, "llm_cost_events_user_id_fkey", "set null"),
+    references(table.replyId, replies.id, "llm_cost_events_reply_id_fkey", "set null"),
+    index("ix_llm_cost_events_reply_id").on(table.replyId),
+    references(table.sessionId, sessions.id, "llm_cost_events_session_id_fkey", "set null"),
+    index("ix_llm_cost_events_session_id").on(table.sessionId),
     // No vault constraint: spend outlives its vault, keeping the deleted vault's id.
     uniqueIndex("uq_llm_cost_events_query_correlation")
       .on(table.eventType, table.correlationId)

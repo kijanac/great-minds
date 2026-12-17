@@ -54,7 +54,7 @@
 </section>
 <nav
   aria-label="Group by"
-  class="flex flex-wrap gap-x-6 border-b border-ink-border font-mono text-[13px] text-warm-faint md:text-sm"
+  class="flex flex-wrap justify-between gap-x-2 border-b border-ink-border font-mono text-[12px] text-warm-faint min-[380px]:justify-start min-[380px]:gap-x-5 min-[380px]:text-[13px] md:text-sm"
 >
   {#each view.tabs as tab}
     <button
@@ -106,18 +106,29 @@
   {/each}
 {/snippet}
 {#key [view.admin, month, view.by, day].join(":")}
+  {#if view.by === "Conversations"}
+    <p class="py-4 text-sm leading-relaxed text-warm-faint italic">
+      Includes replies, titles and searches linked to conversations you can still open.
+    </p>
+  {:else if view.by === "Models"}
+    <p class="py-4 text-sm leading-relaxed text-warm-faint italic">
+      Earlier Ask records can combine several models. They appear under Unattributed.
+    </p>
+  {/if}
   {#if rows.length}
     {#if view.by === "People"}<p class="py-4 text-sm leading-relaxed text-warm-faint italic">
         Vault updates count toward the owner, even when someone else started them.
       </p>{/if}
     <div>{@render lines(rows)}</div>
     <div class="flex items-center justify-between border-t border-warm py-4 pl-[22px]">
-      <i>{day ? "Day total" : "Total"}</i><span class="font-mono text-sm font-bold"
-        >{money(total(rows))}</span
+      <i>{view.by === "Conversations" ? "Linked costs" : day ? "Day total" : "Total"}</i><span
+        class="font-mono text-sm font-bold">{money(total(rows))}</span
       >
     </div>
   {:else}<p class="py-8 text-center text-sm text-warm-faint italic">
-      No costs recorded this {day ? "day" : "month"}.
+      {view.by === "Conversations" ? "No linked costs" : "No costs recorded"} this {day
+        ? "day"
+        : "month"}.
     </p>{/if}
 {/key}
 <details class="text-sm leading-relaxed text-warm-faint">
@@ -125,9 +136,9 @@
     ><ChevronRight size={15} /> What’s counted?</summary
   >
   <p>
-    These are recorded costs in USD, not a bill. Research includes Ask, generated titles and
-    searches, including searches inside Ask. Vault updates count toward the owner’s account. Vaults
-    you can’t open are grouped together.
+    These are recorded costs in USD, not a bill. Ask includes generated titles and searches made for
+    a reply. Older searches may appear under Search instead. Vault updates count toward the owner’s
+    account. Vaults you can’t open are grouped together.
   </p>
   <p class="mt-3">
     Days use UTC. Some costs come from provider reports, others from token prices. Delayed or

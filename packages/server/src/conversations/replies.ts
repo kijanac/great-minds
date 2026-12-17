@@ -567,6 +567,7 @@ export const RepliesServiceLive = Layer.effect(
             row.userId,
             row.vaultId,
             {
+              replyId: row.id,
               question: transcript.question,
               typedQuestion: transcript.typedQuestion,
               mode: accepted.mode,

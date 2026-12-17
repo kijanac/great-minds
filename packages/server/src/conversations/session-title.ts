@@ -60,6 +60,7 @@ export const makeTitleGenerator = Effect.gen(function* () {
           userId,
           model: queryModel,
           eventType: "query.title",
+          sessionId: session.id,
           phase: "title",
           promptTokens: completion.usage?.promptTokens,
           costUsd: cost,

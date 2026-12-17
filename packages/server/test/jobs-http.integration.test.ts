@@ -480,6 +480,8 @@ describe("attention and cost HTTP routes", () => {
     );
     const report = await request(path + "admin", current().aliceToken);
     expect(await report.json()).toMatchObject({
+      conversations: [],
+      models: expect.arrayContaining([expect.objectContaining({ model: null, micros: 1000000 })]),
       people: expect.arrayContaining([
         { day: 12, activity: "render", person: "jobs-bob@example.test", micros: 3000000 },
       ]),

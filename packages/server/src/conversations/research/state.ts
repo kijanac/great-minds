@@ -49,9 +49,22 @@ export const QueryExecutionState = Schema.Struct({
   ),
   webSearchEnabled: Schema.Boolean,
   trace: QueryTraceSchema,
-  fallbackGenerationIds: Schema.mutable(Schema.Array(Schema.String)),
+  replyId: Schema.optionalKey(Uuid),
+  charges: Schema.mutableKey(
+    Schema.optionalKey(
+      Schema.mutable(
+        Schema.Array(
+          Schema.Union([
+            Schema.Struct({ model: Schema.String, cost: Schema.Number }),
+            Schema.Struct({ model: Schema.String, generationId: Schema.String }),
+          ]),
+        ),
+      ),
+    ),
+  ),
   systemPromptHash: FileFingerprint,
-  costUsd: Schema.mutableKey(Schema.Number),
+  costUsd: Schema.optionalKey(Schema.Number),
+  fallbackGenerationIds: Schema.optionalKey(Schema.Array(Schema.String)),
   selectedModel: Schema.mutableKey(Schema.NullOr(Schema.String)),
   models: Schema.NonEmptyArray(Schema.NonEmptyString),
   modelIndex: Schema.mutableKey(Schema.Number),

@@ -25,7 +25,8 @@ const activities = new Map(
   Object.entries({
     "query.stream": "Ask",
     query: "Ask",
-    "query.title": "Conversation titles",
+    "query.title": "Ask",
+    "query.search": "Ask",
     "query.embed": "Search",
     compile: "Vault updates",
   }),
@@ -50,6 +51,12 @@ const phase = (row: Entry) =>
     ? "Building the search index"
     : (phases.get(row.phase ?? "") ?? row.phase ?? "Other work");
 const activity = (row: { activity: string }) => activities.get(row.activity) ?? "Other activity";
+const askPart = (row: Entry) =>
+  row.activity === "query.title"
+    ? "Conversation titles"
+    : row.activity === "query.search"
+      ? "Searches"
+      : "Replies";
 const vault = (row: Entry) => row.vault ?? "Unavailable vaults";
 export type Line = { label: string; micros: number; children: Line[] };
 function buckets<T>(rows: readonly T[], key: (row: T) => string) {
@@ -90,6 +97,36 @@ function updates(rows: Entry[], month: string) {
 export function ledger(data: Usage, month: string, by: string, day: number) {
   const selected = (r: { day: number }) => !day || day === r.day;
   const rows = data.entries.filter(selected);
+  if (by === "Conversations") {
+    const conversations = buckets(data.conversations, (r) => r.session_id);
+    return Array.from(conversations.values(), (turns) => {
+      let reply = 0;
+      const children: Line[] = [];
+      for (const turn of turns) {
+        const label =
+          turn.activity === "query.title"
+            ? "Title generation"
+            : turn.activity === "query.search"
+              ? "Searches"
+              : `Reply ${++reply} this month`;
+        if (selected(turn))
+          children.push({
+            label: `${monthName(month, true)} ${turn.day} · ${label}`,
+            micros: turn.micros,
+            children: [],
+          });
+      }
+      return { label: turns[0].title, micros: total(children), children };
+    })
+      .filter((row) => row.children.length)
+      .sort((a, b) => b.micros - a.micros);
+  }
+  if (by === "Models")
+    return grouped(
+      data.models.filter(selected),
+      (row) => row.model ?? "Unattributed",
+      (items) => grouped(items, activity),
+    );
   if (by === "People")
     return grouped(
       data.people.filter(selected),
@@ -97,9 +134,12 @@ export function ledger(data: Usage, month: string, by: string, day: number) {
       (items) => grouped(items, activity),
     );
   if (by === "Vaults") return grouped(rows, vault, (items) => grouped(items, activity));
-  return grouped(rows, activity, (items) =>
-    items[0].activity === "compile" ? updates(items, month) : grouped(items, vault),
-  );
+  return grouped(rows, activity, (items) => {
+    if (items[0].activity === "compile") return updates(items, month);
+    if (activity(items[0]) === "Ask")
+      return grouped(items, askPart, (part) => grouped(part, vault));
+    return grouped(items, vault);
+  });
 }
 export function daily(data: Usage) {
   const amounts = Array.from({ length: data.days }, () => ({ research: 0, updates: 0 }));
