@@ -1,5 +1,6 @@
 import { browser } from "$app/env";
 import { newUuid, replyRequest } from "@great-minds/client";
+import { sessionLabel } from "@great-minds/domain";
 import type {
   CreateReplyRequest,
   Passage,
@@ -105,7 +106,10 @@ export class Conversation implements ThreadLike {
   }
 
   get title(): string {
-    return this.savedTitle ?? this.#opening ?? this.exchanges[0]?.query ?? "";
+    return sessionLabel({
+      title: this.savedTitle,
+      query: this.#opening ?? this.exchanges[0]?.query ?? "",
+    });
   }
 
   async saveTitle(name?: string): Promise<boolean> {

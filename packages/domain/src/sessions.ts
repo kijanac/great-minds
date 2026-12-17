@@ -88,6 +88,15 @@ export const SessionOverview = Schema.Struct({
 });
 export type SessionOverview = typeof SessionOverview.Type;
 
+export const sessionLabel = ({ title, query }: Pick<SessionOverview, "title" | "query">) => {
+  if (title) return title;
+  const opening = query.trim().replace(/\s+/gu, " ");
+  if (opening.length <= sessionTitleLimit) return opening || "Conversation";
+  const prefix = opening.slice(0, sessionTitleLimit - 1);
+  const space = prefix.lastIndexOf(" ");
+  return `${space > 0 ? prefix.slice(0, space) : prefix.replace(/[\uD800-\uDBFF]$/u, "")}…`;
+};
+
 export const SessionPage = pageOf(SessionOverview);
 export type SessionPage = typeof SessionPage.Type;
 

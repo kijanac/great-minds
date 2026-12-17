@@ -3,6 +3,7 @@ import {
   PublicationPaper,
   SessionExportSelection,
   SessionId,
+  sessionLabel,
   Uuid,
 } from "@great-minds/domain";
 import { exportSession as exportSessionFile } from "@great-minds/client";
@@ -57,7 +58,7 @@ export const listConversations = (input: AccountListOptions) =>
       input.json,
       Option.isSome(input.search) ? "No conversations match." : "No conversations yet.",
       (conversation) =>
-        `${conversation.id}  ${shortDate(conversation.updated_at)}  ${conversation.vault_name ?? conversation.vault_id}  ${conversation.title ?? conversation.query}`,
+        `${conversation.id}  ${shortDate(conversation.updated_at)}  ${conversation.vault_name ?? conversation.vault_id}  ${sessionLabel(conversation)}`,
     );
   });
 
@@ -86,8 +87,7 @@ export const listSessions = (input: ReadOptions & PageParams) =>
       page,
       input.json,
       "No sessions yet.",
-      (session) =>
-        `${session.id}  ${shortDate(session.updated_at)}  ${session.title ?? session.query}`,
+      (session) => `${session.id}  ${shortDate(session.updated_at)}  ${sessionLabel(session)}`,
     );
   });
 

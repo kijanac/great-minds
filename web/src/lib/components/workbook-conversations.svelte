@@ -1,5 +1,6 @@
 <script lang="ts">
   import { beforeNavigate, preloadCode } from "$app/navigation";
+  import { sessionLabel } from "@great-minds/domain";
   import { untrack } from "svelte";
   import { useSavedSession } from "#lib/hooks/use-saved-session.svelte.ts";
   import type { AccountConversation } from "#lib/api/sessions.ts";
@@ -86,7 +87,7 @@
 >
   {#snippet action(conversation)}
     <ConversationDelete
-      question={conversation.title ?? conversation.query}
+      question={sessionLabel(conversation)}
       busy={deleting === conversation.id}
       error={deleteError}
       onDelete={(done) => onDelete(conversation, done)}

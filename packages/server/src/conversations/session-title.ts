@@ -30,7 +30,6 @@ export const makeTitleGenerator = Effect.gen(function* () {
       const completion = yield* language
         .complete({
           model: queryModel,
-          reasoningEffort: "none",
           maxTokens: sessionTitleLimit * 4,
           messages: [
             { role: "system", content: instruction },

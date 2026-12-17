@@ -366,6 +366,7 @@ describe("model failures, fallback and cost", () => {
     expect(JSON.parse((await pending).text)).toEqual({ title: "My name" });
     expect(JSON.parse((await generate()).text)).toEqual({ title: "My name" });
     expect(language.completeCalls).toHaveLength(2);
+    expect(language.completeCalls[0]?.reasoningEffort).toBeUndefined();
     expect(await readSessionEvents(accepted.session_id)).toEqual(history);
   });
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sessionLabel } from "@great-minds/domain";
   import type { Snippet } from "svelte";
 
   import type { AccountConversation } from "#lib/api/sessions.ts";
@@ -104,7 +105,7 @@
             full
               ? `line-clamp-2 text-[length:var(--text-body)] [overflow-wrap:anywhere] group-hover:text-gold ${where.lost ? "text-muted-foreground" : "text-warm"}`
               : "truncate text-[length:var(--text-small)] text-warm-dim italic group-hover:text-warm"
-          }`}>{conversation.title ?? conversation.query}</span
+          }`}>{sessionLabel(conversation)}</span
         >
         <span class="relative font-mono text-[length:var(--text-chrome)] text-muted-foreground">
           <span class:invisible={opening === conversation.id}>{when(conversation.updated_at)}</span>
