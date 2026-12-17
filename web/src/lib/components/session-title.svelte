@@ -44,7 +44,7 @@
   }
 </script>
 
-<div class="mb-4" data-morph="conv-title">
+<div class={session.origin?.passage ? "mb-1.5 md:mb-2" : "mb-4"} data-morph="conv-title">
   {#if editing}
     <form
       onsubmit={(e) => {
@@ -93,9 +93,9 @@
       {#if error}<p role="alert" class="mt-1 text-small text-destructive">{error}</p>{/if}
     </form>
   {:else}
-    <div class="flex items-start gap-1">
+    <div class="flex items-start">
       <h1
-        class="min-w-0 font-serif text-2xl leading-[1.3] tracking-tight text-balance text-warm [overflow-wrap:anywhere] sm:text-title"
+        class="min-w-0 font-serif text-[23px] leading-[29px] tracking-[-.04em] text-balance text-warm [overflow-wrap:anywhere] max-[360px]:text-[21px] max-[360px]:leading-[27px] md:text-[28px] md:leading-[35px]"
       >
         {session.savedTitle ?? "Conversation"}
       </h1>
@@ -106,7 +106,7 @@
           aria-label="Rename conversation"
           title="Rename conversation"
           onclick={() => toggle(true)}
-          class="-mt-1.5 inline-grid size-11 shrink-0 place-items-center text-warm-ghost hover:text-gold"
+          class="-my-[7px] -mr-3.5 inline-grid size-11 shrink-0 place-items-center text-warm-ghost hover:text-gold md:-my-1"
           ><Pencil size={14} /></button
         >
       {/if}

@@ -19,6 +19,7 @@ import {
   startHarness,
   startLiveHarness,
   currentState,
+  getWithToken,
   id,
   readSessionEvents,
   api,
@@ -286,7 +287,7 @@ describe("model failures, fallback and cost", () => {
     const costs = makeCostLookup(new Map([["lookup-gen", 0.042]]));
     await startHarness({ language, costs });
 
-    const { snapshots } = await runReply({ question: "cost fallback" });
+    const { snapshots, accepted } = await runReply({ question: "cost fallback" });
 
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Lookup" });
     expect(costs.lookups).toEqual(["lookup-gen"]);
@@ -299,7 +300,9 @@ describe("model failures, fallback and cost", () => {
           }),
         ),
       )
-      .toMatchObject([{ costUsd: "0.042000" }]);
+      .toMatchObject([
+        { costUsd: "0.042000", model: "primary/test-model", replyId: accepted?.reply_id },
+      ]);
   });
 
   it("does not write a cost row or lookup fallback for zero streamed cost", async () => {
@@ -336,10 +339,10 @@ describe("model failures, fallback and cost", () => {
     const language = makeScriptedLanguageModel({
       streams: [answerRound(), { kind: "parts", parts: [tokenPart("Answer"), finishPart("stop")] }],
       completions: [
-        { text: "Cut off", finishReason: "length" },
+        { text: "Cut off", finishReason: "length", usage: { cost: 0.0007 } },
         Effect.promise(async () => {
           await gate;
-          return { text: "Model title", finishReason: "stop" };
+          return { text: "Model title", finishReason: "stop", usage: { cost: 0.001 } };
         }),
       ],
     });
@@ -368,6 +371,18 @@ describe("model failures, fallback and cost", () => {
     expect(language.completeCalls).toHaveLength(2);
     expect(language.completeCalls[0]?.reasoningEffort).toBeUndefined();
     expect(await readSessionEvents(accepted.session_id)).toEqual(history);
+    const month = new Date().toISOString().slice(0, 7);
+    const report = await getWithToken(`/costs/usage?month=${month}&scope=personal`);
+    expect(await report.json()).toMatchObject({
+      conversations: [
+        {
+          session_id: accepted.session_id,
+          title: "My name",
+          activity: "query.title",
+          micros: 1700,
+        },
+      ],
+    });
   });
 
   it("drafts thematic hints through the LLM layer", async () => {

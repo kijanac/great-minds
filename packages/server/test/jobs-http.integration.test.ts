@@ -8,6 +8,7 @@ import {
   compileIntents,
   llmCostEvents,
   pipelineRuns,
+  serverAdmins,
   topicLinks,
   topics,
   users,
@@ -232,6 +233,8 @@ const seed = () =>
             userId: ids.alice,
             vaultId: ids.vault,
             eventType: "compile",
+            runId: ids.run,
+            phase: "extract",
             costUsd: "1.000000",
             createdAt: new Date("2026-07-10T12:00:00Z"),
           },
@@ -446,6 +449,42 @@ describe("attention and cost HTTP routes", () => {
       unplaced_links: [
         { source_slug: "beta", source_title: "Beta", target_slug: "alpha", target_title: "Alpha" },
       ],
+    });
+  });
+
+  it("separates personal usage from admin totals and hides inaccessible vaults", async () => {
+    const path = "/v1/costs/usage?month=2026-07&scope=";
+    const personal = await request(path + "personal", current().aliceToken);
+    expect(await personal.json()).toMatchObject({
+      days: 31,
+      previous_days: 30,
+      people: [],
+      entries: [
+        {
+          day: 10,
+          activity: "compile",
+          vault: "Jobs Vault",
+          run: ids.run,
+          phase: "extract",
+          micros: 1000000,
+        },
+        { day: 11, vault: null, micros: 2000000 },
+      ],
+    });
+    expect((await request(path + "admin", current().aliceToken)).status).toBe(403);
+    await run(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db.account.write((d) => d.insert(serverAdmins).values({ userId: ids.alice }));
+      }),
+    );
+    const report = await request(path + "admin", current().aliceToken);
+    expect(await report.json()).toMatchObject({
+      conversations: [],
+      models: expect.arrayContaining([expect.objectContaining({ model: null, micros: 1000000 })]),
+      people: expect.arrayContaining([
+        { day: 12, activity: "render", person: "jobs-bob@example.test", micros: 3000000 },
+      ]),
     });
   });
 

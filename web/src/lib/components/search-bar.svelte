@@ -1,5 +1,6 @@
 <script lang="ts">
   import Search from "@lucide/svelte/icons/search";
+  import X from "@lucide/svelte/icons/x";
   import { tick, type Snippet } from "svelte";
 
   import ReplySubmissionError from "#lib/components/reply-submission-error.svelte";
@@ -50,6 +51,7 @@
   } = $props();
 
   let input: HTMLTextAreaElement | null = $state(null);
+  let search = $state<HTMLInputElement>();
   let focused = $state(false);
   const inputDisabled = $derived(phase !== "idle");
   const full = $derived(list !== null);
@@ -114,17 +116,31 @@
     }`}
   >
     <Reveal open={full}>
-      <div class="flex flex-wrap items-center gap-x-3.5 border-b border-ink-subtle py-1">
-        <label class="flex min-w-[min(100%,220px)] flex-1 items-center gap-2 text-muted-foreground">
+      <div class="flex flex-wrap items-center gap-x-3.5 border-b border-ink-subtle">
+        <div
+          class="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-muted-foreground max-sm:basis-full"
+        >
           <Search size={15} class="shrink-0" />
           <input
+            bind:this={search}
             bind:value={find}
             aria-label={list === "readings" ? "Find a reading" : "Find a conversation"}
             placeholder={list === "readings" ? "Find a reading…" : "Find a conversation…"}
             autocomplete="off"
-            class="min-w-0 flex-1 border-0 bg-transparent py-2 font-serif text-[length:var(--text-small)] text-warm outline-none placeholder:text-muted-foreground placeholder:italic"
+            class="min-w-0 flex-1 border-0 bg-transparent py-2 font-serif text-base text-warm outline-none placeholder:text-muted-foreground placeholder:italic sm:text-[length:var(--text-small)]"
           />
-        </label>
+          {#if find}
+            <button
+              type="button"
+              class="min-h-11 min-w-11 font-mono text-[11px] text-gold hover:text-gold-hover"
+              aria-label="Clear search"
+              onclick={() => {
+                find = "";
+                search?.focus();
+              }}>clear</button
+            >
+          {/if}
+        </div>
         {#if list}
           <SegmentedToggle
             label="workbook"
@@ -136,8 +152,9 @@
         <button
           type="button"
           onclick={onCloseList}
-          class="inline-flex min-h-9 items-center font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-muted-foreground hover:text-gold"
-          >close</button
+          aria-label="Close Workbook list"
+          class="ml-auto inline-flex size-11 items-center justify-end pr-0.5 text-warm-faint hover:text-gold"
+          ><X size={18} /></button
         >
       </div>
     </Reveal>

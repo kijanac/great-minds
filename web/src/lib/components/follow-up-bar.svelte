@@ -50,12 +50,12 @@
 </script>
 
 <div
-  class="shrink-0 animate-[slide-up_0.28s_cubic-bezier(0.4,0,0.2,1)] border-t border-ink-subtle pt-3 px-4 md:px-10 pb-[max(0.875rem,env(safe-area-inset-bottom))] motion-reduce:animate-none"
+  class="shrink-0 animate-[slide-up_0.28s_cubic-bezier(0.4,0,0.2,1)] border-t border-ink-subtle pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] motion-reduce:animate-none"
 >
   <form
     data-lean
     data-morph="ask"
-    class="mx-auto flex w-full max-w-[740px] flex-col gap-2 md:px-10"
+    class="mx-auto flex w-full max-w-[740px] flex-col gap-2 px-5 max-[360px]:px-4 md:px-10"
     onsubmit={(event) => {
       event.preventDefault();
       submit();
@@ -92,7 +92,7 @@
         {disabled}
         rows={2}
         aria-label="Ask a follow-up"
-        class="field-sizing-content max-h-52 min-h-12 w-full min-w-0 flex-1 resize-none border-0 border-b border-b-gold-dim bg-transparent py-1 font-serif text-[length:var(--text-small)] leading-[1.7] text-warm-dim italic caret-gold outline-none transition-colors placeholder:text-warm-faint focus:border-b-gold disabled:opacity-50"
+        class="field-sizing-content max-h-52 min-h-12 w-full min-w-0 flex-1 resize-none border-0 border-b border-b-gold-dim bg-transparent py-1 font-serif text-[length:var(--text-body)] leading-[1.7] text-warm-dim italic caret-gold md:pointer-fine:text-[length:var(--text-small)] outline-none transition-colors placeholder:text-warm-faint focus:border-b-gold disabled:opacity-50"
         placeholder={chips.length > 0
           ? "Add context or send selected passages…"
           : "Ask a follow-up…"}

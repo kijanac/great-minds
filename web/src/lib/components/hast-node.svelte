@@ -234,38 +234,46 @@
         />
       </Popover.Content></Popover.Root
     >{:else}
-    <a
-      {...attrs}
-      href={link.href}
-      target={link.kind === "web" ? "_blank" : undefined}
-      rel={link.kind === "web" ? "noopener noreferrer" : undefined}
-      onclick={(event) => {
-        if (footnoteId && onFootnoteOpen) {
-          event.preventDefault();
-          onFootnoteOpen(footnoteId);
-          return;
-        }
-        onLinkClick?.(link, event);
-      }}
-      onmouseenter={() => footnoteId && onFootnoteHover?.(footnoteId)}
-      onmouseleave={() => footnoteId && onFootnoteHover?.(null)}
-      onfocus={() => footnoteId && onFootnoteHover?.(footnoteId)}
-      onblur={() => footnoteId && onFootnoteHover?.(null)}
-      class={cn(
-        "text-gold underline decoration-gold/30 underline-offset-2 transition-colors hover:decoration-gold/60 data-[peeking]:decoration-gold/70",
-        footnoteId && activeFootnote === footnoteId && "text-warm-dim decoration-gold/60",
-        className,
-      )}
-    >
-      {@render childNodes()}
-    </a>{#if citation && !sectionLink}<sup class="ml-px"
-        ><button
-          type="button"
-          data-citation-ref={citation}
-          aria-label={`source ${citation}`}
-          class="-mx-0.5 -my-1.5 cursor-pointer px-0.5 py-1.5 font-mono text-[10px] text-gold hover:text-gold-hover"
-          >{citation}</button
-        ></sup
+    {#if !node.reference}<a
+        {...attrs}
+        href={link.href}
+        target={link.kind === "web" ? "_blank" : undefined}
+        rel={link.kind === "web" ? "noopener noreferrer" : undefined}
+        onclick={(event) => {
+          if (footnoteId && onFootnoteOpen) {
+            event.preventDefault();
+            onFootnoteOpen(footnoteId);
+            return;
+          }
+          onLinkClick?.(link, event);
+        }}
+        onmouseenter={() => footnoteId && onFootnoteHover?.(footnoteId)}
+        onmouseleave={() => footnoteId && onFootnoteHover?.(null)}
+        onfocus={() => footnoteId && onFootnoteHover?.(footnoteId)}
+        onblur={() => footnoteId && onFootnoteHover?.(null)}
+        class={cn(
+          "text-gold underline decoration-gold/30 underline-offset-2 transition-colors hover:decoration-gold/60 data-[peeking]:decoration-gold/70",
+          footnoteId && activeFootnote === footnoteId && "text-warm-dim decoration-gold/60",
+          className,
+        )}
+      >
+        {@render childNodes()}
+      </a>{/if}{#if citation && !sectionLink}{@const piece = layout?.get(node)?.[0]}<span
+        class:typeset={piece !== undefined}
+        data-end={piece?.end}
+        ><sup class="ml-px"
+          ><button
+            type="button"
+            data-citation-ref={citation}
+            data-hrefs={node.reference?.hrefs.join(" ")}
+            data-label={node.reference?.label}
+            aria-label={node.reference
+              ? `Source ${citation}: ${node.reference.label}`
+              : `source ${citation}`}
+            class="relative cursor-pointer font-mono text-[10px] leading-none text-gold before:absolute before:-inset-x-1.5 before:-inset-y-2 hover:text-gold-hover"
+            >{citation}</button
+          ></sup
+        ></span
       >{/if}
   {/if}
 {:else if node.type === "element" && tag === "img"}
@@ -280,6 +288,7 @@
     this={tag}
     {...attrs}
     data-block-offset={blockOffset}
+    data-typeset={layout && tag === "p" ? "" : undefined}
     data-footnote-block={topLevel ? "" : undefined}
     class={className || undefined}
     onmouseup={(event) => {
@@ -292,6 +301,9 @@
 
 <style>
   @media screen {
+    [data-typeset] {
+      white-space: nowrap;
+    }
     .typeset {
       font-variant-ligatures: none;
       white-space: nowrap;

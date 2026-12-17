@@ -63,6 +63,7 @@ type QueryModelAttemptResult =
   | { readonly kind: "tool_calls"; readonly toolCalls: readonly QueryPreparedToolCall[] };
 
 export type QueryInput = {
+  readonly replyId: Uuid;
   readonly question: string;
   readonly typedQuestion: string;
   readonly mode: QueryMode;
@@ -337,7 +338,7 @@ export const QueryServiceLive = Layer.effect(
                 return Effect.void;
               }
               state.finishReason = part.finishReason;
-              recordGeneration(context, part);
+              recordGeneration(context, model, part);
               return logInfo("query.stream_round_usage", {
                 correlation_id: context.correlationId,
                 model,
@@ -415,7 +416,7 @@ export const QueryServiceLive = Layer.effect(
                   } else if (part.type === "tool_call_delta") requestedTool = true;
                   else if (part.type === "finish") {
                     finishReason = part.finishReason;
-                    recordGeneration(context, part);
+                    recordGeneration(context, model, part);
                   }
                 }),
               ),
@@ -695,9 +696,9 @@ export const QueryServiceLive = Layer.effect(
             llmRounds: 0,
             toolCalls: 0,
           },
-          fallbackGenerationIds: [],
+          replyId: input.replyId,
+          charges: [],
           systemPromptHash,
-          costUsd: 0,
           selectedModel: null,
           models: [
             appConfig.queryModel,
@@ -730,7 +731,7 @@ export const QueryServiceLive = Layer.effect(
 
     const finalize = (context: QueryExecutionState) =>
       Effect.gen(function* () {
-        yield* settleCosts({ account, costs }, context);
+        const costUsd = yield* settleCosts({ account, costs }, context);
         yield* logInfo("query.stream_finalize", {
           correlation_id: context.correlationId,
           user_id: context.userId,
@@ -743,7 +744,7 @@ export const QueryServiceLive = Layer.effect(
           searches: context.trace.searches,
           llm_rounds: context.trace.llmRounds,
           tool_calls: context.trace.toolCalls,
-          cost_usd: Number(context.costUsd.toFixed(6)),
+          cost_usd: Number(costUsd.toFixed(6)),
           duration_ms: (yield* Clock.currentTimeMillis) - context.startedAt,
         });
       });

@@ -6,6 +6,7 @@
   import Square from "@lucide/svelte/icons/square";
   import { tick } from "svelte";
 
+  import AnswerBlock from "#lib/components/answer-block.svelte";
   import ReplySubmissionError from "#lib/components/reply-submission-error.svelte";
   import SessionTurn from "#lib/components/session-turn.svelte";
   import ThreadSurface from "#lib/components/thread-surface.svelte";
@@ -18,6 +19,7 @@
 
   let {
     btw,
+    sourceTitle,
     onDismiss,
     readOnly = false,
     open = true,
@@ -25,6 +27,7 @@
     hideWhenClosed = false,
   }: {
     btw: ThreadLike;
+    sourceTitle?: (path: string) => string | null;
     onDismiss?: (btwId: string) => void;
     readOnly?: boolean;
     open?: boolean;
@@ -57,11 +60,15 @@
       if (newDraft) focusedDraft = true;
       void tick().then(() => {
         if (!element.isConnected || element.disabled) return;
-        const active = document.activeElement;
-        if (newDraft || active === null || active === document.body) {
-          element.focus({ preventScroll: true });
-          element.scrollIntoView({ block: "nearest" });
+        if (!newDraft) {
+          const active = document.activeElement;
+          if (active && active !== document.body) return;
+          const pane = element.closest("[data-reading-pane]")?.getBoundingClientRect();
+          const field = element.getBoundingClientRect();
+          if (field.top < (pane?.top ?? 0) || field.bottom > (pane?.bottom ?? innerHeight)) return;
         }
+        element.focus({ preventScroll: true });
+        if (newDraft) element.scrollIntoView({ block: "nearest" });
       });
     }
   });
@@ -110,23 +117,35 @@
 
       <Collapsible.Content>
         {#each btw.exchanges as exchange (exchange.id)}
+          {@const streaming = exchange.status === "running" && live?.phase !== "finalizing"}
           <SessionTurn
             {exchange}
             onOpen={opener && live ? (source) => opener.openSource(exchange, source) : undefined}
             onRetry={live?.retryTarget?.exchange.id === exchange.id
               ? () => live.retry(exchange.id)
               : undefined}
-            streaming={exchange.status === "running" && live?.phase !== "finalizing"}
-            compact={{
-              onLinkClick: (link, event) => {
-                if (opener && live && link.kind === "raw") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  opener.openCitation(exchange, link.href);
-                } else opener?.followLink?.(link, event);
-              },
-            }}
-          />
+            {streaming}
+            compact
+          >
+            {#snippet body(text)}
+              <AnswerBlock
+                {text}
+                {streaming}
+                variant="btw"
+                marginFootnotes={false}
+                citations={exchange.citations}
+                citationVault={live?.vaultId ?? null}
+                sourceTitle={(path) =>
+                  sourceTitle?.(path) ??
+                  exchange.sources.find((s) => s.label === path)?.title ??
+                  null}
+                onLinkClick={opener?.followLink}
+                onCitation={opener && live
+                  ? (citation) => opener.openCitation(exchange, citation.href)
+                  : undefined}
+              />
+            {/snippet}
+          </SessionTurn>
         {/each}
 
         {#if live?.unavailable}
@@ -167,7 +186,7 @@
                 rows={2}
                 aria-label={btw.exchanges.length === 0 ? "Ask a BTW" : "Reply to BTW"}
                 disabled={isStreaming}
-                class="max-h-52 min-h-12 w-full min-w-0 flex-1 resize-y border-0 border-b border-b-gold-dim bg-transparent py-1 font-serif text-[length:var(--text-small)] leading-[1.7] text-warm-dim italic caret-gold outline-none transition-colors placeholder:text-warm-faint focus:border-b-gold disabled:opacity-50"
+                class="max-h-52 min-h-12 w-full min-w-0 flex-1 resize-y border-0 border-b border-b-gold-dim bg-transparent py-1 font-serif text-[length:var(--text-body)] leading-[1.7] text-warm-dim italic caret-gold md:pointer-fine:text-[length:var(--text-small)] outline-none transition-colors placeholder:text-warm-faint focus:border-b-gold disabled:opacity-50"
                 placeholder={btw.exchanges.length === 0 ? "Ask about this passage…" : "Reply…"}
                 oninput={live.clearSubmissionFailure}
                 onblur={(event) => {

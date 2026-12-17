@@ -2,18 +2,22 @@ import {
   AccountDatabase,
   type DatabaseHandle,
   llmCostEvents,
+  replies,
+  sessions,
   users,
   type VaultDatabase,
   VaultFiles,
   vaults,
 } from "@great-minds/database";
-import type { Uuid } from "@great-minds/domain";
+import type { SessionId, Uuid } from "@great-minds/domain";
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 export type CostScope = {
   readonly vaultId: Uuid;
   readonly runId?: Uuid;
+  readonly sessionId?: SessionId;
+  readonly replyId?: Uuid | undefined;
   readonly userId?: Uuid;
   readonly eventType: "compile" | "query.embed" | "query.title";
   readonly phase: string;
@@ -46,15 +50,32 @@ export const ownerOf = (db: VaultDatabase) =>
     (rows) => rows[0]?.ownerId ?? null,
   );
 
+const existingReply = (
+  replyId: Uuid | undefined,
+  userId: Uuid | null,
+  vaultId: Uuid | null | undefined,
+) =>
+  replyId === undefined
+    ? null
+    : sql<Uuid | null>`(select ${replies.id} from ${replies} where ${replies.id} = ${replyId} and ${replies.userId} = ${userId} and ${replies.vaultId} = ${vaultId})`;
+
 export const saveQueryCost = (
   account: DatabaseHandle,
   userId: Uuid,
-  values: Omit<typeof llmCostEvents.$inferInsert, "userId" | "eventType">,
+  replyId: Uuid | undefined,
+  values: readonly Omit<typeof llmCostEvents.$inferInsert, "userId" | "eventType" | "replyId">[],
 ) =>
   account.write((d) =>
     d
       .insert(llmCostEvents)
-      .values({ ...values, eventType: "query.stream", userId: existingUser(userId) })
+      .values(
+        values.map((row) => ({
+          ...row,
+          eventType: "query.stream",
+          userId: existingUser(userId),
+          replyId: existingReply(replyId, userId, row.vaultId),
+        })),
+      )
       .onConflictDoNothing(),
   );
 
@@ -64,9 +85,15 @@ export const insertCost = (
   values: Omit<typeof llmCostEvents.$inferInsert, "userId">,
 ) =>
   account.write((d) =>
-    d
-      .insert(llmCostEvents)
-      .values({ ...values, userId: owner === null ? null : existingUser(owner) }),
+    d.insert(llmCostEvents).values({
+      ...values,
+      userId: owner === null ? null : existingUser(owner),
+      replyId: existingReply(values.replyId ?? undefined, owner, values.vaultId),
+      sessionId:
+        values.sessionId == null
+          ? null
+          : sql<SessionId | null>`(select ${sessions.id} from ${sessions} where ${sessions.id} = ${values.sessionId} and ${sessions.userId} = ${owner} and ${sessions.vaultId} = ${values.vaultId})`,
+    }),
   );
 
 export const vaultOwnerId = (vaultFiles: VaultFiles["Service"], vaultId: Uuid) =>
@@ -99,6 +126,8 @@ export const CostLedgerLive = Layer.effect(
             phase: entry.phase,
             model: entry.model,
             runId: entry.runId ?? null,
+            sessionId: entry.sessionId ?? null,
+            replyId: entry.replyId ?? null,
             correlationId:
               entry.correlationId ?? (entry.runId === undefined ? null : `compile-${entry.runId}`),
             promptTokens: entry.promptTokens ?? null,

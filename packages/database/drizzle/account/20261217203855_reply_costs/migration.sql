@@ -1,0 +1,2 @@
+ALTER TABLE `llm_cost_events` ADD `reply_id` text CONSTRAINT `llm_cost_events_reply_id_fkey` REFERENCES replies(id) ON DELETE SET NULL;--> statement-breakpoint
+CREATE INDEX `ix_llm_cost_events_reply_id` ON `llm_cost_events` (`reply_id`);

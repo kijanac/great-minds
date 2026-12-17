@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseMarkdown } from "#lib/markdown.ts";
 import { hastText, type HastNode } from "#lib/markdown-plugins.ts";
-import { setParagraph } from "#lib/typeset.ts";
+import { setParagraph, type LineHistory } from "#lib/typeset.ts";
 
 const paragraph = (source: string) => parseMarkdown(source).children![0]!;
 const measure = (text: string) => text.length * 9;
@@ -39,6 +39,26 @@ describe("reader typesetting", () => {
     );
     expect(layout?.get(number)?.[0]?.text).toBe("2");
     expect(faces).toEqual(new Set(["", "bold ", "italic ", "11px"]));
+  });
+
+  it("keeps finished lines through growing and reparsed paragraphs without remeasuring them", () => {
+    const history: LineHistory = { text: "", rows: [] };
+    const start = "The Commune lasted only seventy-two days. Yet the question it posed";
+    const layout = setParagraph(paragraph(start), 180, measure, "11px", history)!;
+    const locked = [...layout.values()].flat().filter((piece) => piece.end);
+    expect(locked.length).toBeGreaterThan(1);
+    const measured = new Set<string>();
+    const track = (text: string) => {
+      measured.add(text);
+      return measure(text);
+    };
+    for (const suffix of [" outlived", " outlived the barricades of Paris."]) {
+      const next = setParagraph(paragraph(start + suffix), 180, track, "11px", history)!;
+      const pieces = [...next.values()].flat();
+      expect(measured.has("Commune")).toBe(false);
+      expect(pieces.slice(0, locked.length)).toEqual(locked);
+      expect(pieces.map((piece) => piece.text).join("")).toBe(start + suffix);
+    }
   });
 
   it.each([

@@ -27,8 +27,45 @@ export const CostQuery = Schema.Struct({
 });
 export type CostQuery = typeof CostQuery.Type;
 
+export const UsageMonth = Schema.String.check(Schema.isPattern(/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/));
+const UsageQuery = Schema.Struct({
+  month: UsageMonth,
+  scope: Schema.Literals(["personal", "admin"]),
+});
+export type UsageQuery = typeof UsageQuery.Type;
+
+const daily = { day: Schema.Int, activity: Schema.String, micros: Schema.Int };
+export const Usage = Schema.Struct({
+  days: Schema.Int,
+  previous_days: Schema.Int,
+  previous_micros: Schema.Int,
+  entries: Schema.Array(
+    Schema.Struct({
+      ...daily,
+      vault: Schema.NullOr(Schema.String),
+      run: Schema.NullOr(Schema.String),
+      phase: Schema.NullOr(Schema.String),
+    }),
+  ),
+  people: Schema.Array(Schema.Struct({ ...daily, person: Schema.NullOr(Schema.String) })),
+  models: Schema.Array(Schema.Struct({ ...daily, model: Schema.NullOr(Schema.String) })),
+  conversations: Schema.Array(
+    Schema.Struct({
+      ...daily,
+      session_id: Schema.String,
+      title: Schema.String,
+    }),
+  ),
+});
+export type Usage = typeof Usage.Type;
+
 export const CostsApi = HttpApiGroup.make("costs")
   .add(
+    HttpApiEndpoint.get("getUsage", "/costs/usage", {
+      query: UsageQuery,
+      success: Usage,
+      error: [Forbidden, Validation],
+    }).annotate(Requires, "account"),
     HttpApiEndpoint.get("getUserCosts", "/costs", {
       query: CostQuery,
       success: CostAggregate,

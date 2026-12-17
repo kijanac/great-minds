@@ -57,7 +57,9 @@ describe("citation handles", () => {
     const r = emptyRegistry();
     const doc = documentHandle(r, "raw/book.md", "Book", [4, 10]);
     const expected = "[Book](raw/book.md) ([§5](raw/book.md#^p4), [§11](raw/book.md#^p10))";
-    expect(renderCitations(r, `[${doc}.4, ${doc}.10]`).text).toBe(expected);
+    expect(renderCitations(r, `[${doc}.4, ${doc}.10]`).text).toBe(
+      expected.replace("book.md)", 'book.md "citation")'),
+    );
     expect(renderCitations(r, "[Book](raw/book.md#^p4,^p10)")).toEqual({
       text: expected,
       repaired: 1,
@@ -73,7 +75,7 @@ describe("CitationRenderer", () => {
   it("writes a bare passage handle as a link labelled with the title", () => {
     const { r, p19 } = registry();
     expect(renderCitations(r, `Monopoly comes first [${p19}].`).text).toBe(
-      "Monopoly comes first [Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19).",
+      'Monopoly comes first [Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19 "citation").',
     );
   });
 
@@ -87,14 +89,14 @@ describe("CitationRenderer", () => {
   it("writes a link whose label is only a handle as the bare form, so no handle shows as text", () => {
     const { r, p19, p4 } = registry();
     expect(renderCitations(r, `as he put it [${p4}](${p19}).`).text).toBe(
-      "as he put it [Behind U.S. policy in the Balkans](raw/docs/balkans.md#^p4).",
+      'as he put it [Behind U.S. policy in the Balkans](raw/docs/balkans.md#^p4 "citation").',
     );
   });
 
   it("writes a document handle without an anchor, and a list of handles", () => {
     const { r, p19, doc } = registry();
     expect(renderCitations(r, `[${doc}, ${p19}]`).text).toBe(
-      "[Imperialism as Monopoly Capitalism](wiki/monopoly.md), [Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19)",
+      '[Imperialism as Monopoly Capitalism](wiki/monopoly.md "citation"), [Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19 "citation")',
     );
   });
 
@@ -138,6 +140,8 @@ describe("CitationRenderer", () => {
   it("escapes brackets in a title", () => {
     const r = emptyRegistry();
     const handle = passageHandle(r, "raw/a.md", 1, "Notes [draft]");
-    expect(renderCitations(r, `[${handle}]`).text).toBe("[Notes \\[draft\\]](raw/a.md#^p1)");
+    expect(renderCitations(r, `[${handle}]`).text).toBe(
+      '[Notes \\[draft\\]](raw/a.md#^p1 "citation")',
+    );
   });
 });

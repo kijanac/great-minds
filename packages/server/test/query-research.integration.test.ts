@@ -1,4 +1,4 @@
-import { searchIndex } from "@great-minds/database";
+import { llmCostEvents, searchIndex, serverAdmins } from "@great-minds/database";
 import { testDb } from "./fixtures/test-db.ts";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -18,6 +18,7 @@ import {
 } from "./query-stubs.ts";
 import {
   id,
+  getWithToken,
   currentState,
   runDb,
   resetDatabase,
@@ -215,11 +216,14 @@ describe("research tools in a reply", () => {
               queries: ["recent factual query"],
               after_date: "2026-11-01",
             }),
-            finishPart("tool_calls", "web-round"),
+            finishPart("tool_calls", "web-round", { cost: 0.001 }),
           ],
         },
         answerRound(),
-        { kind: "parts", parts: [tokenPart("On"), finishPart("stop", "web-final")] },
+        {
+          kind: "parts",
+          parts: [tokenPart("On"), finishPart("stop", "web-final", { cost: 0.02 })],
+        },
       ],
       completions: [
         {
@@ -245,7 +249,45 @@ describe("research tools in a reply", () => {
     await seedFixtures(true);
     await reissueToken();
 
-    const { snapshots } = await runReply({ question: "Need current facts" });
+    const { snapshots, accepted } = await runReply({ question: "Need current facts" });
+    const events = () =>
+      runDb(
+        Effect.gen(function* () {
+          const db = yield* testDb;
+          return yield* db.account.query((d) =>
+            d.select().from(llmCostEvents).orderBy(llmCostEvents.model),
+          );
+        }),
+      );
+    await expect.poll(events).toMatchObject([
+      { replyId: accepted?.reply_id, model: "extract/test-model", costUsd: "0.004000" },
+      { replyId: accepted?.reply_id, model: "primary/test-model", costUsd: "0.021000" },
+    ]);
+    const month = (await events())[0].createdAt.toISOString().slice(0, 7);
+    const report = async (scope: string) => {
+      const response = await getWithToken(`/costs/usage?month=${month}&scope=${scope}`);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await report("personal")).toMatchObject({
+      models: [],
+      conversations: [{ title: "Need current facts", activity: "query.stream", micros: 25000 }],
+    });
+    await runDb(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db.account.write((d) => d.insert(serverAdmins).values({ userId: id.alice }));
+      }),
+    );
+    const admin = await report("admin");
+    expect(admin).toMatchObject({
+      conversations: [],
+      models: expect.arrayContaining([
+        expect.objectContaining({ model: "extract/test-model", micros: 4000 }),
+        expect.objectContaining({ model: "primary/test-model", micros: 21000 }),
+      ]),
+    });
+    expect(JSON.stringify(admin)).not.toContain("Need current facts");
     expect(onLanguage.streamCalls[0].tools.map((tool) => tool.function.name)).toContain(
       "web_search",
     );
@@ -460,7 +502,7 @@ describe("research tools in a reply", () => {
       )?.content,
     );
     expect(expanded).toContain(`### ${passage} · raw/texts/source.md, passage 1`);
-    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”. Unknown: [source unavailable].`;
+    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1 "citation"), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”. Unknown: [source unavailable].`;
     expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer });
     expect(snapshots.every((snapshot) => !snapshot.answer.includes(passage))).toBe(true);
     const next = await runReply({

@@ -4,6 +4,7 @@ import { Effect, Option, Schema } from "effect";
 import { stripJsonFence } from "../../../platform/llm.ts";
 import type { ParallelSearchResult } from "../../../platform/parallel.ts";
 import { researchTool, type ResearchContext, type ToolEnv } from "../tool.ts";
+import { recordGeneration } from "../costs.ts";
 import { logWarn } from "../../../platform/logging.ts";
 
 export const webFactExtractionPrompt =
@@ -57,7 +58,7 @@ const extractWebFacts = (
         },
       ],
     });
-    context.costUsd += completion.usage?.cost ?? 0;
+    recordGeneration(context, env.config.extractModel, completion);
     const parsed = yield* decodeFacts(stripJsonFence(completion.text));
     return new Map<number, readonly string[]>(
       parsed.results.map((item) => [item.index, item.facts]),

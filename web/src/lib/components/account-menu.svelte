@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartColumn from "@lucide/svelte/icons/chart-column";
   import LogOut from "@lucide/svelte/icons/log-out";
   import Moon from "@lucide/svelte/icons/moon";
   import Settings from "@lucide/svelte/icons/settings";
@@ -34,6 +35,10 @@
       <DropdownMenu.Item onSelect={() => void goto("/settings")}>
         <SlidersHorizontal />
         Settings
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => void goto("/usage")}>
+        <ChartColumn />
+        Usage
       </DropdownMenu.Item>
       <DropdownMenu.Item onSelect={() => theme.toggle()}>
         {#if theme.current === "dark"}

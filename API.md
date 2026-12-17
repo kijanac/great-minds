@@ -2107,8 +2107,15 @@ Errors: `403 Forbidden`, `422 Validation`.
 
 ### Costs
 
-Cost endpoints report usage aggregates for the authenticated user.
-All costs endpoints require authentication.
+All costs endpoints require authentication. Recorded AI costs are not a bill. Provider reports and token-based estimates can be incomplete. An Update is attributed to the vault owner, not necessarily its initiator.
+
+#### GET /v1/costs/usage
+
+Requires an account credential, `scope=personal` or `scope=admin`, and `month=YYYY-MM` in UTC. Personal reports always use the authenticated user. Admin reports require a current server administrator (otherwise `403`) and include costs without a current account.
+
+Returns `days`, `previous_days`, `previous_micros`, `entries` and `people`. Amounts are integer millionths of a US dollar. Completed months compare to the whole prior month; the current month compares the same calendar days through today, capped by the previous month’s length. Each entry has `day`, `activity`, `micros`, `vault`, `run` and `phase`. Vault names and Update run IDs are withheld without current membership. Updates crossing a date boundary show only costs recorded in the selected window. The separate `people` breakdown (admin only, otherwise empty) groups daily activity by current account email, or null when unavailable. Admin reports also include `models` (day, activity, model and micros); a null model includes older Ask totals that may combine several models. Personal reports include `conversations` (day, activity, session_id, title and micros) for linked Ask costs in currently accessible conversations only. The opposite scope gets an empty array in each case. Ask includes reply generation (`query.stream`), title generation (`query.title`) and searches made for a reply (`query.search`). Standalone and older unclassified search costs appear as `query.embed`. Older title costs count toward Ask without a conversation link. Breakdowns describe the same costs; do not sum them together.
+
+New Ask settlements write one `query.stream` cost event per priced model for the reply, including fact extraction when applicable. Counts are cost records, not replies. Deleting a reply clears the link without dropping the cost. There is no inferred historical mapping.
 
 #### GET /v1/costs
 
@@ -2442,6 +2449,8 @@ The reader checks the current receipt around each history read, then rechecks ow
 | `citations` | array of `Citation` | Numbered citations found in the answer. |
 | `version` | number or `null` | DB observation version for the active attempt; null for history-only content. Compare only within the same `reply_id`. |
 | `ts` | ISO 8601 or `null` | Recorded timestamp; unknown historical time remains null. |
+
+A Markdown link such as `[Work title](raw/work.md#^p3 "citation")` uses the link title `citation` to mark an automatically inserted source label. A reader can show its citation number instead of the label. Preserve unmarked link text: it can be part of the sentence. Multiple passages of a work may follow its link as individual section links.
 
 BTWs are separate conversations in `threads`.
 
@@ -3046,6 +3055,7 @@ Every error body has the same shape:
 | POST | `/v1/vaults/:vault_id/compile/:run_id/cancel` | required (owner) | jobs |
 | GET | `/v1/vaults/:vault_id/attention` | required | attention |
 | GET | `/v1/costs` | required | costs |
+| GET | `/v1/costs/usage` | required | costs |
 | GET | `/v1/vaults/:vault_id/costs` | required | costs |
 | GET | `/v1/vaults/:vault_id/doc` | required | documents |
 | GET | `/v1/vaults/:vault_id/search` | required | documents |

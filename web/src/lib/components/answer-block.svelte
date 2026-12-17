@@ -1,6 +1,7 @@
 <script lang="ts">
   import { stripPassageMarkers, type Uuid } from "@great-minds/domain";
-  import { tick, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
 
   import { capturePassage, rangeFromOffsets } from "#lib/anchor.ts";
   import { placeAnchors, type Placement, type ThreadAnchor } from "#lib/anchor-marks.ts";
@@ -19,7 +20,7 @@
   import { selectionExcerpt } from "#lib/selection-passage.ts";
   import { splitStreamingMarkdown } from "#lib/streaming-markdown.ts";
   import type { SelectionInfo, ThreadLike } from "#lib/types.ts";
-  import type { Paragraph } from "#lib/typeset.ts";
+  import type { Paragraph, typeset } from "#lib/typeset.ts";
 
   let {
     text,
@@ -55,7 +56,7 @@
     onSelection?: (info: SelectionInfo) => void;
     onBtwDismiss?: (btwId: string) => void;
     onLinkClick?: MarkdownLinkClick;
-    variant?: "answer" | "article";
+    variant?: "answer" | "article" | "btw";
     marginFootnotes?: boolean;
     blockRefs?: boolean;
     headingIds?: Readonly<Record<string, string>>;
@@ -91,40 +92,51 @@
       : { tree: emptyRoot(), placed: new Map<string, Placement>() },
   );
   const stableTree = $derived(stableParsed.tree);
-  const tailTree = $derived.by(() =>
-    streaming && tailSource ? parseAnswer(tailSource) : emptyRoot(),
-  );
+  const tailTree = $derived.by(() => {
+    if (!streaming || !tailSource) return emptyRoot();
+    const tree = parseAnswer(tailSource);
+    for (const node of tree.children ?? []) {
+      const start = node.position?.start;
+      if (start?.offset != null) start.offset += stableSource.length;
+    }
+    return tree;
+  });
   const fullParsed = $derived.by(() =>
     streaming
       ? { tree: emptyRoot(), placed: new Map<string, Placement>() }
       : parseSettled(displayText),
   );
   const fullTree = $derived(fullParsed.tree);
-  const layouts = $state<Record<number, Paragraph | undefined>>({});
+  const layouts = new SvelteMap<HastNode, Paragraph>();
+  const streamed = untrack(() => streaming);
+  let setter = $state.raw<ReturnType<typeof typeset>>();
   $effect(() => {
     const element = root;
     if (
       !element ||
-      variant !== "article" ||
-      streaming ||
       !document.fonts ||
       typeof ResizeObserver === "undefined" ||
       typeof IntersectionObserver === "undefined"
     )
       return;
-    const tree = fullTree;
-    let dispose: (() => void) | undefined;
     let active = true;
     void Promise.all([import("#lib/typeset.ts"), document.fonts.ready]).then(
       ([module]) => {
-        if (active) dispose = module.typeset(element, tree, layouts);
+        if (active) setter = module.typeset(element, layouts, streamed);
       },
       () => undefined,
     );
     return () => {
       active = false;
-      dispose?.();
+      setter?.destroy();
+      setter = undefined;
     };
+  });
+  $effect(() => {
+    const tree = streaming ? stableTree : fullTree;
+    const tail = streaming ? tailTree : null;
+    const current = setter;
+    untrack(() => current?.update(tree, tail));
   });
   const leadingTitle = $derived.by(() => {
     const first = fullTree.children?.[0];
@@ -199,7 +211,11 @@
     const currentPlaced = placed;
     for (const btw of currentBtws) {
       const place = currentPlaced.get(btw.id);
-      if (place) void layouts[place.offset];
+      if (!place) continue;
+      const block = fullTree.children?.find(
+        (node) => node.position?.start?.offset === place.offset,
+      );
+      if (block) void layouts.get(block);
     }
     const id = exchangeId;
     if (!currentRoot || !id) return;
@@ -380,7 +396,7 @@
     {onLinkClick}
     class={leadingTitle
       ? "select-text [&>h1:first-child]:mb-3 [&>h1:first-child]:editorial-title"
-      : "select-text"}
+      : "select-text answer-prose"}
   >
     {#snippet children({
       footnoteMode,
@@ -394,11 +410,7 @@
           {node}
           {variant}
           blockOffset={node.position?.start?.offset}
-          layout={variant === "article" &&
-          node.tagName === "p" &&
-          node.position?.start?.offset != null
-            ? layouts[node.position.start.offset]
-            : undefined}
+          layout={node.tagName === "p" ? layouts.get(node) : undefined}
           topLevel
           onBlockMouseUp={handleSelect}
           {onLinkClick}
@@ -430,6 +442,7 @@
                 onOpenChange={() => toggleThread(btw.id)}
                 hideWhenClosed={!btw.draft}
                 {readOnly}
+                {sourceTitle}
                 onDismiss={onBtwDismiss}
               />
             {/each}

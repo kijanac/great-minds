@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
+  import { goto, snapshot } from "$app/navigation";
   import { page } from "$app/state";
   import { NotFound, Forbidden, type Uuid } from "@great-minds/domain";
   import { onDestroy, tick, untrack } from "svelte";
@@ -17,7 +17,7 @@
     onboardingHintSeen,
   } from "#lib/components/onboarding-hint.svelte";
   import PanelHost from "#lib/components/panel-host.svelte";
-  import { arriveAt } from "#lib/passage-navigation.ts";
+  import { arriveAt, readingPosition, restoreReadingPosition } from "#lib/passage-navigation.ts";
   import SelectionPopover from "#lib/components/selection-popover.svelte";
   import SuggestionForm, { type SuggestionPayload } from "#lib/components/suggestion-form.svelte";
   import { ErrorState, LoadingState, Opening } from "#lib/components/ui/feedback/index.ts";
@@ -127,6 +127,22 @@
     readerScope,
   );
 
+  let viewport = $state<HTMLElement>();
+  const capture = () =>
+    viewport && document ? { id: document.id, place: readingPosition(viewport) } : null;
+  let saved = $state.raw<ReturnType<typeof capture>>(null);
+  const position = $derived(saved && saved.id === document?.id ? saved.place : null);
+  snapshot({
+    id: `article:${readerScope}:${readerVault}`,
+    capture,
+    restore: (value) => (saved = value),
+    reset: () => (saved = null),
+  });
+
+  $effect(() => {
+    if (position && viewport) return restoreReadingPosition(viewport, position);
+  });
+
   let focusedThread: string | null = null;
   $effect(() => {
     const target = page.url.searchParams.get("thread");
@@ -135,7 +151,7 @@
     const thread = threads.threads.find((item) => item.sessionId === target);
     if (!thread) return;
     focusedThread = target;
-    void tick().then(() => threads.jumpTo(thread.id));
+    void tick().then(() => threads.jumpTo(thread.id, { scroll: !position }));
   });
 
   onDestroy(() => docThreads?.destroy());
@@ -208,7 +224,9 @@
     const currentPath = resolvedPath;
     if (!hash || renderedBody === null || !currentPath) return;
 
-    void tick().then(() => arriveAt(hash));
+    void tick().then(() => {
+      if (!position) arriveAt(hash);
+    });
   });
 </script>
 
@@ -235,6 +253,7 @@
     {/snippet}
 
     <ArticleChrome
+      bind:viewport
       {label}
       onHome={() => void goto("/")}
       onQuery={(question) =>
