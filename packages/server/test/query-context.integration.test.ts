@@ -303,6 +303,21 @@ describe("what a reply is given and returns", () => {
       question: "The corrected date is May 17.",
       origin_path: personal,
       origin_scope: "personal",
+      session: {
+        kind: "new",
+        idempotency_key: "compact-origin",
+        origin: {
+          kind: "document",
+          doc_path: personal,
+          origin_scope: "personal",
+          passage: {
+            quote: "receipt",
+            context: "The original receipt.",
+            section: null,
+            occurrence: 1,
+          },
+        },
+      },
     });
     const main = { kind: "existing", id: root.session_id };
     await finishReply({ question: "Earlier main question", session: main });
@@ -366,7 +381,12 @@ describe("what a reply is given and returns", () => {
       content: lengthCue("Recent main question"),
     });
     expect(answerInput).toContainEqual({ role: "assistant", content: "First note answered." });
-    expect(JSON.stringify(answerInput)).toContain("Original selected passages");
+    const recapInput = answerInput.find(
+      (m) => typeof m.content === "string" && m.content.includes("Original selected passages"),
+    );
+    expect(recapInput?.content).toContain("The original receipt.");
+    expect(recapInput?.content).not.toContain("Root answered.");
+    expect(JSON.stringify(answerInput).match(/Root answered\./g)).toHaveLength(1);
     expect(JSON.stringify(answerInput)).toContain("Exact wording from the personal origin.");
     expect(JSON.stringify(answerInput)).not.toContain("Wrong vault document");
     expect(
@@ -388,6 +408,53 @@ describe("what a reply is given and returns", () => {
       expect.objectContaining({ role: "tool", tool_call_id: "earlier-research" }),
     );
     expect(JSON.stringify(settlement.context_messages)).not.toContain(nextRecap);
+  });
+
+  it("includes enough history to shrink a recap and keeps the current BTW passage only once", async () => {
+    const language = makeScriptedLanguageModel({
+      streams: [
+        answerRound(),
+        modelText("No."),
+        answerRound(),
+        modelText("The vote was close."),
+        answerRound(),
+        modelText("They disagreed."),
+        modelText("The vote failed narrowly."),
+        answerRound(),
+        modelText("Explanation."),
+      ],
+    });
+    await startHarness({ language, configOverrides: { queryContextTokens: 32_768 } });
+    const root = await finishReply({ question: "Did it pass?" });
+    const session = { kind: "existing", id: root.session_id };
+    await finishReply({ session, question: "Minutes: " + "detail ".repeat(1150) });
+    await finishReply({ session, exchange_id: EX_BRANCH_PARENT, question: "Their response?" });
+    const result = await runReply({
+      question: "Explain this.",
+      inline: true,
+      session: {
+        kind: "new",
+        idempotency_key: "close-vote",
+        origin: {
+          kind: "answer",
+          session_id: root.session_id,
+          exchange_id: EX_BRANCH_PARENT,
+          passage: {
+            quote: "They disagreed.",
+            context: "Selected paragraph: " + "detail ".repeat(1150),
+            section: null,
+            occurrence: 1,
+          },
+        },
+      },
+    });
+    expect(result.snapshots.at(-1)).toMatchObject({ status: "completed", answer: "Explanation." });
+    const recaps = language.streamCalls.filter(({ tools }) => !tools.length);
+    expect(recaps).toHaveLength(1);
+    expect(JSON.stringify(recaps[0]?.messages)).toContain("Minutes:");
+    const answer = JSON.stringify(language.streamCalls.at(-1)?.messages);
+    expect(answer).toContain("Their response?");
+    expect(answer.match(/Selected paragraph:/g)).toHaveLength(1);
   });
 
   it("can follow up on an exchange whose full saved research is bigger than one recap request", async () => {

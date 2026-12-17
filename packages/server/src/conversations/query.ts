@@ -69,7 +69,7 @@ export type QueryInput = {
   readonly vaultLabel: string;
   readonly originPath: string | undefined;
   readonly originScope: OriginScope;
-  readonly originPassages?: readonly string[];
+  readonly originPassages?: QueryExecutionState["originPassages"];
 };
 
 type QueryServiceShape = {

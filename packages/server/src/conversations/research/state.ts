@@ -12,6 +12,12 @@ const QueryTraceSchema = Schema.Struct({
   toolCalls: Schema.mutableKey(Schema.Number),
 });
 
+export const OriginPassage = Schema.Struct({
+  fromEnd: Schema.Int.check(Schema.isGreaterThan(0)),
+  text: Schema.NonEmptyString,
+});
+export type OriginPassage = typeof OriginPassage.Type;
+
 export const QueryExecutionState = Schema.Struct({
   userId: Uuid,
   vaultId: Uuid,
@@ -31,7 +37,7 @@ export const QueryExecutionState = Schema.Struct({
   citations: CitationRegistry,
   messages: Schema.mutable(Schema.Array(LlmMessageSchema)),
   turnStart: Schema.mutableKey(Schema.Number),
-  originPassages: Schema.optionalKey(Schema.Array(Schema.String)),
+  originPassages: Schema.optionalKey(Schema.Array(OriginPassage)),
   recap: Schema.mutableKey(
     Schema.optionalKey(
       Schema.Struct({
