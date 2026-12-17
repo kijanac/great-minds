@@ -21,6 +21,7 @@ export type SearchScope = {
   readonly vaultId: Uuid;
   readonly userId: Uuid;
   readonly correlationId: string;
+  readonly replyId?: Uuid;
 };
 
 export type Passage = {
@@ -89,7 +90,8 @@ export const SearchServiceLive = Layer.effect(
           vaultId,
           userId: scope.userId,
           eventType: "query.embed",
-          phase: "embed:search",
+          phase: scope.replyId ? "embed:ask" : "embed:search",
+          replyId: scope.replyId,
           correlationId: scope.correlationId,
         });
         const queryEmbedding = embedded[0];

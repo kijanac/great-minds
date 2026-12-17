@@ -115,7 +115,7 @@ export const CostsServiceLive = Layer.effect(
           const window = and(owner, gte(e.createdAt, start), lt(e.createdAt, at(0, days + 1)));
           const micros = sql<number>`coalesce(sum(cast(round(${e.costUsd} * 1000000) as integer)), 0)`;
           const day = sql<number>`cast(substr(${e.createdAt}, 9, 2) as integer)`;
-          const activity = e.eventType;
+          const activity = sql<string>`case when ${e.eventType} = 'query.embed' and ${e.phase} = 'embed:ask' then 'query.search' else ${e.eventType} end`;
           const [previous] = yield* db.query((d) =>
             d
               .select({ micros })
@@ -163,6 +163,7 @@ export const CostsServiceLive = Layer.effect(
                   d
                     .select({
                       day,
+                      activity,
                       micros,
                       vaultId: sessions.vaultId,
                       session_id: sessions.id,
@@ -170,7 +171,7 @@ export const CostsServiceLive = Layer.effect(
                       query: sessions.query,
                     })
                     .from(e)
-                    .innerJoin(
+                    .leftJoin(
                       replies,
                       and(
                         eq(e.replyId, replies.id),
@@ -181,14 +182,14 @@ export const CostsServiceLive = Layer.effect(
                     .innerJoin(
                       sessions,
                       and(
-                        eq(replies.sessionId, sessions.id),
+                        eq(sessions.id, sql`coalesce(${replies.sessionId}, ${e.sessionId})`),
                         eq(sessions.userId, userId),
                         eq(e.vaultId, sessions.vaultId),
                       ),
                     )
-                    .where(and(window, eq(activity, "query.stream")))
-                    .groupBy(day, replies.id)
-                    .orderBy(replies.createdAt, replies.id),
+                    .where(window)
+                    .groupBy(day, sessions.id, activity, replies.id)
+                    .orderBy(day, sql`min(${e.createdAt})`, replies.id),
                 )
               : [];
           const entries = rows.map(({ vaultId, run, ...row }) => {
@@ -206,10 +207,11 @@ export const CostsServiceLive = Layer.effect(
             entries,
             people,
             models,
-            replies: linked
+            conversations: linked
               .filter((r) => names.has(r.vaultId))
               .map((row) => ({
                 day: row.day,
+                activity: row.activity,
                 micros: row.micros,
                 session_id: row.session_id,
                 title: sessionLabel(row),

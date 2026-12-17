@@ -271,7 +271,7 @@ describe("research tools in a reply", () => {
     };
     expect(await report("personal")).toMatchObject({
       models: [],
-      replies: [{ title: "Need current facts", micros: 25000 }],
+      conversations: [{ title: "Need current facts", activity: "query.stream", micros: 25000 }],
     });
     await runDb(
       Effect.gen(function* () {
@@ -281,7 +281,7 @@ describe("research tools in a reply", () => {
     );
     const admin = await report("admin");
     expect(admin).toMatchObject({
-      replies: [],
+      conversations: [],
       models: expect.arrayContaining([
         expect.objectContaining({ model: "extract/test-model", micros: 4000 }),
         expect.objectContaining({ model: "primary/test-model", micros: 21000 }),

@@ -19,6 +19,7 @@ import {
   startHarness,
   startLiveHarness,
   currentState,
+  getWithToken,
   id,
   readSessionEvents,
   api,
@@ -338,10 +339,10 @@ describe("model failures, fallback and cost", () => {
     const language = makeScriptedLanguageModel({
       streams: [answerRound(), { kind: "parts", parts: [tokenPart("Answer"), finishPart("stop")] }],
       completions: [
-        { text: "Cut off", finishReason: "length" },
+        { text: "Cut off", finishReason: "length", usage: { cost: 0.0007 } },
         Effect.promise(async () => {
           await gate;
-          return { text: "Model title", finishReason: "stop" };
+          return { text: "Model title", finishReason: "stop", usage: { cost: 0.001 } };
         }),
       ],
     });
@@ -370,6 +371,18 @@ describe("model failures, fallback and cost", () => {
     expect(language.completeCalls).toHaveLength(2);
     expect(language.completeCalls[0]?.reasoningEffort).toBeUndefined();
     expect(await readSessionEvents(accepted.session_id)).toEqual(history);
+    const month = new Date().toISOString().slice(0, 7);
+    const report = await getWithToken(`/costs/usage?month=${month}&scope=personal`);
+    expect(await report.json()).toMatchObject({
+      conversations: [
+        {
+          session_id: accepted.session_id,
+          title: "My name",
+          activity: "query.title",
+          micros: 1700,
+        },
+      ],
+    });
   });
 
   it("drafts thematic hints through the LLM layer", async () => {
