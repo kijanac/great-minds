@@ -1,28 +1,30 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
+import { useQueryClient } from "@tanstack/svelte-query";
+import { untrack } from "svelte";
 
 export type WorkbookList = "conversations" | "readings";
 
 const parseList = (value: string | null): WorkbookList | null =>
   value === "conversations" || value === "readings" ? value : null;
 
-let returnScroll: { readonly href: string; readonly top: number } | null = null;
-
-export function rememberListScroll(top: number) {
-  const url = page.shallow?.url ?? page.url;
-  returnScroll = { href: `${url.pathname}${url.search}`, top };
-}
-
-export function takeListScroll(): number | null {
-  const url = page.shallow?.url ?? page.url;
-  const saved = returnScroll;
-  returnScroll = null;
-  return saved !== null && saved.href === `${url.pathname}${url.search}` ? saved.top : null;
-}
+type Position = { top: number; find: string };
 
 export function useWorkbookList() {
   const current = $derived(parseList((page.shallow?.url ?? page.url).searchParams.get("list")));
+  const client = useQueryClient();
+  const key = ["workbook-position"];
+  const previous = untrack(() => {
+    if (!current) return;
+    const saved = client.getQueryData<Position & { list: WorkbookList }>(key);
+    client.removeQueries({ queryKey: key });
+    return saved?.list === current ? saved : undefined;
+  });
   return {
+    previous,
+    remember(position: Position) {
+      if (current) client.setQueryData(key, { list: current, ...position });
+    },
     get current() {
       return current;
     },

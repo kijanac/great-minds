@@ -14,6 +14,7 @@ const answer = [
   "Again [Letter to Martov](raw/docs/a.md) and [a web page](https://example.com) and [Theses](raw/docs/b.md#^p2).",
   "",
   "### Later *years*",
+  "`[sample](raw/book.md#^p8)` and [Notes \\[draft\\]](raw/docs/b.md#^p4).",
 ].join("\n");
 
 const citedNumbers = (node: HastNode): string[] => [
@@ -47,6 +48,7 @@ describe("answer citations", () => {
       "1",
       "2",
       "1",
+      "3",
       "3",
     ]);
   });

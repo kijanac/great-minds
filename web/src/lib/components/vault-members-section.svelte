@@ -50,7 +50,6 @@
     })),
   );
   const adding = $derived(change.isPending && change.variables.action === "add");
-  const actionClass = `${SETTINGS_ACTION_CLASS} min-h-11 font-normal`;
 
   async function restoreFocus() {
     await tick();
@@ -138,14 +137,14 @@
         <Button
           type="submit"
           variant="ghost"
-          class={actionClass}
+          class={SETTINGS_ACTION_CLASS}
           disabled={candidates.isFetching || change.isPending}
         >
           {candidates.isFetching ? "Finding…" : "Find"}
         </Button>
         <Button
           variant="ghost"
-          class={`${actionClass} w-11`}
+          class={`${SETTINGS_ACTION_CLASS} w-11`}
           aria-label="Close account lookup"
           disabled={change.isPending}
           onclick={closeLookup}
@@ -179,7 +178,7 @@
     {:else}
       <Button
         variant="ghost"
-        class={`${actionClass} -ml-2`}
+        class={`${SETTINGS_ACTION_CLASS} -ml-2`}
         disabled={change.isPending}
         onclick={async () => {
           findByEmail = true;

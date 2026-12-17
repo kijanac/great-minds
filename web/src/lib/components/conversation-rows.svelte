@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
 
   import type { AccountConversation } from "#lib/api/sessions.ts";
+  import Gathering from "#lib/components/gathering.svelte";
   import Reveal from "#lib/components/reveal.svelte";
   import { docDisplayName } from "#lib/utils.ts";
 
@@ -12,6 +13,9 @@
     place,
     action,
     onOpen,
+    failure,
+    opening,
+    onPrepare,
   }: {
     items: readonly AccountConversation[];
     full: boolean;
@@ -19,6 +23,9 @@
     place: (conversation: AccountConversation) => { label: string; lost: boolean };
     action?: Snippet<[AccountConversation]>;
     onOpen: (conversation: AccountConversation) => void;
+    opening?: string | null;
+    failure?: Snippet<[AccountConversation]>;
+    onPrepare: () => void;
   } = $props();
 
   const DAY = 24 * 60 * 60 * 1000;
@@ -80,8 +87,12 @@
       <button
         type="button"
         onmousedown={(event) => event.preventDefault()}
+        onpointerenter={onPrepare}
+        onpointerdown={onPrepare}
+        onfocus={onPrepare}
+        aria-busy={opening === conversation.id}
         onclick={() => onOpen(conversation)}
-        class={`grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3.5 border-t text-left transition-[padding,background-color,border-color] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none motion-reduce:transition-none ${
+        class={`group/row grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3.5 border-t text-left transition-[padding,background-color,border-color] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none motion-reduce:transition-none ${
           full
             ? "border-ink-subtle py-[13px]"
             : "border-transparent px-[18px] py-2.5 hover:bg-ink-raised focus-visible:bg-ink-raised"
@@ -89,15 +100,21 @@
       >
         <span
           data-row-title={conversation.id}
-          class={`min-w-0 font-serif leading-[1.55] transition-[font-size,color] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          class={`min-w-0 font-serif leading-[1.55] group-aria-busy/row:text-gold group-focus-visible/row:text-gold transition-[font-size,color] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
             full
               ? `text-[length:var(--text-body)] [overflow-wrap:anywhere] group-hover:text-gold ${where.lost ? "text-muted-foreground" : "text-warm"}`
               : "truncate text-[length:var(--text-small)] text-warm-dim italic group-hover:text-warm"
           }`}>{conversation.query}</span
         >
-        <span class="font-mono text-[length:var(--text-chrome)] text-muted-foreground"
-          >{when(conversation.updated_at)}</span
-        >
+        <span class="relative font-mono text-[length:var(--text-chrome)] text-muted-foreground">
+          <span class:invisible={opening === conversation.id}>{when(conversation.updated_at)}</span>
+          {#if opening === conversation.id}
+            <span class="absolute inset-0 grid place-items-center" role="status">
+              <Gathering motion="fold" class="size-[21px]" />
+              <span class="sr-only">Opening conversation…</span>
+            </span>
+          {/if}
+        </span>
         <span class="col-span-2">
           <Reveal open={full}>
             {#if conversation.answer_excerpt}
@@ -121,5 +138,6 @@
         <div class="pt-2.5">{@render action(conversation)}</div>
       {/if}
     </div>
+    {@render failure?.(conversation)}
   </Reveal>
 {/each}

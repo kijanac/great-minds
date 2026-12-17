@@ -30,7 +30,7 @@
   import ShareDialog from "#lib/components/share-dialog.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import { MENU_ITEM_CLASS, POPOVER_SURFACE_CLASS } from "#lib/control-styles.ts";
+  import { COMMAND_TRIGGER_CLASS } from "#lib/control-styles.ts";
   import { unsponsoredNotice, useMe } from "#lib/hooks/use-me.svelte.ts";
   import { useAttention } from "#lib/hooks/use-attention.svelte.ts";
   import { useDocumentTitles } from "#lib/hooks/use-document-titles.svelte.ts";
@@ -42,11 +42,7 @@
   } from "#lib/hooks/use-sessions.svelte.ts";
   import { useSettledText } from "#lib/hooks/use-settled-text.svelte.ts";
   import { useReferences } from "#lib/hooks/use-references.svelte.ts";
-  import {
-    rememberListScroll,
-    takeListScroll,
-    useWorkbookList,
-  } from "#lib/hooks/use-workbook-list.svelte.ts";
+  import { useWorkbookList } from "#lib/hooks/use-workbook-list.svelte.ts";
   import { morph } from "#lib/morph.ts";
   import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { ExportController } from "#lib/hooks/use-session-export.svelte.ts";
@@ -70,7 +66,7 @@
 
   const queryClient = useQueryClient();
   const list = useWorkbookList();
-  let find = $state("");
+  let find = $state(list.previous?.find ?? "");
   const findText = useSettledText(() => find);
   const accountConversations = useAccountConversations(() =>
     list.current === "conversations" ? findText.value : "",
@@ -86,9 +82,9 @@
       ? { label: conversation.vault_name, lost: false }
       : { label: `${conversation.vault_name} · read only`, lost: true };
   };
-  function openConversation(conversation: AccountConversation) {
-    if (list.current) rememberListScroll(scroller?.scrollTop ?? 0);
-    void goto(vaultHref(`/sessions/${conversation.id}`, conversation.vault_id));
+  function openFromList(href: string) {
+    list.remember({ top: scroller?.scrollTop ?? 0, find });
+    void goto(href);
   }
   let askBox: HTMLDivElement | null = $state(null);
   let scroller: HTMLDivElement | null = $state(null);
@@ -114,6 +110,7 @@
   const card = usePanelCard("vault", conversationVault);
   const publication = new ExportController(() => session.sessionId, conversationVault);
   let exportButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let actionsButton = $state<HTMLElement | null>(null);
   let shareOpen = $state(false);
   let deleteOpen = $state(false);
   const beginExport = () => {
@@ -125,7 +122,8 @@
   async function closeExport() {
     publication.close();
     await tick();
-    exportButton?.focus();
+    const trigger = actionsButton?.getClientRects().length ? actionsButton : exportButton;
+    trigger?.focus();
   }
   const exportBusy = $derived(session.phase !== "done");
   const exportDisabled = $derived(session.sessionId === null || exportBusy || publication.pending);
@@ -174,15 +172,14 @@
   const openReading = (url: string) =>
     readings.create(url, (reading) => void goto(`/refs/${reading.file_path}`));
 
+  let lastList = untrack(() => list.current);
   $effect(() => {
-    void list.current;
-    find = "";
+    if (lastList !== list.current) find = "";
+    lastList = list.current;
   });
 
   $effect(() => {
-    if (!scroller) return;
-    const top = takeListScroll();
-    if (top !== null) scroller.scrollTop = top;
+    if (scroller && list.previous) scroller.scrollTop = list.previous.top;
   });
 </script>
 
@@ -211,7 +208,7 @@
         <PageHeader />
       {:else}
         <header
-          class="flex shrink-0 items-center gap-1.5 border-b border-ink-subtle bg-background/90 px-3 py-2 backdrop-blur-sm md:px-5"
+          class="flex shrink-0 items-center gap-0.5 border-b border-ink-subtle bg-background/90 px-1.5 py-0.5 backdrop-blur-sm md:gap-1.5 md:px-3"
         >
           <Button
             variant="ghost"
@@ -219,9 +216,9 @@
             onclick={() => void goto("/")}
             aria-label="home"
             title="Home"
-            class="shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold"
+            class="size-11 text-warm-ghost hover:bg-ink-raised hover:text-gold md:size-7"
           >
-            <Home size={15} />
+            <Home class="size-[19px] stroke-[1.75] md:size-4" />
           </Button>
           <span
             class="ml-1 min-w-0 flex-1 truncate font-mono text-[length:var(--text-chrome)] tracking-[0.12em] text-warm-ghost uppercase"
@@ -239,7 +236,7 @@
               aria-label="In this conversation"
               title="In this conversation"
               onclick={() => (contentsOpen = true)}
-              class={`shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold ${card.selectedCard ? "" : "min-[1200px]:hidden"}`}
+              class={`size-11 text-warm-ghost hover:bg-ink-raised hover:text-gold md:size-7 ${card.selectedCard ? "" : "min-[1200px]:hidden"}`}
             >
               <TableOfContents size={15} />
             </Button>
@@ -300,49 +297,36 @@
             </span>
           {/if}
           <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button
-                  {...props}
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Conversation actions"
-                  class="shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold md:hidden"
-                >
-                  <Ellipsis size={15} />
-                </Button>
-              {/snippet}
+            <DropdownMenu.Trigger
+              bind:ref={actionsButton}
+              aria-label="Conversation actions"
+              class={`${COMMAND_TRIGGER_CLASS} md:hidden`}
+            >
+              <Ellipsis />
             </DropdownMenu.Trigger>
             <DropdownMenu.Content
-              side="bottom"
-              align="end"
-              sideOffset={8}
-              class={`w-auto min-w-0 p-1 ${POPOVER_SURFACE_CLASS}`}
+              onCloseAutoFocus={(event) => {
+                if (publication.open) event.preventDefault();
+              }}
             >
               {#if session.sessionId && !readOnly}
-                <DropdownMenu.Item
-                  onclick={() => requestAnimationFrame(() => (shareOpen = true))}
-                  class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
-                >
-                  <Share2 class="size-3.5" />
-                  share
+                <DropdownMenu.Item onSelect={() => requestAnimationFrame(() => (shareOpen = true))}>
+                  <Share2 />
+                  Share
                 </DropdownMenu.Item>
               {/if}
-              <DropdownMenu.Item
-                disabled={exportDisabled}
-                onclick={beginExport}
-                class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
-              >
-                <Download class="size-3.5" />
-                export
+              <DropdownMenu.Item disabled={exportDisabled} onSelect={beginExport}>
+                <Download />
+                Export
               </DropdownMenu.Item>
               {#if session.sessionId}
+                <DropdownMenu.Separator />
                 <DropdownMenu.Item
-                  onclick={() => requestAnimationFrame(() => (deleteOpen = true))}
-                  class={`${MENU_ITEM_CLASS} cursor-pointer gap-2`}
+                  variant="destructive"
+                  onSelect={() => requestAnimationFrame(() => (deleteOpen = true))}
                 >
-                  <Trash2 class="size-3.5" />
-                  delete
+                  <Trash2 />
+                  Delete
                 </DropdownMenu.Item>
               {/if}
             </DropdownMenu.Content>
@@ -405,6 +389,9 @@
                   {#snippet conversations(full)}
                     <WorkbookConversations
                       items={conversationItems}
+                      active={full
+                        ? list.current === "conversations" && find.trim() === findText.value
+                        : !query.trim() && session.phase === "idle"}
                       {full}
                       filtered={findText.value !== ""}
                       loading={accountConversations.isLoading}
@@ -414,7 +401,8 @@
                       deleting={deletion.pending}
                       deleteError={deletion.error}
                       {place}
-                      onOpen={openConversation}
+                      onOpen={(item) =>
+                        openFromList(vaultHref(`/sessions/${item.id}`, item.vault_id))}
                       onDelete={(conversation, done) => deletion.remove(conversation.id, done)}
                       onLoadMore={() => void accountConversations.fetchNextPage()}
                       onRetry={() => void accountConversations.refetch()}
@@ -429,7 +417,7 @@
                       hasNextPage={readings.references.hasNextPage}
                       fetchingNextPage={readings.references.isFetchingNextPage}
                       onLoadMore={readings.references.fetchNextPage}
-                      onOpen={(reading) => void goto(`/refs/${reading.file_path}`)}
+                      onOpen={(reading) => openFromList(`/refs/${reading.file_path}`)}
                     />
                   {/snippet}
                 </SearchBar>

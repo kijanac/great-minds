@@ -447,8 +447,9 @@
   {#if variant === "article" && !streaming && displayText}
     <Gathering class="mt-9 size-[30px]" />
   {/if}
-  {#if onCitation && !streaming}
+  {#if onCitation && citations.length}
     <AnswerCitations
+      {streaming}
       vaultId={citationVault}
       {root}
       {citations}

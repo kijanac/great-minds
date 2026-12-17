@@ -5,12 +5,12 @@ import { queryClient } from "#lib/query-client.ts";
 import { clearVaultId } from "#lib/vault-selection.ts";
 
 const CHANNEL = "great-minds-auth";
-const RETRY_MS = 2000;
 
 class AuthState {
   isAuthenticated = $state(false);
   userId = $state<string | null>(null);
   ready = $state(false);
+  failed = $state(false);
 
   #checking: Promise<void> | null = null;
   #channel: BroadcastChannel | null = null;
@@ -25,11 +25,12 @@ class AuthState {
   }
 
   check(): Promise<void> {
+    this.failed = false;
     this.#checking ??= signedInUser()
       .then(
         (me) => this.#apply(me),
         () => {
-          if (!this.ready) setTimeout(() => void this.check(), RETRY_MS);
+          if (!this.ready) this.failed = true;
         },
       )
       .finally(() => {

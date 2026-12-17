@@ -80,7 +80,12 @@ RUN useradd --gid 10001 --uid 10001 --create-home app
 RUN mkdir -p /data
 RUN chown app:app /data
 
+# The commit this image was built from, reported by the health checks. CI passes it when it
+# builds a release; a local build leaves it empty and the health checks omit it.
+ARG GM_RELEASE=""
+
 ENV NODE_ENV=production \
+    GM_RELEASE=$GM_RELEASE \
     HOST=0.0.0.0 \
     PORT=8787 \
     USEARCH_SQLITE_EXT=/usr/local/lib/usearch_sqlite.so \

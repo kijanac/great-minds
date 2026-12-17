@@ -1,18 +1,18 @@
 <script lang="ts">
+  import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
   import type { WikiArticleOverview } from "#lib/types.ts";
 
   let {
     article,
-    onOpen,
+    articleLink,
   }: {
     article: WikiArticleOverview;
-    onOpen: (article: WikiArticleOverview) => void;
+    articleLink: ArticleLink;
   } = $props();
 </script>
 
-<button
-  type="button"
-  onclick={() => onOpen(article)}
+<a
+  {...articleLink(article)}
   class="group block w-full rounded-sm px-3 py-3 text-left hover:bg-ink-raised focus-visible:bg-ink-raised focus-visible:outline-none"
 >
   <span class="block min-w-0">
@@ -27,4 +27,4 @@
       </span>
     {/if}
   </span>
-</button>
+</a>

@@ -1,15 +1,27 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  CitationRenderer,
+  type CitationRegistry,
+  citationTargets,
   documentHandle,
   emptyRegistry,
   passageHandle,
   passageHeading,
-  renderCitations,
-  shownPaths,
-  unavailable,
 } from "../src/conversations/research/citations.ts";
+import { CitationRenderer, unavailable } from "../src/conversations/research/citation-renderer.ts";
+
+const rendererFor = ({ documents }: CitationRegistry) => {
+  const rows = documents.flatMap(({ path, passages }) =>
+    passages.map((index) => ({ path, index })),
+  );
+  return new CitationRenderer(citationTargets(documents, rows));
+};
+
+const renderCitations = (registry: CitationRegistry, input: string) => {
+  const renderer = rendererFor(registry);
+  const text = renderer.push(input) + renderer.end();
+  return { text, repaired: renderer.repaired, rejected: renderer.rejected };
+};
 
 const registry = () => {
   const r = emptyRegistry();
@@ -41,22 +53,28 @@ describe("citation handles", () => {
     expect(passageHeading(r, "raw/a.md", -1, "A")).toBe("raw/a.md (document details)");
   });
 
-  it("can be recovered from earlier tool results", () => {
+  it("groups one book’s passages, but never invents an anchor", () => {
     const r = emptyRegistry();
-    const heading = passageHeading(r, "raw/a.md", 3, "A");
-    const doc = documentHandle(r, "raw/b.md", "B");
-    const content = `### ${heading} — Intro\nbody\n\n# raw/b.md [Vault]\nCite this document as ${doc}; ...`;
-    expect(shownPaths(content)).toEqual(["raw/a.md", "raw/b.md"]);
+    const doc = documentHandle(r, "raw/book.md", "Book", [4, 10]);
+    const expected = "[Book](raw/book.md) ([§5](raw/book.md#^p4), [§11](raw/book.md#^p10))";
+    expect(renderCitations(r, `[${doc}.4, ${doc}.10]`).text).toBe(expected);
+    expect(renderCitations(r, "[Book](raw/book.md#^p4,^p10)")).toEqual({
+      text: expected,
+      repaired: 1,
+      rejected: 0,
+    });
+    expect(
+      renderCitations(r, `[a](${doc}.9) [b](raw/book.md#^p4, ^p9) [c](raw/book.md#^p4-10)`),
+    ).toEqual({ text: "a b c", repaired: 0, rejected: 3 });
   });
 });
 
 describe("CitationRenderer", () => {
   it("writes a bare passage handle as a link labelled with the title", () => {
     const { r, p19 } = registry();
-    expect(renderCitations(r, `Monopoly comes first [${p19}].`)).toEqual({
-      text: "Monopoly comes first [Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19).",
-      unknown: [],
-    });
+    expect(renderCitations(r, `Monopoly comes first [${p19}].`).text).toBe(
+      "Monopoly comes first [Imperialism, the Highest Stage](raw/docs/imperialism.md#^p19).",
+    );
   });
 
   it("keeps the model's own words for a fluent link", () => {
@@ -82,21 +100,18 @@ describe("CitationRenderer", () => {
 
   it("marks an unknown handle and reports it", () => {
     const { r } = registry();
-    expect(renderCitations(r, "A claim [Pzzzz.9].")).toEqual({
-      text: `A claim ${unavailable}.`,
-      unknown: ["Pzzzz.9"],
-    });
-    expect(renderCitations(r, "a [phrase](Pzzzz.2) here")).toEqual({
-      text: "a phrase here",
-      unknown: ["Pzzzz.2"],
+    expect(renderCitations(r, "A claim [Pzzzz.9]. A [phrase](Pzzzz.2) here.")).toEqual({
+      text: `A claim ${unavailable}. A phrase here.`,
+      repaired: 0,
+      rejected: 2,
     });
   });
 
-  it("leaves model-written links, footnotes and plain brackets untouched", () => {
+  it("leaves web links, code, footnotes and plain brackets untouched", () => {
     const { r } = registry();
     const text =
-      "See [State and Revolution](raw/docs/sr.md#^p3), a note[^1], an [aside] and [P] or [Pzz] or [sic] or [x](https://example.com).";
-    expect(renderCitations(r, text)).toEqual({ text, unknown: [] });
+      "See `[example](raw/sample.md#^p3)`, a note[^1], an [aside] and [P] or [Pzz] or [sic] or [x](https://example.com).";
+    expect(renderCitations(r, text)).toEqual({ text, repaired: 0, rejected: 0 });
   });
 
   it("gives the same output however the stream is split", () => {
@@ -104,7 +119,7 @@ describe("CitationRenderer", () => {
     const answer = `Lenin [${p19}] and [Marcy's reading](${p4}); see [${p4}](${p4}). Done [aside](raw/x.md) [`;
     const whole = renderCitations(r, answer).text;
     for (let size = 1; size <= 7; size++) {
-      const renderer = new CitationRenderer(r);
+      const renderer = rendererFor(r);
       let out = "";
       for (let at = 0; at < answer.length; at += size)
         out += renderer.push(answer.slice(at, at + size));
@@ -115,7 +130,7 @@ describe("CitationRenderer", () => {
 
   it("releases text held for a citation that never closes", () => {
     const { r } = registry();
-    const renderer = new CitationRenderer(r);
+    const renderer = rendererFor(r);
     const long = `[${"x".repeat(700)}`;
     expect(renderer.push(long) + renderer.end()).toBe(long);
   });

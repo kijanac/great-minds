@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { createServer as createHttpServer, type ServerResponse } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +16,9 @@ import { failure, openLocal } from "./fixtures/history-storage.ts";
 import {
   replyHistoryTestDatabaseUrl,
   resetWorkflowQueue,
+  runHistoryDatabase,
 } from "./fixtures/reply-history-database.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -311,7 +315,10 @@ describe("production process lifetime", () => {
     await mkdir(join(web, "_app", "immutable"), { recursive: true });
     await writeFile(join(web, "index.html"), "<!doctype html><title>Great Minds</title>");
     await writeFile(join(web, "_app", "immutable", "start.js"), "export {};");
-    const main = startMain(dataDir, await availablePort(), { WEB_DIR: web });
+    const main = startMain(dataDir, await availablePort(), {
+      WEB_DIR: web,
+      GM_RELEASE: "0123456789abcdef0123456789abcdef01234567",
+    });
     try {
       const url = await main.listening;
       const html = { accept: "text/html" };
@@ -324,8 +331,9 @@ describe("production process lifetime", () => {
       const asset = await fetch(`${url}/_app/immutable/start.js`);
       expect(asset.headers.get("content-type")).toContain("javascript");
       expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-      expect(await (await fetch(`${url}/health`)).json()).toEqual({ status: "ok" });
-      expect(await (await fetch(`${url}/v1/health`)).json()).toEqual({ status: "ok" });
+      const release = { status: "ok", release: "0123456789abcdef0123456789abcdef01234567" };
+      expect(await (await fetch(`${url}/health`)).json()).toEqual(release);
+      expect(await (await fetch(`${url}/v1/health`)).json()).toEqual(release);
       expect((await fetch(`${url}/v1/auth/me`, { headers: html })).status).toBe(401);
       expect((await fetch(`${url}/v1/missing`)).status).toBe(404);
       expect((await fetch(`${url}/missing.js`)).status).toBe(404);
@@ -358,4 +366,129 @@ describe("production process lifetime", () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  it("SIGTERM lets a reply that is mid-answer finish, without calling the model again", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "gm-stop-reply-"));
+    const requests: string[] = [];
+    let finishAnswer = () => {};
+    const frame = (res: ServerResponse, chunk: unknown) =>
+      res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+    const provider = createHttpServer((req, res) => {
+      req.resume();
+      requests.push(`${req.method} ${req.url?.split("?")[0]}`);
+      const chats = requests.filter((request) => request === "POST /chat/completions").length;
+      if (req.method !== "POST") {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      if (chats === 1) {
+        frame(res, {
+          id: "gen-1",
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, id: "end", function: { name: "answer", arguments: "{}" } },
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        });
+        res.end("data: [DONE]\n\n");
+        return;
+      }
+      frame(res, { id: "gen-2", choices: [{ delta: { content: "partial" } }] });
+      finishAnswer = () => {
+        frame(res, {
+          id: "gen-2",
+          choices: [{ delta: { content: " and done." }, finish_reason: "stop" }],
+        });
+        res.end("data: [DONE]\n\n");
+      };
+    });
+    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+    const address = provider.address();
+    if (address === null || typeof address === "string") throw new Error("no provider port");
+    const env = {
+      OPENROUTER_API_KEY: "stop-reply-test-key",
+      OPENROUTER_API_URL: `http://127.0.0.1:${address.port}`,
+      QUERY_MODEL: "stop-reply/model",
+      QUERY_FALLBACK_MODELS: "stop-reply/fallback",
+    };
+    const replyId = randomUUID();
+    const reply = () =>
+      runHistoryDatabase(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{
+            status: string;
+            answer: string;
+            error: string | null;
+          }>`SELECT status, answer, error FROM replies WHERE id = ${replyId}`;
+          return rows[0];
+        }),
+      );
+    const until = async (what: string, check: () => Promise<boolean>) => {
+      const deadline = Date.now() + 30_000;
+      while (Date.now() < deadline) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    };
+    const port = await availablePort();
+    const main = startMain(dataDir, port, env);
+    let restarted: ReturnType<typeof startMain> | undefined;
+    try {
+      const url = await main.listening;
+      const created = await runAdmin(dataDir, port, [
+        "keys",
+        "create",
+        "--email",
+        "stop-reply@example.com",
+        "--sponsored",
+      ]);
+      expect(created.code, created.stderr).toBe(0);
+      const headers = {
+        authorization: `Bearer ${created.stdout.trim()}`,
+        "content-type": "application/json",
+      };
+      const vaults = (await (await fetch(`${url}/v1/vaults`, { headers })).json()) as {
+        readonly items: readonly { readonly id: string }[];
+      };
+      const accepted = await fetch(`${url}/v1/vaults/${vaults.items[0]?.id}/replies`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          question: "Does a release interrupt this?",
+          reply_id: replyId,
+          exchange_id: randomUUID(),
+          session: { kind: "new", idempotency_key: randomUUID() },
+        }),
+      });
+      expect(accepted.status).toBe(202);
+      await until("the answer to start", async () => (await reply())?.answer === "partial");
+
+      // Longer than the engine's 15-second default, which used to abandon the answer here.
+      const exited = once(main.child, "exit");
+      main.child.kill("SIGTERM");
+      setTimeout(() => finishAnswer(), 17_000);
+      expect(await exited).toEqual([0, null]);
+      expect(await reply()).toMatchObject({ answer: "partial and done.", error: null });
+
+      restarted = startMain(dataDir, await availablePort(), env);
+      await restarted.listening;
+      await until("the reply to settle", async () => (await reply())?.status === "completed");
+      expect(await reply()).toMatchObject({ answer: "partial and done.", error: null });
+      expect(requests.filter((request) => request === "POST /chat/completions")).toHaveLength(2);
+    } finally {
+      await main.stop();
+      await restarted?.stop();
+      provider.closeAllConnections();
+      await new Promise((resolve) => provider.close(resolve));
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

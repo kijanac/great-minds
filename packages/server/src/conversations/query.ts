@@ -23,14 +23,10 @@ import { ParallelSearchService } from "../platform/parallel.ts";
 import { makePromptLoader } from "../vaults/prompts.ts";
 import { recordGeneration, settleCosts } from "./research/costs.ts";
 import { makeSources } from "./research/sources.ts";
-import {
-  CitationRenderer,
-  documentHandle,
-  emptyRegistry,
-  shownPaths,
-} from "./research/citations.ts";
+import { CitationRenderer } from "./research/citation-renderer.ts";
+import { emptyRegistry, indexedCitations, shownPassages } from "./research/citations.ts";
 import { quotationCounts } from "./research/quotations.ts";
-import { documentLabels, titleOf } from "./research/labels.ts";
+import { documentLabels } from "./research/labels.ts";
 import type { QueryExecutionState, QueryPreparedToolCall } from "./research/state.ts";
 import type { ToolEnv, ToolResult } from "./research/tool.ts";
 import {
@@ -288,7 +284,11 @@ export const QueryServiceLive = Layer.effect(
           toolCalls: new Map(),
         };
         const renderer =
-          context.phase === "answer" ? new CitationRenderer(context.citations) : null;
+          context.phase === "answer"
+            ? new CitationRenderer(
+                yield* indexedCitations(vaultFiles.vault(context.vaultId), context.citations),
+              )
+            : null;
         yield* languageModel
           .streamChat({
             model,
@@ -346,11 +346,12 @@ export const QueryServiceLive = Layer.effect(
           const rest = renderer.end();
           state.rendered += rest;
           if (rest.length > 0) yield* onToken(rest);
-          if (renderer.unknown.length > 0)
-            yield* logWarn("query.citation_unknown_handle", {
+          if (renderer.repaired || renderer.rejected)
+            yield* logInfo("query.citations_adjusted", {
               correlation_id: context.correlationId,
               model,
-              handles: renderer.unknown.join(","),
+              repaired: renderer.repaired,
+              rejected: renderer.rejected,
             });
         }
         return state;
@@ -579,22 +580,6 @@ export const QueryServiceLive = Layer.effect(
         ] satisfies LlmMessage[];
       });
 
-    // Handles shown in earlier replies of this conversation stay citable: they are derived from
-    // paths, so registering the same documents again gives the same handles.
-    const restoreCitations = (context: QueryExecutionState) =>
-      Effect.gen(function* () {
-        const shown = context.messages.flatMap((message) =>
-          message.role === "tool" ? [message.content] : [],
-        );
-        const paths = [...new Set(shown.flatMap(shownPaths))];
-        if (paths.length > 0) {
-          const labels = yield* documentLabels(env, context, paths).pipe(
-            Effect.orElseSucceed(() => new Map()),
-          );
-          for (const path of paths) documentHandle(context.citations, path, titleOf(labels, path));
-        }
-      });
-
     const setupContext = (
       userId: Uuid,
       vaultId: Uuid,
@@ -661,7 +646,16 @@ export const QueryServiceLive = Layer.effect(
         }
         messages.push(...prior);
         messages.push({ role: "user", content: input.question + lengthCues[input.mode] });
-        yield* restoreCitations(context);
+        const shown = shownPassages(prior);
+        if (shown.size) {
+          const labels = yield* documentLabels(env, context, [...shown.keys()]).pipe(
+            Effect.orElseSucceed(() => new Map()),
+          );
+          for (const doc of shown.values()) {
+            const label = labels.get(doc.path);
+            if (label) context.citations.documents.push({ ...doc, title: label.title });
+          }
+        }
         return context;
       });
 

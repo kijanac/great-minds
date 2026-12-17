@@ -15,6 +15,7 @@
     vaultId,
     root,
     citations,
+    streaming,
     panelDocked = false,
     sourceTitle,
     onLinkClick,
@@ -23,6 +24,7 @@
     vaultId: Uuid | null;
     root: HTMLElement | null;
     citations: readonly Citation[];
+    streaming: boolean;
     panelDocked?: boolean;
     sourceTitle?: (path: string) => string | null;
     onLinkClick?: MarkdownLinkClick;
@@ -234,7 +236,7 @@
   </aside>
 {/if}
 
-{#if citations.length > 0}
+{#if !streaming}
   <details class="mt-6 group">
     <summary
       class="cursor-pointer list-none font-mono text-[10px] tracking-[0.14em] text-gold-muted uppercase marker:hidden [&::-webkit-details-marker]:hidden"

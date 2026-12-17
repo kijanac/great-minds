@@ -11,7 +11,8 @@ export const Citation = Schema.Struct({
 });
 export type Citation = typeof Citation.Type;
 
-const LINK = /\[([^\]]+)\]\(((?:raw|wiki)\/[^)\s]+)\)/g;
+const LINK =
+  /(`+|~{3,})[\s\S]*?\1|\[((?:\\.|[^\\[\]]|\[[^\]\n]*\])+)\]\(((?:raw|wiki)\/[^)\s]+)\)/g;
 
 export const citationPath = (href: string) => {
   const hash = href.indexOf("#");
@@ -25,13 +26,13 @@ export const citationPath = (href: string) => {
 
 export const citationsOf = (markdown: string): Citation[] => {
   const seen = new Map<string, Citation>();
-  for (const match of markdown.matchAll(LINK)) {
-    const href = match[2] ?? "";
+  for (const [, , label, href] of markdown.matchAll(LINK)) {
+    if (!href) continue;
     const path = citationPath(href);
     if (seen.has(path)) continue;
     seen.set(path, {
       n: seen.size + 1,
-      label: (match[1] ?? "").trim(),
+      label: (label ?? "").replace(/\\([[\]\\])/g, "$1").trim(),
       href,
       path,
       kind: path.startsWith("wiki/") ? "article" : "source",
@@ -42,7 +43,8 @@ export const citationsOf = (markdown: string): Citation[] => {
 
 export const citedSectionsOf = (answer: string): ReadonlyMap<string, ReadonlySet<number>> => {
   const cited = new Map<string, Set<number>>();
-  for (const [, href = ""] of answer.matchAll(/\]\(((?:raw|wiki)\/[^)\s]+)\)/g)) {
+  for (const [, , , href] of answer.matchAll(LINK)) {
+    if (!href) continue;
     const chunk = citedPassage(href);
     if (chunk === null) continue;
     const path = citationPath(href);
