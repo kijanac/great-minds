@@ -66,6 +66,12 @@ export const LlmMessageSchema = Schema.Union([
 ]);
 export type LlmMessage = typeof LlmMessageSchema.Type;
 
+export const withoutReasoning = (message: LlmMessage): LlmMessage => {
+  if (message.role === "tool" || message.reasoning_content === undefined) return message;
+  const { reasoning_content: _, ...rest } = message;
+  return rest;
+};
+
 export type LlmToolCallDelta = {
   readonly index: number;
   readonly id?: string;
@@ -109,6 +115,7 @@ export type StreamChatInput = {
   readonly messages: readonly LlmMessage[];
   readonly tools: readonly LlmToolDefinition[];
   readonly toolChoice: ToolChoice;
+  readonly maxTokens?: number;
   readonly sessionId?: string;
   readonly temperature?: number;
   readonly reasoningEffort?: ReasoningEffort;
@@ -385,8 +392,8 @@ const streamRequestBody = (
 ) => ({
   model,
   messages: input.messages,
-  tools: input.tools,
-  tool_choice: input.toolChoice,
+  ...(input.tools.length === 0 ? {} : { tools: input.tools, tool_choice: input.toolChoice }),
+  max_tokens: input.maxTokens,
   temperature: input.temperature,
   ...reasoningField(provider, input.reasoningEffort),
   stream: true,

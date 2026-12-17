@@ -42,6 +42,7 @@ import {
 import { acknowledgedReceipt, sessionReceipt } from "./history/rows.ts";
 import { isPublished, projectSession, type PublishedExchange } from "./history/presentation.ts";
 import { historyPath, HistoryStore } from "./history/store.ts";
+import type { OriginPassage } from "./research/state.ts";
 import { IngestService } from "../sources/ingest.ts";
 import type { LlmMessage } from "../platform/llm.ts";
 import {
@@ -74,6 +75,7 @@ export type ReplyTranscript = {
   readonly prior: readonly LlmMessage[];
   readonly question: string;
   readonly typedQuestion: string;
+  readonly originPassages: readonly OriginPassage[];
 };
 
 type SessionsServiceShape = {
@@ -125,16 +127,6 @@ type SessionsServiceShape = {
 export class SessionsService extends Context.Service<SessionsService, SessionsServiceShape>()(
   "@great-minds/server/SessionsService",
 ) {}
-
-const stubToolResults = (messages: readonly LlmMessage[]): readonly LlmMessage[] =>
-  messages.map((message) =>
-    message.role === "tool"
-      ? {
-          ...message,
-          content: "(tool result omitted from context; call the tool again if you need it)",
-        }
-      : message,
-  );
 
 const attemptFor = (history: ConversationHistory, replyId: Uuid) =>
   history.turns
@@ -440,6 +432,8 @@ const makeSessions = Effect.gen(function* () {
     readTranscript: (userId, vaultId, sessionId, replyId) =>
       Effect.gen(function* () {
         let history = yield* ownedHistory(userId, vaultId, sessionId);
+        const originPassages: OriginPassage[] = [];
+        let priorLength = 0;
         const attempt = yield* requireAttempt(history, replyId);
         const question = questionOf(history, attempt);
         let parent =
@@ -464,7 +458,18 @@ const makeSessions = Effect.gen(function* () {
               detail: "Recorded conversation context is unavailable",
             });
           }
-          chain.push(previous.settlement.context_messages);
+          const messages = previous.settlement.context_messages;
+          chain.push(messages);
+          priorLength += messages.length;
+          const passage = history.header.origin?.passage;
+          if (previous.accepted.parent_reply_id === null && passage) {
+            const questionIndex = messages.findIndex((message) => message.role === "user");
+            if (questionIndex >= 0)
+              originPassages.push({
+                fromEnd: priorLength - questionIndex,
+                text: composeAnchoredQuestion(passage, "").trim(),
+              });
+          }
           parent =
             previous.accepted.parent_reply_id === null
               ? history.header.context
@@ -476,11 +481,8 @@ const makeSessions = Effect.gen(function* () {
         return {
           question,
           typedQuestion: attempt.accepted.question,
-          prior: chain
-            .reverse()
-            .flatMap((messages, index) =>
-              index === chain.length - 1 ? messages : stubToolResults(messages),
-            ),
+          prior: chain.reverse().flat(),
+          originPassages: originPassages.reverse(),
         };
       }),
     promoteExchange: ({ userId, vaultId, role }, sessionId, exchangeId) =>

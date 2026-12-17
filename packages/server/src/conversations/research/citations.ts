@@ -130,9 +130,19 @@ export const citationTargets = (
   return targets;
 };
 
-export const indexedCitations = (db: VaultDatabase, registry: CitationRegistry) =>
+export const indexedCitations = (
+  db: VaultDatabase,
+  registry: CitationRegistry,
+  verbatim: readonly LlmMessage[],
+) =>
   Effect.gen(function* () {
-    const shown = registry.documents.filter((doc) => /^(?:raw|wiki)\//.test(doc.path));
+    const visible = shownPassages(verbatim);
+    const shown = registry.documents.flatMap((doc) => {
+      const read = visible.get(doc.path);
+      return read?.prefix === doc.prefix
+        ? [{ ...doc, passages: read.passages.filter((index) => doc.passages.includes(index)) }]
+        : [];
+    });
     const targets = shown.flatMap((doc) => doc.passages.map((index) => [doc.path, index]));
     if (!targets.length) return citationTargets(shown, []);
     const rows = yield* db.query((d) =>

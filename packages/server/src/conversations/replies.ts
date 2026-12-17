@@ -41,7 +41,7 @@ import {
 } from "./history/admission.ts";
 import { type GenerationMetadata, ReplyFailure } from "./history/schema.ts";
 import { ReplySettlement, type ReplySettlementResult } from "./history/settlement.ts";
-import type { LlmMessage } from "../platform/llm.ts";
+import { type LlmMessage, withoutReasoning } from "../platform/llm.ts";
 import {
   advanceGenerationCursor,
   claimGenerationStep,
@@ -238,14 +238,6 @@ const resolveSource = (
     }
   } else if (pendingIndex < 0) sources.push({ source: resolved });
   else sources[pendingIndex] = { source: resolved };
-};
-
-// A reply's reasoning goes back to the model within that reply's tool loop, where interleaved
-// thinking needs it, but is not kept in the conversation's history for later questions.
-const withoutReasoning = (message: LlmMessage): LlmMessage => {
-  if (message.role === "tool" || message.reasoning_content === undefined) return message;
-  const { reasoning_content: _, ...rest } = message;
-  return rest;
 };
 
 const requestError = (error: ReplyAdmissionError): ReplyRequestError => {
@@ -581,6 +573,7 @@ export const RepliesServiceLive = Layer.effect(
               vaultLabel: vault.name,
               originPath: accepted.command.origin_path,
               originScope: accepted.command.origin_scope,
+              originPassages: transcript.originPassages,
             },
             transcript.prior,
           ),
