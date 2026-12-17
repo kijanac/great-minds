@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { searchQueryInput } from "../src/platform/embeddings.ts";
 import { authHeaders } from "./fixtures/web-session.ts";
+import { passageHandle, emptyRegistry } from "../src/conversations/research/citations.ts";
 import {
   answerRound,
   finishPart,
@@ -408,6 +409,68 @@ describe("research tools in a reply", () => {
       tool_call_id: "tc-expand",
       content: expect.stringContaining('"start"'),
     });
+  });
+
+  it("cites by handle and stores ordinary links", async () => {
+    const passage = passageHandle(emptyRegistry(), "raw/texts/source.md", 1, "Raw Source");
+    const language = makeScriptedLanguageModel({
+      streams: [
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "tc-expand", "expand_context", {
+              path: "raw/texts/source.md",
+              start: 0,
+              end: 1,
+            }),
+            finishPart("tool_calls"),
+          ],
+        },
+        answerRound(),
+        {
+          kind: "parts",
+          parts: [
+            tokenPart(`Value is discussed [${passage.slice(0, 3)}`),
+            tokenPart(`${passage.slice(3)}], and [the source's words](${passage}): “More value`),
+            tokenPart(
+              ` context appears here” but not “Surplus value context appears everywhere here”.`,
+            ),
+            tokenPart(" Unknown: [Pzzzz.4]."),
+            finishPart("stop"),
+          ],
+        },
+        answerRound(),
+        {
+          kind: "parts",
+          parts: [
+            tokenPart("[Both](raw/texts/source.md#^p0, "),
+            tokenPart(`^p1) [again](${passage}) [unseen](raw/texts/source.md#^p9)`),
+            finishPart("stop"),
+          ],
+        },
+      ],
+    });
+    await startHarness({ language });
+
+    const { snapshots, accepted } = await runReply({ question: "What about value?" });
+
+    const expanded = String(
+      language.streamCalls[1]!.messages.find(
+        (message) => message.role === "tool" && message.tool_call_id === "tc-expand",
+      )?.content,
+    );
+    expect(expanded).toContain(`### ${passage} · raw/texts/source.md, passage 1`);
+    const answer = `Value is discussed [Raw Source](raw/texts/source.md#^p1), and [the source's words](raw/texts/source.md#^p1): “More value context appears here” but not “Surplus value context appears everywhere here”. Unknown: [source unavailable].`;
+    expect(snapshots.at(-1)).toMatchObject({ status: "completed", answer });
+    expect(snapshots.every((snapshot) => !snapshot.answer.includes(passage))).toBe(true);
+    const next = await runReply({
+      question: "Which passages?",
+      session: { kind: "existing", id: accepted!.session_id },
+    });
+    const rendered =
+      "[Both](raw/texts/source.md) ([§1](raw/texts/source.md#^p0), [§2](raw/texts/source.md#^p1)) [again](raw/texts/source.md#^p1) unseen";
+    expect(next.snapshots.at(-1)).toMatchObject({ status: "completed", answer: rendered });
+    expect(next.snapshots.every((snapshot) => rendered.startsWith(snapshot.answer))).toBe(true);
   });
 
   it("matches genre exactly and tags leniently while keeping query_documents limit clamped", async () => {

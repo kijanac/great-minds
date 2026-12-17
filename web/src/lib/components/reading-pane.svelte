@@ -18,9 +18,10 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (The pane needs a focus target for native keyboard scrolling.) -->
 <section
   bind:this={ref}
+  data-reading-pane
   aria-label={label}
   tabindex="0"
-  class="min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2"
+  class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] focus-visible:-outline-offset-2"
   {onscroll}
 >
   {@render children()}

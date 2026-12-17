@@ -1,6 +1,6 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import ExportMessageRow from "#lib/components/export-message.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { LoadingState } from "#lib/components/ui/feedback/index.ts";
@@ -13,6 +13,7 @@
   let previewButton: HTMLButtonElement | HTMLAnchorElement | null = $state(null);
   let downloadButton: HTMLButtonElement | HTMLAnchorElement | null = $state(null);
 
+  onMount(() => backButton?.focus());
   $effect(() => {
     if (publication.previewing) backButton?.focus();
   });
@@ -47,7 +48,7 @@
     <div class="mx-auto max-w-3xl pb-8">
       {#if publication.messages.length === 0}
         {#if publication.pending}
-          <div class="py-12" role="status"><LoadingState label="Loading messages…" /></div>
+          <div class="py-12"><LoadingState label="Loading messages…" /></div>
         {:else if publication.error}
           <p class="pt-4 text-warm-faint" role="alert">{publication.error}</p>
           <Button
@@ -128,9 +129,9 @@
                   publication.changeFormat(
                     event.currentTarget.value === "pdf" ? "pdf" : "markdown",
                   )}
-                class="min-h-11 cursor-pointer rounded-sm bg-transparent py-2 font-mono text-xs text-warm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold"
-                class:w-14={publication.format === "pdf"}
-                class:w-24={publication.format === "markdown"}
+                class="min-h-11 cursor-pointer rounded-sm bg-transparent py-2 font-serif text-small text-warm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold"
+                class:w-16={publication.format === "pdf"}
+                class:w-28={publication.format === "markdown"}
               >
                 <option value="pdf">PDF</option><option value="markdown">Markdown</option>
               </select>
@@ -145,7 +146,7 @@
                     publication.changePaper(
                       event.currentTarget.value === "a4" ? "a4" : "us-letter",
                     )}
-                  class="min-h-11 w-16 cursor-pointer rounded-sm bg-transparent py-2 font-mono text-xs text-warm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold"
+                  class="min-h-11 w-20 cursor-pointer rounded-sm bg-transparent py-2 font-serif text-small text-warm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold"
                 >
                   <option value="a4">A4</option><option value="us-letter">Letter</option>
                 </select>

@@ -178,8 +178,11 @@ resource "exoscale_iam_role" "server" {
             expression = "parameters.bucket == '${local.releases_bucket}' && operation == 'get-object'"
           },
           {
+            # Shared setup in the artifacts bucket: the server playbook base-pull applies
+            # (exoscale-base/), the log shipper (ship/) and this server's own role (roles/great-minds/).
+            # Not other servers' roles, nor anything else published there.
             action     = "allow"
-            expression = "parameters.bucket == 'soclib-ops-artifacts' && operation == 'get-object'"
+            expression = "parameters.bucket == 'soclib-ops-artifacts' && operation == 'get-object' && (parameters.key.startsWith('exoscale-base/') || parameters.key.startsWith('ship/') || parameters.key.startsWith('roles/great-minds/'))"
           },
         ]
       }

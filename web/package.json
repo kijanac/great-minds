@@ -22,6 +22,7 @@
     "bits-ui": "2.23.0",
     "clsx": "2.1.1",
     "effect": "4.2.0",
+    "fast-justify": "0.0.7",
     "github-slugger": "2.0.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",

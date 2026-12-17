@@ -27,10 +27,12 @@
   import type { ReadingTrail } from "#lib/research-steps.ts";
   import { provideSourceOpener } from "#lib/source-opener.ts";
   import type { Exchange, SelectionInfo, SourceRef } from "#lib/types.ts";
+  import { displayTitle } from "#lib/utils.ts";
+  import { vaultHref } from "#lib/vault-selection.ts";
 
   let {
     session,
-    activeCard,
+    sourceTitle,
     vaultRole = null,
     readOnly = false,
     panelDocked = false,
@@ -38,10 +40,11 @@
     onOpenTrail,
     onOpenPath,
     onLinkClick,
+    hasOutline = $bindable(false),
     contentsOpen = $bindable(false),
   }: {
     session: Conversation;
-    activeCard: string | null;
+    sourceTitle: (path: string) => string | null;
     vaultRole?: MemberRole | null;
     readOnly?: boolean;
     panelDocked?: boolean;
@@ -49,6 +52,7 @@
     onOpenTrail: (trail: ReadingTrail) => void;
     onOpenPath: (path: string, chunk: number | null) => void;
     onLinkClick: MarkdownLinkClick;
+    hasOutline?: boolean;
     contentsOpen?: boolean;
   } = $props();
 
@@ -72,7 +76,8 @@
       .slice(0, 3);
   };
 
-  const outline = $derived(conversationOutline(session.exchanges));
+  let scrollable = $state(false);
+  const outline = $derived(scrollable ? conversationOutline(session.exchanges) : []);
 
   const outlineTarget = (id: string, heading: number) => {
     const section = document.getElementById(id);
@@ -110,7 +115,8 @@
   }
 
   $effect(() => {
-    void outline;
+    hasOutline = outline.length > 0;
+    if (!hasOutline) contentsOpen = false;
     spyOutline();
     return () => cancelAnimationFrame(spyFrame);
   });
@@ -171,11 +177,15 @@
   }
 
   $effect(() => {
-    if (!content) return;
+    if (!content || !viewport) return;
     const observer = new ResizeObserver(() => {
+      if (!content || !viewport) return;
+      scrollable = content.offsetHeight > viewport.clientHeight;
       if (following && session.phase === "streaming") followBottom();
+      spyOutline();
     });
     observer.observe(content);
+    observer.observe(viewport);
     return () => observer.disconnect();
   });
 
@@ -232,7 +242,7 @@
 
 <ReadingPane label="Conversation" bind:ref={viewport} onscroll={handleScroll}>
   <div bind:this={content} data-lean class="relative mx-auto max-w-[740px] px-4 pt-9 pb-8 md:px-10">
-    {#if outline.length > 0 && !panelDocked}
+    {#if hasOutline && !panelDocked}
       <aside
         class="absolute top-0 right-[calc(100%+1rem)] hidden h-full w-[190px] min-[1200px]:block"
       >
@@ -275,10 +285,9 @@
             onSelection={(info) => (popover = info)}
             onBtwDismiss={session.dismissBtw}
             {onLinkClick}
-            citationVault={session.vaultId}
+            citationVault={readOnly ? null : session.vaultId}
             onCitation={(citation) => opener.openCitation(exchange, citation.href)}
-            sourceTitle={(path) =>
-              exchange.sources.find((source) => source.label === path)?.title ?? null}
+            {sourceTitle}
           />
         {/snippet}
         {#if exchange.answer && (exchange.status === "completed" || exchange.status === "stopped")}
@@ -286,17 +295,16 @@
           <div
             class="mt-5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-dashed border-ink-subtle pt-3"
           >
-            {#if more.length > 0}
+            {#if !readOnly && session.vaultId && more.length > 0}
               <div class="font-serif text-[length:var(--text-small)] leading-[1.7]">
                 <span class="mr-2 font-mono text-[10px] tracking-[0.14em] text-gold-muted uppercase"
                   >Read more</span
                 >{#each more as source, position (source.label)}{#if position > 0}<span
                       class="mx-1.5 text-ink-border">·</span
-                    >{/if}<button
-                    type="button"
-                    onclick={() => opener.openSource(exchange, source)}
-                    class={`underline decoration-gold-dim underline-offset-[3px] hover:text-gold ${activeCard === source.label ? "text-gold" : "text-gold-muted"}`}
-                    >{source.title ?? source.label}</button
+                    >{/if}<a
+                    href={vaultHref(`/doc/${source.label}`, session.vaultId)}
+                    class="text-gold-muted underline decoration-gold-dim underline-offset-[3px] hover:text-gold"
+                    >{displayTitle(source.label, sourceTitle(source.label))}</a
                   >{/each}
               </div>
             {/if}

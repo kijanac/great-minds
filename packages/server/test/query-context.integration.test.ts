@@ -49,7 +49,17 @@ describe("what a reply is given and returns", () => {
   it("returns the saved answer and citations through MCP ask", async () => {
     const answer = "See [Alpha](wiki/alpha.md).";
     const language = makeScriptedLanguageModel({
-      streams: [answerRound(), { kind: "parts", parts: [tokenPart(answer), finishPart("stop")] }],
+      streams: [
+        {
+          kind: "parts",
+          parts: [
+            toolCallPart(0, "read", "read_document", { path: "wiki/alpha.md" }),
+            finishPart("tool_calls"),
+          ],
+        },
+        answerRound(),
+        { kind: "parts", parts: [tokenPart(answer), finishPart("stop")] },
+      ],
     });
     await startHarness({ language });
     const mcp = await openMcp(
@@ -125,10 +135,13 @@ describe("what a reply is given and returns", () => {
   });
 
   it("records the clean question and inherits one anchored document read, stubbing it only when older", async () => {
+    const modelAnswer =
+      "[Seen](raw/texts/source.md#^p0), [unseen](raw/texts/source.md#^p1), [unindexed](raw/texts/source.md#^p99).";
+    const rendered = "[Seen](raw/texts/source.md#^p0), unseen, unindexed.";
     const language = makeScriptedLanguageModel({
       streams: [
         answerRound(),
-        { kind: "parts", parts: [tokenPart("Root answer."), finishPart("stop")] },
+        { kind: "parts", parts: [tokenPart(modelAnswer), finishPart("stop")] },
         {
           kind: "parts",
           parts: [
@@ -137,13 +150,13 @@ describe("what a reply is given and returns", () => {
           ],
         },
         answerRound(),
-        { kind: "parts", parts: [tokenPart("Second answer."), finishPart("stop")] },
+        { kind: "parts", parts: [tokenPart(modelAnswer), finishPart("stop")] },
         answerRound(),
-        { kind: "parts", parts: [tokenPart("Third answer."), finishPart("stop")] },
+        { kind: "parts", parts: [tokenPart(modelAnswer), finishPart("stop")] },
       ],
     });
     await startHarness({ language });
-    const source = "---\ntitle: Raw Source\n---\nThe original document body.";
+    const source = "---\ntitle: Raw Source\n---\nThe original document body. ^p0\n\nLast. ^p99";
     await writeVaultFile(id.vault, "raw/texts/source.md", source);
     const origin = {
       kind: "document",
@@ -175,10 +188,14 @@ describe("what a reply is given and returns", () => {
       question: "What follows?",
       session: { kind: "existing", id: root.session_id },
     });
-    await finishReply({
+    const followup = await runReply({
       question: "And then?",
       session: { kind: "existing", id: root.session_id },
       origin_path: origin.doc_path,
+    });
+    expect(followup.snapshots.at(-1)).toMatchObject({
+      status: "completed",
+      answer: "Seen, unseen, unindexed.",
     });
     const rootMessages = language.streamCalls[0]!.messages;
     const [read] = originReadHits(rootMessages);
@@ -238,7 +255,7 @@ describe("what a reply is given and returns", () => {
       third
         .filter((message) => message.role === "assistant" && !message.tool_calls)
         .map((message) => message.content),
-    ).toEqual(["Root answer.", "Second answer."]);
+    ).toEqual([rendered, rendered]);
   });
 
   it("returns reasoning to the model within a reply and keeps it out of the conversation's history", async () => {

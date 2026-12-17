@@ -13,7 +13,7 @@ import { Array, Context, Data, Effect, Layer, Option, Schema } from "effect";
 
 import { deferOnFailure, reconcileVaults, reconcilerLoop } from "../platform/durable-operation.ts";
 import { bodyContentHash, fileContentHash } from "../platform/crypto.ts";
-import { parseFrontmatter, serializeFrontmatter } from "../platform/markdown.ts";
+import { documentTitle, parseFrontmatter, serializeFrontmatter } from "../platform/markdown.ts";
 import { dropIndexedPath, moveIndexedPath } from "./search-index.ts";
 import { sourceIdentityFromFrontmatter } from "./source-identity.ts";
 import { encodeSourceControl, readSourceControl } from "../platform/storage/source-control.ts";
@@ -113,9 +113,6 @@ const stringField = (frontmatter: Record<string, unknown>, key: string) => {
   const value = frontmatter[key];
   return typeof value === "string" ? value : null;
 };
-
-const documentTitle = (body: string) =>
-  /^#\s+(.+?)(?:\s+\^p\d+)?\s*$/m.exec(body)?.[1]?.trim() ?? null;
 
 const sourceFromMarkdown = <Incarnation extends Uuid | null>(
   filePath: string,

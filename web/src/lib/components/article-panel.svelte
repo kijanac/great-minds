@@ -18,10 +18,10 @@
 
   let {
     card,
+    title = null,
     trail = null,
     content,
     loading,
-    context = "agent",
     onClose,
     onFullScreen,
     focus = null,
@@ -30,12 +30,10 @@
     onLinkClick,
   }: {
     card: SourceRef;
+    title?: string | null;
     trail?: ReadingTrail | null;
     content: PanelContent | null;
     loading: boolean;
-    // "agent" = opened from a session's source cards (the agent's context);
-    // "citation" = opened from a citation in an article body.
-    context?: "agent" | "citation";
     onClose: () => void;
     onFullScreen: () => void;
     focus?: number | null;
@@ -44,12 +42,10 @@
     onLinkClick: MarkdownLinkClick;
   } = $props();
 
-  // Citation-opened cards carry no wire title; the chunk heading is the
-  // document's own heading and reads far better than a hashed path.
   const headingTitle = $derived(
     displayTitle(
       card.label,
-      card.title ?? (content?.mode === "chunks" ? (content.chunks[0]?.heading ?? null) : null),
+      (content?.mode === "links" ? null : content?.title) ?? card.title ?? title,
     ),
   );
   const subtitle = $derived.by(() => {
@@ -59,8 +55,7 @@
       const ranges = (card.ranges ?? [])
         .map((range) => sectionLabel(range.start, range.end))
         .join(", ");
-      const label = context === "citation" ? "cited passage" : "what the agent read";
-      return ranges ? `${ranges} · ${label}` : label;
+      return ranges ? `${ranges} · cited passage` : "cited passage";
     }
     const kind = card.label.startsWith("wiki/") ? "wiki article" : "raw source";
     return `${kind} · full document`;
@@ -144,7 +139,6 @@
       </div>
     </div>
     <span
-      title={card.label}
       class="font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-warm-ghost uppercase"
     >
       {subtitle}

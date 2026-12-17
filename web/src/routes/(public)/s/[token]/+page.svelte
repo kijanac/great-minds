@@ -4,6 +4,8 @@
 
   import { resolveShare } from "#lib/api/shares.ts";
   import AnswerBlock from "#lib/components/answer-block.svelte";
+  import Byline from "#lib/components/byline.svelte";
+  import { ErrorState, Opening } from "#lib/components/ui/feedback/index.ts";
   import SessionTurn from "#lib/components/session-turn.svelte";
   import { newUuid } from "@great-minds/client";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
@@ -57,13 +59,11 @@
   <title>{share ? title : "Shared link"}</title>
 </svelte:head>
 
-{#if query.isLoading}
-  <div class="flex min-h-dvh items-center justify-center px-4">
-    <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
-      loading…
-    </p>
-  </div>
-{:else if query.isError || query.data?.status === "gone"}
+{#if query.isPending}
+  <Opening />
+{:else if query.isLoadingError}
+  <ErrorState message="Couldn’t open this shared link." onRetry={() => void query.refetch()} />
+{:else if query.data?.status === "gone"}
   <div class="flex min-h-dvh flex-col items-center justify-center gap-2 px-4 text-center">
     <p class="font-serif text-[length:var(--text-body)] text-warm-dim">
       This link is no longer available.
@@ -73,7 +73,10 @@
   <article class="mx-auto max-w-[740px] px-4 pt-6 pb-20 select-text md:px-10 md:pt-10">
     <header class={firstTurn ? "mb-4" : "mb-10"}>
       {#if firstTurn?.note || firstTurn?.query !== title}
-        <h1 class="text-[length:var(--text-title)] font-bold text-foreground">{title}</h1>
+        <h1 class="editorial-title mb-3 text-foreground">{title}</h1>
+      {/if}
+      {#if share.subject_kind === "reference"}
+        <Byline author={share.author} published={share.published} />
       {/if}
       <p class="mt-3 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint">
         {createdLabel}
@@ -83,15 +86,6 @@
           class="mt-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint"
         >
           from {share.origin}
-        </p>
-      {/if}
-      {#if share.subject_kind === "reference" && (share.author || share.published)}
-        <p
-          class="mt-2 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-faint"
-        >
-          {[share.author !== null ? `by ${share.author}` : null, share.published]
-            .filter((part): part is string => part !== null)
-            .join(" · ")}
         </p>
       {/if}
     </header>

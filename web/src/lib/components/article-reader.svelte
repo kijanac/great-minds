@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import type { Uuid } from "@great-minds/domain";
+  import { NotFound, Forbidden, type Uuid } from "@great-minds/domain";
   import { onDestroy, tick, untrack } from "svelte";
 
   import { run } from "#lib/api/app.ts";
@@ -20,15 +20,17 @@
   import { arriveAt } from "#lib/passage-navigation.ts";
   import SelectionPopover from "#lib/components/selection-popover.svelte";
   import SuggestionForm, { type SuggestionPayload } from "#lib/components/suggestion-form.svelte";
-  import { Skeleton } from "#lib/components/ui/skeleton/index.ts";
+  import { ErrorState, LoadingState, Opening } from "#lib/components/ui/feedback/index.ts";
   import { useReferencePromotion } from "#lib/hooks/use-reference-promotion.svelte.ts";
   import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import {
     useArticleLinks,
+    useArticleLinksForReader,
     useDocument,
     usePersonalDocument,
     useSourceDocument,
   } from "#lib/hooks/use-document.svelte.ts";
+  import { useDocumentTitles } from "#lib/hooks/use-document-titles.svelte.ts";
   import { usePanelCard } from "#lib/hooks/use-panel-card.svelte.ts";
   import { usePanelContent } from "#lib/hooks/use-panel-content.svelte.ts";
   import type { SelectionInfo } from "#lib/types.ts";
@@ -40,12 +42,12 @@
     path = null,
     sourceId = null,
     scope,
-    vaultId = null,
+    vaultId,
   }: {
     path?: string | null;
     sourceId?: Uuid | null;
     scope: DocumentScope;
-    vaultId?: Uuid | null;
+    vaultId: Uuid | null;
   } = $props();
 
   let popover = $state<SelectionInfo | null>(null);
@@ -53,7 +55,8 @@
   const initialPath = untrack(() => path);
   const initialSourceId = untrack(() => sourceId);
   const readerScope = untrack(() => scope);
-  const readerVault = untrack(() => vaultId ?? activeVault.id);
+  const vaults = useVaults();
+  const readerVault = untrack(() => vaultId);
   const threadsFor = (docPath: string) =>
     readerVault === null ? null : new DocThreads(readerVault, docPath, readerScope);
   const card = usePanelCard(readerScope, () => readerVault);
@@ -72,12 +75,15 @@
             () => readerVault,
             () => path,
           );
-  const vaults = useVaults();
   const promotion = useReferencePromotion();
   const document = $derived(documentQuery.data?.article ?? null);
   const body = $derived(documentQuery.data?.body ?? null);
   const resolvedPath = $derived(document?.file_path ?? path ?? "");
-  const label = $derived(displayTitle(resolvedPath, document?.title));
+  const { preview, link: articleLink } = useArticleLinksForReader(
+    readerScope === "vault" ? readerVault : null,
+    initialPath,
+  );
+  const label = $derived(displayTitle(resolvedPath, document?.title ?? preview?.title));
   const wikiSlug = $derived(
     readerScope === "vault" && resolvedPath.startsWith("wiki/") && resolvedPath.endsWith(".md")
       ? resolvedPath.slice("wiki/".length, -".md".length)
@@ -98,7 +104,7 @@
     () => readerVault,
     () => (readerScope === "vault" && resolvedPath.startsWith("wiki/") ? resolvedPath : null),
   );
-  const showHint = $derived(!onboardingHintSeen() && body !== null);
+  const showHint = $derived(!onboardingHintSeen() && body !== null && docThreads !== null);
   const selectedVault = $derived(vaults.data?.find((vault) => vault.id === activeVault.id) ?? null);
   const promotionAction = $derived(
     readerScope === "personal" && selectedVault?.owner_id === auth.userId
@@ -111,6 +117,10 @@
       : null,
   );
 
+  const sourceTitle = useDocumentTitles(
+    () => (readerScope === "vault" ? readerVault : null),
+    () => card.selectedCard,
+  );
   const panelQuery = usePanelContent(
     () => readerVault,
     () => card.selectedCard,
@@ -202,98 +212,113 @@
   });
 </script>
 
-<PanelHost open={!!card.selectedCard} onClose={card.close}>
-  {#snippet panel()}
-    {#if card.selectedCard}
-      <ArticlePanel
-        card={card.selectedCard}
-        trail={card.trail}
-        content={panelQuery.data ?? null}
-        loading={panelQuery.isLoading}
-        context="citation"
-        onClose={card.close}
-        onFullScreen={card.maximize}
-        focus={card.focus}
-        passageHref={card.passageHref}
-        onOpenPath={card.openPath}
-        onLinkClick={card.onLinkClick}
-      />
-    {/if}
-  {/snippet}
-
-  <ArticleChrome
-    {label}
-    onHome={() => void goto("/")}
-    onQuery={(question) =>
-      void goto(
-        vaultHref(
-          `/?${new URLSearchParams({ q: question, origin: resolvedPath, origin_scope: readerScope })}`,
-          readerScope === "vault" ? readerVault : activeVault.id,
-        ),
-      )}
-  >
-    {#snippet footer()}
-      {#if suggestionTarget && suggestionMode && wikiSlug}
-        {@const slug = wikiSlug}
-        {@const excerpt = suggestionTarget.excerpt}
-        <SuggestionForm
-          articleLabel={label}
-          anchoredSection={excerpt}
-          expectedMode={suggestionMode}
-          onSubmit={(payload) => submitSuggestion(payload, slug, excerpt)}
-          onClose={() => (suggestionTarget = null)}
+{#if documentQuery.isPending && !preview}
+  <Opening />
+{:else}
+  <PanelHost open={!!card.selectedCard} onClose={card.close}>
+    {#snippet panel()}
+      {#if card.selectedCard}
+        <ArticlePanel
+          card={card.selectedCard}
+          title={sourceTitle(card.selectedCard.label)}
+          trail={card.trail}
+          content={panelQuery.data ?? null}
+          loading={panelQuery.isLoading}
+          onClose={card.close}
+          onFullScreen={card.maximize}
+          focus={card.focus}
+          passageHref={card.passageHref}
+          onOpenPath={card.openPath}
+          onLinkClick={card.onLinkClick}
         />
-      {:else if showHint}
-        <OnboardingHint>
-          highlight text to ask with <span class="text-btw">btw</span
-          >{#if suggestionMode}{" or suggest a change"}{/if}
-        </OnboardingHint>
       {/if}
     {/snippet}
 
-    {#if documentQuery.isLoading}
-      <div data-lean class="mx-auto max-w-[740px] space-y-4 px-4 pt-10 md:px-10">
-        <Skeleton class="h-8 w-2/3 bg-ink-raised" />
-        <Skeleton class="h-4 w-1/2 bg-ink-raised" />
-        <Skeleton class="mt-10 h-4 w-full bg-ink-raised" />
-        <Skeleton class="h-4 w-11/12 bg-ink-raised" />
-        <Skeleton class="h-4 w-4/5 bg-ink-raised" />
-      </div>
-    {:else if document && body !== null && docThreads}
-      <ArticleView
-        {document}
-        scope={readerScope}
-        {promotionAction}
-        {body}
-        archived={documentQuery.data?.archived ?? false}
-        supersededBy={documentQuery.data?.superseded_by ?? null}
-        onSupersessorClick={(slug) => void goto(vaultHref(`/doc/wiki/${slug}.md`, readerVault))}
-        related={articleLinks.data?.related ?? []}
-        onRelatedClick={(filePath) => void goto(vaultHref(`/doc/${filePath}`, readerVault))}
-        onLinkClick={card.onLinkClick}
-        panelDocked={!!card.selectedCard}
-        threads={docThreads.threads}
-        jumpableThreads={docThreads.jumpable}
-        expandedThreads={docThreads.expanded}
-        onToggleThread={docThreads.toggleExpanded}
-        onThreadJump={docThreads.jumpTo}
-        documentId={document.id}
-        onSelection={(info) => (popover = info)}
-        onBtwDismiss={docThreads.dismissEmpty}
-      />
-    {:else}
-      <div data-lean class="mx-auto max-w-[740px] px-4 pt-6 md:px-10 md:pt-10">
-        <p class="text-[length:var(--text-body)] text-warm-faint">Document not found.</p>
-      </div>
-    {/if}
+    <ArticleChrome
+      {label}
+      onHome={() => void goto("/")}
+      onQuery={(question) =>
+        void goto(
+          vaultHref(
+            `/?${new URLSearchParams({ q: question, origin: resolvedPath, origin_scope: readerScope })}`,
+            readerScope === "vault" ? readerVault : activeVault.id,
+          ),
+        )}
+    >
+      {#snippet footer()}
+        {#if suggestionTarget && suggestionMode && wikiSlug}
+          {@const slug = wikiSlug}
+          {@const excerpt = suggestionTarget.excerpt}
+          <SuggestionForm
+            articleLabel={label}
+            anchoredSection={excerpt}
+            expectedMode={suggestionMode}
+            onSubmit={(payload) => submitSuggestion(payload, slug, excerpt)}
+            onClose={() => (suggestionTarget = null)}
+          />
+        {:else if showHint}
+          <OnboardingHint>
+            highlight text to ask with <span class="text-btw">btw</span
+            >{#if suggestionMode}{" or suggest a change"}{/if}
+          </OnboardingHint>
+        {/if}
+      {/snippet}
 
-    {#if popover}
-      <SelectionPopover
-        info={popover}
-        onDismiss={() => (popover = null)}
-        onBtw={startBtw}
-        onSuggest={suggestionMode ? startSuggestion : undefined}
-      />
-    {/if}
-  </ArticleChrome>
-</PanelHost>
+      {#if documentQuery.isPending && preview}
+        <article data-lean class="mx-auto max-w-[740px] px-4 pt-6 md:px-10">
+          <header class="mb-10">
+            <h1 class="editorial-title mb-3 text-foreground">{preview.title}</h1>
+            {#if preview.precis}<p
+                class="mb-4 font-serif text-[length:var(--text-body)] leading-[1.6] text-warm-dim italic"
+              >
+                {preview.precis}
+              </p>{/if}
+          </header>
+          <LoadingState inline label="Opening article…" />
+        </article>
+      {:else if documentQuery.error instanceof NotFound}
+        <ErrorState message="Document not found." />
+      {:else if documentQuery.error instanceof Forbidden}
+        <ErrorState message="You don’t have access to this document." />
+      {:else if document && body !== null && (docThreads || !readerVault)}
+        <ArticleView
+          {document}
+          scope={readerScope}
+          {promotionAction}
+          {body}
+          archived={documentQuery.data?.archived ?? false}
+          supersededBy={documentQuery.data?.superseded_by ?? null}
+          onSupersessorClick={(slug) => void goto(vaultHref(`/doc/wiki/${slug}.md`, readerVault))}
+          related={articleLinks.data?.related ?? []}
+          {articleLink}
+          onLinkClick={card.onLinkClick}
+          panelDocked={!!card.selectedCard}
+          threads={docThreads?.threads}
+          jumpableThreads={docThreads?.jumpable}
+          expandedThreads={docThreads?.expanded}
+          onToggleThread={docThreads?.toggleExpanded}
+          onThreadJump={docThreads?.jumpTo}
+          documentId={document.id}
+          onSelection={(info) => {
+            if (docThreads) popover = info;
+          }}
+          onBtwDismiss={docThreads?.dismissEmpty}
+        />
+      {:else if documentQuery.error}
+        <ErrorState
+          message="Couldn’t open this document."
+          onRetry={() => void documentQuery.refetch()}
+        />
+      {/if}
+
+      {#if popover}
+        <SelectionPopover
+          info={popover}
+          onDismiss={() => (popover = null)}
+          onBtw={startBtw}
+          onSuggest={suggestionMode ? startSuggestion : undefined}
+        />
+      {/if}
+    </ArticleChrome>
+  </PanelHost>
+{/if}

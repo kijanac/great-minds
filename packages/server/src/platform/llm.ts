@@ -25,6 +25,7 @@ import {
   type Provider,
   type ReasoningEffort,
   type OpenRouterPin,
+  type RequestProfile,
 } from "./config.ts";
 
 export const LlmToolDefinitionSchema = Schema.Struct({
@@ -119,7 +120,7 @@ export type CompleteInput = {
   readonly temperature?: number;
   readonly reasoningEffort?: ReasoningEffort;
   readonly responseFormat?: "json_object" | Record<string, unknown>;
-  readonly requestProfile?: "default" | "compile";
+  readonly requestProfile?: RequestProfile;
   readonly sessionId?: string;
 };
 
@@ -590,7 +591,7 @@ const makeLanguageModel = Effect.gen(function* () {
 
   const complete = (input: CompleteInput) =>
     Effect.gen(function* () {
-      const target = resolveModel(config, input.model);
+      const target = resolveModel(config, input.model, input.requestProfile);
       const response = yield* openChat(
         target.provider,
         completionRequestBody(input, target.provider, target.model, target.only),

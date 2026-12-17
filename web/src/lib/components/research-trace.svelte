@@ -282,7 +282,7 @@
         inert={folded}
         class={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${folded ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
       >
-        <div class="min-h-0 overflow-hidden">
+        <div class="min-h-0 min-w-0 overflow-y-clip">
           <ol class="steps relative pt-1.5 pb-1 pl-[22px]">
             {#each rounds as round (round.key)}
               {#if round.steps.length > 1}

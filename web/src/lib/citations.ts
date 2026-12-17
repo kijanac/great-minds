@@ -58,5 +58,5 @@ export function conversationOutline(
       heading,
     })),
   ]);
-  return entries.length >= 3 ? entries : [];
+  return entries.length >= 2 ? entries : [];
 }

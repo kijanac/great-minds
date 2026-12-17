@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  let { name, class: className = "" }: { name: string; class?: string } = $props();
+  let { name, compact = false }: { name: string; compact?: boolean } = $props();
 
   let box: HTMLSpanElement | null = $state(null);
   let shown = $state([{ key: 0, name: "" }]);
@@ -51,11 +51,12 @@
   });
 </script>
 
-<span bind:this={box} class={`inline-grid overflow-hidden align-bottom ${className}`}>
+<span bind:this={box} class="inline-grid max-w-full grid-cols-1 overflow-hidden align-bottom">
   {#each shown as item, index (item.key)}
     <span
       aria-hidden={index < shown.length - 1 ? "true" : undefined}
-      class="[grid-area:1/1] justify-self-start whitespace-nowrap">{item.name}</span
+      class="max-w-full [grid-area:1/1] justify-self-start"
+      class:truncate={compact}>{item.name}</span
     >
   {/each}
 </span>

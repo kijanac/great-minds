@@ -118,7 +118,7 @@
     {#if !naming}
       <Button variant="ghost" onclick={startNaming} class={SETTINGS_ACTION_CLASS}>
         <Plus class="size-3" />
-        add passkey
+        Add passkey
       </Button>
     {/if}
   {/snippet}
@@ -166,9 +166,9 @@
   {/if}
 
   {#if passkeysQuery.isLoading}
-    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
+    <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
   {:else if (passkeysQuery.data ?? []).length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>no passkeys yet</p>
+    <p class={SETTINGS_EMPTY_CLASS}>No passkeys yet</p>
   {:else}
     <ul class={SETTINGS_LIST_CLASS}>
       {#each passkeysQuery.data ?? [] as passkey (passkey.id)}

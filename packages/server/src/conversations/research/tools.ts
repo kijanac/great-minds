@@ -31,7 +31,7 @@ export const answerToolName = "answer";
 
 // Loop instructions are appended to one round's request and never stored in the conversation.
 export const answerDirective =
-  "Research is complete. Write the answer to the user now; everything you write in this reply is shown to the user.";
+  "Research is complete. Write the answer to the user now; everything you write in this reply is shown to the user. Cite by handle as the system prompt describes.";
 
 export const researchNudge =
   "Continue your research by calling a tool. Call answer when your research is complete; text written before that is never shown to the user.";

@@ -6,8 +6,12 @@
 </script>
 
 <section>
-  <div class="mb-2 flex min-h-8 items-center justify-between gap-4">
-    <h2 class="font-serif text-[length:var(--text-heading)] text-warm">{title}</h2>
+  <div class="flex min-h-11 items-center justify-between gap-2">
+    <h2
+      class="font-serif text-[19px] leading-[1.4] tracking-[-0.025em] text-balance text-gold italic max-[361px]:text-base"
+    >
+      {title}
+    </h2>
     {@render action?.()}
   </div>
   {@render children()}

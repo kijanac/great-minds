@@ -43,8 +43,10 @@ describe("file ingest writes", () => {
 
   it("ingests raw markdown with owner guards, frontmatter, hashes, and compile intents", async () => {
     const { aliceToken, bobToken } = currentFixture();
+    const heading =
+      '# <a id="volume"></a>*Raw* [Title](#volume)<sup>[2](#book.xhtml_footnote-2)</sup>';
     const input = {
-      content: "# Raw Title\n\nRaw body paragraph.",
+      content: `${heading}\n\nRaw body paragraph.`,
       dest: "raw/docs/raw-direct.md",
       origin: "fixture",
     };
@@ -57,7 +59,7 @@ describe("file ingest writes", () => {
     const rawText = await readVaultFile(id.vault, rawPath);
     const incarnationId = decodeUuid(parseFrontmatter(rawText).frontmatter.source_incarnation);
     expect(rawText).toBe(
-      `---\nsource_id: ${rawId}\nsource_type: document\norigin: fixture\nsource_incarnation: ${incarnationId}\n---\n# Raw Title\n\nRaw body paragraph. ^p0\n`,
+      `---\nsource_id: ${rawId}\nsource_type: document\norigin: fixture\nsource_incarnation: ${incarnationId}\n---\n${heading}\n\nRaw body paragraph. ^p0\n`,
     );
 
     const rawRows = await runDb(
@@ -76,7 +78,7 @@ describe("file ingest writes", () => {
       origin: "fixture",
       incarnationId,
       fileHash: fileContentHash(rawText),
-      bodyHash: bodyContentHash("# Raw Title\n\nRaw body paragraph. ^p0\n"),
+      bodyHash: bodyContentHash(`${heading}\n\nRaw body paragraph. ^p0\n`),
       clientHash: null,
     });
     const readById = await api("GET", `/vaults/${id.vault}/raw/sources/${rawId}`, aliceToken);
@@ -84,8 +86,9 @@ describe("file ingest writes", () => {
     expect(asRecord(asRecord(readById.body).article)).toMatchObject({
       id: rawId,
       file_path: rawPath,
+      title: "Raw Title",
     });
-    expect(asRecord(readById.body).body).toBe("# Raw Title\n\nRaw body paragraph. ^p0\n");
+    expect(asRecord(readById.body).body).toBe(`${heading}\n\nRaw body paragraph. ^p0\n`);
     expect(await countTable(compileIntents)).toBe(1);
 
     const mcp = await openMcp(

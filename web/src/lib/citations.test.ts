@@ -14,6 +14,7 @@ const answer = [
   "Again [Letter to Martov](raw/docs/a.md) and [a web page](https://example.com) and [Theses](raw/docs/b.md#^p2).",
   "",
   "### Later *years*",
+  "`[sample](raw/book.md#^p8)` and [Notes \\[draft\\]](raw/docs/b.md#^p4).",
 ].join("\n");
 
 const citedNumbers = (node: HastNode): string[] => [
@@ -48,6 +49,7 @@ describe("answer citations", () => {
       "2",
       "1",
       "3",
+      "3",
     ]);
   });
 
@@ -58,10 +60,11 @@ describe("answer citations", () => {
     expect(answerForClipboard(answer, "https://gm.example")).toContain("(https://example.com)");
   });
 
-  it("outlines a conversation's follow-ups and headings once there are three entries", () => {
+  it("outlines a conversation's follow-ups and headings once there are two entries", () => {
     expect(outlineOf(answer)).toEqual(["I. Origins", "Later years"]);
     const first = { id: "a", query: "Why?", answer };
-    expect(conversationOutline([first])).toEqual([]);
+    expect(conversationOutline([{ ...first, answer: "## Only heading" }])).toEqual([]);
+    expect(conversationOutline([first])).toHaveLength(2);
     expect(
       conversationOutline([first, { id: "b", query: "And then?", answer: "No headings." }]).map(
         (entry) => [entry.label, entry.question, entry.id],

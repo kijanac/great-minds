@@ -3,10 +3,11 @@ import {
   type VaultDatabase,
   ideas,
   inUuidArray,
+  searchIndex,
   sourceDocuments,
 } from "@great-minds/database";
 import { passageId, type Uuid } from "@great-minds/domain";
-import { asc } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { Array, Effect, Result, Schema } from "effect";
 
 import { append } from "../platform/collections.ts";
@@ -58,59 +59,25 @@ export type PublishedArticle = {
   readonly tags: readonly string[];
 };
 
-type Source = {
-  readonly title: string | null;
-  readonly publishedDate: string | null;
-  readonly filePath: string;
-};
-
-type Numbered = {
-  readonly number: number;
-  readonly ideaId: Uuid;
-  readonly claim: string;
-  readonly quote: string;
-  readonly chunkIndex: number | null;
-  readonly source: Source | undefined;
-};
-
-const sourceLabel = (source: Source) => {
-  const title = source.title?.trim() || "Untitled";
-  const date = source.publishedDate?.trim() ?? "";
-  return date.length > 0 ? `${title} (${date})` : title;
-};
-
-export const withFootnotes = (body: string, numbered: readonly Numbered[]) => {
-  const byNumber = new Map(
-    numbered.flatMap((anchor) =>
-      anchor.chunkIndex === null
-        ? []
-        : [[anchor.number, { ...anchor, chunkIndex: anchor.chunkIndex }] as const],
-    ),
-  );
-  const used: number[] = [];
-  for (const match of body.matchAll(/\[\^(\d+)\]/g)) {
-    const number = Number.parseInt(match[1] ?? "", 10);
-    if (byNumber.has(number) && !used.includes(number)) used.push(number);
-  }
-  const display = new Map(used.map((number, index) => [number, index + 1]));
+const withFootnotes = (body: string, footnotes: readonly string[]) => {
+  const display = new Map<number, number>();
+  const notes: string[] = [];
   const text = body
     .trim()
-    .replace(/ ?\[\^(\d+)\]/g, (marker, raw: string) => {
-      const shown = display.get(Number.parseInt(raw, 10));
-      return shown === undefined ? "" : marker.replace(/\[\^\d+\]/, () => `[^${shown}]`);
+    .replace(/( ?)\[\^(\d+)\]/g, (_marker, space: string, raw: string) => {
+      const number = Number(raw);
+      const note = footnotes[number - 1];
+      if (note === undefined) return "";
+      let shown = display.get(number);
+      if (shown === undefined) {
+        shown = notes.length + 1;
+        display.set(number, shown);
+        notes.push(`[^${shown}]: ${note}`);
+      }
+      return `${space}[^${shown}]`;
     })
     .trimEnd();
-  if (used.length === 0) return `${text}\n`;
-  const notes = used.flatMap((number, index) => {
-    const anchor = byNumber.get(number);
-    if (anchor === undefined) return [];
-    const link =
-      anchor.source === undefined
-        ? "unknown source"
-        : `[${sourceLabel(anchor.source)}](${anchor.source.filePath}#${passageId(anchor.chunkIndex)})`;
-    return [`[^${index + 1}]: ${link} — "${anchor.quote.replace(/\s+/g, " ").trim()}"`];
-  });
-  return `${text}\n\n---\n\n${notes.join("\n")}\n`;
+  return notes.length === 0 ? `${text}\n` : `${text}\n\n---\n\n${notes.join("\n")}\n`;
 };
 
 export const writeArticles = (
@@ -122,45 +89,54 @@ export const writeArticles = (
   Effect.gen(function* () {
     const { db, runner } = dependencies;
     const ideaIds = [...new Set(articles.flatMap((article) => article.ideaIds))];
-    const ideaRows =
-      ideaIds.length === 0
-        ? []
-        : yield* db.query((d) =>
-            d
-              .select({
-                ideaId: ideas.ideaId,
-                documentId: ideas.documentId,
-                kind: ideas.kind,
-                label: ideas.label,
-                description: ideas.description,
-              })
-              .from(ideas)
-              .where(inUuidArray(ideas.ideaId, ideaIds)),
-          );
-    const anchorRows =
-      ideaIds.length === 0
-        ? []
-        : yield* db.query((d) =>
-            d
-              .select({
-                ideaId: anchors.ideaId,
-                claim: anchors.claim,
-                quote: anchors.quote,
-                chunkIndex: anchors.chunkIndex,
-              })
-              .from(anchors)
-              .where(inUuidArray(anchors.ideaId, ideaIds))
-              .orderBy(asc(anchors.ideaId), asc(anchors.position)),
-          );
+    const ideaRows = yield* db.query((d) =>
+      d
+        .select({
+          ideaId: ideas.ideaId,
+          documentId: ideas.documentId,
+          kind: ideas.kind,
+          label: ideas.label,
+          description: ideas.description,
+        })
+        .from(ideas)
+        .where(inUuidArray(ideas.ideaId, ideaIds)),
+    );
+    const anchorRows = yield* db.query((d) =>
+      d
+        .select({
+          ideaId: anchors.ideaId,
+          claim: anchors.claim,
+          quote: anchors.quote,
+          chunkIndex: anchors.chunkIndex,
+          heading: searchIndex.heading,
+        })
+        .from(anchors)
+        .innerJoin(ideas, eq(ideas.ideaId, anchors.ideaId))
+        .innerJoin(sourceDocuments, eq(sourceDocuments.id, ideas.documentId))
+        .leftJoin(
+          searchIndex,
+          and(
+            eq(searchIndex.path, sourceDocuments.filePath),
+            eq(searchIndex.chunkIndex, anchors.chunkIndex),
+          ),
+        )
+        .where(inUuidArray(anchors.ideaId, ideaIds))
+        .orderBy(asc(anchors.ideaId), asc(anchors.position)),
+    );
     const sourceRows = yield* db.query((d) =>
       d
         .select({
           id: sourceDocuments.id,
           title: sourceDocuments.title,
+          author: sourceDocuments.author,
           publishedDate: sourceDocuments.publishedDate,
+          precis: sourceDocuments.precis,
           filePath: sourceDocuments.filePath,
         })
-        .from(sourceDocuments),
+        .from(sourceDocuments)
+        .where(
+          inUuidArray(sourceDocuments.id, [...new Set(ideaRows.map((idea) => idea.documentId))]),
+        ),
     );
     const ideaById = new Map(ideaRows.map((idea) => [idea.ideaId, idea]));
     const anchorsOf = new Map<Uuid, (typeof anchorRows)[number][]>();
@@ -168,19 +144,35 @@ export const writeArticles = (
     const sourceById = new Map(sourceRows.map((source) => [source.id, source]));
 
     const prepare = (article: ArticleContent) => {
-      const numbered: Numbered[] = [];
-      const lines: string[] = [];
+      const bySource = new Map<Uuid, (typeof ideaRows)[number][]>();
       for (const ideaId of article.ideaIds.toSorted()) {
         const idea = ideaById.get(ideaId);
-        if (idea === undefined) continue;
-        const source = sourceById.get(idea.documentId);
-        lines.push(`### Idea: [${idea.kind}] ${idea.label}`);
-        lines.push(`Description: ${idea.description}`);
-        lines.push(`Source: ${source === undefined ? "unknown source" : sourceLabel(source)}`);
-        for (const anchor of anchorsOf.get(ideaId) ?? []) {
-          const number = numbered.length + 1;
-          numbered.push({ number, ...anchor, source });
-          lines.push(`[^${number}] claim: ${anchor.claim}`);
+        if (idea !== undefined) append(bySource, idea.documentId, idea);
+      }
+      const footnotes: string[] = [];
+      const lines: string[] = [];
+      for (const [documentId, contributions] of bySource) {
+        const source = sourceById.get(documentId);
+        if (source === undefined) continue;
+        const title = source.title?.trim() || "Untitled";
+        const date = source.publishedDate?.trim();
+        const label = date ? `${title} (${date})` : title;
+        lines.push(`### Source: ${title}`);
+        if (source.author?.trim()) lines.push(`Document author: ${source.author.trim()}`);
+        if (date) lines.push(`Publication date: ${date}`);
+        if (source.precis?.trim()) lines.push(`Document summary: ${source.precis.trim()}`);
+        for (const idea of contributions) {
+          lines.push(`#### Idea: [${idea.kind}] ${idea.label}`, `Description: ${idea.description}`);
+          for (const anchor of anchorsOf.get(idea.ideaId) ?? []) {
+            if (anchor.chunkIndex === null) continue;
+            const quote = anchor.quote.replace(/\s+/g, " ").trim();
+            const link = `${source.filePath}#${passageId(anchor.chunkIndex)}`;
+            const number = footnotes.push(`[${label}](${link}) — "${quote}"`);
+            lines.push(`[^${number}] claim: ${anchor.claim}`);
+            if (anchor.heading && anchor.heading !== title)
+              lines.push(`Section: ${anchor.heading}`);
+            lines.push(`Excerpt: ${quote}`);
+          }
         }
         lines.push("");
       }
@@ -188,7 +180,7 @@ export const writeArticles = (
         .replace("{title}", () => article.title)
         .replace("{description}", () => article.description)
         .replace("{idea_block}", () => lines.join("\n"));
-      return { numbered, prompt };
+      return { footnotes, prompt };
     };
 
     let writtenCount = 0;
@@ -196,7 +188,7 @@ export const writeArticles = (
     const written = yield* Effect.forEach(
       articles,
       (article) => {
-        const { numbered, prompt } = prepare(article);
+        const { footnotes, prompt } = prepare(article);
         return runner
           .ask({
             kind: "write_article",
@@ -210,7 +202,7 @@ export const writeArticles = (
           .pipe(
             Effect.map((answer): PublishedArticle => ({
               id: article.id,
-              markdown: withFootnotes(answer.body, numbered),
+              markdown: withFootnotes(answer.body, footnotes),
               tags: spelledTags(answer.tags),
             })),
             Effect.tap(onWritten),

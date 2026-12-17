@@ -23,7 +23,7 @@ export type Provider = {
 
 export type ModelPrice = { readonly inputPerMillion: number; readonly outputPerMillion: number };
 
-// One OpenRouter provider, optionally at one quantization, serving a model.
+export type RequestProfile = "default" | "compile";
 export type OpenRouterPin = { readonly provider: string; readonly quantization?: string };
 
 export type SignInMethod = "passkey" | "email" | "oidc";
@@ -55,6 +55,7 @@ export type AppConfigShape = {
   readonly providers: ReadonlyMap<string, Provider>;
   readonly modelPrices: ReadonlyMap<string, ModelPrice>;
   readonly openRouterProviders: ReadonlyMap<string, OpenRouterPin>;
+  readonly openRouterCompileProviders: ReadonlyMap<string, OpenRouterPin>;
   readonly parallelApiKey: Option.Option<Redacted.Redacted<string>>;
   readonly parallelSearchUrl: string;
   readonly queryModel: string;
@@ -85,6 +86,7 @@ export type AppConfigShape = {
   readonly corsOrigins: readonly string[];
   readonly publicWebUrl: URL;
   readonly webDir: Option.Option<string>;
+  readonly release: Option.Option<string>;
   readonly typstBinary: string;
   readonly clientIpHeader: Option.Option<string>;
   readonly allowPrivateUrlFetch: boolean;
@@ -93,6 +95,13 @@ export type AppConfigShape = {
 };
 
 export const DEFAULT_RENDER_MODEL = "z-ai/glm-5.3";
+
+/** What the health checks answer: alive, and which release when the build names one. */
+export const healthBody = (config: Pick<AppConfigShape, "release">) =>
+  Option.match(config.release, {
+    onNone: () => ({ status: "ok" as const }),
+    onSome: (release) => ({ status: "ok" as const, release }),
+  });
 
 export type ReasoningEffort = "none" | "low" | "high" | "max";
 
@@ -216,26 +225,25 @@ const modelPrices = commaList("MODEL_PRICES", "").pipe(
 
 const ROUTE_ENTRY = /^([^=]+)=([a-z0-9][a-z0-9-]*)(?:@([a-z0-9]+))?$/;
 
-// OPENROUTER_PROVIDERS=z-ai/glm-5.3=baseten@fp8 serves that model only from that OpenRouter
-// provider, at that quantization when one is given.
-const openRouterProviders = commaList("OPENROUTER_PROVIDERS", "").pipe(
-  Config.mapEffect((entries) =>
-    Effect.forEach(entries, (entry) => {
-      const [, model, provider, quantization] = ROUTE_ENTRY.exec(entry) ?? [];
-      return model === undefined || provider === undefined
-        ? Effect.fail(
-            configError(
-              `OPENROUTER_PROVIDERS entry "${entry}" must look like model=provider-slug or model=provider-slug@quantization (e.g. z-ai/glm-5.3=baseten@fp8)`,
-            ),
-          )
-        : Effect.succeed([
-            model.trim(),
-            quantization === undefined ? { provider } : { provider, quantization },
-          ] as const);
-    }),
-  ),
-  Config.map((entries) => new Map<string, OpenRouterPin>(entries)),
-);
+const openRouterProviders = (name: string) =>
+  commaList(name, "").pipe(
+    Config.mapEffect((entries) =>
+      Effect.forEach(entries, (entry) => {
+        const [, model, provider, quantization] = ROUTE_ENTRY.exec(entry) ?? [];
+        return model === undefined || provider === undefined
+          ? Effect.fail(
+              configError(
+                `${name} entry "${entry}" must look like model=provider-slug or model=provider-slug@quantization (e.g. z-ai/glm-5.3=baseten@fp8)`,
+              ),
+            )
+          : Effect.succeed([
+              model.trim(),
+              quantization === undefined ? { provider } : { provider, quantization },
+            ] as const);
+      }),
+    ),
+    Config.map((entries) => new Map<string, OpenRouterPin>(entries)),
+  );
 
 const storageConfig = Config.all({
   backend: Config.Literals(["local", "s3"] as const, "STORAGE_BACKEND").pipe(
@@ -297,7 +305,8 @@ const appConfig = Config.all({
     Config.withDefault("https://openrouter.ai/api/v1"),
   ),
   modelPrices,
-  openRouterProviders,
+  openRouterProviders: openRouterProviders("OPENROUTER_PROVIDERS"),
+  openRouterCompileProviders: openRouterProviders("OPENROUTER_COMPILE_PROVIDERS"),
   parallelApiKey: Config.option(redactedNonEmpty("PARALLEL_API_KEY")),
   parallelSearchUrl: nonEmptyString("PARALLEL_SEARCH_URL").pipe(
     Config.withDefault("https://api.parallel.ai/v1/search"),
@@ -341,6 +350,11 @@ const appConfig = Config.all({
     Config.withDefault(new URL("http://localhost:5173")),
   ),
   webDir: Config.option(nonEmptyString("WEB_DIR")),
+  // The commit this build was made from, set by the release image; absent when run from source.
+  release: Config.schema(Schema.String, "GM_RELEASE").pipe(
+    Config.withDefault(""),
+    Config.map((id) => (id.trim() === "" ? Option.none<string>() : Option.some(id.trim()))),
+  ),
   typstBinary: nonEmptyString("TYPST_BINARY").pipe(Config.withDefault("typst")),
   clientIpHeader: Config.option(
     nonEmptyString("CLIENT_IP_HEADER").pipe(Config.map((name) => name.trim().toLowerCase())),
@@ -382,22 +396,27 @@ const namedProviderOf = (spec: string) => {
   return provider === undefined || model === undefined ? undefined : { provider, model };
 };
 
-export const resolveModel = (config: AppConfigShape, spec: string): ResolvedModel => {
+export const resolveModel = (
+  config: AppConfigShape,
+  spec: string,
+  profile: RequestProfile = "default",
+): ResolvedModel => {
   const named = namedProviderOf(spec);
   const provider = named === undefined ? undefined : config.providers.get(named.provider);
-  if (named === undefined || provider === undefined)
-    return {
-      provider: {
-        name: "openrouter",
-        kind: "openrouter",
-        url: config.openRouterApiUrl,
-        apiKey: config.openRouterApiKey,
-      },
-      model: spec,
-      price: config.modelPrices.get(spec),
-      only: config.openRouterProviders.get(spec),
-    };
-  return { provider, model: named.model, price: config.modelPrices.get(spec), only: undefined };
+  if (named !== undefined && provider !== undefined)
+    return { provider, model: named.model, price: config.modelPrices.get(spec), only: undefined };
+  const override = profile === "compile" ? config.openRouterCompileProviders.get(spec) : undefined;
+  return {
+    provider: {
+      name: "openrouter",
+      kind: "openrouter",
+      url: config.openRouterApiUrl,
+      apiKey: config.openRouterApiKey,
+    },
+    model: spec,
+    price: config.modelPrices.get(spec),
+    only: override ?? config.openRouterProviders.get(spec),
+  };
 };
 
 export const missingModelKey = (config: AppConfigShape, spec: string) => {

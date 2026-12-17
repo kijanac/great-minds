@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import {
   anchors,
   ideas,
+  searchIndex,
   sourceDocuments,
   users,
   vaultMemberships,
@@ -110,7 +111,9 @@ beforeEach(async () => {
             bodyHash: "body",
             sourceType: "document",
             title: "The Liquidators",
-            publishedDate: "1909",
+            author: "V. I. Lenin",
+            publishedDate: "2007",
+            precis: "A letter written in 1909.",
           });
           yield* tx.insert(ideas).values([
             {
@@ -152,11 +155,31 @@ beforeEach(async () => {
 
 describe("writing articles", () => {
   it("sends only the article's own content and builds footnotes from the cited anchors", async () => {
+    await runHistoryDatabase(
+      Effect.gen(function* () {
+        const db = yield* testDb;
+        yield* db.vault(id.vault).write((d) =>
+          d.insert(searchIndex).values({
+            path: "raw/liquidators.md",
+            chunkIndex: 3,
+            heading: "Notes",
+            body: "a legal party",
+            contentHash: "note",
+          }),
+        );
+      }),
+    );
     const result = await write(runs[0] ?? id.article);
     const prompt = String(calls[0]?.messages[0]?.content);
     expect(prompt).toContain("Title: Struggle against liquidationism");
-    expect(prompt).toContain("[^1] claim: The liquidators wanted a legal party.");
-    expect(prompt).toContain("Source: The Liquidators (1909)");
+    expect(prompt).toContain(
+      "[^1] claim: The liquidators wanted a legal party.\nSection: Notes\nExcerpt: a legal party",
+    );
+    expect(prompt).toContain(
+      "Source: The Liquidators\nDocument author: V. I. Lenin\nPublication date: 2007\nDocument summary: A letter written in 1909.",
+    );
+    expect(prompt.match(/Document author:/g)).toHaveLength(1);
+    expect(prompt).not.toContain("[^2]");
     expect(prompt).not.toContain("raw/liquidators.md");
     expect(prompt).not.toContain("wiki/");
     expect(calls[0]?.reasoningEffort).toBe("high");
@@ -170,7 +193,7 @@ describe("writing articles", () => {
         "",
         "---",
         "",
-        '[^1]: [The Liquidators (1909)](raw/liquidators.md#^p3) — "a legal party"',
+        '[^1]: [The Liquidators (2007)](raw/liquidators.md#^p3) — "a legal party"',
         "",
       ].join("\n"),
     );

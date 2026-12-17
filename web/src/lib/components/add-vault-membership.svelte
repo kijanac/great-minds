@@ -7,11 +7,7 @@
   import MemberRoleMenu from "#lib/components/member-role-menu.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
-  import {
-    MENU_ITEM_CLASS,
-    POPOVER_SURFACE_CLASS,
-    SETTINGS_ACTION_CLASS,
-  } from "#lib/control-styles.ts";
+  import { SETTINGS_ACTION_CLASS } from "#lib/control-styles.ts";
 
   const {
     choices,
@@ -35,7 +31,6 @@
   let selected = $state<Uuid | null>(null);
   let trigger = $state<HTMLElement | null>(null);
   const target = $derived(choices.find((choice) => choice.id === selected));
-  const itemClass = `${MENU_ITEM_CLASS} min-h-11 px-3 tracking-[0.04em]`;
 
   async function reset() {
     selected = null;
@@ -55,7 +50,7 @@
         <Button
           {...props}
           variant="ghost"
-          class={`${SETTINGS_ACTION_CLASS} -ml-2 min-h-11 font-normal ${target ? "min-w-0 flex-1 justify-between text-left" : ""}`}
+          class={`${SETTINGS_ACTION_CLASS} -ml-2 ${target ? "min-w-0 flex-1 justify-between text-left" : ""}`}
         >
           {#if target}
             <span class="min-w-0">
@@ -72,14 +67,11 @@
         </Button>
       {/snippet}
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content
-      class={`${POPOVER_SURFACE_CLASS} w-68 max-w-[calc(100vw-2rem)] motion-reduce:animate-none`}
-    >
+    <DropdownMenu.Content variant="choice" align="start" class="w-68">
       {#if loading}
         <p role="status" class="p-3 font-mono text-chrome text-warm-ghost">Loading…</p>
       {:else if onRetry}
         <DropdownMenu.Item
-          class={itemClass}
           onSelect={(event) => {
             event.preventDefault();
             onRetry?.();
@@ -91,21 +83,15 @@
         <p class="p-3 font-mono text-chrome text-warm-ghost">No one else to add.</p>
       {:else}
         {#if target}
-          <DropdownMenu.Item class={itemClass} onSelect={() => (selected = null)}>
-            Clear selection
-          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => (selected = null)}>Clear selection</DropdownMenu.Item>
         {/if}
         {#each choices as choice (choice.id)}
-          <DropdownMenu.Item
-            class={itemClass}
-            textValue={choice.label}
-            onSelect={() => (selected = choice.id)}
-          >
+          <DropdownMenu.Item textValue={choice.label} onSelect={() => (selected = choice.id)}>
             <span class="min-w-0 wrap-anywhere">
-              <span class="block font-serif text-small tracking-normal text-warm"
-                >{choice.label}</span
-              >
-              {#if choice.detail}<span class="block text-warm-ghost">{choice.detail}</span>{/if}
+              {choice.label}
+              {#if choice.detail}<span class="block font-mono text-chrome text-warm-ghost"
+                  >{choice.detail}</span
+                >{/if}
             </span>
           </DropdownMenu.Item>
         {/each}

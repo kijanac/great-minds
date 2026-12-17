@@ -243,15 +243,13 @@
 </svelte:head>
 
 <div class="flex h-dvh flex-col overflow-hidden">
-  <header
-    class="flex shrink-0 items-center gap-4 border-b border-ink-subtle px-4 pt-4 pb-3 md:px-6"
-  >
+  <header class="flex shrink-0 items-center gap-4 border-b border-ink-subtle px-1.5 py-1.5 md:px-4">
     <Button
       variant="ghost"
       size="icon-xs"
       onclick={() => void goto("/")}
       aria-label="back to home"
-      class="text-muted-foreground hover:bg-transparent hover:text-gold"
+      class="size-11 text-muted-foreground hover:bg-transparent hover:text-gold"
     >
       <ArrowLeft size={14} />
     </Button>

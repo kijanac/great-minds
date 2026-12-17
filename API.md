@@ -64,7 +64,8 @@ full URL for that request would be `https://api.example.com/v1/vaults`.
 Two routes live outside the `/v1` prefix:
 
 - `GET /` - operational health check, returns `200` with
-  `{"status":"ok"}`.
+  `{"status":"ok"}`, plus `"release"` (the commit the build was made from) when the
+  server runs a release image.
 - `GET /health` - same as above.
 
 One route under `/v1` is not JSON: `POST /v1/vaults/:vault_id/file-ingests/:batch_id/files/:hash`,
@@ -585,7 +586,9 @@ Errors: `403 Forbidden` (limited credential), `404 NotFound` (expired, or starte
 
 Auth: session, with the same interaction cookie.
 
-Request: `{ "approve": boolean }`.
+Request: `{ "approve": boolean, "can_ask"?: boolean, "can_change"?: boolean }`.
+Reading is always granted on approval. Asking and changing are granted only when
+the app requested them and the matching field is `true`; both default to off.
 
 Response: `200` with `{ "redirect_to": "<authorization server resume URL>" }`;
 the browser follows it back to the client with a code (or to `/cli`), or with
@@ -835,8 +838,11 @@ Liveness check for the versioned API surface.
 Response: `200` with:
 
 ```json
-{ "status": "ok" }
+{ "status": "ok", "release": "<40-character commit>" }
 ```
+
+`release` is the commit the running build was made from. It is present on a release image and
+absent when the server runs from source.
 
 Errors: none.
 
@@ -3051,4 +3057,4 @@ Every error body has the same shape:
 | GET | `/v1/public/shares/:token` | none | shares |
 
 Unversioned routes outside the table above: `GET /` and `GET /health` both
-return `200` with `{"status": "ok"}`.
+return `200` with `{"status": "ok"}` and, on a release image, `"release"`.

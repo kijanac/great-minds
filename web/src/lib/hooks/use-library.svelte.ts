@@ -20,9 +20,7 @@ import {
 } from "#lib/api/sources.ts";
 import { requestCompile } from "#lib/api/jobs.ts";
 import { fetchWikiArticles, fetchWikiContents } from "#lib/api/wiki.ts";
-import { usePanelContent } from "#lib/hooks/use-panel-content.svelte.ts";
 import { useVaultDetail } from "#lib/hooks/use-vault.svelte.ts";
-import type { SourceRef } from "#lib/types.ts";
 import { vaultHref } from "#lib/vault-selection.ts";
 
 const PAGE_SIZE = 50;
@@ -33,11 +31,7 @@ export const LIBRARY_SOURCES = "sources";
 export const invalidateSourceLists = (queryClient: QueryClient, vaultId: Uuid) =>
   queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "library-sources"] });
 
-export function useLibrary(
-  vaultId: Uuid | null,
-  selectedCard: () => SourceRef | null,
-  onSourceDeleted: (sourceId: Uuid) => void,
-) {
+export function useLibrary(vaultId: Uuid | null) {
   const queryClient = useQueryClient();
   let search = $state(page.url.searchParams.get("q") ?? "");
   let actionId = $state<Uuid | null>(null);
@@ -140,7 +134,6 @@ export function useLibrary(
   });
 
   const role = useVaultDetail(() => vaultId);
-  const panel = usePanelContent(() => vaultId, selectedCard);
 
   const sourceTotal = $derived(
     (showContents ? sourceCount.data : sources.data?.pages[0])?.pagination.total ?? null,
@@ -200,7 +193,6 @@ export function useLibrary(
       sourceId,
       async () => {
         await run(deleteSourceDocument(vaultId, sourceId));
-        onSourceDeleted(sourceId);
         await invalidateSourceLists(queryClient, vaultId);
       },
       "Failed to delete source",
@@ -261,7 +253,6 @@ export function useLibrary(
     get loading() {
       return articles.isLoading || sources.isLoading;
     },
-    panel,
     get pinArticle() {
       return pinArticle;
     },
