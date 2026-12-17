@@ -173,11 +173,20 @@
   --color-control-active: var(--control-active);
   --color-control-active-foreground: var(--control-active-foreground);
   --color-control-border: var(--control-border);
+  --color-menu: var(--menu);
+  --color-menu-rule: var(--menu-rule);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.985);
+  }
 }
 
 @utility editorial-title {
@@ -234,6 +243,8 @@
   --ink-subtle: #c8c0ae;
   --ink-border: #b0a090;
   --ink-panel: #dbd3c3;
+  --menu: #e6dece;
+  --menu-rule: #b6aa97;
 
   /* BTW accent */
   --btw: #3a6030;
@@ -293,6 +304,8 @@
   --ink-subtle: #181818;
   --ink-border: #252525;
   --ink-panel: #0e0e0e;
+  --menu: #1b1916;
+  --menu-rule: #453d30;
 
   /* BTW accent */
   --btw: #6a8a60;

@@ -5,7 +5,7 @@
   import { resolveShare } from "#lib/api/shares.ts";
   import AnswerBlock from "#lib/components/answer-block.svelte";
   import Byline from "#lib/components/byline.svelte";
-  import { LoadingState } from "#lib/components/ui/feedback/index.ts";
+  import { ErrorState, Opening } from "#lib/components/ui/feedback/index.ts";
   import SessionTurn from "#lib/components/session-turn.svelte";
   import { newUuid } from "@great-minds/client";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
@@ -59,11 +59,11 @@
   <title>{share ? title : "Shared link"}</title>
 </svelte:head>
 
-{#if query.isLoading}
-  <div class="flex min-h-dvh items-center justify-center px-4">
-    <LoadingState />
-  </div>
-{:else if query.isError || query.data?.status === "gone"}
+{#if query.isPending}
+  <Opening />
+{:else if query.isLoadingError}
+  <ErrorState message="Couldn’t open this shared link." onRetry={() => void query.refetch()} />
+{:else if query.data?.status === "gone"}
   <div class="flex min-h-dvh flex-col items-center justify-center gap-2 px-4 text-center">
     <p class="font-serif text-[length:var(--text-body)] text-warm-dim">
       This link is no longer available.
