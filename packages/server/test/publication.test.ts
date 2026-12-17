@@ -54,6 +54,7 @@ const overview = (query: string, origin: SessionOrigin | null) => ({
   updated_at: new Date("2026-01-01"),
   user_id: uuid(2),
   origin,
+  title: null,
   origin_title: null,
 });
 const session = (

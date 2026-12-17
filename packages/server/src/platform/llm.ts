@@ -123,6 +123,7 @@ export type StreamChatInput = {
 
 export type CompleteInput = {
   readonly model: string;
+  readonly maxTokens?: number;
   readonly messages: readonly LlmMessage[];
   readonly temperature?: number;
   readonly reasoningEffort?: ReasoningEffort;
@@ -424,6 +425,7 @@ export const completionRequestBody = (
     ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
     ...reasoningField(provider, input.reasoningEffort),
     response_format: responseFormat,
+    ...(input.maxTokens === undefined ? {} : { max_tokens: input.maxTokens }),
   };
   if (provider.kind === "openai") return { ...common, stream: false };
   const session = input.sessionId === undefined ? {} : { session_id: input.sessionId };

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
+  import { goto, replaceState } from "$app/navigation";
+  import { page } from "$app/state";
   import type { SessionId, SessionOrigin, SessionResponse, Uuid } from "@great-minds/domain";
   import { useQueryClient } from "@tanstack/svelte-query";
   import Download from "@lucide/svelte/icons/download";
@@ -97,6 +98,7 @@
     initialQuery,
     origin,
   }));
+  if (initial.initialQuery && page.state.articleQuestion) void replaceState(page.url.href, {});
   const targetVault = () => vaultId ?? activeVault.id;
   const session = new Conversation({
     vault: targetVault,
@@ -285,7 +287,7 @@
               <ConversationDelete
                 bind:open={deleteOpen}
                 toolbar
-                question={session.exchanges[0]?.query ?? ""}
+                question={session.title}
                 busy={deletion.pending === id}
                 error={deletion.error}
                 onDelete={(done) =>

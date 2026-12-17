@@ -26,5 +26,23 @@ export const recordSessionHistory = (
     })
     .where(and(eq(sessions.id, session.id), eq(sessions.vaultId, session.vaultId)));
 
+export const setSessionTitle = (
+  tx: TransactionClient,
+  session: Pick<SessionRow, "id" | "vaultId" | "userId">,
+  title: string,
+  mode: "rename" | "generate",
+) =>
+  tx
+    .update(sessions)
+    .set({ title: mode === "rename" ? title : sql`coalesce(${sessions.title}, ${title})` })
+    .where(
+      and(
+        eq(sessions.id, session.id),
+        eq(sessions.userId, session.userId),
+        eq(sessions.vaultId, session.vaultId),
+      ),
+    )
+    .returning({ title: sessions.title });
+
 export const deleteSessions = (tx: TransactionClient, ids: readonly SessionRow["id"][]) =>
   tx.delete(sessions).where(inArray(sessions.id, [...ids]));

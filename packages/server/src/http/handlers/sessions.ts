@@ -24,6 +24,16 @@ export const SessionsHandlersLive = HttpApiBuilder.group(
           sessions.deleteConversation(userId, params.session_id),
         ),
       )
+      .handle("renameSession", ({ params, payload }) =>
+        asMember(SessionsService, params.vault_id, (sessions, grant) =>
+          sessions.renameSession(grant, params.session_id, payload.title),
+        ),
+      )
+      .handle("generateSessionTitle", ({ params }) =>
+        asMember(SessionsService, params.vault_id, (sessions, grant) =>
+          sessions.generateSessionTitle(grant, params.session_id),
+        ),
+      )
       .handle("listSessions", ({ params, query }) =>
         asMember(SessionsService, params.vault_id, (sessions, grant) =>
           sessions.listSessions(grant, query),

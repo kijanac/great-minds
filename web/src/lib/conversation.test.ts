@@ -13,9 +13,13 @@ import { HttpClientError, HttpClientRequest } from "effect/http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createReply, retryReply, stopReply, streamReply } from "#lib/api/replies.ts";
+import { generateSessionTitle } from "#lib/api/sessions.ts";
 import { Conversation, type ConversationOptions } from "#lib/conversation.svelte.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
+vi.mock("#lib/api/sessions.ts", () => ({
+  generateSessionTitle: vi.fn().mockRejectedValue(new Error("unavailable")),
+}));
 vi.mock("#lib/api/replies.ts", () => ({
   createReply: vi.fn(),
   retryReply: vi.fn(),
@@ -64,6 +68,7 @@ const saved = (
     updated_at: now,
     user_id: exchangeId,
     origin,
+    title: null,
     origin_title: null,
   },
   exchanges: [
@@ -181,6 +186,18 @@ it.each(origins)(
     expect(btw.title).toBe("First question");
   },
 );
+
+it("keeps a readable label and the full question when automatic naming fails", async () => {
+  vi.mocked(generateSessionTitle).mockRejectedValueOnce(new Error("unavailable"));
+  const session = make();
+  const question = "How were councillors recalled?\n\n" + "More details. ".repeat(12);
+  expect(await session.ask(question)).toBe(true);
+  await vi.waitFor(() => expect(session.exchanges[0].answer).toBe("Completed answer"));
+  expect(generateSessionTitle).toHaveBeenCalledOnce();
+  expect(session.savedTitle).toBeNull();
+  expect(session.title).toMatch(/^How were councillors recalled\? More details\..*…$/);
+  expect(session.exchanges[0].query).toBe(question);
+});
 
 it("reconnects observation before allowing a confirmed failure to create a new generation", async () => {
   vi.mocked(streamReply).mockImplementationOnce(

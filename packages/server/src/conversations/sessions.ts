@@ -63,7 +63,8 @@ import {
   type MemberGrant,
   VaultAccessService,
 } from "../vaults/vault-access.ts";
-import { deleteSessions } from "./session-state.ts";
+import { deleteSessions, setSessionTitle } from "./session-state.ts";
+import { makeTitleGenerator } from "./session-title.ts";
 import { discardSessionShares } from "./share-state.ts";
 import { SMALL_FAN_OUT } from "../platform/policy.ts";
 import { logWarn } from "../platform/logging.ts";
@@ -96,6 +97,15 @@ type SessionsServiceShape = {
     sessionId: SessionId,
     exchangeId: Uuid,
   ) => Effect.Effect<PromoteExchangeResponse, BadRequest | Conflict | SessionReadError>;
+  readonly renameSession: (
+    grant: MemberGrant,
+    sessionId: SessionId,
+    title: string,
+  ) => Effect.Effect<{ title: string }, NotFound>;
+  readonly generateSessionTitle: (
+    grant: MemberGrant,
+    sessionId: SessionId,
+  ) => Effect.Effect<{ title: string }, NotFound | ServiceUnavailable>;
   readonly listSessions: (
     grant: MemberGrant,
     params: PageParams,
@@ -152,6 +162,7 @@ const makeSessions = Effect.gen(function* () {
   const vaultFiles = yield* VaultFiles;
   const access = yield* VaultAccessService;
   const histories = yield* HistoryStore;
+  const generateTitle = yield* makeTitleGenerator;
   const sourceDocuments = yield* SourceDocumentsService;
   const proposals = yield* ProposalsService;
   const ingest = yield* IngestService;
@@ -348,7 +359,7 @@ const makeSessions = Effect.gen(function* () {
         if (origin.kind === "answer") parents.add(origin.session_id);
         else (origin.origin_scope === "personal" ? personal : vault).add(origin.doc_path);
       }
-      const known = new Map(rows.map((row) => [row.id, row.query]));
+      const known = new Map(rows.map((row) => [row.id, row.title ?? row.query]));
       const missing = [...parents].filter((id) => !known.has(id));
       const [questions, references, sources] = yield* Effect.all(
         [
@@ -356,7 +367,7 @@ const makeSessions = Effect.gen(function* () {
             ? Effect.succeed([])
             : db.query((d) =>
                 d
-                  .select({ id: sessions.id, query: sessions.query })
+                  .select({ id: sessions.id, title: sessions.title, query: sessions.query })
                   .from(sessions)
                   .where(
                     and(
@@ -383,13 +394,14 @@ const makeSessions = Effect.gen(function* () {
         ],
         { concurrency: 3 },
       );
-      for (const question of questions) known.set(question.id, question.query);
+      for (const question of questions) known.set(question.id, question.title ?? question.query);
       const referenceTitles = new Map(references.map((row) => [row.path, row.title]));
       return (row: SessionRow): SessionOverview => {
         const origin = row.origin;
         return {
           id: row.id,
           query: row.query,
+          title: row.title,
           created_at: row.createdAt,
           updated_at: row.updatedAt,
           user_id: row.userId,
@@ -423,7 +435,30 @@ const makeSessions = Effect.gen(function* () {
       Effect.map((history) => projectSession(history).filter(isPublished)),
     );
 
+  const saveTitle = (
+    grant: MemberGrant,
+    id: SessionId,
+    title: string,
+    mode: "rename" | "generate",
+  ) =>
+    Effect.gen(function* () {
+      const [saved] = yield* db.transaction((tx) =>
+        setSessionTitle(tx, { ...grant, id }, title, mode),
+      );
+      if (!saved?.title) return yield* new NotFound({ detail: "Session not found" });
+      return { title: saved.title };
+    });
+
   return {
+    renameSession: (grant, id, title) => saveTitle(grant, id, title, "rename"),
+    generateSessionTitle: (grant, id) =>
+      Effect.gen(function* () {
+        const row = yield* requireSessionOwner(grant.userId, grant.vaultId, id);
+        if (row.title !== null) return { title: row.title };
+        const overview = yield* originTitles(grant.userId, grant.vaultId, [row]);
+        const title = yield* generateTitle(grant, overview(row));
+        return yield* saveTitle(grant, id, title, "generate");
+      }),
     readReplyQuestion: (userId, vaultId, sessionId, replyId) =>
       Effect.gen(function* () {
         const history = yield* ownedHistory(userId, vaultId, sessionId);
@@ -590,6 +625,7 @@ const makeSessions = Effect.gen(function* () {
             ? undefined
             : or(
                 containsText(sessions.query, term),
+                containsText(sessions.title, term),
                 containsText(sql`${sessions.origin}->'passage'->>'quote'`, term),
               ),
         );

@@ -37,6 +37,7 @@ const session = {
   updated_at: new Date("2026-09-17T12:00:00Z"),
   user_id: replyId,
   origin: null,
+  title: null,
   origin_title: null,
 } as const;
 const live = (

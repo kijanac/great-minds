@@ -34,6 +34,35 @@ import {
 describe("session reads", () => {
   useReadEndpoints();
 
+  it("names existing conversations without changing the question, timestamp or BTW history", async () => {
+    const { aliceToken, bobToken } = currentFixture();
+    const path = `/vaults/${id.vaultAlpha}/sessions/${id.sessionAliceMain}`;
+    const before = asRecord((await api("GET", path, aliceToken)).body);
+    const title = "Reading in groups";
+    expect((await api("PATCH", path, bobToken, { title })).status).toBe(404);
+    expect((await api("PATCH", path, aliceToken, { title: "  " })).status).toBe(422);
+    expect((await api("PATCH", path, aliceToken, { title })).body).toEqual({ title });
+    const after = asRecord((await api("GET", path, aliceToken)).body);
+    expect(after.session).toEqual({ ...asRecord(before.session), title });
+    expect(after.exchanges).toEqual(before.exchanges);
+    for (const search of ["in groups", "study circles"]) {
+      const page = await api(
+        "GET",
+        `/me/conversations?search=${encodeURIComponent(search)}`,
+        aliceToken,
+      );
+      expect(itemRecords(asPage(page.body))).toContainEqual(
+        expect.objectContaining({ id: id.sessionAliceMain, title }),
+      );
+    }
+    const child = await api(
+      "GET",
+      `/vaults/${id.vaultAlpha}/sessions/${id.sessionAliceBtw}`,
+      aliceToken,
+    );
+    expect(asRecord(child.body).session).toMatchObject({ origin_title: title });
+  });
+
   it("lists sessions self-scoped to the caller with pagination and authz", async () => {
     const { aliceToken, bobToken, malloryToken } = currentFixture();
     const listed = await api("GET", `/vaults/${id.vaultAlpha}/sessions`, aliceToken);

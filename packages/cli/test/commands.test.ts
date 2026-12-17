@@ -892,6 +892,7 @@ describe("reading", () => {
               updated_at: now,
               user_id: keyId,
               origin: null,
+              title: null,
               origin_title: null,
               vault_id: otherVault,
               vault_name: null,

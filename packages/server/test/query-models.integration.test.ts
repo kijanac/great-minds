@@ -1,4 +1,5 @@
 import { llmCostEvents } from "@great-minds/database";
+import { authHeaders } from "./fixtures/web-session.ts";
 import { testDb } from "./fixtures/test-db.ts";
 import { Effect, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
@@ -17,6 +18,9 @@ import {
   runDb,
   startHarness,
   startLiveHarness,
+  currentState,
+  id,
+  readSessionEvents,
   api,
   runReply,
   stopHarness,
@@ -322,6 +326,48 @@ describe("model failures, fallback and cost", () => {
       }),
     );
     expect(rows).toHaveLength(0);
+  });
+
+  it("doesn't overwrite a rename with a late title or send a named conversation again", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const language = makeScriptedLanguageModel({
+      streams: [answerRound(), { kind: "parts", parts: [tokenPart("Answer"), finishPart("stop")] }],
+      completions: [
+        { text: "Cut off", finishReason: "length" },
+        Effect.promise(async () => {
+          await gate;
+          return { text: "Model title", finishReason: "stop" };
+        }),
+      ],
+    });
+    await startHarness({ language });
+    const { accepted } = await runReply({ question: "A question\n\nwith paragraphs" });
+    if (!accepted) throw new Error("Question not accepted");
+    const history = await readSessionEvents(accepted.session_id);
+    const path = `/vaults/${id.vault}/sessions/${accepted.session_id}`;
+    const generate = () => api(`${path}/title`, undefined);
+    expect((await generate()).response.status).toBe(503);
+    const pending = generate();
+    try {
+      await expect.poll(() => language.completeCalls.length).toBe(2);
+      const { started, token } = currentState();
+      const rename = await fetch(`${started.url}/v1${path}`, {
+        method: "PATCH",
+        headers: { ...authHeaders(token), "content-type": "application/json" },
+        body: JSON.stringify({ title: "My name" }),
+      });
+      expect(rename.status).toBe(200);
+    } finally {
+      release();
+    }
+    expect(JSON.parse((await pending).text)).toEqual({ title: "My name" });
+    expect(JSON.parse((await generate()).text)).toEqual({ title: "My name" });
+    expect(language.completeCalls).toHaveLength(2);
+    expect(language.completeCalls[0]?.reasoningEffort).toBeUndefined();
+    expect(await readSessionEvents(accepted.session_id)).toEqual(history);
   });
 
   it("drafts thematic hints through the LLM layer", async () => {

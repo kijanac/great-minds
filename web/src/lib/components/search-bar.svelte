@@ -5,8 +5,7 @@
   import ReplySubmissionError from "#lib/components/reply-submission-error.svelte";
   import Reveal from "#lib/components/reveal.svelte";
   import SegmentedToggle from "#lib/components/segmented-toggle.svelte";
-  import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
+  import AskComposer from "#lib/components/ask-composer.svelte";
   import type { WorkbookList } from "#lib/hooks/use-workbook-list.svelte.ts";
   import type { Phase } from "#lib/types.ts";
 
@@ -50,7 +49,7 @@
     readingsList: Snippet;
   } = $props();
 
-  let input: HTMLInputElement | null = $state(null);
+  let input: HTMLTextAreaElement | null = $state(null);
   let focused = $state(false);
   const inputDisabled = $derived(phase !== "idle");
   const full = $derived(list !== null);
@@ -80,37 +79,25 @@
 
 <svelte:window
   onkeydown={(event) => {
-    if (event.key === "Escape" && full) onCloseList();
+    if (!event.defaultPrevented && event.key === "Escape" && full) onCloseList();
   }}
 />
 
 <div class="relative w-full max-w-[640px]">
-  <div
-    bind:this={box}
-    data-morph="ask"
-    class={`flex w-full items-center overflow-hidden border border-input bg-secondary transition-[border-radius,border-color] duration-300 focus-within:border-ring ${
-      open ? "rounded-t-sm rounded-b-none border-b-transparent" : "rounded-sm"
-    }`}
-  >
-    <Input
-      bind:ref={input}
+  <div bind:this={box} data-morph="ask">
+    <AskComposer
+      bind:input
       bind:value={query}
-      class="h-auto flex-1 rounded-none border-none bg-transparent px-[18px] py-[13px] font-serif text-[length:var(--text-body)] text-foreground caret-gold placeholder:text-input focus-visible:border-none focus-visible:ring-0 disabled:opacity-100 dark:bg-transparent"
+      {open}
+      reading={url !== null}
+      label={locked ? "Paste a link to read" : "Ask a question or paste a link"}
       placeholder={locked ? "Paste a link to read…" : "Ask, or paste a link to read…"}
-      onkeydown={(event) => event.key === "Enter" && submit()}
-      oninput={onQueryChange}
-      onfocus={() => (focused = true)}
-      onblur={() => (focused = false)}
+      onFocus={(value) => (focused = value)}
+      onInput={onQueryChange}
+      onSubmit={submit}
       disabled={inputDisabled}
-      autofocus={!inputDisabled && !full}
+      blocked={opening || (locked && url === null)}
     />
-    <Button
-      onclick={submit}
-      disabled={!query.trim() || opening || (locked && url === null)}
-      class="h-auto self-stretch rounded-none bg-gold px-[18px] font-mono text-[length:var(--text-chrome)] font-medium tracking-[0.1em] text-primary-foreground hover:bg-gold-hover disabled:bg-interactive-ghost disabled:text-muted-foreground disabled:opacity-100"
-    >
-      {url ? "read" : "ask"}
-    </Button>
   </div>
 
   {#if submissionFailed}

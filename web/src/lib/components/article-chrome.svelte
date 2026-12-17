@@ -6,7 +6,7 @@
   import ReadingPane from "#lib/components/reading-pane.svelte";
 
   import { Button } from "#lib/components/ui/button/index.ts";
-  import { Input } from "#lib/components/ui/input/index.ts";
+  import AskComposer from "#lib/components/ask-composer.svelte";
   import { useMe } from "#lib/hooks/use-me.svelte.ts";
 
   let {
@@ -32,14 +32,6 @@
     onQuery(question);
     queryText = "";
   }
-
-  function handleKeydown(event: KeyboardEvent) {
-    if (event.key === "Enter") submit();
-    if (event.key === "Escape") {
-      queryText = "";
-      (event.currentTarget as HTMLInputElement).blur();
-    }
-  }
 </script>
 
 <div class="flex h-dvh flex-col overflow-hidden">
@@ -64,25 +56,14 @@
       </span>
     </div>
 
-    <div
-      class={`flex max-w-[400px] flex-1 items-center overflow-hidden rounded-sm border border-input bg-secondary focus-within:border-ring ${me.canUseModels ? "" : "opacity-45"}`}
-    >
-      <Input
-        bind:value={queryText}
-        onkeydown={handleKeydown}
-        class="h-auto flex-1 rounded-none border-none bg-transparent px-3 py-[9px] font-serif text-[length:var(--text-small)] text-foreground caret-gold placeholder:text-input focus-visible:border-none focus-visible:ring-0 dark:bg-transparent"
-        placeholder="Ask about this article..."
-        aria-label="ask about this article"
-        disabled={!me.canUseModels}
-      />
-      <Button
-        onclick={submit}
-        disabled={!me.canUseModels || !queryText.trim()}
-        class="h-auto rounded-none bg-gold px-3 py-[9px] font-mono text-[length:var(--text-chrome)] font-medium tracking-[0.12em] text-primary-foreground hover:bg-gold-hover disabled:bg-interactive-ghost disabled:text-muted-foreground disabled:opacity-100"
-      >
-        ASK
-      </Button>
-    </div>
+    <AskComposer
+      article
+      bind:value={queryText}
+      onSubmit={submit}
+      label="ask about this article"
+      placeholder="Ask about this article…"
+      disabled={!me.canUseModels}
+    />
     <AccountMenu />
   </header>
 
