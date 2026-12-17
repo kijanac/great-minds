@@ -15,7 +15,7 @@ import { NetAddress } from "effect/net";
 
 import { AppLayerLive, type AppLayerServices } from "./app-layer.ts";
 import { LocalConnection } from "./accounts/auth.ts";
-import { AppConfig } from "./platform/config.ts";
+import { AppConfig, type AppConfigShape, healthBody } from "./platform/config.ts";
 import { ApiLive } from "./http/api.ts";
 import { handleHttpCause } from "./http/errors.ts";
 import { jsonResponse } from "./http/handler.ts";
@@ -44,8 +44,6 @@ type StartedServer = {
   readonly close: () => Promise<void>;
 };
 
-const healthResponse = jsonResponse(200, { status: "ok" });
-
 const webAppRoutes = (root: string) =>
   Layer.mergeAll(
     HttpStaticServer.layer({ root, spa: true, cacheControl: "no-cache" }),
@@ -56,10 +54,11 @@ const webAppRoutes = (root: string) =>
     }),
   );
 
-const appRoutes = (webDir: Option.Option<string>) =>
-  Layer.mergeAll(
+const appRoutes = (config: Pick<AppConfigShape, "webDir" | "release">) => {
+  const healthResponse = jsonResponse(200, healthBody(config));
+  return Layer.mergeAll(
     HttpRouter.add("GET", "/health", healthResponse),
-    Option.match(webDir, {
+    Option.match(config.webDir, {
       onNone: () => HttpRouter.add("GET", "/", healthResponse),
       onSome: webAppRoutes,
     }),
@@ -68,6 +67,7 @@ const appRoutes = (webDir: Option.Option<string>) =>
     Layer.unwrap(Effect.map(OAuth, (oauth) => oauth.routes)),
     Layer.unwrap(Effect.map(Oidc, (oidc) => oidc.routes)),
   );
+};
 
 const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
   const appLayer = options.layer ?? AppLayerLive;
@@ -82,7 +82,7 @@ const ServerLive = (nodeServer: Server, options: StartServerOptions) => {
   const serveLayer = Layer.unwrap(
     Effect.gen(function* () {
       const config = yield* AppConfig;
-      const httpEffect = yield* HttpRouter.toHttpEffect(appRoutes(config.webDir));
+      const httpEffect = yield* HttpRouter.toHttpEffect(appRoutes(config));
       const cors = HttpMiddleware.cors({
         allowedOrigins: config.corsOrigins,
         allowedMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

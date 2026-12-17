@@ -93,7 +93,7 @@ jobs:
           id=$GITHUB_SHA
           (umask 077; printf 'user = "%s:%s"\n' "$RELEASE_KEY" "$RELEASE_SECRET" > "$RUNNER_TEMP/auth")
           s3() { curl -fsS -m 900 -K "$RUNNER_TEMP/auth" --aws-sigv4 aws:amz:ch-dk-2:s3 "$@"; }
-          docker build --file Dockerfile.ts --tag "great-minds:$id" .
+          docker build --file Dockerfile.ts --build-arg "GM_RELEASE=$id" --tag "great-minds:$id" .
           docker save "great-minds:$id" | zstd -T0 -6 > "$RUNNER_TEMP/image.tar.zst"
           sum=$(sha256sum "$RUNNER_TEMP/image.tar.zst" | cut -d' ' -f1)
           s3 -T "$RUNNER_TEMP/image.tar.zst" "$bucket/$id.tar.zst"
