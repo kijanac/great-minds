@@ -46,7 +46,10 @@ export * from "./wiki.ts";
 
 const MetaApi = HttpApiGroup.make("meta").add(
   HttpApiEndpoint.get("health", "/health", {
-    success: Schema.Struct({ status: Schema.Literal("ok") }),
+    success: Schema.Struct({
+      status: Schema.Literal("ok"),
+      release: Schema.optionalKey(Schema.String),
+    }),
   }),
 );
 

@@ -315,7 +315,10 @@ describe("production process lifetime", () => {
     await mkdir(join(web, "_app", "immutable"), { recursive: true });
     await writeFile(join(web, "index.html"), "<!doctype html><title>Great Minds</title>");
     await writeFile(join(web, "_app", "immutable", "start.js"), "export {};");
-    const main = startMain(dataDir, await availablePort(), { WEB_DIR: web });
+    const main = startMain(dataDir, await availablePort(), {
+      WEB_DIR: web,
+      GM_RELEASE: "0123456789abcdef0123456789abcdef01234567",
+    });
     try {
       const url = await main.listening;
       const html = { accept: "text/html" };
@@ -328,8 +331,9 @@ describe("production process lifetime", () => {
       const asset = await fetch(`${url}/_app/immutable/start.js`);
       expect(asset.headers.get("content-type")).toContain("javascript");
       expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-      expect(await (await fetch(`${url}/health`)).json()).toEqual({ status: "ok" });
-      expect(await (await fetch(`${url}/v1/health`)).json()).toEqual({ status: "ok" });
+      const release = { status: "ok", release: "0123456789abcdef0123456789abcdef01234567" };
+      expect(await (await fetch(`${url}/health`)).json()).toEqual(release);
+      expect(await (await fetch(`${url}/v1/health`)).json()).toEqual(release);
       expect((await fetch(`${url}/v1/auth/me`, { headers: html })).status).toBe(401);
       expect((await fetch(`${url}/v1/missing`)).status).toBe(404);
       expect((await fetch(`${url}/missing.js`)).status).toBe(404);
