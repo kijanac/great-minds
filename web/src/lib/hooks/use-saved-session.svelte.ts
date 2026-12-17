@@ -12,6 +12,9 @@ export function useSavedSession(sessionId: () => SessionId | null, vaultId: () =
       queryKey: ["vault", vault, "session", session],
       staleTime: 0,
       gcTime: 0,
+      refetchOnMount: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
       queryFn:
         session && vault
           ? ({ signal }: { signal: AbortSignal }) => run(readSession(vault, session), { signal })

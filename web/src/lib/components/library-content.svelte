@@ -8,12 +8,13 @@
   import VaultLibraryShelf from "#lib/components/vault-library-shelf.svelte";
   import { errorMessage } from "@great-minds/client";
   import { LIBRARY_ALL, LIBRARY_SOURCES, type LibraryView } from "#lib/hooks/use-library.svelte.ts";
-  import type { SourceDocumentSummary, WikiArticleOverview } from "#lib/types.ts";
+  import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
+  import type { SourceDocumentSummary } from "#lib/types.ts";
 
   type LibraryActions = {
     chooseType: (value: string) => void;
     showAll: () => void;
-    openArticle: (article: WikiArticleOverview) => void;
+    articleLink: ArticleLink;
     openSource: (source: SourceDocumentSummary) => void;
     deleteSource: (sourceId: Uuid) => Promise<boolean>;
     requestDeletion: (sourceId: Uuid) => Promise<boolean>;
@@ -65,7 +66,7 @@
     <div class="mt-8">
       <VaultLibraryShelf
         {library}
-        onOpenArticle={actions.openArticle}
+        articleLink={actions.articleLink}
         onOpenSource={actions.openSource}
         onDeleteSource={actions.deleteSource}
         onRequestDeletion={actions.requestDeletion}
@@ -81,7 +82,7 @@
       results={library.showContents ? undefined : results}
       articles={library.contents.data?.articles ?? []}
       startHere={library.contents.data?.start_here ?? []}
-      loading={library.contents.isLoading}
+      loading={library.contents.isPending}
       error={library.contents.error
         ? errorMessage(library.contents.error, "The contents could not load.")
         : null}
@@ -93,7 +94,8 @@
       updateError={library.update.error
         ? errorMessage(library.update.error, "Couldn’t start an update.")
         : null}
-      onOpen={actions.openArticle}
+      articleLink={actions.articleLink}
+      onRetry={() => void library.contents.refetch()}
       onSources={() => actions.chooseType(LIBRARY_SOURCES)}
       onUpdate={library.startUpdate}
     />
@@ -115,7 +117,7 @@
 
     <VaultLibraryShelf
       {library}
-      onOpenArticle={actions.openArticle}
+      articleLink={actions.articleLink}
       onOpenSource={actions.openSource}
       onDeleteSource={actions.deleteSource}
       onRequestDeletion={actions.requestDeletion}

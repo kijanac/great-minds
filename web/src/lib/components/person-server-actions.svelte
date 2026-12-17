@@ -15,7 +15,6 @@
     onChange: (action: ServerAction) => void;
   } = $props();
   const id = $props.id();
-  const actionClass = `${SETTINGS_ACTION_CLASS} min-h-11 font-normal`;
   const actions = {
     "make-admin": {
       label: "Make admin",
@@ -64,7 +63,7 @@
     <Button
       id={`${id}-${action}`}
       variant="ghost"
-      class={`${actionClass} ${confirmation === action && action !== "make-admin" ? "text-destructive hover:text-destructive" : ""}`}
+      class={`${SETTINGS_ACTION_CLASS} ${confirmation === action && action !== "make-admin" ? "text-destructive hover:text-destructive" : ""}`}
       aria-describedby={confirmation === action ? `${id}-description` : undefined}
       disabled={pending !== null}
       onclick={() => activate(action)}
@@ -78,7 +77,7 @@
     <Button
       id={`${id}-cancel`}
       variant="ghost"
-      class={actionClass}
+      class={`${SETTINGS_ACTION_CLASS} text-warm-ghost`}
       aria-describedby={`${id}-description`}
       disabled={pending !== null}
       onclick={async () => {

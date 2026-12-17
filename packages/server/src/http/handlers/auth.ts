@@ -184,12 +184,7 @@ export const AuthHandlersLive = HttpApiBuilder.group(MountedGreatMindsApi, "auth
         const oauth = yield* OAuth;
         const current = yield* CurrentAuth;
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const redirectTo = yield* oauth.decide(
-          params.uid,
-          request,
-          current.user_id,
-          payload.approve,
-        );
+        const redirectTo = yield* oauth.decide(params.uid, request, current.user_id, payload);
         return { redirect_to: redirectTo };
       }),
     )

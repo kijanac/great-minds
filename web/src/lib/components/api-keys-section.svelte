@@ -20,8 +20,6 @@
     DESTRUCTIVE_ACTION_CLASS,
     DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
-    SELECT_CONTENT_CLASS,
-    SELECT_ITEM_CLASS,
     SETTINGS_ACTION_CLASS,
     SETTINGS_EMPTY_CLASS,
     SETTINGS_LIST_CLASS,
@@ -159,7 +157,7 @@
     {#if !creating && !create.data}
       <Button variant="ghost" onclick={startCreating} class={SETTINGS_ACTION_CLASS}>
         <Plus class="size-3" />
-        new key
+        New key
       </Button>
     {/if}
   {/snippet}
@@ -266,18 +264,12 @@
 
       <span class={fieldLabelClass}>Expires</span>
       <Select.Root type="single" bind:value={expiry}>
-        <Select.Trigger
-          size="sm"
-          aria-label="Expires"
-          class="h-8 w-40 text-[length:var(--text-small)] text-warm-dim"
-        >
+        <Select.Trigger aria-label="Expires">
           {EXPIRY.find((option) => option.value === expiry)?.label}
         </Select.Trigger>
-        <Select.Content class={SELECT_CONTENT_CLASS}>
+        <Select.Content>
           {#each EXPIRY as option (option.value)}
-            <Select.Item value={option.value} label={option.label} class={SELECT_ITEM_CLASS}
-              >{option.label}</Select.Item
-            >
+            <Select.Item value={option.value} label={option.label} />
           {/each}
         </Select.Content>
       </Select.Root>
@@ -303,9 +295,9 @@
   {/if}
 
   {#if keysQuery.isLoading && keys.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
+    <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
   {:else if keys.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>no api keys yet</p>
+    <p class={SETTINGS_EMPTY_CLASS}>No API keys yet</p>
   {:else}
     <ul class={SETTINGS_LIST_CLASS}>
       {#each active as key (key.id)}

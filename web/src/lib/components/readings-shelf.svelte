@@ -1,7 +1,7 @@
 <script lang="ts">
   import SourceRow from "#lib/components/source-row.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import ShelfSkeleton from "#lib/components/shelf-skeleton.svelte";
+  import { LoadingState } from "#lib/components/ui/feedback/index.ts";
   import type { ReferenceOverview } from "#lib/api/references.ts";
   import type { Snippet } from "svelte";
 
@@ -31,8 +31,8 @@
 {@render find?.()}
 
 {#if loading && items.length === 0}
-  <ShelfSkeleton />
-{:else if error}
+  <LoadingState inline label="Loading readings…" />
+{:else if error && items.length === 0}
   <p class="pt-6 text-center font-serif text-[length:var(--text-body)] text-destructive">
     {error}
   </p>
