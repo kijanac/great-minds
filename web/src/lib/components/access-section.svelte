@@ -39,7 +39,6 @@
     };
   });
   const pending = $derived(new Map(changes.pending.map(({ id, action }) => [id, action])));
-  const actionClass = `${SETTINGS_ACTION_CLASS} min-h-11 font-normal`;
   const progress = {
     approve: "Approving…",
     decline: "Declining…",
@@ -128,7 +127,7 @@
                 <div class="-ml-2 flex flex-wrap items-center gap-1">
                   <Button
                     variant="ghost"
-                    class={`${actionClass} text-gold`}
+                    class={SETTINGS_ACTION_CLASS}
                     disabled={saving !== undefined}
                     onclick={() => apply(entry.id, "approve")}
                   >
@@ -137,7 +136,7 @@
                   {#if entry.access === "pending"}
                     <Button
                       variant="ghost"
-                      class={actionClass}
+                      class={`${SETTINGS_ACTION_CLASS} text-warm-ghost`}
                       disabled={saving !== undefined}
                       onclick={() => apply(entry.id, "decline")}
                     >

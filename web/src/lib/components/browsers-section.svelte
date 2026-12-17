@@ -25,7 +25,7 @@
   const others = $derived(sessions.filter((session) => !session.current).length);
 
   const summaryOf = (session: WebSession) =>
-    session.current ? "this browser" : `last used ${formatShortDate(session.last_used_at)}`;
+    session.current ? "This browser" : `Last used ${formatShortDate(session.last_used_at)}`;
 </script>
 
 <SettingsSection title="Signed-in browsers">
@@ -36,13 +36,13 @@
         onclick={() => (target = { kind: "others" })}
         class={SETTINGS_ACTION_CLASS}
       >
-        sign out others
+        Sign out others
       </Button>
     {/if}
   {/snippet}
 
   {#if sessionsQuery.isLoading}
-    <p class={SETTINGS_EMPTY_CLASS}>loading…</p>
+    <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
   {:else}
     <ul class={SETTINGS_LIST_CLASS}>
       {#each sessions as session (session.id)}

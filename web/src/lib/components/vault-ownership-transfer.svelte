@@ -8,8 +8,6 @@
   import {
     DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
-    SELECT_CONTENT_CLASS,
-    SELECT_ITEM_CLASS,
     SETTINGS_ACTION_CLASS,
   } from "#lib/control-styles.ts";
 
@@ -59,7 +57,7 @@
         {...props}
         variant="ghost"
         disabled={candidates.length === 0}
-        class={`${SETTINGS_ACTION_CLASS} min-h-11 font-normal`}
+        class={SETTINGS_ACTION_CLASS}
       >
         transfer ownership…
       </Button>
@@ -75,21 +73,12 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <Select.Root type="single" bind:value={selectedId} disabled={transferring}>
-      <Select.Trigger
-        aria-label="New owner"
-        class="w-full min-w-0 font-mono text-[length:var(--text-small)] text-warm-dim"
-      >
-        <span class="truncate"
-          >{selected ? (selected.email ?? "local account") : "choose a member"}</span
-        >
+      <Select.Trigger aria-label="New owner" class="w-full min-w-0">
+        {selected ? (selected.email ?? "local account") : "Choose a member"}
       </Select.Trigger>
-      <Select.Content class={SELECT_CONTENT_CLASS}>
+      <Select.Content>
         {#each candidates as member (member.user_id)}
-          <Select.Item
-            value={member.user_id}
-            label={member.email ?? "local account"}
-            class={SELECT_ITEM_CLASS}>{member.email ?? "local account"}</Select.Item
-          >
+          <Select.Item value={member.user_id} label={member.email ?? "local account"} />
         {/each}
       </Select.Content>
     </Select.Root>
