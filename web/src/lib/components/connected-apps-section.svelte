@@ -1,15 +1,23 @@
 <script lang="ts">
   import type { OAuthConnection } from "@great-minds/domain";
+  import Check from "@lucide/svelte/icons/check";
+  import Copy from "@lucide/svelte/icons/copy";
+  import Plus from "@lucide/svelte/icons/plus";
+  import X from "@lucide/svelte/icons/x";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { api, run } from "#lib/api/app.ts";
+  import { API_BASE } from "#lib/api/base-url.ts";
   import AccessRow from "#lib/components/access-row.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
+  import { Button } from "#lib/components/ui/button/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
     DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
+    SETTINGS_ACTION_CLASS,
+    SETTINGS_FIELD_LABEL_CLASS,
     SETTINGS_EMPTY_CLASS,
     SETTINGS_LIST_CLASS,
   } from "#lib/control-styles.ts";
@@ -27,6 +35,16 @@
       await queryClient.invalidateQueries({ queryKey: ["connections"] });
     },
   }));
+
+  const mcpAddress = new URL(`${API_BASE}/mcp`, window.location.origin).href;
+  let copied = $state(false);
+  let connecting = $state(false);
+
+  async function copyAddress(): Promise<void> {
+    await navigator.clipboard.writeText(mcpAddress);
+    copied = true;
+    window.setTimeout(() => (copied = false), 1500);
+  }
 
   let confirmOpen = $state(false);
   let selected = $state<OAuthConnection | null>(null);
@@ -63,6 +81,34 @@
 </script>
 
 <SettingsSection title="Connected apps">
+  {#snippet action()}
+    <Button
+      variant="ghost"
+      onclick={() => (connecting = !connecting)}
+      aria-expanded={connecting}
+      class={SETTINGS_ACTION_CLASS}
+    >
+      {#if connecting}<X class="size-3" />close{:else}<Plus class="size-3" />connect an app{/if}
+    </Button>
+  {/snippet}
+
+  {#if connecting}
+    <div class="mb-6">
+      <span class={SETTINGS_FIELD_LABEL_CLASS}>MCP server URL</span>
+      <button
+        type="button"
+        onclick={() => void copyAddress()}
+        aria-label="Copy address"
+        class="group flex w-full items-center justify-between gap-3 rounded-sm border border-gold-dim px-3 py-2.5 text-left font-mono text-[length:var(--text-small)] text-warm outline-gold hover:border-gold focus-visible:outline-1"
+      >
+        <span class="min-w-0 break-all">{mcpAddress}</span>
+        <span class="shrink-0 text-warm-ghost group-hover:text-gold">
+          {#if copied}<Check size={14} />{:else}<Copy size={14} />{/if}
+        </span>
+      </button>
+    </div>
+  {/if}
+
   {#if connectionsQuery.isLoading && connections.length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
   {:else if connections.length === 0}

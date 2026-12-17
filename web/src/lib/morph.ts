@@ -5,8 +5,6 @@ export type MorphName = "conv-title" | "ask";
 type Sources = Partial<Record<MorphName, Element | null>>;
 type Targets = Partial<Record<MorphName, string>>;
 
-const ARRIVAL_LIMIT_MS = 800;
-
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const setName = (element: Element | null | undefined, name: string) => {
@@ -26,33 +24,6 @@ const mark = (element: Element | null | undefined, name: string) => {
   element.dataset.morphNamed = "";
 };
 
-const arrival = (targets: Targets, previous: ReadonlySet<Element>) =>
-  new Promise<void>((resolve) => {
-    const entries = Object.entries(targets) as [MorphName, string][];
-    const settle = () => {
-      const found = entries.map(([name, selector]) => {
-        const element = [...document.querySelectorAll(selector)].find(
-          (candidate) => !previous.has(candidate) && candidate.getClientRects().length > 0,
-        );
-        return [name, element] as const;
-      });
-      if (found.some(([, element]) => element === undefined)) return false;
-      for (const [name, element] of found) mark(element, name);
-      return true;
-    };
-    if (settle()) return resolve();
-    const observer = new MutationObserver(() => {
-      if (settle()) finish();
-    });
-    const timer = window.setTimeout(() => finish(), ARRIVAL_LIMIT_MS);
-    const finish = () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-      resolve();
-    };
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-  });
-
 export const morph = (sources: Sources, targets: Targets, update: () => Promise<unknown>) => {
   if (typeof document.startViewTransition !== "function" || reduced()) {
     void update();
@@ -67,7 +38,12 @@ export const morph = (sources: Sources, targets: Targets, update: () => Promise<
   const transition = document.startViewTransition(async () => {
     clearNames();
     await update();
-    await arrival(targets, previous);
+    for (const [name, selector] of Object.entries(targets)) {
+      const target = [...document.querySelectorAll(selector)].find(
+        (candidate) => !previous.has(candidate) && candidate.getClientRects().length > 0,
+      );
+      mark(target, name);
+    }
   });
   void transition.finished.finally(clearNames);
 };

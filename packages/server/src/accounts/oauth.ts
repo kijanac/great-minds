@@ -14,6 +14,7 @@ import {
   Forbidden,
   NotFound,
   type OAuthConnection,
+  type OAuthDecision,
   type OAuthRequest,
   Unauthorized,
   Uuid,
@@ -51,10 +52,20 @@ const COMPUTER_NAME_LIMIT = 100;
 const STARTS_PER_ADDRESS = { limit: 30, windowMs: 60 * 60 * 1000 };
 const LIMITED_PATHS = new Set(["/reg", "/device/auth"]);
 
-const grantedScopes = (requested: unknown) => {
+const requestedScopes = (requested: unknown) => {
   const asked = new Set(String(requested ?? "").split(" "));
   return SCOPES.filter((scope) => scope === "read" || asked.has(scope));
 };
+
+// Reading is always granted. Asking and changing are granted only when the app requested them
+// and the person switched them on.
+const chosenScopes = (requested: unknown, decision: OAuthDecision) =>
+  requestedScopes(requested).filter(
+    (scope) =>
+      scope === "read" ||
+      (scope === "ask" && decision.can_ask === true) ||
+      (scope === "change" && decision.can_change === true),
+  );
 
 const deviceFailures: Record<string, string> = {
   NotFoundError: "not_found",
@@ -73,7 +84,7 @@ type OAuthShape = {
     uid: string,
     request: HttpServerRequest.HttpServerRequest,
     userId: Uuid,
-    approve: boolean,
+    decision: OAuthDecision,
   ) => Effect.Effect<string, NotFound | Forbidden>;
   readonly authenticate: (
     token: string,
@@ -248,6 +259,18 @@ export const OAuthLive = Layer.effect(
           redirect_uris: [],
         },
       ],
+      // A client may register for the access scopes the MCP challenge names. They are scopes of
+      // the resource, granted per sign-in on the approval page, so they are not kept on the
+      // client, whose own scope list only limits the sign-in scopes.
+      extraClientMetadata: {
+        properties: ["scope"],
+        validator: (_ctx, _key, value, metadata) => {
+          if (typeof value !== "string") return;
+          const kept = value.split(" ").filter((scope) => scope !== "" && !SCOPES.includes(scope));
+          if (kept.length === 0) delete metadata.scope;
+          else metadata.scope = kept.join(" ");
+        },
+      },
       extraParams: {
         computer: (_ctx, value) => {
           if (value !== undefined && value.length > COMPUTER_NAME_LIMIT)
@@ -444,7 +467,7 @@ export const OAuthLive = Layer.effect(
             ? null
             : (URL.parse(String(details.params.redirect_uri))?.host ??
               String(details.params.redirect_uri));
-        const granted = grantedScopes(details.params.scope);
+        const granted = requestedScopes(details.params.scope);
         return {
           client_name: client?.clientName ?? null,
           redirect_host: redirect,
@@ -462,7 +485,7 @@ export const OAuthLive = Layer.effect(
       uid: string,
       request: HttpServerRequest.HttpServerRequest,
       userId: Uuid,
-      approve: boolean,
+      decision: OAuthDecision,
     ) =>
       Effect.gen(function* () {
         const details = yield* interaction(uid, request);
@@ -471,7 +494,7 @@ export const OAuthLive = Layer.effect(
             detail: "This sign-in request belongs to another account. Sign out and start it again.",
           });
         const { req, res } = toNode(request);
-        if (!approve)
+        if (!decision.approve)
           return yield* Effect.promise(() =>
             provider.interactionResult(
               req,
@@ -491,12 +514,23 @@ export const OAuthLive = Layer.effect(
             new provider.Grant({ accountId: userId, clientId });
           const requested = String(details.params.scope ?? "").split(" ");
           grant.addOIDCScope(OIDC_SCOPES.filter((scope) => requested.includes(scope)));
-          grant.addResourceScope(
-            resourceFor(client),
-            grantedScopes(details.params.scope).join(" "),
+          // The scopes the person left off are recorded as declined, so the request is settled
+          // and they are not asked again; an earlier choice for this app is replaced.
+          const resource = resourceFor(client);
+          const granted = chosenScopes(details.params.scope, decision);
+          const declined = requestedScopes(details.params.scope).filter(
+            (scope) => !granted.includes(scope),
           );
+          const { [resource]: _previous, ...otherDeclined } = grant.rejected?.resources ?? {};
+          grant.resources = { ...grant.resources, [resource]: granted.join(" ") };
+          grant.rejected = {
+            ...grant.rejected,
+            resources:
+              declined.length === 0
+                ? otherDeclined
+                : { ...otherDeclined, [resource]: declined.join(" ") },
+          };
           const grantId = await grant.save();
-          const granted = grantedScopes(details.params.scope);
           const connection = {
             userId,
             clientId,

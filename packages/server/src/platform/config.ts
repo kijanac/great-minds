@@ -86,6 +86,7 @@ export type AppConfigShape = {
   readonly corsOrigins: readonly string[];
   readonly publicWebUrl: URL;
   readonly webDir: Option.Option<string>;
+  readonly release: Option.Option<string>;
   readonly typstBinary: string;
   readonly clientIpHeader: Option.Option<string>;
   readonly allowPrivateUrlFetch: boolean;
@@ -94,6 +95,13 @@ export type AppConfigShape = {
 };
 
 export const DEFAULT_RENDER_MODEL = "z-ai/glm-5.3";
+
+/** What the health checks answer: alive, and which release when the build names one. */
+export const healthBody = (config: Pick<AppConfigShape, "release">) =>
+  Option.match(config.release, {
+    onNone: () => ({ status: "ok" as const }),
+    onSome: (release) => ({ status: "ok" as const, release }),
+  });
 
 export type ReasoningEffort = "none" | "low" | "high" | "max";
 
@@ -342,6 +350,11 @@ const appConfig = Config.all({
     Config.withDefault(new URL("http://localhost:5173")),
   ),
   webDir: Config.option(nonEmptyString("WEB_DIR")),
+  // The commit this build was made from, set by the release image; absent when run from source.
+  release: Config.schema(Schema.String, "GM_RELEASE").pipe(
+    Config.withDefault(""),
+    Config.map((id) => (id.trim() === "" ? Option.none<string>() : Option.some(id.trim()))),
+  ),
   typstBinary: nonEmptyString("TYPST_BINARY").pipe(Config.withDefault("typst")),
   clientIpHeader: Config.option(
     nonEmptyString("CLIENT_IP_HEADER").pipe(Config.map((name) => name.trim().toLowerCase())),

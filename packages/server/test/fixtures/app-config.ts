@@ -50,6 +50,7 @@ export const testAppConfig = (
   corsOrigins: ["http://localhost:5173"],
   publicWebUrl: new URL("http://localhost:5173"),
   webDir: Option.none(),
+  release: Option.none(),
   typstBinary: "typst",
   clientIpHeader: Option.none(),
   allowPrivateUrlFetch: false,

@@ -4,23 +4,25 @@
   import ArticleRow from "#lib/components/article-row.svelte";
   import SourceRow from "#lib/components/source-row.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
-  import ShelfSkeleton from "#lib/components/shelf-skeleton.svelte";
+  import { LoadingState, ErrorState } from "#lib/components/ui/feedback/index.ts";
+  import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
   import {
     LIBRARY_ALL,
     LIBRARY_ARTICLES,
+    LIBRARY_SOURCES,
     type LibraryView,
   } from "#lib/hooks/use-library.svelte.ts";
-  import type { SourceDocumentSummary, WikiArticleOverview } from "#lib/types.ts";
+  import type { SourceDocumentSummary } from "#lib/types.ts";
 
   let {
     library,
-    onOpenArticle,
+    articleLink,
     onOpenSource,
     onDeleteSource,
     onRequestDeletion,
   }: {
     library: LibraryView;
-    onOpenArticle: (article: WikiArticleOverview) => void;
+    articleLink: ArticleLink;
     onOpenSource: (source: SourceDocumentSummary) => void;
     onDeleteSource: (sourceId: Uuid) => Promise<boolean>;
     onRequestDeletion: (sourceId: Uuid) => Promise<boolean>;
@@ -30,6 +32,15 @@
   // rendered as its own first row and excluded from the ordinary lists so it
   // never appears twice.
   const pin = $derived(library.pinArticle);
+  const failed = $derived(
+    [
+      ...(library.activeType === LIBRARY_SOURCES ? [] : [library.articles]),
+      ...(library.activeType === LIBRARY_ARTICLES ? [] : [library.sources]),
+    ].filter((query) => query.isLoadingError),
+  );
+  const empty = $derived(
+    library.articleItems.length === 0 && library.sourceItems.length === 0 && !pin,
+  );
   const articleItems = $derived(
     pin
       ? library.articleItems.filter((article) => article.file_path !== pin.file_path)
@@ -52,7 +63,7 @@
       </span>
     </div>
     <div class="rounded-sm border border-gold-dim/40 bg-gold/[0.03] px-1 py-1">
-      <ArticleRow article={pin} onOpen={onOpenArticle} />
+      <ArticleRow article={pin} {articleLink} />
     </div>
   </section>
 {/if}
@@ -70,9 +81,17 @@
   </p>
 {/if}
 
-{#if library.loading && library.articleItems.length === 0 && library.sourceItems.length === 0}
-  <ShelfSkeleton />
-{:else if library.articleItems.length === 0 && library.sourceItems.length === 0 && !pin}
+{#if failed.length > 0}
+  <ErrorState
+    message="Couldn’t load the library results."
+    onRetry={() => {
+      for (const query of failed) void query.refetch();
+    }}
+  />
+{/if}
+{#if library.loading && empty}
+  <LoadingState inline label="Searching the library…" />
+{:else if empty && failed.length === 0}
   <div class="pt-8 text-center">
     <p class="mb-2 font-serif text-[length:var(--text-body)] text-warm-dim">
       {library.search
@@ -97,7 +116,7 @@
       </h2>
       <div class="space-y-1">
         {#each articleItems as article (article.file_path)}
-          <ArticleRow {article} onOpen={onOpenArticle} />
+          <ArticleRow {article} {articleLink} />
         {/each}
       </div>
       {#if library.articles.hasNextPage}
@@ -158,7 +177,7 @@
   {#if library.activeType === LIBRARY_ARTICLES && articleItems.length > 0}
     <div class="space-y-1">
       {#each articleItems as article (article.file_path)}
-        <ArticleRow {article} onOpen={onOpenArticle} />
+        <ArticleRow {article} {articleLink} />
       {/each}
     </div>
     {#if library.articles.hasNextPage}
