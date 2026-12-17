@@ -167,7 +167,7 @@
                 rows={2}
                 aria-label={btw.exchanges.length === 0 ? "Ask a BTW" : "Reply to BTW"}
                 disabled={isStreaming}
-                class="max-h-52 min-h-12 w-full min-w-0 flex-1 resize-y border-0 border-b border-b-gold-dim bg-transparent py-1 font-serif text-[length:var(--text-small)] leading-[1.7] text-warm-dim italic caret-gold outline-none transition-colors placeholder:text-warm-faint focus:border-b-gold disabled:opacity-50"
+                class="max-h-52 min-h-12 w-full min-w-0 flex-1 resize-y border-0 border-b border-b-gold-dim bg-transparent py-1 font-serif text-[length:var(--text-body)] leading-[1.7] text-warm-dim italic caret-gold md:pointer-fine:text-[length:var(--text-small)] outline-none transition-colors placeholder:text-warm-faint focus:border-b-gold disabled:opacity-50"
                 placeholder={btw.exchanges.length === 0 ? "Ask about this passage…" : "Reply…"}
                 oninput={live.clearSubmissionFailure}
                 onblur={(event) => {
