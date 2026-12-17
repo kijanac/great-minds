@@ -272,7 +272,12 @@ describe("provider adapters", () => {
           .streamChat({
             model: "test",
             messages: [{ role: "user", content: "question" }],
-            tools: [],
+            tools: [
+              {
+                type: "function",
+                function: { name: "answer", description: "Finish research", parameters: {} },
+              },
+            ],
             toolChoice: "required",
             sessionId: "q-reply-1",
           })
@@ -285,6 +290,23 @@ describe("provider adapters", () => {
       tool_choice: "required",
       provider: { require_parameters: true },
     });
+    await runtime.runPromise(
+      Effect.flatMap(LanguageModel, (model) =>
+        model
+          .streamChat({
+            model: "test",
+            messages: [{ role: "user", content: "recap" }],
+            tools: [],
+            toolChoice: "auto",
+            maxTokens: 8192,
+          })
+          .pipe(Stream.runDrain),
+      ),
+    );
+    const recap = JSON.parse(String(fetch.mock.calls[1]![1].body));
+    expect(recap).toMatchObject({ max_tokens: 8192, stream: true });
+    expect(recap).not.toHaveProperty("tools");
+    expect(recap).not.toHaveProperty("tool_choice");
   });
 
   it("sends a pinned model only to its provider and leaves other models to throughput routing", async () => {

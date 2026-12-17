@@ -102,9 +102,7 @@ export type HarnessOptions = {
   readonly parallelLayer?: ReturnType<typeof makeDisabledParallelSearch>;
   readonly historyStore?: (histories: HistoryStoreShape) => HistoryStoreShape;
   readonly logger?: Layer.Layer<never>;
-  readonly configOverrides?: Partial<
-    Pick<AppConfigShape, "openRouterApiKey" | "queryModel" | "queryFallbackModels">
-  >;
+  readonly configOverrides?: QueryConfigOverrides;
 };
 
 let state: TestState | undefined;
@@ -113,12 +111,17 @@ export const currentState = () => initialized(state, "test state");
 
 export const databaseUrl = () => replyHistoryTestDatabaseUrl;
 
+type QueryConfigOverrides = Partial<
+  Pick<
+    AppConfigShape,
+    "openRouterApiKey" | "queryModel" | "queryFallbackModels" | "queryContextTokens"
+  >
+>;
+
 export const testConfig = (
   url: string,
   dataDir: string,
-  overrides: Partial<
-    Pick<AppConfigShape, "openRouterApiKey" | "queryModel" | "queryFallbackModels">
-  > = {},
+  overrides: QueryConfigOverrides = {},
 ): AppConfigShape =>
   testAppConfig({
     databaseUrl: Redacted.make(url),
@@ -128,6 +131,7 @@ export const testConfig = (
     parallelApiKey: Option.some(Redacted.make("test-parallel-key")),
     queryModel: overrides.queryModel ?? "primary/test-model",
     queryFallbackModels: overrides.queryFallbackModels ?? ["fallback/test-model"],
+    queryContextTokens: overrides.queryContextTokens,
     extractModel: "extract/test-model",
     mapModel: "map/test-model",
     reduceModel: "reduce/test-model",
@@ -487,12 +491,13 @@ export const retryReply = async (replyId: string, nextReplyId = crypto.randomUUI
   return { response, text };
 };
 
-export const readSessionEvents = async (sessionId: string) => {
-  const content = await readFile(
+export const readSessionBytes = (sessionId: string) =>
+  readFile(
     join(currentState().storageRoot, "users", id.alice, "conversations", `${sessionId}.jsonl`),
-    "utf8",
   );
-  const parsed = parseHistory(SessionId.make(sessionId), new TextEncoder().encode(content));
+
+export const readSessionEvents = async (sessionId: string) => {
+  const parsed = parseHistory(SessionId.make(sessionId), await readSessionBytes(sessionId));
   if (Result.isFailure(parsed)) throw parsed.failure;
   return parsed.success.records;
 };

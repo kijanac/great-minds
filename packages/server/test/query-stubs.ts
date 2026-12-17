@@ -86,17 +86,21 @@ export const malformedToolCallPart = (
 });
 
 export const makeScriptedLanguageModel = (options: {
-  readonly streams?: readonly StreamScript[];
+  readonly streams?:
+    | readonly StreamScript[]
+    | ((input: StreamChatInput) => StreamScript | undefined);
   readonly completions?: readonly CompleteScript[];
 }) => {
-  const streamScripts = [...(options.streams ?? [])];
+  const streamScripts =
+    typeof options.streams === "function" ? options.streams : [...(options.streams ?? [])];
   const completionScripts = [...(options.completions ?? [])];
   const streamCalls: StreamChatInput[] = [];
   const completeCalls: CompleteInput[] = [];
   const service = {
     streamChat: (input: StreamChatInput) => {
-      streamCalls.push(input);
-      const script = streamScripts.shift();
+      streamCalls.push(structuredClone(input));
+      const script =
+        typeof streamScripts === "function" ? streamScripts(input) : streamScripts.shift();
       if (script === undefined) return Stream.die(new Error("No scripted stream response"));
       if (script.kind === "stream") return script.stream;
       if (script.kind === "fail") return Stream.fail(script.error);

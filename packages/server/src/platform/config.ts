@@ -60,6 +60,7 @@ export type AppConfigShape = {
   readonly parallelSearchUrl: string;
   readonly queryModel: string;
   readonly queryFallbackModels: readonly string[];
+  readonly queryContextTokens?: number;
   readonly extractModel: string;
   readonly mapModel: string;
   readonly reduceModel: string;
@@ -313,6 +314,9 @@ const appConfig = Config.all({
   ),
   queryModel: nonEmptyString("QUERY_MODEL").pipe(Config.withDefault("z-ai/glm-5.2")),
   queryFallbackModels: commaList("QUERY_FALLBACK_MODELS", "deepseek/deepseek-v3.2"),
+  queryContextTokens: Config.option(positiveInt("QUERY_CONTEXT_TOKENS")).pipe(
+    Config.map(Option.getOrUndefined),
+  ),
   extractModel: nonEmptyString("EXTRACT_MODEL").pipe(Config.withDefault("deepseek/deepseek-v3.2")),
   mapModel: nonEmptyString("MAP_MODEL").pipe(Config.withDefault("deepseek/deepseek-v3.2")),
   reduceModel: nonEmptyString("REDUCE_MODEL").pipe(
