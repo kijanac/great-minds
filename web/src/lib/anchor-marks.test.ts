@@ -86,27 +86,33 @@ describe("saved passage anchors", () => {
   });
 
   it.each([
-    { name: "with surrounding passage", context: "A clear claim needs evidence.", toggle: true },
-    { name: "passage is the quote", context: "clear claim", toggle: false },
-    { name: "no passage", context: "", toggle: false },
-  ])("says what an anchored conversation is about: $name", ({ context, toggle }) => {
-    const { body } = render(ConversationAbout, {
-      props: {
-        origin: {
-          kind: "document",
-          doc_path: "raw/a.md",
-          origin_scope: "vault",
-          passage: passage({ quote: "clear claim", context }),
+    { context: "A clear claim needs evidence.", highlight: true },
+    { context: "clear claim", highlight: true },
+    { context: "clear claim or clear claim?", highlight: false },
+    { context: "", highlight: false },
+  ])(
+    "keeps the selection available without guessing a highlight in '$context'",
+    ({ context, highlight }) => {
+      const { body } = render(ConversationAbout, {
+        props: {
+          origin: {
+            kind: "document",
+            doc_path: "raw/a.md",
+            origin_scope: "vault",
+            passage: passage({ quote: "clear claim", context }),
+          },
+          title: "A source",
+          href: "/doc/raw/a.md?thread=child",
         },
-        title: "A source",
-        href: null,
-      },
-    });
-    const text = body.replace(/<[^>]*>/g, "");
-    expect(text).toContain("A source");
-    expect(text).toContain("clear claim");
-    expect(body.includes("aria-expanded")).toBe(toggle);
-  });
+      });
+      const text = body.replace(/<[^>]*>/g, "");
+      expect(text).toContain("A source");
+      expect(text).toContain("clear claim");
+      expect(body).toContain('href="/doc/raw/a.md?thread=child"');
+      expect(body).toContain('aria-expanded="false"');
+      expect(body.includes("<mark")).toBe(highlight);
+    },
+  );
 
   it("exposes one keyboard trigger across formatting while preserving linked text", () => {
     const quote = "linked text and a clear claim";

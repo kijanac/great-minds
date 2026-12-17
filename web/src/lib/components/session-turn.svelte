@@ -51,7 +51,7 @@
       data-morph={level === 1 ? "conv-title" : undefined}
       class={level === 1
         ? "mb-3 font-serif text-2xl leading-[1.3] tracking-tight text-warm whitespace-pre-wrap sm:text-title [overflow-wrap:anywhere]"
-        : `${opening ? "" : "mt-14 border-t border-ink-subtle pt-7"} mb-3 font-serif text-[length:var(--text-heading)] leading-[1.4] text-warm italic whitespace-pre-wrap [overflow-wrap:anywhere]`}
+        : `${opening ? "" : "mt-14 border-t border-ink-subtle pt-7"} mb-2.5 font-serif text-[19px] leading-[1.4] tracking-[-.016em] text-pretty text-warm italic whitespace-pre-wrap [overflow-wrap:anywhere] max-[360px]:text-lg max-[360px]:leading-[1.4] md:mb-3 md:text-[length:var(--text-heading)]`}
     >
       {level === 1
         ? exchange.query.slice(0, 1).toUpperCase() + exchange.query.slice(1)
