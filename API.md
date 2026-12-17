@@ -2107,8 +2107,13 @@ Errors: `403 Forbidden`, `422 Validation`.
 
 ### Costs
 
-Cost endpoints report usage aggregates for the authenticated user.
-All costs endpoints require authentication.
+All costs endpoints require authentication. Recorded AI costs are not a bill. Provider reports and token-based estimates can be incomplete. An Update is attributed to the vault owner, not necessarily its initiator.
+
+#### GET /v1/costs/usage
+
+Requires an account credential, `scope=personal` or `scope=admin`, and `month=YYYY-MM` in UTC. Personal reports always use the authenticated user. Admin reports require a current server administrator (otherwise `403`) and include costs without a current account.
+
+Returns `days`, `previous_days`, `previous_micros`, `entries` and `people`. Amounts are integer millionths of a US dollar. Completed months compare to the whole prior month; the current month compares the same calendar days through today, capped by the previous month’s length. Each entry has `day`, `activity`, `micros`, `vault`, `run` and `phase`. Vault names and Update run IDs are withheld without current membership. Updates crossing a date boundary show only costs recorded in the selected window. The separate `people` breakdown (admin only, otherwise empty) groups daily activity by current account email, or null when unavailable. Breakdowns describe the same costs; do not sum them together.
 
 #### GET /v1/costs
 
@@ -3046,6 +3051,7 @@ Every error body has the same shape:
 | POST | `/v1/vaults/:vault_id/compile/:run_id/cancel` | required (owner) | jobs |
 | GET | `/v1/vaults/:vault_id/attention` | required | attention |
 | GET | `/v1/costs` | required | costs |
+| GET | `/v1/costs/usage` | required | costs |
 | GET | `/v1/vaults/:vault_id/costs` | required | costs |
 | GET | `/v1/vaults/:vault_id/doc` | required | documents |
 | GET | `/v1/vaults/:vault_id/search` | required | documents |
