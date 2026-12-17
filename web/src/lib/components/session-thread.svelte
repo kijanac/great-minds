@@ -242,7 +242,11 @@
 <svelte:document onselectionchange={handleSelectionChange} />
 
 <ReadingPane label="Conversation" bind:ref={viewport} onscroll={handleScroll}>
-  <div bind:this={content} data-lean class="relative mx-auto max-w-[740px] px-4 pt-9 pb-8 md:px-10">
+  <div
+    bind:this={content}
+    data-lean
+    class="relative mx-auto max-w-[740px] px-5 pt-6 pb-8 max-[360px]:px-4 md:px-10 md:pt-10"
+  >
     {#if hasOutline && !panelDocked}
       <aside
         class="absolute top-0 right-[calc(100%+1rem)] hidden h-full w-[190px] min-[1200px]:block"

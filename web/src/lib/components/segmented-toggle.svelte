@@ -40,7 +40,7 @@
 <div role="radiogroup" aria-label={label} class="relative flex gap-0.5">
   <span
     aria-hidden="true"
-    class={`absolute top-0 bottom-0 left-0 rounded-sm bg-warm motion-reduce:transition-none ${
+    class={`absolute top-[9px] bottom-[9px] left-0 rounded-sm bg-warm motion-reduce:transition-none ${
       animate
         ? "transition-[transform,width] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
         : ""
@@ -59,7 +59,7 @@
         animate = true;
         onChange(option);
       }}
-      class={`relative z-[1] rounded-sm px-2.5 py-[5px] font-mono text-[length:var(--text-chrome)] tracking-[0.06em] transition-colors duration-[250ms] ${
+      class={`relative z-[1] min-h-11 rounded-sm px-2.5 py-[5px] font-mono text-[length:var(--text-chrome)] tracking-[0.06em] transition-colors duration-[250ms] ${
         option === value ? "text-ink" : "text-muted-foreground hover:text-gold"
       }`}>{option}</button
     >

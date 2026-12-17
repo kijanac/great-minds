@@ -38,7 +38,7 @@
         disabled={busy}
         class={toolbar
           ? "shrink-0 text-warm-ghost hover:bg-ink-raised hover:text-gold"
-          : "mr-2 shrink-0 text-warm-ghost opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-transparent hover:text-gold focus-visible:opacity-100 [@media(hover:none)]:opacity-100"}
+          : "h-11 w-8 shrink-0 justify-end pr-1 text-warm-ghost opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-transparent hover:text-destructive focus-visible:opacity-100 [@media(hover:none)]:opacity-100"}
       >
         <Trash2 class={toolbar ? "size-[15px]" : "size-3.5"} />
       </Button>
