@@ -1,4 +1,4 @@
-import type { Uuid } from "@great-minds/domain";
+import { citationsOf, type DocumentTitle, type Uuid } from "@great-minds/domain";
 import { createQuery, skipToken } from "@tanstack/svelte-query";
 
 import { run } from "#lib/api/app.ts";
@@ -6,17 +6,25 @@ import { fetchDocumentTitles } from "#lib/api/doc.ts";
 import { researchTitles } from "#lib/research-steps.ts";
 import type { Exchange, SourceRef } from "#lib/types.ts";
 
+export type DocumentLookup = (path: string) => DocumentTitle | undefined;
+
 export function useDocumentTitles(
   vaultId: () => Uuid | null,
   selected: () => SourceRef | null,
   exchanges: () => readonly Exchange[] = () => [],
-) {
+  article: () => string = () => "",
+): DocumentLookup {
   const known = $derived(researchTitles(exchanges().flatMap((exchange) => exchange.sources)));
-  const missing = $derived.by(() => {
-    const paths = new Set<string>();
+  const sources = $derived(
+    citationsOf(article())
+      .filter((c) => c.kind === "source")
+      .map((c) => c.path),
+  );
+  const requested = $derived.by(() => {
+    const paths = new Set(sources);
     for (const exchange of exchanges()) {
       if (exchange.status === "running") continue;
-      for (const { path } of exchange.citations) if (!known.has(path)) paths.add(path);
+      for (const { path } of exchange.citations) paths.add(path);
     }
     const card = selected();
     if (card && !card.title && !card.full && !known.has(card.label)) paths.add(card.label);
@@ -24,7 +32,7 @@ export function useDocumentTitles(
   });
   const lookup = createQuery(() => {
     const vault = vaultId();
-    const paths = missing;
+    const paths = requested;
     return {
       queryKey: ["vault", vault, "document-titles", paths],
       queryFn:
@@ -33,5 +41,9 @@ export function useDocumentTitles(
           : skipToken,
     };
   });
-  return (path: string) => known.get(path) ?? lookup.data?.get(path) ?? null;
+  return (path) => {
+    const row = lookup.data?.get(path);
+    const title = known.get(path);
+    return title ? { path, title, author: row?.author ?? null, precis: row?.precis ?? null } : row;
+  };
 }

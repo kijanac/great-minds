@@ -16,7 +16,7 @@
   } = $props();
 
   function handleKeydown(event: KeyboardEvent) {
-    if (open && event.key === "Escape") onClose();
+    if (open && !event.defaultPrevented && event.key === "Escape") onClose();
   }
 
   const enter = { duration: 280, easing: cubicOut };

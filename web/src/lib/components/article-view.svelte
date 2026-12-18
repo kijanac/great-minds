@@ -8,6 +8,7 @@
   import PassageLink from "#lib/components/passage-link.svelte";
   import type { Conversation } from "#lib/conversation.svelte.ts";
   import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
+  import type { DocumentLookup } from "#lib/hooks/use-document-titles.svelte.ts";
   import type { MarkdownLinkClick } from "#lib/markdown-links.ts";
   import type { ReferencePromotionAction, SelectionInfo } from "#lib/types.ts";
 
@@ -22,6 +23,7 @@
     related = [],
     articleLink,
     onLinkClick,
+    lookup,
     panelDocked = false,
     threads = [],
     jumpableThreads = null,
@@ -42,6 +44,7 @@
     related?: readonly LinkItem[];
     articleLink: ArticleLink;
     onLinkClick?: MarkdownLinkClick;
+    lookup?: DocumentLookup;
     panelDocked?: boolean;
     threads?: Conversation[];
     jumpableThreads?: Set<string> | null;
@@ -70,7 +73,7 @@
     streaming={false}
     variant="article"
     blockRefs
-    marginFootnotes
+    {lookup}
     {panelDocked}
     {onLinkClick}
     {onSelection}

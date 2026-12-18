@@ -138,10 +138,10 @@
   const isActive = $derived(session.phase !== "idle");
   const vaultDetail = useVaultDetail(conversationVault, () => isActive);
   const panelQuery = usePanelContent(conversationVault, () => card.selectedCard);
-  const sourceTitle = useDocumentTitles(
+  const lookup = useDocumentTitles(
     () => (readOnly ? null : session.vaultId),
     () => card.selectedCard,
-    () => session.exchanges,
+    () => session.exchanges.flatMap((turn) => [turn, ...turn.btws.flatMap((btw) => btw.exchanges)]),
   );
 
   function handleSessionCreated(id: SessionId) {
@@ -190,7 +190,7 @@
     {#if card.selectedCard}
       <ArticlePanel
         card={card.selectedCard}
-        title={sourceTitle(card.selectedCard.label)}
+        title={lookup(card.selectedCard.label)?.title ?? null}
         trail={card.trail}
         content={panelQuery.data ?? null}
         loading={panelQuery.isLoading}
@@ -438,7 +438,7 @@
                 bind:hasOutline
                 bind:contentsOpen
                 {session}
-                {sourceTitle}
+                {lookup}
                 {readOnly}
                 vaultRole={readOnly ? null : (vaultDetail.data?.role ?? null)}
                 panelDocked={!!card.selectedCard}

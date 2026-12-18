@@ -360,7 +360,12 @@ export const DocumentsServiceLive = Layer.effect(
       documentTitles: ({ vaultId }, paths) =>
         vaultFiles.vault(vaultId).query((d) =>
           d
-            .select({ path: sourceDocuments.filePath, title: sourceDocuments.title })
+            .select({
+              path: sourceDocuments.filePath,
+              title: sourceDocuments.title,
+              author: sourceDocuments.author,
+              precis: sourceDocuments.precis,
+            })
             .from(sourceDocuments)
             .where(
               inArray(
@@ -370,7 +375,12 @@ export const DocumentsServiceLive = Layer.effect(
             )
             .unionAll(
               d
-                .select({ path: wikiArticles.filePath, title: wikiArticles.title })
+                .select({
+                  path: wikiArticles.filePath,
+                  title: wikiArticles.title,
+                  author: sql<null>`null`.as("author"),
+                  precis: wikiArticles.precis,
+                })
                 .from(wikiArticles)
                 .where(
                   inArray(

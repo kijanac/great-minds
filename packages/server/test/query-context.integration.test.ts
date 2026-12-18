@@ -144,6 +144,46 @@ describe("what a reply is given and returns", () => {
     );
   });
 
+  it("keeps a parent's rendered passage citation usable in a BTW answer", async () => {
+    const path = "raw/texts/source.md";
+    const citation = `[Raw Source](${path}#^p0 "citation")`;
+    const language = makeScriptedLanguageModel({
+      streams: [
+        readRound("read", path),
+        answerRound(),
+        modelText(`It served Russia [${path}#^p0].`),
+        answerRound(),
+        modelText(`France needed an ally ${citation}.`),
+      ],
+    });
+    await startHarness({ language });
+    await writeVaultFile(id.vault, path, "---\ntitle: Raw Source\n---\nThe alliance. ^p0");
+    const parent = await finishReply({ exchange_id: EX_BRANCH_PARENT, question: "Who benefited?" });
+    const child = await runReply({
+      question: "Why?",
+      inline: true,
+      session: {
+        kind: "new",
+        idempotency_key: "reuse-citation",
+        origin: {
+          kind: "answer",
+          session_id: parent.session_id,
+          exchange_id: EX_BRANCH_PARENT,
+          passage: { quote: "Russia", context: "It served Russia", section: null, occurrence: 1 },
+        },
+      },
+    });
+    expect(language.streamCalls.at(-1)?.messages).toContainEqual({
+      role: "assistant",
+      content: `It served Russia ${citation}.`,
+    });
+    expect(child.snapshots.at(-1)).toMatchObject({
+      status: "completed",
+      answer: `France needed an ally ${citation}.`,
+      citations: [{ n: 1, path, href: `${path}#^p0` }],
+    });
+  });
+
   it("records the clean question and keeps the original document read on later turns while it fits", async () => {
     const modelAnswer =
       "[Seen](raw/texts/source.md#^p0), [unseen](raw/texts/source.md#^p1), [unindexed](raw/texts/source.md#^p99).";

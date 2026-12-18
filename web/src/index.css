@@ -227,6 +227,9 @@
 
   /* Gold accent scale */
   --gold: #644a10;
+  --note-title: #422d1a;
+  --note-accent: #704819;
+  --note-ink: #322718;
   --gold-hover: #5a4008;
   --gold-dim: #c8b890;
   --gold-muted: #5b4d2d;
@@ -288,6 +291,9 @@
 
   /* Gold accent scale */
   --gold: #c9a96e;
+  --note-title: #ead4ab;
+  --note-accent: #cfaa71;
+  --note-ink: #d5c6b3;
   --gold-hover: #dbbf84;
   --gold-dim: #5a4830;
   --gold-muted: #9a885f;
@@ -371,7 +377,12 @@
 /* Footnotes (remark-gfm) */
 @layer base {
   [data-footnote-ref] {
-    @apply text-gold text-[11px] no-underline;
+    @apply relative text-gold text-[11px] no-underline;
+  }
+  [data-footnote-ref]::before {
+    content: "";
+    position: absolute;
+    inset: -6px -2px;
   }
   /* Comma between consecutive footnote refs (inserted by rehypeFootnoteSeparators). */
   .footnote-sep {
@@ -403,6 +414,17 @@
   [data-footnote-backref] {
     @apply text-gold no-underline ml-1 text-[10px];
   }
+}
+
+[data-note-body] [data-footnote-ref] {
+  text-decoration: none;
+}
+[data-footnote-ref]:is([data-peeking], :focus),
+[data-citation-ref][data-peeking] {
+  color: var(--background);
+  background: var(--note-accent);
+  box-shadow: 0 0 0 2px var(--note-accent);
+  border-radius: 1px;
 }
 
 /* Animations */

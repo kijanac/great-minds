@@ -1,8 +1,8 @@
 <script lang="ts">
   import * as Popover from "#lib/components/ui/popover/index.ts";
-  import type { FootnoteDefinitions } from "#lib/footnote-notes.ts";
+  import type { Footnote } from "#lib/footnote-notes.ts";
   import { linkDestination, webHref, type MarkdownLinkClick } from "#lib/markdown-links.ts";
-  import type { HastNode } from "#lib/markdown-plugins.ts";
+  import { hastText, type HastNode } from "#lib/markdown-plugins.ts";
   import type { Paragraph } from "#lib/typeset.ts";
   import { cn, sectionLabel } from "#lib/utils.ts";
   import { citedPassage } from "@great-minds/domain";
@@ -17,12 +17,7 @@
     blockOffset,
     layout,
     onBlockMouseUp,
-    topLevel = false,
-    footnoteMode = "popover",
-    activeFootnote = null,
-    footnoteDefinitions,
-    onFootnoteHover,
-    onFootnoteOpen,
+    compactNotes,
   }: {
     node: HastNode;
     variant: Variant;
@@ -30,12 +25,7 @@
     blockOffset?: number;
     layout?: Paragraph;
     onBlockMouseUp?: (event: MouseEvent) => void;
-    topLevel?: boolean;
-    footnoteMode?: "margin" | "popover";
-    activeFootnote?: string | null;
-    footnoteDefinitions?: FootnoteDefinitions;
-    onFootnoteHover?: (id: string | null) => void;
-    onFootnoteOpen?: (id: string) => void;
+    compactNotes?: readonly Footnote[];
   } = $props();
 
   const CLASSES: Record<Variant, Record<string, string>> = {
@@ -114,6 +104,7 @@
   function attributeName(name: string): string {
     if (name === "className") return "class";
     if (name === "htmlFor") return "for";
+    if (name === "ariaDescribedBy") return "aria-describedby";
     if (name.startsWith("data") || name.startsWith("aria")) {
       return name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
     }
@@ -144,8 +135,10 @@
   });
   const tag = $derived(node.tagName ?? "span");
   const className = $derived(cn(CLASSES[variant][tag], propertyClass(node.properties)));
-  const footnoteId = $derived(
-    typeof node.properties?.dataMarginNoteId === "string" ? node.properties.dataMarginNoteId : null,
+  const footnote = $derived(
+    node.properties?.dataFootnoteRef === true
+      ? compactNotes?.[Number(hastText(node)) - 1]
+      : undefined,
   );
   const link = $derived(tag === "a" ? linkDestination(node.properties?.href) : undefined);
   const imageSrc = $derived(tag === "img" ? webHref(node.properties?.src) : undefined);
@@ -159,23 +152,11 @@
       node.children[0]?.value === sectionLabel(section),
   );
   const elementId = $derived(typeof node.properties?.id === "string" ? node.properties.id : null);
-  const footnoteContent = $derived(footnoteId ? (footnoteDefinitions?.[footnoteId] ?? null) : null);
 </script>
 
 {#snippet childNodes()}
   {#each node.children ?? [] as child, index (`${index}-${child.position?.start?.offset ?? ""}`)}
-    <HastNodeView
-      node={child}
-      {layout}
-      {variant}
-      {onLinkClick}
-      topLevel={node.type === "root"}
-      {footnoteMode}
-      {activeFootnote}
-      {footnoteDefinitions}
-      {onFootnoteHover}
-      {onFootnoteOpen}
-    />
+    <HastNodeView node={child} {layout} {variant} {onLinkClick} {compactNotes} />
   {/each}
 {/snippet}
 
@@ -189,8 +170,11 @@
         class="typeset"
         data-end={piece.end}
         style:letter-spacing={`${piece.letterSpacing}px`}
-        style:word-spacing={`${piece.wordSpacing}px`}
-        style:margin-left={`${-piece.hang}px`}>{piece.text}</span
+        style:margin-left={`${-piece.hang}px`}
+        >{#if piece.wordSpacing}{#each piece.text.split(" ") as word, i}{#if i}<span
+                class="space"
+                style:letter-spacing={`${piece.letterSpacing + piece.wordSpacing}px`}>{" "}</span
+              >{/if}{word}{/each}{:else}{piece.text}{/if}</span
       >
     {/each}
   {:else}
@@ -199,7 +183,7 @@
 {:else if node.type === "element" && tag === "a"}
   {#if !link}
     {@render childNodes()}
-  {:else if footnoteContent && footnoteMode === "popover"}
+  {:else if footnote}
     {#if elementId}<span id={elementId} class="sr-only" aria-hidden="true"></span>{/if}<Popover.Root
     >
       <Popover.Trigger>
@@ -225,13 +209,7 @@
         side="top"
         class="w-[min(22rem,calc(100vw-2rem))] border border-gold-dim bg-popover p-3 text-left font-serif text-[length:var(--text-caption)] leading-[1.65] text-warm-faint shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
       >
-        <HastNodeView
-          node={{ type: "root", children: footnoteContent }}
-          variant="panel"
-          {onLinkClick}
-          footnoteMode="popover"
-          {footnoteDefinitions}
-        />
+        <HastNodeView node={footnote.content} variant="panel" {onLinkClick} {compactNotes} />
       </Popover.Content></Popover.Root
     >{:else}
     {#if !node.reference}<a
@@ -239,21 +217,9 @@
         href={link.href}
         target={link.kind === "web" ? "_blank" : undefined}
         rel={link.kind === "web" ? "noopener noreferrer" : undefined}
-        onclick={(event) => {
-          if (footnoteId && onFootnoteOpen) {
-            event.preventDefault();
-            onFootnoteOpen(footnoteId);
-            return;
-          }
-          onLinkClick?.(link, event);
-        }}
-        onmouseenter={() => footnoteId && onFootnoteHover?.(footnoteId)}
-        onmouseleave={() => footnoteId && onFootnoteHover?.(null)}
-        onfocus={() => footnoteId && onFootnoteHover?.(footnoteId)}
-        onblur={() => footnoteId && onFootnoteHover?.(null)}
+        onclick={(event) => onLinkClick?.(link, event)}
         class={cn(
           "text-gold underline decoration-gold/30 underline-offset-2 transition-colors hover:decoration-gold/60 data-[peeking]:decoration-gold/70",
-          footnoteId && activeFootnote === footnoteId && "text-warm-dim decoration-gold/60",
           className,
         )}
       >
@@ -265,7 +231,7 @@
           ><button
             type="button"
             data-citation-ref={citation}
-            data-hrefs={node.reference?.hrefs.join(" ")}
+            data-hrefs={node.reference?.hrefs.join(" ") ?? link.href}
             data-label={node.reference?.label}
             aria-label={node.reference
               ? `Source ${citation}: ${node.reference.label}`
@@ -289,7 +255,6 @@
     {...attrs}
     data-block-offset={blockOffset}
     data-typeset={layout && tag === "p" ? "" : undefined}
-    data-footnote-block={topLevel ? "" : undefined}
     class={className || undefined}
     onmouseup={(event) => {
       if (blockOffset != null) onBlockMouseUp?.(event);
@@ -317,10 +282,10 @@
     }
   }
   @media print {
-    .typeset {
+    .typeset,
+    .space {
       margin-left: 0 !important;
       letter-spacing: normal !important;
-      word-spacing: normal !important;
     }
   }
 </style>
