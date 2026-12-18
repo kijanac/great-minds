@@ -6,10 +6,11 @@
   import { capturePassage, rangeFromOffsets } from "#lib/anchor.ts";
   import { placeAnchors, type Placement, type ThreadAnchor } from "#lib/anchor-marks.ts";
   import { assignBlockRefIds } from "#lib/block-refs.ts";
-  import AnswerCitations from "#lib/components/answer-citations.svelte";
+  import ReadingNotes from "#lib/components/reading-notes.svelte";
   import BtwThread from "#lib/components/btw-thread.svelte";
   import { numberCitations, type Citation } from "#lib/citations.ts";
-  import FootnoteNotes from "#lib/components/footnote-notes.svelte";
+  import { footnotes, type Footnote } from "#lib/footnote-notes.ts";
+  import type { DocumentLookup } from "#lib/hooks/use-document-titles.svelte.ts";
   import Gathering from "#lib/components/gathering.svelte";
   import HastNodeView from "#lib/components/hast-node.svelte";
   import { clearAnchorHighlights, setAnchorHighlights } from "#lib/highlight.ts";
@@ -42,7 +43,7 @@
     onToggleThread,
     onCitation,
     citationVault = null,
-    sourceTitle,
+    lookup,
     citations = [],
   }: {
     text: string;
@@ -67,10 +68,9 @@
     onToggleThread?: (btwId: string) => void;
     onCitation?: (citation: Citation) => void;
     citationVault?: Uuid | null;
-    sourceTitle?: (path: string) => string | null;
+    lookup?: DocumentLookup;
   } = $props();
 
-  const localId = $props.id();
   let root: HTMLDivElement | null = $state(null);
   let localExpanded = $state<Record<string, boolean>>({});
   const displayText = $derived(blockRefs ? stripPassageMarkers(text) : text);
@@ -161,7 +161,9 @@
     }
     return byBlock;
   });
-  const footnoteRoots = $derived(streaming ? [stableTree, tailTree] : [fullTree]);
+  const notes = $derived(footnotes(fullTree));
+  const stableNotes = $derived(footnotes(stableTree));
+  const tailNotes = $derived(footnotes(tailTree));
 
   const isOpen = (btwId: string): boolean =>
     expandedThreads ? expandedThreads.has(btwId) : (localExpanded[btwId] ?? false);
@@ -374,10 +376,19 @@
     if (!element.contains(range.commonAncestorContainer)) return;
     const passage = capturePassage(range, element);
     if (!passage.quote) return;
+    const lines = Array.from(range.getClientRects()).filter((rect) => rect.width && rect.height);
+    function lineAt(edge: DOMRect) {
+      const middle = (edge.top + edge.bottom) / 2;
+      const row = lines.filter((rect) => rect.top <= middle && middle <= rect.bottom);
+      const left = Math.min(...row.map((rect) => rect.left));
+      const right = Math.max(...row.map((rect) => rect.right));
+      return new DOMRect(left, edge.top, right - left, edge.height);
+    }
     onSelection({
       passage,
       excerpt: selectionExcerpt(range),
-      rect: range.getBoundingClientRect(),
+      first: lines.length ? lineAt(lines[0]) : range.getBoundingClientRect(),
+      last: lines.length ? lineAt(lines.at(-1)!) : range.getBoundingClientRect(),
       exchangeId,
     });
   }
@@ -386,90 +397,79 @@
 <svelte:window onkeyup={handleKeyboardSelection} />
 
 <div class="relative">
-  <FootnoteNotes
-    bind:root
-    roots={footnoteRoots}
-    idPrefix={`${exchangeId ?? localId}-fn`}
-    {marginFootnotes}
-    {panelDocked}
-    resetKey={`${streaming}:${displayText}`}
-    {onLinkClick}
+  <div
+    bind:this={root}
+    data-note-body
     class={leadingTitle
       ? "select-text [&>h1:first-child]:mb-3 [&>h1:first-child]:editorial-title"
       : "select-text answer-prose"}
   >
-    {#snippet children({
-      footnoteMode,
-      footnoteDefinitions,
-      activeFootnote,
-      onFootnoteHover,
-      onFootnoteOpen,
-    })}
-      {#snippet blockNode(node: HastNode)}
-        <HastNodeView
-          {node}
-          {variant}
-          blockOffset={node.position?.start?.offset}
-          layout={node.tagName === "p" ? layouts.get(node) : undefined}
-          topLevel
-          onBlockMouseUp={handleSelect}
-          {onLinkClick}
-          {footnoteMode}
-          {footnoteDefinitions}
-          {activeFootnote}
-          {onFootnoteHover}
-          {onFootnoteOpen}
-        />
-      {/snippet}
-      {#if !leadingTitle}{@render header?.(true)}{/if}
-      {#if streaming}
-        {#each stableTree.children ?? [] as node, index (blockKey(node, index))}
-          {@render blockNode(node)}
-        {/each}
-        {#each tailTree.children ?? [] as node, index (blockKey(node, index))}
-          {@render blockNode(node)}
-        {/each}
-      {:else}
-        {#each fullTree.children ?? [] as node, index (blockKey(node, index))}
-          {@const offset = node.position?.start?.offset}
-          {@render blockNode(node)}
-          {#if index === 0 && leadingTitle}{@render header?.(false)}{/if}
-          {#if offset != null}
-            {#each threadsAt.get(offset) ?? [] as btw (btw.id)}
-              <BtwThread
-                {btw}
-                open={isOpen(btw.id)}
-                onOpenChange={() => toggleThread(btw.id)}
-                hideWhenClosed={!btw.draft}
-                {readOnly}
-                {sourceTitle}
-                onDismiss={onBtwDismiss}
-              />
-            {/each}
-          {/if}
-        {/each}
-      {/if}
-
-      {#if streaming}
-        <span
-          class="ml-px inline-block h-[13px] w-0.5 animate-[blink_1s_step-end_infinite] bg-gold align-middle"
-        ></span>
-      {/if}
+    {#snippet blockNode(node: HastNode, compactNotes?: readonly Footnote[])}
+      <HastNodeView
+        {node}
+        {variant}
+        blockOffset={node.position?.start?.offset}
+        layout={node.tagName === "p" ? layouts.get(node) : undefined}
+        onBlockMouseUp={handleSelect}
+        {onLinkClick}
+        {compactNotes}
+      />
     {/snippet}
-  </FootnoteNotes>
+    {#if !leadingTitle}{@render header?.(true)}{/if}
+    {#if streaming}
+      {#each stableTree.children ?? [] as node, index (blockKey(node, index))}
+        {@render blockNode(node, stableNotes)}
+      {/each}
+      {#each tailTree.children ?? [] as node, index (blockKey(node, index))}
+        {@render blockNode(node, tailNotes)}
+      {/each}
+    {:else}
+      {#each fullTree.children ?? [] as node, index (blockKey(node, index))}
+        {@const offset = node.position?.start?.offset}
+        {#if variant === "article" && notes.length && node.properties?.dataFootnotes != null}
+          <section hidden data-footnotes></section>
+        {:else}
+          {@render blockNode(node)}
+        {/if}
+        {#if index === 0 && leadingTitle}{@render header?.(false)}{/if}
+        {#if offset != null}
+          {#each threadsAt.get(offset) ?? [] as btw (btw.id)}
+            <BtwThread
+              {btw}
+              open={isOpen(btw.id)}
+              onOpenChange={() => toggleThread(btw.id)}
+              hideWhenClosed={!btw.draft}
+              {readOnly}
+              {lookup}
+              onDismiss={onBtwDismiss}
+            />
+          {/each}
+        {/if}
+      {/each}
+    {/if}
+
+    {#if streaming}
+      <span
+        class="ml-px inline-block h-[13px] w-0.5 animate-[blink_1s_step-end_infinite] bg-gold align-middle"
+      ></span>
+    {/if}
+  </div>
+  {#if notes.length || (onCitation && citations.length)}
+    <ReadingNotes
+      {root}
+      {streaming}
+      {notes}
+      {citations}
+      {lookup}
+      {onCitation}
+      {onLinkClick}
+      vaultId={citationVault}
+      article={variant === "article"}
+      marginAllowed={marginFootnotes && !panelDocked}
+      {readOnly}
+    />
+  {/if}
   {#if variant === "article" && !streaming && displayText}
     <Gathering class="mt-9 size-[30px]" />
-  {/if}
-  {#if onCitation && citations.length}
-    <AnswerCitations
-      {streaming}
-      vaultId={citationVault}
-      {root}
-      {citations}
-      {panelDocked}
-      {sourceTitle}
-      {onLinkClick}
-      onOpen={onCitation}
-    />
   {/if}
 </div>

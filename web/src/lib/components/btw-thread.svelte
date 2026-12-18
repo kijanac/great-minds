@@ -13,13 +13,14 @@
   import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { Conversation } from "#lib/conversation.svelte.ts";
+  import type { DocumentLookup } from "#lib/hooks/use-document-titles.svelte.ts";
   import { useSourceOpener } from "#lib/source-opener.ts";
   import type { ThreadLike } from "#lib/types.ts";
   import { vaultHref } from "#lib/vault-selection.ts";
 
   let {
     btw,
-    sourceTitle,
+    lookup,
     onDismiss,
     readOnly = false,
     open = true,
@@ -27,7 +28,7 @@
     hideWhenClosed = false,
   }: {
     btw: ThreadLike;
-    sourceTitle?: (path: string) => string | null;
+    lookup?: DocumentLookup;
     onDismiss?: (btwId: string) => void;
     readOnly?: boolean;
     open?: boolean;
@@ -135,10 +136,8 @@
                 marginFootnotes={false}
                 citations={exchange.citations}
                 citationVault={live?.vaultId ?? null}
-                sourceTitle={(path) =>
-                  sourceTitle?.(path) ??
-                  exchange.sources.find((s) => s.label === path)?.title ??
-                  null}
+                {lookup}
+                {readOnly}
                 onLinkClick={opener?.followLink}
                 onCitation={opener && live
                   ? (citation) => opener.openCitation(exchange, citation.href)

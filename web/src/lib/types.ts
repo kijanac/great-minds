@@ -41,7 +41,8 @@ export interface ThreadLike {
 export interface SelectionInfo {
   passage: Passage;
   excerpt: string;
-  rect: DOMRect;
+  first: DOMRect;
+  last: DOMRect;
   exchangeId: Uuid;
 }
 

@@ -21,7 +21,6 @@ it("keeps a footnote number tight against the text and punctuation on small scre
     props: {
       source: 'Should conditions change[^1].\n\n[^1]: [Source](raw/a.md) — "quote"\n',
       variant: "article",
-      marginFootnotes: true,
     },
   });
   flushSync();

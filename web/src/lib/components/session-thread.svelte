@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { DocumentLookup } from "#lib/hooks/use-document-titles.svelte.ts";
   import { page } from "$app/state";
   import { Dialog } from "bits-ui";
   import type { MemberRole } from "@great-minds/domain";
@@ -33,7 +34,7 @@
 
   let {
     session,
-    sourceTitle,
+    lookup,
     vaultRole = null,
     readOnly = false,
     panelDocked = false,
@@ -45,7 +46,7 @@
     contentsOpen = $bindable(false),
   }: {
     session: Conversation;
-    sourceTitle: (path: string) => string | null;
+    lookup: DocumentLookup;
     vaultRole?: MemberRole | null;
     readOnly?: boolean;
     panelDocked?: boolean;
@@ -305,7 +306,7 @@
             {onLinkClick}
             citationVault={readOnly ? null : session.vaultId}
             onCitation={(citation) => opener.openCitation(exchange, citation.href)}
-            {sourceTitle}
+            {lookup}
           />
         {/snippet}
         {#if exchange.answer && (exchange.status === "completed" || exchange.status === "stopped")}
@@ -322,7 +323,7 @@
                     >{/if}<a
                     href={vaultHref(`/doc/${source.label}`, session.vaultId)}
                     class="text-gold-muted underline decoration-gold-dim underline-offset-[3px] hover:text-gold"
-                    >{displayTitle(source.label, sourceTitle(source.label))}</a
+                    >{displayTitle(source.label, lookup(source.label)?.title ?? null)}</a
                   >{/each}
               </div>
             {/if}

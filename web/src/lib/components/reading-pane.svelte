@@ -21,7 +21,7 @@
   data-reading-pane
   aria-label={label}
   tabindex="0"
-  class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] focus-visible:-outline-offset-2"
+  class="min-h-0 flex-1 overflow-y-scroll focus-visible:-outline-offset-2"
   {onscroll}
 >
   {@render children()}

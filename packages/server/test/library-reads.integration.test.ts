@@ -38,8 +38,18 @@ describe("library reads", () => {
     expect(asArray(result.body)).toHaveLength(2);
     expect(result.body).toEqual(
       expect.arrayContaining([
-        { path: "raw/books/capital.md", title: "Capital Volume" },
-        { path: "wiki/alpha-practice.md", title: "alpha Practice" },
+        {
+          path: "raw/books/capital.md",
+          title: "Capital Volume",
+          author: "Karl Marx",
+          precis: "A critique of political economy",
+        },
+        {
+          path: "wiki/alpha-practice.md",
+          title: "alpha Practice",
+          author: null,
+          precis: "Alpha precis",
+        },
       ]),
     );
     expect((await api("POST", endpoint, malloryToken, { paths })).status).toBe(403);

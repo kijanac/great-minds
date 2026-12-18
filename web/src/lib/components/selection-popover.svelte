@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Button } from "#lib/components/ui/button/index.ts";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import Reply from "@lucide/svelte/icons/reply";
+  import { innerHeight, innerWidth } from "svelte/reactivity/window";
   import type { SelectionInfo } from "#lib/types.ts";
 
   let {
@@ -19,13 +21,19 @@
   let root: HTMLDivElement | null = $state(null);
   let width = $state(0);
   let height = $state(0);
-  const top = $derived(
-    info.rect.top - height - 12 >= 8 ? info.rect.top - height - 12 : info.rect.bottom + 12,
+  const above = $derived(info.first.top >= height + 20);
+  const docked = $derived(!above && info.last.bottom + height + 20 > (innerHeight.current ?? 0));
+  const line = $derived(above ? info.first : info.last);
+  const center = $derived(line.left + line.width / 2);
+  const left = $derived(
+    Math.max(8, Math.min(center - width / 2, (innerWidth.current ?? 0) - width - 8)),
   );
+  const top = $derived(above ? line.top - height - 12 : line.bottom + 12);
   let returnFocus: HTMLElement | null = null;
   let entered = false;
 
   function handleKeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (root?.contains(document.activeElement)) returnFocus?.focus({ preventScroll: true });
@@ -44,13 +52,13 @@
   }
 
   function handleOutsideMouseDown(event: MouseEvent) {
-    if (event.target instanceof Node && root?.contains(event.target)) return;
-    onDismiss();
+    if (event.target instanceof Node && root?.contains(event.target)) event.preventDefault();
+    else onDismiss();
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} onscrollcapture={onDismiss} />
-<svelte:document onmousedown={handleOutsideMouseDown} />
+<svelte:window onscrollcapture={onDismiss} />
+<svelte:document onkeydown={handleKeydown} onmousedown={handleOutsideMouseDown} />
 
 <div
   bind:this={root}
@@ -59,41 +67,66 @@
   data-popover
   role="group"
   aria-label="Actions for selected passage"
-  class="fixed z-[300] flex w-max max-w-[calc(100vw-1rem)] animate-[pop-in_0.14s_ease_forwards] flex-wrap overflow-hidden rounded-sm border border-gold-dim bg-popover shadow-[0_6px_24px_rgba(80,60,30,0.18)] motion-reduce:animate-none dark:shadow-[0_6px_24px_rgba(0,0,0,0.7)]"
-  style:left={`clamp(8px, ${info.rect.left + (info.rect.width - width) / 2}px, calc(100vw - ${width + 8}px))`}
-  style:top={`clamp(8px, ${top}px, calc(100dvh - ${height + 8}px))`}
+  class="ink fixed z-[300] flex w-max max-w-[calc(100vw-1rem)] flex-wrap items-center rounded-[5px] px-[3px] py-px font-serif text-[14px] tracking-[-0.015em] motion-safe:animate-[pop-in_180ms_ease-out]"
+  style:left={docked ? `calc(50% - ${width / 2}px)` : `${left}px`}
+  style:top={docked ? undefined : `${top}px`}
+  style:bottom={docked ? "max(1rem,env(safe-area-inset-bottom))" : undefined}
+  style:visibility={height ? "visible" : "hidden"}
 >
-  {#if onFollowUp}
-    <Button
-      variant="ghost"
-      size="sm"
-      onmousedown={(event) => event.preventDefault()}
-      onclick={onFollowUp}
-      class="h-auto max-w-full rounded-none px-3.5 py-[9px] font-mono text-[length:var(--text-chrome)] tracking-[0.1em] whitespace-normal text-popover-foreground [overflow-wrap:anywhere] hover:bg-interactive-dim hover:text-gold"
-    >
-      add to reply
-    </Button>
-  {/if}
-  <Button
-    variant="ghost"
-    size="sm"
-    onmousedown={(event) => event.preventDefault()}
-    onclick={onBtw}
-    class={`h-auto max-w-full rounded-none px-3.5 py-[9px] font-mono text-[length:var(--text-chrome)] tracking-[0.1em] whitespace-normal text-btw [overflow-wrap:anywhere] hover:bg-btw-bg hover:text-btw-bright ${
-      onFollowUp ? "border-l border-l-gold-dim" : ""
-    }`}
-  >
-    btw
-  </Button>
-  {#if onSuggest}
-    <Button
-      variant="ghost"
-      size="sm"
-      onmousedown={(event) => event.preventDefault()}
-      onclick={onSuggest}
-      class="h-auto max-w-full rounded-none border-l border-l-gold-dim px-3.5 py-[9px] font-mono text-[length:var(--text-chrome)] tracking-[0.1em] whitespace-normal text-gold-muted [overflow-wrap:anywhere] hover:bg-interactive-dim hover:text-gold"
-    >
-      suggest
-    </Button>
-  {/if}
+  {#if !docked}<span
+      class="absolute size-2.5 rotate-45 bg-inherit"
+      style:top={above ? undefined : "-4px"}
+      style:bottom={above ? "-4px" : undefined}
+      style:left={`clamp(10px,${center - left - 5}px,100% - 20px)`}
+    ></span>{/if}
+  {#if onFollowUp}<button type="button" onclick={onFollowUp}><Reply size={16} />Add to reply</button
+    >{/if}
+  <button type="button" class="btw" onclick={onBtw}>btw</button>
+  {#if onSuggest}<button type="button" onclick={onSuggest}><Pencil size={15} />Suggest</button>{/if}
 </div>
+
+<style>
+  .ink {
+    background: #292318;
+    color: #f6efdf;
+    --brass: #e1c588;
+    --mint: #b6d59d;
+    box-shadow:
+      0 2px 4px #160e0526,
+      0 6px 18px #2518071a;
+  }
+  :global(.dark) .ink {
+    background: #e5dbc6;
+    color: #251e14;
+    --brass: #755519;
+    --mint: #31572b;
+  }
+  button {
+    display: flex;
+    position: relative;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 15px;
+    outline-offset: -3px;
+  }
+  button + button::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    height: 18px;
+    border-left: 1px solid color-mix(in srgb, var(--brass) 35%, transparent);
+  }
+  button :global(svg) {
+    color: var(--brass);
+  }
+  .btw {
+    font-size: 17px;
+    font-style: italic;
+    letter-spacing: -0.035em;
+    color: var(--mint);
+  }
+  button:is(:hover, :focus-visible, :active) {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+</style>

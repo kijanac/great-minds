@@ -115,11 +115,13 @@ export class CitationRenderer {
       return /^P[a-z0-9]{4,}\.\d/.test(inner) ? this.reject() : raw;
     }
     const closed = raw.endsWith(")");
-    const href = raw
-      .slice(close + 2, closed ? -1 : undefined)
-      .trim()
-      .replace(/^<(.+)>$/, "$1");
-    const label = close > 0 && (bare || internal.test(inner) || !inner.trim()) ? undefined : inner;
+    const destination = raw.slice(close + 2, closed ? -1 : undefined).trim();
+    const target = destination.replace(/\s+"citation"$/, "");
+    const href = target.replace(/^<(.+)>$/, "$1");
+    const label =
+      close > 0 && (target !== destination || bare || internal.test(inner) || !inner.trim())
+        ? undefined
+        : inner;
     if (internal.test(href))
       return closed ? this.list(paths(href), label, raw) : this.reject(label);
     const ids = handles(href);

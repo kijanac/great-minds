@@ -117,9 +117,11 @@
       : null,
   );
 
-  const sourceTitle = useDocumentTitles(
+  const lookup = useDocumentTitles(
     () => (readerScope === "vault" ? readerVault : null),
     () => card.selectedCard,
+    () => docThreads?.threads.flatMap((thread) => thread.exchanges) ?? [],
+    () => (wikiSlug ? (body ?? "") : ""),
   );
   const panelQuery = usePanelContent(
     () => readerVault,
@@ -238,7 +240,7 @@
       {#if card.selectedCard}
         <ArticlePanel
           card={card.selectedCard}
-          title={sourceTitle(card.selectedCard.label)}
+          title={lookup(card.selectedCard.label)?.title ?? null}
           trail={card.trail}
           content={panelQuery.data ?? null}
           loading={panelQuery.isLoading}
@@ -313,6 +315,7 @@
           {articleLink}
           onLinkClick={card.onLinkClick}
           panelDocked={!!card.selectedCard}
+          {lookup}
           threads={docThreads?.threads}
           jumpableThreads={docThreads?.jumpable}
           expandedThreads={docThreads?.expanded}

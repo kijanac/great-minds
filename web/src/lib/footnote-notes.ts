@@ -1,92 +1,63 @@
-import type { HastNode } from "#lib/markdown-plugins.ts";
+import { citationPath } from "@great-minds/domain";
+import { hastText, type HastNode } from "#lib/markdown-plugins.ts";
+import { linkDestination } from "#lib/markdown-links.ts";
 
-export type FootnoteDefinitions = Record<string, HastNode[]>;
-
-export interface FootnoteNote {
-  id: string;
-  content: HastNode;
-}
-
-export interface FootnotePresentation {
-  definitions: FootnoteDefinitions;
-  notes: FootnoteNote[];
-}
-
-function footnoteTarget(node: HastNode): string | null {
-  const href = node.properties?.href;
-  if (typeof href !== "string" || !href.startsWith("#")) return null;
-  const target = href.slice(1);
-  try {
-    return decodeURIComponent(target);
-  } catch {
-    return target;
-  }
-}
-
-function withoutFootnoteBackrefs(node: HastNode): HastNode | null {
-  if (node.tagName === "a" && node.properties?.dataFootnoteBackref != null) {
-    return null;
-  }
+function withoutReturns(node: HastNode, returns: string[]): HastNode {
+  if (!node.children) return node;
   return {
     ...node,
-    properties: node.properties ? { ...node.properties } : undefined,
-    children: node.children
-      ?.map(withoutFootnoteBackrefs)
-      .filter((child): child is HastNode => child !== null),
+    children: node.children.flatMap((child) => {
+      const props = child.properties;
+      if (props?.dataFootnoteBackref == null) return [withoutReturns(child, returns)];
+      if (typeof props.href === "string" && props.href.startsWith("#"))
+        returns.push(props.href.slice(1));
+      return [];
+    }),
   };
 }
 
-function collectDefinitions(root: HastNode): Record<string, HastNode[]> {
-  const definitions: Record<string, HastNode[]> = {};
-  const walk = (node: HastNode, insideFootnotes: boolean): void => {
-    const inFootnoteSection = insideFootnotes || node.properties?.dataFootnotes != null;
-    const id = node.properties?.id;
-    if (inFootnoteSection && node.tagName === "li" && typeof id === "string") {
-      definitions[id] = (node.children ?? [])
-        .map(withoutFootnoteBackrefs)
-        .filter((child): child is HastNode => child !== null);
-    }
-    node.children?.forEach((child) => walk(child, inFootnoteSection));
+function attribution(content: HastNode) {
+  const blocks = content.children?.filter((child) => child.type !== "text" || child.value?.trim());
+  if (blocks?.length !== 1 || blocks[0]?.tagName !== "p") return;
+  const [anchor, text, ...rest] = blocks[0].children ?? [];
+  if (
+    anchor?.tagName !== "a" ||
+    text?.type !== "text" ||
+    rest.some((node) => node.type !== "text" || node.value?.trim())
+  )
+    return;
+  const link = linkDestination(anchor.properties?.href);
+  if (link?.kind !== "raw") return;
+  const quote = /^ — "(.+)"$/s.exec(text.value?.trimEnd() ?? "")?.[1];
+  if (!quote) return;
+  const label = hastText(anchor);
+  const date = / \((\d{4}(?:-\d\d(?:-\d\d)?)?)\)$/.exec(label);
+  return {
+    link,
+    path: citationPath(link.href),
+    title: date ? label.slice(0, date.index) : label,
+    date: date?.[1],
+    quote,
   };
-  walk(root, false);
-  return definitions;
 }
 
-/**
- * Resolve footnote references against definitions owned by each parsed HAST
- * root. Unresolved references are deliberately left unannotated so partial
- * streaming markdown renders them as ordinary links/text.
- */
-export function buildFootnotePresentation(
-  roots: readonly HastNode[],
-  idPrefix: string,
-): FootnotePresentation {
-  const definitions: FootnoteDefinitions = {};
-  const notes: FootnoteNote[] = [];
-  let index = 0;
-
-  for (const root of roots) {
-    const rootDefinitions = collectDefinitions(root);
-    const walk = (node: HastNode): void => {
-      if (node.tagName === "a" && node.properties?.dataFootnoteRef === true) {
-        const target = footnoteTarget(node);
-        const content = target ? rootDefinitions[target] : undefined;
-        if (content) {
-          const id = `${idPrefix}-${index++}`;
-          node.properties.dataMarginNoteId = id;
-          definitions[id] = content;
-          notes.push({
-            id,
-            content: { type: "root", children: content },
-          });
-        } else {
-          delete node.properties.dataMarginNoteId;
-        }
-      }
-      node.children?.forEach(walk);
-    };
-    walk(root);
-  }
-
-  return { definitions, notes };
+export function footnotes(tree: HastNode) {
+  const section = tree.children?.find((node) => node.properties?.dataFootnotes != null);
+  const list = section?.children?.find((node) => node.tagName === "ol");
+  return (list?.children ?? [])
+    .filter((node) => node.tagName === "li")
+    .map((node, index) => {
+      const returns: string[] = [];
+      const id = node.properties?.id;
+      const content = withoutReturns({ type: "root", children: node.children }, returns);
+      return {
+        n: index + 1,
+        id: typeof id === "string" ? id : undefined,
+        returns,
+        content,
+        source: attribution(content),
+      };
+    });
 }
+
+export type Footnote = ReturnType<typeof footnotes>[number];

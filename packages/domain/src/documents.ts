@@ -59,6 +59,8 @@ export const documentTitleBatchSize = 200;
 export const DocumentTitle = Schema.Struct({
   path: Schema.String,
   title: Schema.NullOr(Schema.String),
+  author: Schema.NullOr(Schema.String),
+  precis: Schema.NullOr(Schema.String),
 });
 export type DocumentTitle = typeof DocumentTitle.Type;
 

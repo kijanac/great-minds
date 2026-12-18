@@ -79,6 +79,25 @@ describe("CitationRenderer", () => {
     );
   });
 
+  it("round-trips an earlier answer's citations without trusting its labels or targets", () => {
+    const r = emptyRegistry();
+    const doc = documentHandle(r, "raw/role.md", "The Role of Force in History", [4, 10]);
+    const answer = renderCitations(r, `“Russia” [${doc}.4]. [${doc}] [${doc}.4, ${doc}.10]`).text;
+    const stream = rendererFor(r);
+    expect([...answer].map((c) => stream.push(c)).join("") + stream.end()).toBe(answer);
+    expect(stream.rejected).toBe(0);
+    expect(stream.repaired).toBe(0);
+    expect(renderCitations(r, '[Old](raw/role.md#^p4 "citation")').text).toBe(
+      '[The Role of Force in History](raw/role.md#^p4 "citation")',
+    );
+    expect(renderCitations(r, '[Old](raw/role.md#^p8 "citation")')).toEqual({
+      text: unavailable,
+      repaired: 0,
+      rejected: 1,
+    });
+    expect(renderCitations(emptyRegistry(), answer).text).not.toContain("raw/");
+  });
+
   it("keeps the model's own words for a fluent link", () => {
     const { r, p4 } = registry();
     expect(renderCitations(r, `as [Marcy argued](${p4}) in 1999`).text).toBe(
