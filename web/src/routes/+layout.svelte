@@ -18,10 +18,14 @@
     ["/(app)/refs/[...path]", "Opening reading…"],
     ["/(app)/sessions/[id]", "Opening conversation…"],
     ["/(app)/library", "Opening library…"],
+    ["/(app)/oauth", "Opening sign-in…"],
     ["/(public)/s/[token]", "Opening shared link…"],
   ]);
 
   onMount(() => {
+    for (const style of ["normal", "italic", "bold"]) {
+      void document.fonts?.load(`${style} 1em "Libre Baskerville"`).catch(() => undefined);
+    }
     const stopAuth = auth.initialize();
     const stopTheme = theme.initialize();
     const stopVault = activeVault.initialize();

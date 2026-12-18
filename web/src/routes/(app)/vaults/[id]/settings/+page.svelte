@@ -19,7 +19,7 @@
 <div class="flex h-dvh flex-col overflow-hidden">
   <PageHeader title="settings" />
 
-  <div class="min-h-0 flex-1 overflow-y-auto">
+  <div class="min-h-0 flex-1 overflow-y-scroll">
     <main class="mx-auto max-w-[640px] px-5 pt-10 pb-24 md:px-10">
       {#if vaultId}
         {#key vaultId}

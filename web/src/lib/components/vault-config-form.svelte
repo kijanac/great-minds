@@ -100,7 +100,7 @@
       id="vault-description"
       bind:value={description}
       disabled={submitting || drafting}
-      placeholder="e.g. a knowledge base on Marxist political economy, with emphasis on debates and events over biography"
+      placeholder="e.g. debates in Marxist political economy"
       rows={3}
       class="rounded-sm font-serif text-[length:var(--text-body)] text-foreground placeholder:text-warm-ghost focus-visible:ring-0"
     />
@@ -136,7 +136,7 @@
       id="vault-thematic-hint"
       bind:value={thematicHint}
       disabled={submitting}
-      placeholder="prefer event-centric and debate-centric framings over biographical summaries"
+      placeholder="Focus on events and debates rather than biographies."
       rows={5}
       class="rounded-sm font-serif text-[length:var(--text-body)] text-foreground placeholder:text-warm-ghost focus-visible:ring-0"
     />

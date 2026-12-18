@@ -12,6 +12,7 @@
   import AccessRow from "#lib/components/access-row.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
+  import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
@@ -152,7 +153,7 @@
     "mt-4 mb-1.5 block font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost";
 </script>
 
-<SettingsSection title="API keys">
+<SettingsSection title="API keys" loading={keysQuery.isLoading}>
   {#snippet action()}
     {#if !creating && !create.data}
       <Button variant="ghost" onclick={startCreating} class={SETTINGS_ACTION_CLASS}>
@@ -296,6 +297,8 @@
 
   {#if keysQuery.isLoading && keys.length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
+  {:else if keysQuery.isLoadingError}
+    <ErrorState message="Couldn’t load API keys." onRetry={() => void keysQuery.refetch()} />
   {:else if keys.length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>No API keys yet</p>
   {:else}

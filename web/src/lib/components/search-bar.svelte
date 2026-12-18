@@ -93,7 +93,7 @@
       {open}
       reading={url !== null}
       label={locked ? "Paste a link to read" : "Ask a question or paste a link"}
-      placeholder={locked ? "Paste a link to read…" : "Ask, or paste a link to read…"}
+      placeholder={locked ? "Paste a link to read…" : "Ask or paste a link…"}
       onFocus={(value) => (focused = value)}
       onInput={onQueryChange}
       onSubmit={submit}

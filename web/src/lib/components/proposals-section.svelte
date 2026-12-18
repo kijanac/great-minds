@@ -137,7 +137,7 @@
   }
 </script>
 
-<SettingsSection title="Proposals">
+<SettingsSection title="Proposals" loading={proposals.isLoading}>
   <ToggleGroup.Root type="single" bind:value={status} variant="outline" size="sm" class="mb-4">
     {#each ["pending", "approved", "rejected", "all"] as value (value)}
       <ToggleGroup.Item {value} class={FILTER_CHIP_CLASS}>{value}</ToggleGroup.Item>
@@ -148,6 +148,8 @@
     <p class="font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
       loading…
     </p>
+  {:else if proposals.isLoadingError}
+    <p role="alert" class="mb-4 text-small text-destructive">Couldn’t load proposals.</p>
   {:else if items.length === 0}
     <p class="mb-4 font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost">
       no proposals

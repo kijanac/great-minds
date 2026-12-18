@@ -6,6 +6,7 @@
   import AccessRow from "#lib/components/access-row.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
   import SignOutDialog, { type SignOutTarget } from "#lib/components/sign-out-dialog.svelte";
+  import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import {
     SETTINGS_ACTION_CLASS,
@@ -28,7 +29,7 @@
     session.current ? "This browser" : `Last used ${formatShortDate(session.last_used_at)}`;
 </script>
 
-<SettingsSection title="Signed-in browsers">
+<SettingsSection title="Signed-in browsers" loading={sessionsQuery.isLoading}>
   {#snippet action()}
     {#if others > 0}
       <Button
@@ -43,6 +44,8 @@
 
   {#if sessionsQuery.isLoading}
     <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
+  {:else if sessionsQuery.isLoadingError}
+    <ErrorState message="Couldn’t load browsers." onRetry={() => void sessionsQuery.refetch()} />
   {:else}
     <ul class={SETTINGS_LIST_CLASS}>
       {#each sessions as session (session.id)}

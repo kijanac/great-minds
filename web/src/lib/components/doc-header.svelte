@@ -125,7 +125,7 @@
   }
 </script>
 
-<header class="mb-10">
+<header class="mb-3">
   {#if archived}
     <div class="mb-6 rounded-sm border border-gold-dim bg-ink-raised px-4 py-3">
       <p
@@ -226,10 +226,10 @@
     </p>
   {/if}
 
-  {#if total > 0}
-    <Collapsible.Root bind:open={threadsOpen} class="mt-4">
+  <Collapsible.Root bind:open={threadsOpen} class="mt-3 min-h-8">
+    {#if total > 0}
       <Collapsible.Trigger
-        class="flex h-auto items-center gap-2 rounded-sm border border-ink-border bg-ink-raised px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-warm-faint transition-colors hover:border-gold-dim hover:text-warm"
+        class="flex min-h-8 items-center gap-2 rounded-sm border border-ink-border bg-ink-raised px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.08em] text-warm-faint transition-colors hover:border-gold-dim hover:text-warm"
       >
         <span class="text-gold-muted">⊹</span>
         <span>{total} conversation{total === 1 ? "" : "s"}</span>
@@ -308,8 +308,8 @@
           {/if}
         </div>
       </Collapsible.Content>
-    </Collapsible.Root>
-  {/if}
+    {/if}
+  </Collapsible.Root>
 
   {#if extraEntries.length > 0}
     <Collapsible.Root bind:open={extraOpen} class="mt-4">

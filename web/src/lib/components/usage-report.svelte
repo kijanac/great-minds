@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import type { Usage } from "@great-minds/domain";
   import { daily, ledger, money, monthName, shiftMonth, total, type Line } from "#lib/usage.ts";
@@ -7,12 +6,10 @@
   let {
     data,
     view,
-    current,
     change,
   }: {
     data: Usage;
     view: { month: string; by: string; tabs: string[]; day: number; admin: boolean };
-    current: string;
     change: (values: Record<string, string>) => void;
   } = $props();
   const month = $derived(view.month);
@@ -25,24 +22,7 @@
   const select = (value: number) => change({ day: value ? String(value) : "" });
 </script>
 
-<section aria-label="Monthly totals" class="border-t border-warm pt-2">
-  <div class="-ml-3 flex items-center text-[21px] tracking-tight md:text-[25px]">
-    <button
-      class="grid size-11 cursor-pointer place-items-center text-gold disabled:opacity-30"
-      disabled={month === "1000-01"}
-      aria-label="Previous month"
-      onclick={() => change({ month: previous, day: "" })}><ChevronLeft size={17} /></button
-    >
-    <h2>{monthName(month)}</h2>
-    <button
-      class="grid size-11 cursor-pointer place-items-center text-gold disabled:cursor-default disabled:opacity-30"
-      disabled={month === current}
-      aria-label="Next month"
-      onclick={() => change({ month: shiftMonth(month, 1), day: "" })}
-      ><ChevronRight size={17} /></button
-    >
-    <span class="ml-auto">{money(total(data.entries))}</span>
-  </div>
+<section aria-label="Monthly totals">
   <div
     class="flex flex-wrap justify-between gap-x-3 font-mono text-[12px] text-warm-faint md:text-[13px]"
   >

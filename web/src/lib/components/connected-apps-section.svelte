@@ -10,6 +10,7 @@
   import { API_BASE } from "#lib/api/base-url.ts";
   import AccessRow from "#lib/components/access-row.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
+  import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import {
@@ -80,7 +81,7 @@
   }
 </script>
 
-<SettingsSection title="Connected apps">
+<SettingsSection title="Connected apps" loading={connectionsQuery.isLoading}>
   {#snippet action()}
     <Button
       variant="ghost"
@@ -111,6 +112,11 @@
 
   {#if connectionsQuery.isLoading && connections.length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
+  {:else if connectionsQuery.isLoadingError}
+    <ErrorState
+      message="Couldn’t load connected apps."
+      onRetry={() => void connectionsQuery.refetch()}
+    />
   {:else if connections.length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>No apps signed in</p>
   {:else}

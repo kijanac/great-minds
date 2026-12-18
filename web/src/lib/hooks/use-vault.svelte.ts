@@ -30,12 +30,12 @@ export function useVaults() {
   }));
 }
 
-export function useVaultDetail(vaultId: () => Uuid | null, enabled: () => boolean = () => true) {
+export function useVaultDetail(vaultId: () => Uuid | null) {
   return createQuery(() => {
     const id = vaultId();
     return {
       queryKey: ["vault", id, "detail"],
-      queryFn: id !== null && enabled() ? () => getVaultDetail(id) : skipToken,
+      queryFn: id !== null ? () => getVaultDetail(id) : skipToken,
     };
   });
 }

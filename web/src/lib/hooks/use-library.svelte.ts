@@ -20,7 +20,7 @@ import {
 } from "#lib/api/sources.ts";
 import { requestCompile } from "#lib/api/jobs.ts";
 import { fetchWikiArticles, fetchWikiContents } from "#lib/api/wiki.ts";
-import { useVaultDetail } from "#lib/hooks/use-vault.svelte.ts";
+import { useVaults } from "#lib/hooks/use-vault.svelte.ts";
 import { vaultHref } from "#lib/vault-selection.ts";
 
 const PAGE_SIZE = 50;
@@ -133,7 +133,8 @@ export function useLibrary(vaultId: Uuid | null) {
     };
   });
 
-  const role = useVaultDetail(() => vaultId);
+  const vaults = useVaults();
+  const vault = $derived(vaults.data?.find((entry) => entry.id === vaultId));
 
   const sourceTotal = $derived(
     (showContents ? sourceCount.data : sources.data?.pages[0])?.pagination.total ?? null,
@@ -241,8 +242,11 @@ export function useLibrary(vaultId: Uuid | null) {
     chooseType,
     contents,
     deleteSource,
+    get vault() {
+      return vault;
+    },
     get canUpdate() {
-      return role.data?.role === "owner";
+      return vault?.role === "owner";
     },
     get lastUpdated() {
       const times = (contents.data?.articles ?? []).flatMap((article) =>
@@ -267,7 +271,7 @@ export function useLibrary(vaultId: Uuid | null) {
     update,
     startUpdate,
     get role() {
-      return role.data?.role ?? null;
+      return vault?.role ?? null;
     },
     get search() {
       return search;

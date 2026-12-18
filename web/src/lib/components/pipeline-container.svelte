@@ -6,8 +6,6 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import { useQueryClient } from "@tanstack/svelte-query";
   import { onDestroy, untrack } from "svelte";
-  import { cubicOut } from "svelte/easing";
-  import { fly } from "svelte/transition";
 
   import { errorMessage, newUuid } from "@great-minds/client";
   import { run } from "#lib/api/app.ts";
@@ -15,6 +13,7 @@
   import { cancelJob, requestCompile, retryUrlJob, startUrlJob } from "#lib/api/jobs.ts";
   import { auth } from "#lib/auth.svelte.ts";
   import RunOutcome from "#lib/components/run-outcome.svelte";
+  import { LoadingState } from "#lib/components/ui/feedback/index.ts";
   import RunProgress from "#lib/components/run-progress.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
@@ -253,7 +252,7 @@
     >
       <ArrowLeft size={14} />
     </Button>
-    {#if isRunning && routeJobId && jobVaultId && canManage}
+    {#if (progress.running || fileBatch?.status === "uploading") && isRunning && canManage}
       <Button
         variant="ghost"
         size="xs"
@@ -327,6 +326,8 @@
             )}
           {/if}
         </div>
+      {:else if routeJobId && !draft && !fileBatch && isRunning && !progress.running && !progress.streamError}
+        <LoadingState label="Opening run…" />
       {:else if draft || (fileBatch?.status === "uploading" && isRunning)}
         {#if uploadStatus}
           <p role="status" class="mb-6 font-serif text-[length:var(--text-body)] text-warm-dim">
@@ -466,7 +467,7 @@
           {/if}
         </div>
       {:else if progress.overallDone}
-        <div in:fly={{ y: 8, duration: 300, easing: cubicOut }}>
+        <div class="motion-safe:animate-[slide-up_0.3s_ease-out]">
           <RunOutcome outcome={progress.outcome} vaultId={jobVaultId} onOpen={openOutcomeArticle} />
           <Button
             variant="outline"

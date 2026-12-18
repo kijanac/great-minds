@@ -64,7 +64,7 @@
   }
 </script>
 
-<SettingsSection title="Members">
+<SettingsSection title="Members" loading={members.isLoading || methods.isLoading}>
   {#snippet action()}
     {#if members.data?.some((member) => member.role !== "owner")}
       <VaultOwnershipTransfer members={members.data} onTransfer={transfer} />

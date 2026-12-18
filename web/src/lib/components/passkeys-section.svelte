@@ -12,6 +12,7 @@
   import SignOutDialog, { type SignOutTarget } from "#lib/components/sign-out-dialog.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
+  import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
@@ -113,7 +114,7 @@
   }
 </script>
 
-<SettingsSection title="Passkeys">
+<SettingsSection title="Passkeys" loading={passkeysQuery.isLoading}>
   {#snippet action()}
     {#if !naming}
       <Button variant="ghost" onclick={startNaming} class={SETTINGS_ACTION_CLASS}>
@@ -167,6 +168,8 @@
 
   {#if passkeysQuery.isLoading}
     <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
+  {:else if passkeysQuery.isLoadingError}
+    <ErrorState message="Couldn’t load passkeys." onRetry={() => void passkeysQuery.refetch()} />
   {:else if (passkeysQuery.data ?? []).length === 0}
     <p class={SETTINGS_EMPTY_CLASS}>No passkeys yet</p>
   {:else}
