@@ -36,6 +36,22 @@ tofu -chdir=infra init -backend-config="bucket=soclib-tofu-state-prod"
 tofu -chdir=infra plan
 ```
 
+### Internal network
+
+The `internal` attachment reserves `10.30.0.22` in the shared network registry. The
+`openbao-client` group provides a private HTTPS path to OpenBao, not access to any
+secret. For adoption allow only an in-place VM update adding those two items. Keep
+both public IP families, existing groups and ports, SSH settings, labels, disk,
+protection, buckets, IAM and first-boot data unchanged. Reject any other change.
+
+After attachment match the new MAC in the guest before enabling DHCP in the shared
+base. Accept its /32 lease and subnet routes without replacing the public defaults
+or DNS. Verify `ip route get 10.30.0.10` selects source `10.30.0.22`, private TLS to
+`kv.ops.soclib.io`, public IPv4 and IPv6, application health, replication and fresh
+scheduled pulls. Keep the approved local files available during OpenBao outages.
+
+### Operator access
+
 Never commit any of those values. The first apply creates everything, so it needs an
 administrator's key; the stack's CI key (`ci-policy.json`, role `great-minds-infra-ci`) can only
 read and plan.
