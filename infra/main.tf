@@ -66,6 +66,11 @@ data "exoscale_security_group" "telemetry_client" {
   name = "telemetry-client"
 }
 
+# OpenBao owns the group and the internal VPC. Membership is not a KV grant.
+data "exoscale_security_group" "openbao_client" {
+  name = "openbao-client"
+}
+
 resource "exoscale_compute_instance" "great_minds" {
   zone        = local.zone
   name        = "great-minds"
@@ -79,7 +84,13 @@ resource "exoscale_compute_instance" "great_minds" {
   security_group_ids = [
     exoscale_security_group.great_minds.id,
     data.exoscale_security_group.telemetry_client.id,
+    data.exoscale_security_group.openbao_client.id,
   ]
+
+  vpc {
+    id         = module.internal.attachment.id
+    interfaces = module.internal.attachment.interfaces
+  }
 
   # First boot only: shared host setup, then Great Minds' bootstrap.
   user_data = module.base.user_data
