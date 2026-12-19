@@ -15,6 +15,8 @@
     action,
     count,
     onStep,
+    sections,
+    passageHref,
     onDismiss,
     children,
   }: {
@@ -27,10 +29,13 @@
     action?: { label: string; open: (event: MouseEvent) => void };
     count?: number;
     onStep?: (n: number) => void;
+    sections?: Snippet;
+    passageHref?: string;
     onDismiss: (restore: boolean) => void;
     children: Snippet;
   } = $props();
   let surface: HTMLElement;
+  let previous: HTMLElement | undefined;
   const id = $props.id();
   const label = $derived(count ? `Footnote ${number}` : `Citation ${number}`);
 
@@ -43,6 +48,17 @@
     trigger.setAttribute("aria-controls", id);
     surface.style.removeProperty("top");
     surface.style.removeProperty("max-height");
+    if (!beside && count && pane && previous && previous !== trigger) {
+      const area = pane.getBoundingClientRect();
+      const sheet = surface.getBoundingClientRect();
+      const top = surface.hasAttribute("data-above") ? sheet.bottom : area.top;
+      const bottom = surface.hasAttribute("data-above") ? area.bottom : sheet.top;
+      const ref = trigger.getBoundingClientRect();
+      if (ref.top < top + 16 || ref.bottom > bottom - 16)
+        pane.scrollTop += ref.top - (top + bottom) / 2;
+    }
+    previous = trigger;
+    if (beside) surface.removeAttribute("data-above");
     function place() {
       if (!trigger.isConnected) return onDismiss(false);
       const area = pane?.getBoundingClientRect();
@@ -64,15 +80,15 @@
       } else {
         surface.style.left = `${area?.left ?? 0}px`;
         surface.style.width = `${area?.width ?? innerWidth}px`;
-        const limit = Math.min(bottom, innerHeight - surface.offsetHeight);
-        if (pane && (ref.bottom > limit - 16 || ref.top < top + 16))
-          pane.scrollTop += ref.top - (top + limit) / 2;
+        const space = surface.offsetHeight + 12;
+        if (ref.top < space || ref.bottom > innerHeight - space)
+          surface.toggleAttribute("data-above", ref.top > innerHeight - ref.bottom);
       }
     }
     const observer = new ResizeObserver(place);
     observer.observe(surface);
     if (pane) observer.observe(pane);
-    if (body) observer.observe(body);
+    if (beside && body) observer.observe(body);
     place();
     if (beside) window.addEventListener("scroll", place, true);
     return () => {
@@ -122,6 +138,7 @@
   {id}
   aria-label={label}
   class:margin
+  class:passage={passageHref !== undefined}
   class="note fixed z-[150] flex flex-col font-serif text-[14px] leading-[1.65] wrap-anywhere print:hidden"
   data-citation-card={(!count && !margin) || undefined}
   data-citation-peek={(!count && margin) || undefined}
@@ -130,9 +147,13 @@
 >
   <div class="flex min-h-11 shrink-0 items-center gap-2.5 text-(--note-accent)">
     <span class="text-[21px] leading-none italic">{number}</span>
-    {#if byline}<span class="min-w-0 max-h-[6em] overflow-y-auto italic">{byline}</span>{/if}
-    {#if detail}<span class="font-mono text-[10px] text-warm-ghost">{detail}</span>{/if}
+    {#if byline}
+      <span class="min-w-0 max-h-[2lh] overflow-y-auto overscroll-contain leading-[1.45] italic"
+        >{byline}</span
+      >
+    {/if}
     <span class="flex-1 border-t border-current/40"></span>
+    {#if detail}<span class="shrink-0 font-mono text-[10px] text-warm-ghost">{detail}</span>{/if}
     <button
       type="button"
       class="grid size-11 shrink-0 place-items-center text-warm-ghost"
@@ -141,8 +162,11 @@
       onclick={() => onDismiss(true)}><X size={15} /></button
     >
   </div>
-  {#key anchor}
-    <div class="copy min-h-0 overflow-y-auto overscroll-contain pb-1.5" aria-live="polite">
+  {#key passageHref ?? anchor}
+    <div
+      class="copy min-h-0 flex-auto overflow-y-auto overscroll-contain pb-1.5"
+      aria-live="polite"
+    >
       {#if title}<div
           class="mb-2 text-[17px] leading-[1.4] tracking-[-0.025em] text-balance text-(--note-title)"
         >
@@ -151,13 +175,14 @@
       {@render children()}
     </div>
   {/key}
-  {#if action || (count && count > 1)}
+  {#if action || sections || (count && count > 1)}
     <div class="flex shrink-0 items-center justify-between text-(--note-accent)">
       {#if action}<button
           type="button"
-          class="flex min-h-11 items-center gap-2 text-left text-[15px] italic hover:underline underline-offset-4"
+          class="flex min-h-11 shrink-0 items-center gap-2 text-left text-[15px] italic hover:underline underline-offset-4"
           onclick={action.open}>{action.label}<ArrowRight size={16} /></button
         >{/if}
+      {@render sections?.()}
       {#if count && count > 1}
         <div class="ml-auto flex items-center font-mono text-[11px]" class:-mr-3={!margin}>
           <button
@@ -211,9 +236,26 @@
     bottom: 0;
     background: var(--background);
     border-top: 1px solid var(--note-accent);
-    padding: 0 20px max(10px, env(safe-area-inset-bottom));
-    max-height: max(10rem, 56dvh);
+    padding: 0 max(20px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+      max(20px, env(safe-area-inset-left));
+    height: min(16rem, 46dvh);
     box-shadow: 0 -8px 26px #2518070d;
+  }
+  .note:global([data-above]) {
+    top: 0;
+    bottom: auto;
+    border-top: 0;
+    border-bottom: 1px solid var(--note-accent);
+    padding-block: max(6px, env(safe-area-inset-top)) 4px;
+  }
+  .note.passage:not(.margin) {
+    height: min(20rem, 46dvh);
+  }
+  .margin[data-citation-peek] {
+    height: 16rem;
+  }
+  .margin.passage {
+    height: 22rem;
   }
   .note > * {
     width: 100%;

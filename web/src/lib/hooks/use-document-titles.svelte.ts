@@ -6,7 +6,7 @@ import { fetchDocumentTitles } from "#lib/api/doc.ts";
 import { researchTitles } from "#lib/research-steps.ts";
 import type { Exchange, SourceRef } from "#lib/types.ts";
 
-export type DocumentLookup = (path: string) => DocumentTitle | undefined;
+export type DocumentLookup = (path: string) => DocumentTitle | null | undefined;
 
 export function useDocumentTitles(
   vaultId: () => Uuid | null,
@@ -42,8 +42,9 @@ export function useDocumentTitles(
     };
   });
   return (path) => {
-    const row = lookup.data?.get(path);
     const title = known.get(path);
+    if (!title && lookup.isLoading && requested.includes(path)) return null;
+    const row = lookup.data?.get(path);
     return title ? { path, title, author: row?.author ?? null, precis: row?.precis ?? null } : row;
   };
 }
