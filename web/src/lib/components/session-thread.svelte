@@ -328,7 +328,6 @@
               </div>
             {/if}
             <div class="ml-auto flex items-center gap-2">
-              <CopyAnswer answer={exchange.answer} />
               {#if session.sessionId && session.vaultId && (vaultRole === "owner" || vaultRole === "editor")}
                 <PromoteButton
                   vaultId={session.vaultId}
@@ -338,6 +337,7 @@
                   locked={!me.canUseModels}
                 />
               {/if}
+              <CopyAnswer answer={exchange.answer} />
             </div>
           </div>
         {/if}

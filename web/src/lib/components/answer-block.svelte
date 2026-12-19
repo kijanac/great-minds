@@ -21,7 +21,7 @@
   import { selectionExcerpt } from "#lib/selection-passage.ts";
   import { splitStreamingMarkdown } from "#lib/streaming-markdown.ts";
   import type { SelectionInfo, ThreadLike } from "#lib/types.ts";
-  import type { Paragraph, typeset } from "#lib/typeset.ts";
+  import { type Paragraph, typeset } from "#lib/typeset.ts";
 
   let {
     text,
@@ -120,12 +120,9 @@
     )
       return;
     let active = true;
-    void Promise.all([import("#lib/typeset.ts"), document.fonts.ready]).then(
-      ([module]) => {
-        if (active) setter = module.typeset(element, layouts, streamed);
-      },
-      () => undefined,
-    );
+    void document.fonts.ready.then(() => {
+      if (active) setter = typeset(element, layouts, streamed);
+    });
     return () => {
       active = false;
       setter?.destroy();

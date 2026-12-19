@@ -33,8 +33,9 @@ async function allMembers<T>(
   }
 }
 
-export function fetchVaults(signal?: AbortSignal): Promise<readonly VaultOverview[]> {
-  return run(allVaults(api).pipe(Effect.map((vaults) => vaults.items)), { signal });
+export async function fetchVaults(signal?: AbortSignal) {
+  const { items, roles } = await run(allVaults(api), { signal });
+  return items.map((vault) => ({ ...vault, role: roles[vault.id] }));
 }
 
 export function createVault(input: CreateVaultInput): Promise<VaultOverview> {

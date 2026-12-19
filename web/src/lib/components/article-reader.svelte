@@ -22,7 +22,7 @@
   import SuggestionForm, { type SuggestionPayload } from "#lib/components/suggestion-form.svelte";
   import { ErrorState, LoadingState, Opening } from "#lib/components/ui/feedback/index.ts";
   import { useReferencePromotion } from "#lib/hooks/use-reference-promotion.svelte.ts";
-  import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
+  import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import {
     useArticleLinks,
     useArticleLinksForReader,
@@ -89,16 +89,9 @@
       ? resolvedPath.slice("wiki/".length, -".md".length)
       : null,
   );
-  const vaultDetail = useVaultDetail(
-    () => readerVault,
-    () => wikiSlug !== null,
-  );
+  const role = $derived(wikiSlug && vaults.data?.find((vault) => vault.id === readerVault)?.role);
   const suggestionMode = $derived<UserSuggestionResult["mode"] | null>(
-    vaultDetail.data?.role === "owner"
-      ? "ingested"
-      : vaultDetail.data?.role === "editor"
-        ? "proposed"
-        : null,
+    role === "owner" ? "ingested" : role === "editor" ? "proposed" : null,
   );
   const articleLinks = useArticleLinks(
     () => readerVault,

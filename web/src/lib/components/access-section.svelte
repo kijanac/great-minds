@@ -72,7 +72,7 @@
   }
 </script>
 
-<SettingsSection title="People">
+<SettingsSection title="People" loading={people.isLoading}>
   {#if people.isError}
     <ErrorState message="Couldn’t load people." onRetry={() => void people.refetch()} />
   {:else if people.isPending}

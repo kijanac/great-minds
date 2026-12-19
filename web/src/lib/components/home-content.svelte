@@ -45,7 +45,7 @@
   import { useReferences } from "#lib/hooks/use-references.svelte.ts";
   import { useWorkbookList } from "#lib/hooks/use-workbook-list.svelte.ts";
   import { morph } from "#lib/morph.ts";
-  import { activeVault, useVaultDetail, useVaults } from "#lib/hooks/use-vault.svelte.ts";
+  import { activeVault, useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { ExportController } from "#lib/hooks/use-session-export.svelte.ts";
   import { Conversation } from "#lib/conversation.svelte.ts";
   import type { LinkDestination } from "#lib/markdown-links.ts";
@@ -136,7 +136,6 @@
   );
 
   const isActive = $derived(session.phase !== "idle");
-  const vaultDetail = useVaultDetail(conversationVault, () => isActive);
   const panelQuery = usePanelContent(conversationVault, () => card.selectedCard);
   const lookup = useDocumentTitles(
     () => (readOnly ? null : session.vaultId),
@@ -343,7 +342,10 @@
         {/if}
         <div class="h-full" hidden={publication.open}>
           {#if !isActive}
-            <div bind:this={scroller} class="absolute inset-0 overflow-y-auto px-4 pb-24 md:px-10">
+            <div
+              bind:this={scroller}
+              class="absolute inset-0 overflow-y-scroll px-4 pb-24 md:px-10"
+            >
               <div
                 class={`mx-auto grid w-full max-w-[640px] grid-cols-1 justify-items-center transition-[padding-top] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                   list.current ? "pt-6" : "pt-[clamp(24px,16vh-54px,116px)]"
@@ -361,11 +363,13 @@
                     >
                       <VaultRoll name={currentVault.name} compact />
                     </a>
-                    <AttentionIndicator
-                      status={attention.status}
-                      count={attention.adminGroups.length}
-                      onOpen={() => void goto("/attention")}
-                    />
+                    <span class="flex w-[18px] shrink-0 justify-center">
+                      <AttentionIndicator
+                        status={attention.status}
+                        count={attention.adminGroups.length}
+                        onOpen={() => void goto("/attention")}
+                      />
+                    </span>
                     <VaultSwitcher />
                   </div>
                 {/if}
@@ -440,7 +444,7 @@
                 {session}
                 {lookup}
                 {readOnly}
-                vaultRole={readOnly ? null : (vaultDetail.data?.role ?? null)}
+                vaultRole={readOnly ? null : (currentVault?.role ?? null)}
                 panelDocked={!!card.selectedCard}
                 onCardClick={vaultLinks.toggle}
                 onOpenTrail={vaultLinks.openTrail}

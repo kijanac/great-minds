@@ -5,6 +5,7 @@
   import Check from "@lucide/svelte/icons/check";
 
   import { api, run } from "#lib/api/app.ts";
+  import { Opening } from "#lib/components/ui/feedback/index.ts";
   import Gathering from "#lib/components/gathering.svelte";
   import { SETTINGS_FIELD_LABEL_CLASS } from "#lib/control-styles.ts";
 
@@ -68,7 +69,7 @@
 <div class="flex h-dvh flex-col overflow-y-auto bg-ink">
   <div class="m-auto w-full max-w-sm shrink-0 space-y-7 px-6 py-8">
     {#if view.kind === "loading" || view.kind === "leaving"}
-      <p class="text-center font-mono text-small text-warm-ghost">…</p>
+      <Opening />
     {:else}
       <div class="text-center">
         <Gathering class="size-[42px]" />

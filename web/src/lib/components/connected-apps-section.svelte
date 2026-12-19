@@ -9,7 +9,7 @@
   import { api, run } from "#lib/api/app.ts";
   import { API_BASE } from "#lib/api/base-url.ts";
   import AccessRow from "#lib/components/access-row.svelte";
-  import SettingsSection from "#lib/components/settings-section.svelte";
+  import AccessList from "#lib/components/access-list.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
   import {
@@ -18,8 +18,6 @@
     POPOVER_SURFACE_CLASS,
     SETTINGS_ACTION_CLASS,
     SETTINGS_FIELD_LABEL_CLASS,
-    SETTINGS_EMPTY_CLASS,
-    SETTINGS_LIST_CLASS,
   } from "#lib/control-styles.ts";
   import { accessText, formatShortDate } from "#lib/utils.ts";
 
@@ -48,8 +46,6 @@
 
   let confirmOpen = $state(false);
   let selected = $state<OAuthConnection | null>(null);
-
-  const connections = $derived(connectionsQuery.data ?? []);
 
   const nameOf = (connection: OAuthConnection) =>
     connection.computer === null
@@ -80,7 +76,12 @@
   }
 </script>
 
-<SettingsSection title="Connected apps">
+<AccessList
+  title="Connected apps"
+  query={connectionsQuery}
+  failure="Couldn’t load connected apps."
+  empty="No apps signed in"
+>
   {#snippet action()}
     <Button
       variant="ghost"
@@ -109,24 +110,18 @@
     </div>
   {/if}
 
-  {#if connectionsQuery.isLoading && connections.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
-  {:else if connections.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>No apps signed in</p>
-  {:else}
-    <ul class={SETTINGS_LIST_CLASS}>
-      {#each connections as connection (connection.grant_id)}
-        <AccessRow
-          name={nameOf(connection)}
-          summary={summaryOf(connection)}
-          details={detailsOf(connection)}
-          removeText="sign out"
-          onRemove={() => askToRevoke(connection)}
-        />
-      {/each}
-    </ul>
-  {/if}
-</SettingsSection>
+  {#snippet rows(connections)}
+    {#each connections as connection (connection.grant_id)}
+      <AccessRow
+        name={nameOf(connection)}
+        summary={summaryOf(connection)}
+        details={detailsOf(connection)}
+        removeText="sign out"
+        onRemove={() => askToRevoke(connection)}
+      />
+    {/each}
+  {/snippet}
+</AccessList>
 
 <AlertDialog.Root bind:open={confirmOpen}>
   <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>

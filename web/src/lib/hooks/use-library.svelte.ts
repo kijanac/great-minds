@@ -20,7 +20,10 @@ import {
 } from "#lib/api/sources.ts";
 import { requestCompile } from "#lib/api/jobs.ts";
 import { fetchWikiArticles, fetchWikiContents } from "#lib/api/wiki.ts";
-import { useVaultDetail } from "#lib/hooks/use-vault.svelte.ts";
+import { useActiveJobs } from "#lib/hooks/use-active-job.svelte.ts";
+import { useArticleLinksForReader } from "#lib/hooks/use-document.svelte.ts";
+import { useMe } from "#lib/hooks/use-me.svelte.ts";
+import { useVaults } from "#lib/hooks/use-vault.svelte.ts";
 import { vaultHref } from "#lib/vault-selection.ts";
 
 const PAGE_SIZE = 50;
@@ -31,7 +34,7 @@ export const LIBRARY_SOURCES = "sources";
 export const invalidateSourceLists = (queryClient: QueryClient, vaultId: Uuid) =>
   queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "library-sources"] });
 
-export function useLibrary(vaultId: Uuid | null) {
+export function useLibrary(vaultId: Uuid) {
   const queryClient = useQueryClient();
   let search = $state(page.url.searchParams.get("q") ?? "");
   let actionId = $state<Uuid | null>(null);
@@ -70,24 +73,19 @@ export function useLibrary(vaultId: Uuid | null) {
 
   const sourceCount = createQuery(() => ({
     queryKey: ["vault", vaultId, "library-sources", "count"],
-    queryFn:
-      vaultId && showContents
-        ? ({ signal }) => run(fetchSourceDocuments(vaultId, { limit: 0 }), { signal })
-        : skipToken,
+    queryFn: showContents
+      ? ({ signal }) => run(fetchSourceDocuments(vaultId, { limit: 0 }), { signal })
+      : skipToken,
   }));
 
   const contents = createQuery(() => ({
     queryKey: ["vault", vaultId, "library-contents"],
-    queryFn:
-      vaultId && showContents
-        ? ({ signal }) => run(fetchWikiContents(vaultId), { signal })
-        : skipToken,
+    queryFn: showContents ? ({ signal }) => run(fetchWikiContents(vaultId), { signal }) : skipToken,
   }));
 
   const update = createMutation(() => ({
-    mutationFn: (vault: Uuid) => run(requestCompile(vault)),
-    onSuccess: (_, vault) =>
-      queryClient.invalidateQueries({ queryKey: ["vault", vault, "active-job"] }),
+    mutationFn: () => run(requestCompile(vaultId)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["vault", vaultId, "active-job"] }),
   }));
 
   const articles = createInfiniteQuery(() => {
@@ -96,7 +94,7 @@ export function useLibrary(vaultId: Uuid | null) {
     return {
       queryKey: ["vault", vaultId, "library-articles", searchQuery, activeTag],
       queryFn:
-        vaultId && !showContents && activeType !== LIBRARY_SOURCES
+        !showContents && activeType !== LIBRARY_SOURCES
           ? ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
               run(
                 fetchWikiArticles(vaultId, { contains, tag, limit: PAGE_SIZE, offset: pageParam }),
@@ -115,7 +113,7 @@ export function useLibrary(vaultId: Uuid | null) {
     return {
       queryKey: ["vault", vaultId, "library-sources", type ?? LIBRARY_ALL, searchQuery, activeTag],
       queryFn:
-        vaultId && !showContents && activeType !== LIBRARY_ARTICLES
+        !showContents && activeType !== LIBRARY_ARTICLES
           ? ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
               run(
                 fetchSourceDocuments(vaultId, {
@@ -133,24 +131,19 @@ export function useLibrary(vaultId: Uuid | null) {
     };
   });
 
-  const role = useVaultDetail(() => vaultId);
+  const me = useMe();
+  const activeJobs = useActiveJobs(() => vaultId);
+  const vaults = useVaults();
+  const vault = $derived(vaults.data?.find((entry) => entry.id === vaultId));
 
   const sourceTotal = $derived(
     (showContents ? sourceCount.data : sources.data?.pages[0])?.pagination.total ?? null,
   );
-  // Wiki pin: a wiki article whose title or slug matches the active tag
-  // (case-insensitive), surfaced from the already-fetched articles as a
-  // distinct synthesis row. Absence is normal.
-  const pinArticle = $derived(
-    activeTag === ""
-      ? null
-      : (articles.data?.pages
-          .flatMap((result) => result.items)
-          .find(
-            (article) =>
-              article.title.toLowerCase() === activeTag.toLowerCase() ||
-              article.slug.toLowerCase() === activeTag.toLowerCase(),
-          ) ?? null),
+  const articleItems = $derived(
+    articles.isEnabled ? (articles.data?.pages.flatMap((page) => page.items) ?? []) : [],
+  );
+  const sourceItems = $derived(
+    sources.isEnabled ? (sources.data?.pages.flatMap((page) => page.items) ?? []) : [],
   );
 
   function replaceLibraryUrl(params: URLSearchParams) {
@@ -165,10 +158,9 @@ export function useLibrary(vaultId: Uuid | null) {
     replaceLibraryUrl(new URLSearchParams());
   }
 
-  function chooseType(value: string) {
+  function showSources() {
     const params = new URLSearchParams(page.url.search);
-    if (!value || value === LIBRARY_ALL) params.delete("type");
-    else params.set("type", value);
+    params.set("type", LIBRARY_SOURCES);
     replaceLibraryUrl(params);
   }
 
@@ -187,9 +179,8 @@ export function useLibrary(vaultId: Uuid | null) {
     }
   }
 
-  const deleteSource = async (sourceId: Uuid) => {
-    if (vaultId === null) return false;
-    return act(
+  const deleteSource = (sourceId: Uuid) =>
+    act(
       sourceId,
       async () => {
         await run(deleteSourceDocument(vaultId, sourceId));
@@ -197,11 +188,9 @@ export function useLibrary(vaultId: Uuid | null) {
       },
       "Failed to delete source",
     );
-  };
 
-  const requestDeletion = async (sourceId: Uuid) => {
-    if (vaultId === null) return false;
-    return act(
+  const requestDeletion = (sourceId: Uuid) =>
+    act(
       sourceId,
       async () => {
         await run(requestSourceDeletion(vaultId, sourceId));
@@ -209,16 +198,10 @@ export function useLibrary(vaultId: Uuid | null) {
       },
       "Failed to request source deletion",
     );
-  };
-
-  const startUpdate = () => {
-    if (vaultId !== null)
-      update.mutate(vaultId, {
-        onSuccess: (job) => void goto(vaultHref(`/pipeline/runs/${job.id}`, job.vault_id)),
-      });
-  };
 
   return {
+    articleLink: useArticleLinksForReader(vaultId, null).link,
+    openSource: (id: Uuid) => void goto(vaultHref(`/source/${id}`, vaultId)),
     get actionError() {
       return actionError;
     },
@@ -235,26 +218,32 @@ export function useLibrary(vaultId: Uuid | null) {
       return activeTag;
     },
     get articleItems() {
-      return articles.data?.pages.flatMap((result) => result.items) ?? [];
+      return articleItems;
     },
     articles,
-    chooseType,
+    showSources,
     contents,
     deleteSource,
-    get canUpdate() {
-      return role.data?.role === "owner";
+    get vault() {
+      return vault;
+    },
+    get opening() {
+      return (
+        (showContents && contents.isPending) ||
+        (vault?.role === "owner" && activeJobs.query.isLoading)
+      );
+    },
+    get locked() {
+      return !me.canUseModels;
+    },
+    get pipelineHref() {
+      return activeJobs.href;
     },
     get lastUpdated() {
       const times = (contents.data?.articles ?? []).flatMap((article) =>
         article.updated_at === null ? [] : [article.updated_at.getTime()],
       );
       return times.length === 0 ? null : new Date(Math.max(...times));
-    },
-    get loading() {
-      return articles.isLoading || sources.isLoading;
-    },
-    get pinArticle() {
-      return pinArticle;
     },
     requestDeletion,
     showAll,
@@ -265,10 +254,10 @@ export function useLibrary(vaultId: Uuid | null) {
       return sourceTotal;
     },
     update,
-    startUpdate,
-    get role() {
-      return role.data?.role ?? null;
-    },
+    startUpdate: () =>
+      update.mutate(undefined, {
+        onSuccess: (job) => void goto(vaultHref(`/pipeline/runs/${job.id}`, job.vault_id)),
+      }),
     get search() {
       return search;
     },
@@ -276,7 +265,7 @@ export function useLibrary(vaultId: Uuid | null) {
       search = value;
     },
     get sourceItems() {
-      return sources.data?.pages.flatMap((result) => result.items) ?? [];
+      return sourceItems;
     },
     sources,
   };

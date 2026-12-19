@@ -4,8 +4,13 @@
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 
   import { errorMessage } from "@great-minds/client";
-  import { deleteVault, getVaultConfig, updateVaultConfig } from "#lib/api/vaults.ts";
-  import { switchVault, useRenameVault, useVaultDetail } from "#lib/hooks/use-vault.svelte.ts";
+  import {
+    deleteVault,
+    getVaultConfig,
+    getVaultDetail,
+    updateVaultConfig,
+  } from "#lib/api/vaults.ts";
+  import { switchVault, useRenameVault } from "#lib/hooks/use-vault.svelte.ts";
   import VaultTitle from "#lib/components/vault-title.svelte";
   import VaultMembersSection from "#lib/components/vault-members-section.svelte";
   import SettingsSection from "#lib/components/settings-section.svelte";
@@ -35,7 +40,10 @@
   let confirmation = $state("");
   let deleteError = $state<string | null>(null);
 
-  const vault = useVaultDetail(() => vaultId);
+  const vault = createQuery(() => ({
+    queryKey: ["vault", vaultId, "detail"],
+    queryFn: () => getVaultDetail(vaultId),
+  }));
   const rename = useRenameVault();
   const isOwner = $derived(vault.data?.role === "owner");
   const config = createQuery(() => ({

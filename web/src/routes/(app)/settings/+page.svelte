@@ -41,12 +41,12 @@
 <div class="flex h-dvh flex-col overflow-hidden">
   <PageHeader />
 
-  <main class="min-h-0 flex-1 overflow-y-auto">
+  <main class="min-h-0 flex-1 overflow-y-scroll">
     <div
       class="mx-auto flex max-w-[640px] flex-col gap-[26px] px-4 pt-6 pb-24 sm:gap-9 sm:px-10 sm:pt-10"
     >
       <h1 class="editorial-title -mb-1.5">Settings</h1>
-      <SettingsSection title="Vaults">
+      <SettingsSection title="Vaults" loading={vaults.isLoading || methods.isLoading}>
         {#snippet action()}
           <Button
             variant="ghost"
@@ -105,7 +105,7 @@
       {#if me.admin && methods.data?.oidc}
         <AccessSection {ownedVaults} />
       {/if}
-      {#if methods.data?.passkey !== false}
+      {#if !methods.isLoading && methods.data?.passkey !== false}
         <PasskeysSection />
       {/if}
       <BrowsersSection />

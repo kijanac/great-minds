@@ -63,7 +63,7 @@
       bind:value={queryText}
       onSubmit={submit}
       label="ask about this article"
-      placeholder="Ask about this article…"
+      placeholder="Ask about this…"
       disabled={!me.canUseModels}
     />
     <AccountMenu />

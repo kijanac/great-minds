@@ -255,6 +255,11 @@
     {...attrs}
     data-block-offset={blockOffset}
     data-typeset={layout && tag === "p" ? "" : undefined}
+    data-illustration={tag === "p" &&
+    node.children?.length === 1 &&
+    node.children[0].tagName === "img"
+      ? ""
+      : undefined}
     class={className || undefined}
     onmouseup={(event) => {
       if (blockOffset != null) onBlockMouseUp?.(event);
@@ -266,6 +271,11 @@
 
 <style>
   @media screen {
+    [data-illustration] > :global(img:not([width]):not([height])) {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: scale-down;
+    }
     [data-typeset] {
       white-space: nowrap;
     }

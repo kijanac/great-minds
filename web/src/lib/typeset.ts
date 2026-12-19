@@ -238,9 +238,16 @@ export function typeset(root: HTMLElement, layouts: Map<HastNode, Paragraph>, st
     }
     viewport?.disconnect();
     visible.clear();
+    const bottom = pane?.getBoundingClientRect().bottom ?? window.innerHeight;
+    let inView = root.getBoundingClientRect().top < bottom;
     for (const element of root.querySelectorAll(":scope > p[data-block-offset]")) {
-      if (viewport) viewport.observe(element);
-      else {
+      if (viewport) {
+        viewport.observe(element);
+        if (!inView) continue;
+        const rect = element.getBoundingClientRect();
+        inView = rect.top < bottom;
+        if (inView && rect.bottom > 0) fit(element);
+      } else {
         visible.add(element);
         const offset = Number(element.getAttribute("data-block-offset"));
         if (paragraphs.get(offset) !== previous.get(offset)) fit(element);
@@ -260,7 +267,7 @@ export function typeset(root: HTMLElement, layouts: Map<HastNode, Paragraph>, st
   };
   let width = root.getBoundingClientRect().width;
   const resize = new ResizeObserver(([entry]) => {
-    if (entry.contentRect.width === width) return;
+    if (entry.contentRect.width === 0 || entry.contentRect.width === width) return;
     width = entry.contentRect.width;
     remeasure();
   });
