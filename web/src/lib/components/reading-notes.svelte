@@ -268,44 +268,51 @@
       {margin}
       anchor={target.anchor}
       number={citation.n}
+      passageHref={section === null ? undefined : citation.href}
       byline={wiki ? "A Great Minds synthesis" : metadata?.author}
       detail={section === null || target.hrefs.length > 1 ? undefined : sectionLabel(section)}
-      title={metadata?.title || target.label || title(citation)}
+      title={metadata === null
+        ? undefined
+        : metadata?.title || target.label || displayTitle(citation.path)}
       action={vaultId
         ? { label: wiki ? "Open article" : "Open source", open: () => open(citation) }
         : undefined}
       onDismiss={dismiss}
     >
-      {#if target.hrefs.length > 1}
-        <div class="flex flex-wrap gap-x-1 font-mono text-[12px] text-(--note-accent)">
-          {#each target.hrefs as href}
-            {@const index = citedPassage(href)}
-            {#if index !== null}
-              <button
-                type="button"
-                aria-pressed={href === citation.href}
-                class="min-h-11 min-w-11 underline-offset-4 aria-pressed:underline hover:underline"
-                onclick={() => (preview = { ...target, citation: { ...citation, href } })}
-                >{sectionLabel(index)}</button
-              >
-            {/if}
-          {/each}
-        </div>
-      {/if}
-      {#if section === null}
-        {metadata?.precis ?? ""}
-      {:else if passage.current === "loading"}
+      {#snippet sections()}
+        {#if target.hrefs.length > 1}
+          <div class="ml-2 flex min-w-0 overflow-x-auto font-mono text-[12px] text-(--note-accent)">
+            {#each target.hrefs as href}
+              {@const index = citedPassage(href)}
+              {#if index !== null}
+                <button
+                  type="button"
+                  aria-pressed={href === citation.href}
+                  class="min-h-11 min-w-11 shrink-0 px-1 underline-offset-4 aria-pressed:underline hover:underline"
+                  onclick={() => (preview = { ...target, citation: { ...citation, href } })}
+                  >{sectionLabel(index)}</button
+                >
+              {/if}
+            {/each}
+          </div>
+        {/if}
+      {/snippet}
+      {#if metadata === null || passage.current === "loading"}
         <div
           role="status"
-          aria-label="Loading passage"
-          class="h-10 rounded-sm bg-ink-raised motion-safe:animate-[pulse-fade_1.6s_ease-in-out_infinite]"
+          aria-label="Loading preview"
+          class="h-16 rounded-sm bg-ink-raised motion-safe:animate-[pulse-fade_1.6s_ease-in-out_infinite]"
         ></div>
+      {:else if section === null}
+        {metadata?.precis ?? ""}
       {:else if passage.current}
         <MarkdownView
           source={stripPassageMarkers(passage.current.body)}
           variant="panel"
           onLinkClick={follow}
         />
+      {:else if vaultId}
+        <p>Passage unavailable.</p>
       {/if}
     </ReadingNote>
   {/if}

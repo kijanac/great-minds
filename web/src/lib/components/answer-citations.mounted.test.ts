@@ -37,6 +37,7 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
     'Lenin wrote [to Martov](raw/docs/abcdef123456.md) ([§5](raw/docs/abcdef123456.md#^p4), [§11](raw/docs/abcdef123456.md#^p10)) and [the article](wiki/rsdlp.md). A claim [Letter](raw/docs/abcdef123456.md "citation") ([§5](raw/docs/abcdef123456.md#^p4), [§11](raw/docs/abcdef123456.md#^p10)).';
   const onLinkClick = vi.fn();
   const target = document.createElement("div");
+  target.dataset.readingPane = "";
   document.body.append(target);
   const component = mount(AnswerBlock, {
     target,
@@ -100,16 +101,21 @@ it("on a phone, a citation opens a card with the cited passage and each answer l
     "wiki/rsdlp.md",
   ]);
   expect(target.querySelector("[data-citation-card]")).toBeNull();
+  vi.spyOn(target, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 390, 750));
+  vi.spyOn(refs[2]!, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 730, 10, 14));
+  target.scrollTop = 331;
   refs[2]!.click();
   flushSync();
   const preview = target.querySelector("[data-citation-card]")!;
   expect(preview.textContent).toContain("Letter");
+  expect(target.scrollTop).toBe(331);
   expect(preview.querySelector('[aria-pressed="true"]')?.textContent).toBe("§5");
   clickAction("§11");
   flushSync();
   expect(preview.querySelector('[aria-pressed="true"]')?.textContent).toBe("§11");
   clickAction("Open source");
   expect(citedPassage(opened[2]!.href)).toBe(10);
+  expect(target.scrollTop).toBe(331);
 
   unmount(component);
   target.remove();
