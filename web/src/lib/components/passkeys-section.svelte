@@ -8,19 +8,16 @@
   import { errorMessage } from "@great-minds/client";
   import { registerPasskey } from "#lib/api/passkeys.ts";
   import AccessRow from "#lib/components/access-row.svelte";
-  import SettingsSection from "#lib/components/settings-section.svelte";
+  import AccessList from "#lib/components/access-list.svelte";
   import SignOutDialog, { type SignOutTarget } from "#lib/components/sign-out-dialog.svelte";
   import { Alert, AlertDescription } from "#lib/components/ui/alert/index.ts";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
-  import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import {
     DESTRUCTIVE_ACTION_CLASS,
     DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SETTINGS_ACTION_CLASS,
-    SETTINGS_EMPTY_CLASS,
-    SETTINGS_LIST_CLASS,
   } from "#lib/control-styles.ts";
   import { formatShortDate } from "#lib/utils.ts";
 
@@ -114,7 +111,12 @@
   }
 </script>
 
-<SettingsSection title="Passkeys" loading={passkeysQuery.isLoading}>
+<AccessList
+  title="Passkeys"
+  query={passkeysQuery}
+  failure="Couldn’t load passkeys."
+  empty="No passkeys yet"
+>
   {#snippet action()}
     {#if !naming}
       <Button variant="ghost" onclick={startNaming} class={SETTINGS_ACTION_CLASS}>
@@ -166,28 +168,20 @@
     </Alert>
   {/if}
 
-  {#if passkeysQuery.isLoading}
-    <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
-  {:else if passkeysQuery.isLoadingError}
-    <ErrorState message="Couldn’t load passkeys." onRetry={() => void passkeysQuery.refetch()} />
-  {:else if (passkeysQuery.data ?? []).length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>No passkeys yet</p>
-  {:else}
-    <ul class={SETTINGS_LIST_CLASS}>
-      {#each passkeysQuery.data ?? [] as passkey (passkey.id)}
-        <AccessRow
-          name={passkey.name}
-          summary={passkey.last_used_at
-            ? `last used ${formatShortDate(passkey.last_used_at)}`
-            : "never used"}
-          details={[{ label: "added", value: formatShortDate(passkey.created_at) }]}
-          removeText="delete passkey"
-          onRemove={() => askToDelete(passkey)}
-        />
-      {/each}
-    </ul>
-  {/if}
-</SettingsSection>
+  {#snippet rows(passkeys)}
+    {#each passkeys as passkey (passkey.id)}
+      <AccessRow
+        name={passkey.name}
+        summary={passkey.last_used_at
+          ? `last used ${formatShortDate(passkey.last_used_at)}`
+          : "never used"}
+        details={[{ label: "added", value: formatShortDate(passkey.created_at) }]}
+        removeText="delete passkey"
+        onRemove={() => askToDelete(passkey)}
+      />
+    {/each}
+  {/snippet}
+</AccessList>
 
 <AlertDialog.Root bind:open={deleteOpen}>
   <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>

@@ -91,18 +91,19 @@
     () => routeJobId,
     () => jobVaultId,
   );
-  const firstErrored = $derived(progress.track.find((stage) => stage.status === "failed"));
+  const job = $derived(progress.snapshot);
+  const firstErrored = $derived(job?.track.find((stage) => stage.status === "failed"));
   const runError = $derived(progress.overallError ?? resolveError);
-  const retryUrl = $derived(
-    progress.trigger === "url" && progress.backendPhase === "source_ingest",
-  );
+  const retryUrl = $derived(job?.trigger === "url" && job.phase === "source_ingest");
   const retryLabel = $derived.by(() => {
     if (progress.overallCancelled) return "Run again";
     if (retryUrl) return "Retry URL";
     return firstErrored?.key === "upload" ? "Compile saved files" : "Run again";
   });
   const stopped = $derived(Boolean(runError) || progress.overallCancelled);
-  const isRunning = $derived(!progress.overallDone && !stopped);
+  const uploading = $derived(
+    fileBatch?.status === "uploading" && !progress.overallDone && !stopped,
+  );
   const missing = $derived(fileBatch ? missingUploadFiles(fileBatch) : []);
   const missingHashes = $derived(new Set(missing.map((file) => file.hash)));
   const retryFiles = $derived(upload.files.filter((file) => missingHashes.has(file.hash)));
@@ -178,7 +179,7 @@
   }
 
   function uploadFiles(files: readonly HashedFile[]) {
-    if (!canManage || !fileBatch || !isRunning || upload.running) return;
+    if (!canManage || !fileBatch || !uploading || upload.running) return;
     actionError = null;
     sendUpload.advance(fileBatch, files);
   }
@@ -252,7 +253,7 @@
     >
       <ArrowLeft size={14} />
     </Button>
-    {#if (progress.running || fileBatch?.status === "uploading") && isRunning && canManage}
+    {#if canManage && !resolveError && (progress.running || uploading)}
       <Button
         variant="ghost"
         size="xs"
@@ -326,9 +327,9 @@
             )}
           {/if}
         </div>
-      {:else if routeJobId && !draft && !fileBatch && isRunning && !progress.running && !progress.streamError}
+      {:else if routeJobId && !draft && !uploading && !job && !resolveError && !progress.streamError}
         <LoadingState label="Opening run…" />
-      {:else if draft || (fileBatch?.status === "uploading" && isRunning)}
+      {:else if draft || uploading}
         {#if uploadStatus}
           <p role="status" class="mb-6 font-serif text-[length:var(--text-body)] text-warm-dim">
             {uploadStatus}
@@ -442,7 +443,7 @@
             {@render stoppedActions()}
           {:else}
             <RunOutcome
-              outcome={progress.outcome}
+              outcome={job?.outcome ?? null}
               vaultId={jobVaultId}
               onOpen={openOutcomeArticle}
               stopped={runError
@@ -468,7 +469,11 @@
         </div>
       {:else if progress.overallDone}
         <div class="motion-safe:animate-[slide-up_0.3s_ease-out]">
-          <RunOutcome outcome={progress.outcome} vaultId={jobVaultId} onOpen={openOutcomeArticle} />
+          <RunOutcome
+            outcome={job?.outcome ?? null}
+            vaultId={jobVaultId}
+            onOpen={openOutcomeArticle}
+          />
           <Button
             variant="outline"
             size="sm"
@@ -480,13 +485,13 @@
         </div>
       {/if}
 
-      {#if progress.track.length > 0}
+      {#if job && job.track.length > 0}
         <RunProgress
-          track={progress.track}
-          running={progress.running && fileBatch?.status !== "uploading"}
-          startedAt={progress.startedAt}
-          completedAt={progress.overallDone ? progress.completedAt : null}
-          waitingUntil={progress.waitingUntil}
+          track={job.track}
+          running={progress.running && !uploading}
+          startedAt={job.created_at}
+          completedAt={progress.overallDone ? job.completed_at : null}
+          waitingUntil={job.waiting_until ?? null}
         />
       {/if}
     </main>

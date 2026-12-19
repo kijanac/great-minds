@@ -33,13 +33,9 @@ async function allMembers<T>(
   }
 }
 
-export function fetchVaults(signal?: AbortSignal) {
-  return run(
-    allVaults(api).pipe(
-      Effect.map(({ items, roles }) => items.map((vault) => ({ ...vault, role: roles[vault.id] }))),
-    ),
-    { signal },
-  );
+export async function fetchVaults(signal?: AbortSignal) {
+  const { items, roles } = await run(allVaults(api), { signal });
+  return items.map((vault) => ({ ...vault, role: roles[vault.id] }));
 }
 
 export function createVault(input: CreateVaultInput): Promise<VaultOverview> {

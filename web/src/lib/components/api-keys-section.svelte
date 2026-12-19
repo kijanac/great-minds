@@ -10,9 +10,8 @@
 
   import { api, run } from "#lib/api/app.ts";
   import AccessRow from "#lib/components/access-row.svelte";
-  import SettingsSection from "#lib/components/settings-section.svelte";
+  import AccessList from "#lib/components/access-list.svelte";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
-  import { ErrorState } from "#lib/components/ui/feedback/index.ts";
   import { Button } from "#lib/components/ui/button/index.ts";
   import * as Collapsible from "#lib/components/ui/collapsible/index.ts";
   import { Input } from "#lib/components/ui/input/index.ts";
@@ -22,8 +21,6 @@
     DIALOG_DESCRIPTION_CLASS,
     POPOVER_SURFACE_CLASS,
     SETTINGS_ACTION_CLASS,
-    SETTINGS_EMPTY_CLASS,
-    SETTINGS_LIST_CLASS,
   } from "#lib/control-styles.ts";
   import { useVaults } from "#lib/hooks/use-vault.svelte.ts";
   import { accessText, formatShortDate } from "#lib/utils.ts";
@@ -92,9 +89,6 @@
     selected = null;
   }
 
-  const keys = $derived(keysQuery.data ?? []);
-  const active = $derived(keys.filter((key) => !key.revoked));
-  const revoked = $derived(keys.filter((key) => key.revoked));
   const vaultName = $derived(new Map((vaults.data ?? []).map((vault) => [vault.id, vault.name])));
   const canCreate = $derived(label.trim().length > 0 && (allVaults || chosen.length > 0));
 
@@ -153,7 +147,12 @@
     "mt-4 mb-1.5 block font-mono text-[length:var(--text-chrome)] tracking-[0.06em] text-warm-ghost";
 </script>
 
-<SettingsSection title="API keys" loading={keysQuery.isLoading}>
+<AccessList
+  title="API keys"
+  query={keysQuery}
+  failure="Couldn’t load API keys."
+  empty="No API keys yet"
+>
   {#snippet action()}
     {#if !creating && !create.data}
       <Button variant="ghost" onclick={startCreating} class={SETTINGS_ACTION_CLASS}>
@@ -295,25 +294,19 @@
     </form>
   {/if}
 
-  {#if keysQuery.isLoading && keys.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>Loading…</p>
-  {:else if keysQuery.isLoadingError}
-    <ErrorState message="Couldn’t load API keys." onRetry={() => void keysQuery.refetch()} />
-  {:else if keys.length === 0}
-    <p class={SETTINGS_EMPTY_CLASS}>No API keys yet</p>
-  {:else}
-    <ul class={SETTINGS_LIST_CLASS}>
-      {#each active as key (key.id)}
-        <AccessRow
-          name={key.label}
-          summary={summaryOf(key)}
-          details={detailsOf(key)}
-          removeText="revoke key"
-          onRemove={() => askToRevoke(key)}
-        />
-      {/each}
-    </ul>
-
+  {#snippet rows(keys)}
+    {#each keys.filter((key) => !key.revoked) as key (key.id)}
+      <AccessRow
+        name={key.label}
+        summary={summaryOf(key)}
+        details={detailsOf(key)}
+        removeText="revoke key"
+        onRemove={() => askToRevoke(key)}
+      />
+    {/each}
+  {/snippet}
+  {#snippet footer(keys)}
+    {@const revoked = keys.filter((key) => key.revoked)}
     {#if revoked.length > 0}
       <Collapsible.Root bind:open={revokedOpen} class="mt-3">
         <Collapsible.Trigger
@@ -344,8 +337,8 @@
         </Collapsible.Content>
       </Collapsible.Root>
     {/if}
-  {/if}
-</SettingsSection>
+  {/snippet}
+</AccessList>
 
 <AlertDialog.Root bind:open={confirmOpen}>
   <AlertDialog.Content class={POPOVER_SURFACE_CLASS}>

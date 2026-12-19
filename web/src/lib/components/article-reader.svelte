@@ -89,7 +89,7 @@
       ? resolvedPath.slice("wiki/".length, -".md".length)
       : null,
   );
-  const role = $derived(vaults.data?.find((vault) => vault.id === readerVault)?.role);
+  const role = $derived(wikiSlug && vaults.data?.find((vault) => vault.id === readerVault)?.role);
   const suggestionMode = $derived<UserSuggestionResult["mode"] | null>(
     role === "owner" ? "ingested" : role === "editor" ? "proposed" : null,
   );

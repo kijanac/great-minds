@@ -1,52 +1,54 @@
 <script lang="ts">
-  import type { Uuid } from "@great-minds/domain";
-
   import ArticleRow from "#lib/components/article-row.svelte";
   import SourceRow from "#lib/components/source-row.svelte";
   import { Button } from "#lib/components/ui/button/index.ts";
   import { LoadingState, ErrorState } from "#lib/components/ui/feedback/index.ts";
-  import type { ArticleLink } from "#lib/hooks/use-document.svelte.ts";
   import {
     LIBRARY_ALL,
     LIBRARY_ARTICLES,
-    LIBRARY_SOURCES,
     type LibraryView,
   } from "#lib/hooks/use-library.svelte.ts";
-  import type { SourceDocumentSummary } from "#lib/types.ts";
 
-  let {
-    library,
-    articleLink,
-    onOpenSource,
-    onDeleteSource,
-    onRequestDeletion,
-  }: {
-    library: LibraryView;
-    articleLink: ArticleLink;
-    onOpenSource: (source: SourceDocumentSummary) => void;
-    onDeleteSource: (sourceId: Uuid) => Promise<boolean>;
-    onRequestDeletion: (sourceId: Uuid) => Promise<boolean>;
-  } = $props();
+  let { library }: { library: LibraryView } = $props();
+  const { articleLink, activeType, articles, sources } = $derived(library);
+  const all = $derived(activeType === LIBRARY_ALL);
 
   // The synthesis pin is a presentation-layer match on the active tag; it is
   // rendered as its own first row and excluded from the ordinary lists so it
   // never appears twice.
-  const pin = $derived(library.pinArticle);
+  const tag = $derived(library.activeTag.toLowerCase());
+  const pin = $derived(
+    tag
+      ? library.articleItems.find(
+          (article) => article.title.toLowerCase() === tag || article.slug.toLowerCase() === tag,
+        )
+      : undefined,
+  );
   const failed = $derived(
-    [
-      ...(library.activeType === LIBRARY_SOURCES ? [] : [library.articles]),
-      ...(library.activeType === LIBRARY_ARTICLES ? [] : [library.sources]),
-    ].filter((query) => query.isLoadingError),
+    [articles, sources].filter((query) => query.isEnabled && query.isLoadingError),
   );
-  const empty = $derived(
-    library.articleItems.length === 0 && library.sourceItems.length === 0 && !pin,
-  );
+  const empty = $derived(library.articleItems.length === 0 && library.sourceItems.length === 0);
   const articleItems = $derived(
     pin
       ? library.articleItems.filter((article) => article.file_path !== pin.file_path)
       : library.articleItems,
   );
 </script>
+
+{#snippet more(query: LibraryView["articles"] | LibraryView["sources"], label: string)}
+  {#if query.hasNextPage}
+    <div class={activeType === LIBRARY_ARTICLES ? "mt-6 text-center" : "mt-4 text-center"}>
+      <Button
+        variant="ghost"
+        onclick={() => void query.fetchNextPage()}
+        disabled={query.isFetchingNextPage}
+        class="h-auto px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-gold-muted hover:bg-transparent hover:text-gold"
+      >
+        {query.isFetchingNextPage ? "loading…" : all ? `load more ${label}` : "load more"}
+      </Button>
+    </div>
+  {/if}
+{/snippet}
 
 {#if pin}
   <section class="mb-10">
@@ -89,7 +91,7 @@
     }}
   />
 {/if}
-{#if library.loading && empty}
+{#if (articles.isLoading || sources.isLoading) && empty}
   <LoadingState inline label="Searching the library…" />
 {:else if empty && failed.length === 0}
   <div class="pt-8 text-center">
@@ -107,36 +109,27 @@
     {/if}
   </div>
 {:else}
-  {#if library.activeType === LIBRARY_ALL && articleItems.length > 0}
-    <section class="mb-10">
-      <h2
-        class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
-      >
-        articles
-      </h2>
+  {#if (all || activeType === LIBRARY_ARTICLES) && articleItems.length > 0}
+    <section class:mb-10={all}>
+      {#if all}
+        <h2
+          class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
+        >
+          articles
+        </h2>
+      {/if}
       <div class="space-y-1">
         {#each articleItems as article (article.file_path)}
           <ArticleRow {article} {articleLink} />
         {/each}
       </div>
-      {#if library.articles.hasNextPage}
-        <div class="mt-4 text-center">
-          <Button
-            variant="ghost"
-            onclick={() => void library.articles.fetchNextPage()}
-            disabled={library.articles.isFetchingNextPage}
-            class="h-auto px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-gold-muted hover:bg-transparent hover:text-gold"
-          >
-            {library.articles.isFetchingNextPage ? "loading…" : "load more articles"}
-          </Button>
-        </div>
-      {/if}
+      {@render more(articles, "articles")}
     </section>
   {/if}
 
-  {#if library.activeType !== LIBRARY_ARTICLES && library.sourceItems.length > 0}
+  {#if activeType !== LIBRARY_ARTICLES && library.sourceItems.length > 0}
     <section class="mb-10">
-      {#if library.activeType === LIBRARY_ALL}
+      {#if all}
         <h2
           class="mb-3 font-mono text-[length:var(--text-chrome)] tracking-[0.14em] text-gold-muted uppercase"
         >
@@ -147,50 +140,15 @@
         {#each library.sourceItems as source (source.id)}
           <SourceRow
             {source}
-            role={library.role}
+            role={library.vault?.role ?? null}
             busy={library.actionId === source.id}
-            onOpen={() => onOpenSource(source)}
-            {onDeleteSource}
-            {onRequestDeletion}
+            onOpen={() => library.openSource(source.id)}
+            onDeleteSource={library.deleteSource}
+            onRequestDeletion={library.requestDeletion}
           />
         {/each}
       </div>
-      {#if library.sources.hasNextPage}
-        <div class="mt-4 text-center">
-          <Button
-            variant="ghost"
-            onclick={() => void library.sources.fetchNextPage()}
-            disabled={library.sources.isFetchingNextPage}
-            class="h-auto px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-gold-muted hover:bg-transparent hover:text-gold"
-          >
-            {library.sources.isFetchingNextPage
-              ? "loading…"
-              : library.activeType === LIBRARY_ALL
-                ? "load more sources"
-                : "load more"}
-          </Button>
-        </div>
-      {/if}
+      {@render more(sources, "sources")}
     </section>
-  {/if}
-
-  {#if library.activeType === LIBRARY_ARTICLES && articleItems.length > 0}
-    <div class="space-y-1">
-      {#each articleItems as article (article.file_path)}
-        <ArticleRow {article} {articleLink} />
-      {/each}
-    </div>
-    {#if library.articles.hasNextPage}
-      <div class="mt-6 text-center">
-        <Button
-          variant="ghost"
-          onclick={() => void library.articles.fetchNextPage()}
-          disabled={library.articles.isFetchingNextPage}
-          class="h-auto px-3 py-1.5 font-mono text-[length:var(--text-chrome)] tracking-[0.1em] text-gold-muted hover:bg-transparent hover:text-gold"
-        >
-          {library.articles.isFetchingNextPage ? "loading…" : "load more"}
-        </Button>
-      </div>
-    {/if}
   {/if}
 {/if}

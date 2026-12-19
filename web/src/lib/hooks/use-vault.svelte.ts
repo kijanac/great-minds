@@ -1,13 +1,7 @@
 import type { Uuid } from "@great-minds/domain";
-import { createMutation, createQuery, skipToken, useQueryClient } from "@tanstack/svelte-query";
+import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
 
-import {
-  createVault,
-  fetchVaults,
-  getVaultDetail,
-  renameVault,
-  type CreateVaultInput,
-} from "#lib/api/vaults.ts";
+import { createVault, fetchVaults, renameVault, type CreateVaultInput } from "#lib/api/vaults.ts";
 import { auth } from "#lib/auth.svelte.ts";
 import { getVaultId, storeVaultId } from "#lib/vault-selection.ts";
 import { windowSync } from "#lib/window-sync.ts";
@@ -28,16 +22,6 @@ export function useVaults() {
     queryFn: ({ signal }) => fetchVaults(signal),
     enabled: auth.isAuthenticated,
   }));
-}
-
-export function useVaultDetail(vaultId: () => Uuid | null) {
-  return createQuery(() => {
-    const id = vaultId();
-    return {
-      queryKey: ["vault", id, "detail"],
-      queryFn: id !== null ? () => getVaultDetail(id) : skipToken,
-    };
-  });
 }
 
 export function useCreateVault() {

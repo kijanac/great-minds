@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto, snapshot } from "$app/navigation";
+  import { snapshot } from "$app/navigation";
   import type { Uuid } from "@great-minds/domain";
   import { untrack } from "svelte";
 
@@ -7,17 +7,10 @@
   import LibraryContent from "#lib/components/library-content.svelte";
   import PageHeader from "#lib/components/page-header.svelte";
   import { Opening } from "#lib/components/ui/feedback/index.ts";
-  import { useArticleLinksForReader } from "#lib/hooks/use-document.svelte.ts";
   import { useLibrary } from "#lib/hooks/use-library.svelte.ts";
-  import { useActiveJobs } from "#lib/hooks/use-active-job.svelte.ts";
-  import { useMe } from "#lib/hooks/use-me.svelte.ts";
-  import type { SourceDocumentSummary } from "#lib/types.ts";
-  import { vaultHref } from "#lib/vault-selection.ts";
 
   let { vaultId }: { vaultId: Uuid } = $props();
   const vault = untrack(() => vaultId);
-  const activeJobs = useActiveJobs(() => vault);
-  const me = useMe();
   const library = useLibrary(vault);
   const currentVault = $derived(library.vault);
   let scroller = $state<HTMLDivElement>();
@@ -39,34 +32,24 @@
     updatedSinceVisit = seen > 0 && updated.getTime() > seen;
     localStorage.setItem(key, String(updated.getTime()));
   });
-
-  const actions = {
-    chooseType: library.chooseType,
-    showAll: library.showAll,
-    articleLink: useArticleLinksForReader(vault, null).link,
-    openSource: (source: SourceDocumentSummary) =>
-      void goto(vaultHref(`/source/${source.id}`, vault)),
-    deleteSource: library.deleteSource,
-    requestDeletion: library.requestDeletion,
-  };
 </script>
 
-{#if !currentVault || (!scroller && ((library.showContents && library.contents.isPending) || (library.canUpdate && activeJobs.query.isLoading)))}
+{#if !currentVault || (!scroller && library.opening)}
   <Opening />
 {:else}
   <div class="flex h-dvh flex-col overflow-hidden">
     <PageHeader />
 
     <div bind:this={scroller} class="min-h-0 flex-1 overflow-y-scroll">
-      <LibraryContent {library} {actions} {updatedSinceVisit} vaultName={currentVault.name}>
+      <LibraryContent {library} {updatedSinceVisit}>
         {#snippet feed()}
-          {#if library.canUpdate}
+          {#if currentVault.role === "owner"}
             <div class="mt-[26px] flex flex-col items-center">
               <IngestionFlow
-                pipelineHref={activeJobs.href}
+                pipelineHref={library.pipelineHref}
                 vaultId={vault}
                 vaultName={currentVault.name}
-                locked={!me.canUseModels}
+                locked={library.locked}
               />
             </div>
           {/if}
