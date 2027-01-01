@@ -18,9 +18,11 @@ confirmModulesPurge: false
 # so pulled / hijacked packages have time to be caught and yanked.
 minimumReleaseAge: 4320
 
-# Security floors for transitive dependencies whose parents' ranges allow the fix but
-# whose lockfile entries were stuck below it. Scoped to the current major. Remove an entry
-# once its parent's own range requires the fixed version.
+# Remove each security floor once its parent requires the fixed version.
 overrides:
   "@xmldom/xmldom@^0.9": "^0.9.12"
   "@tailwindcss/node>source-map-js@^1": "^1.3.0"
+  "linkedom@0.18.13>htmlparser2": "12.0.0"
+  "domutils@^4": "^4.1.2"
+  "ws@^8": "^8.23.4"
+  "oidc-provider>koa@^3": "^3.3.1"
