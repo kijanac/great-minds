@@ -587,15 +587,14 @@ describe("research tools in a reply", () => {
         { headers: authHeaders(currentState().token) },
       );
       expect(response.status).toBe(200);
-      const hits: { readonly path: string }[] = await response.json();
-      return hits.map((hit) => hit.path);
+      return response.json();
     };
 
-    expect(await found("self-determination")).toEqual(["raw/texts/nations.md"]);
-    expect(await found("Ленин!")).toEqual(["raw/texts/lenin.md"]);
-    expect(await found("café, naïve")).toEqual(["raw/texts/cafe.md"]);
-    expect(await found("self-determination", "raw/texts/nations.md")).toEqual([
-      "raw/texts/nations.md",
+    expect(await found("self-determination")).toMatchObject([{ path: "raw/texts/nations.md" }]);
+    expect(await found("Ленин!")).toMatchObject([{ path: "raw/texts/lenin.md" }]);
+    expect(await found("café, naïve")).toMatchObject([{ path: "raw/texts/cafe.md" }]);
+    expect(await found("self-determination", "raw/texts/nations.md")).toMatchObject([
+      { path: "raw/texts/nations.md" },
     ]);
     expect(await found("self-determination", "raw/texts/missing.md")).toEqual([]);
   });
