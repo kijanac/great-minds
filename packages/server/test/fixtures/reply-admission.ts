@@ -69,13 +69,7 @@ const setup = Effect.gen(function* () {
         }),
       );
     }),
-    () =>
-      db.transaction((tx) =>
-        Effect.gen(function* () {
-          for (const id of [userId, memberId, outsiderId])
-            yield* tx.delete(users).where(eq(users.id, id));
-        }),
-      ),
+    () => files.reset,
   );
   const coordinator = (
     options: { db?: DatabaseHandle; histories?: HistoryStoreShape; configured?: boolean } = {},
