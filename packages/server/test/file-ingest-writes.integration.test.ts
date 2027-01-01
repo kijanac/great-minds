@@ -128,7 +128,7 @@ describe("file ingest writes", () => {
         name: "html-upload.html",
         type: "text/html",
         bytes: encoder.encode(
-          "<html><head><title>HTML Upload</title></head><body><main><h1>HTML Upload</h1><p>Converted upload paragraph.</p></main></body></html>",
+          "<title>HTML Upload</title><p>Converted upload paragraph.</p><p>Second paragraph.</p>",
         ),
       },
     ].map((input) => ({ ...input, hash: rawFileHash(input.bytes) }));
@@ -248,7 +248,7 @@ describe("file ingest writes", () => {
     expect(await readVaultFile(id.vault, sourcePaths[0]!)).toContain("Alpha upload body. ^p0");
     expect(await readVaultFile(id.vault, sourcePaths[1]!)).toContain("Beta upload body. ^p0");
     expect(await readVaultFile(id.vault, sourcePaths[2]!)).toContain(
-      "# HTML Upload\n\nConverted upload paragraph. ^p0",
+      "# HTML Upload\n\nConverted upload paragraph. ^p0\n\nSecond paragraph. ^p1",
     );
 
     const rows = await runDb(
