@@ -26,7 +26,8 @@ jobs:
           set -eu
           printf -- '- hosts: localhost\n  gather_facts: false\n  roles: [{role: "%s"}]\n' "$PWD/ops/host" > "$RUNNER_TEMP/site.yml"
           pipx run --spec 'ansible-core>=2.16,<2.17' ansible-playbook -i localhost, --syntax-check "$RUNNER_TEMP/site.yml"
-          sh -n ops/host/files/great-minds-deploy ops/host/files/great-minds-restore-check
+          bash -n ops/host/files/great-minds-deploy
+          sh -n ops/host/files/great-minds-restore-check
       - name: Publish it for the VM
         env:
           # A key on great-minds-host-role-publish (infra/host-role.tf).

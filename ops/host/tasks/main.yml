@@ -63,7 +63,6 @@
     mode: "0644"
   loop:
     - great-minds-deploy.service
-    - great-minds-deploy.timer
     - great-minds-restore-check.service
     - great-minds-restore-check.timer
   register: job_units
@@ -81,21 +80,22 @@
 - name: Apply unit changes now
   ansible.builtin.meta: flush_handlers
 
-- name: A changed timer takes its new schedule
+- name: Schedule approved releases
+  ansible.builtin.include_role:
+    name: base
+    tasks_from: release
+  vars:
+    release_unit: great-minds-deploy
+
+- name: Enable the restore check and apply any new schedule
   ansible.builtin.systemd_service:
     name: "{{ item.item }}"
-    state: restarted
+    enabled: true
+    state: "{{ 'restarted' if item.changed else 'started' }}"
   loop: "{{ job_units.results }}"
   loop_control:
     label: "{{ item.item }}"
-  when: item.changed and item.item.endswith('.timer')
-
-- name: The scheduled jobs run
-  ansible.builtin.systemd_service:
-    name: "{{ item }}"
-    enabled: true
-    state: started
-  loop: [great-minds-deploy.timer, great-minds-restore-check.timer]
+  when: item.item.endswith('.timer')
 
 - name: Litestream runs once there is a vault file and a key
   ansible.builtin.systemd_service:
