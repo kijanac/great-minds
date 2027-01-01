@@ -77,6 +77,9 @@ ci: lint-web format-web types-web test-web build-web lint-packages format-packag
 # Run full CI checks, including hermetic TypeScript package integration
 ci-full: ci test-packages
 
+alias fast := ci
+alias check := ci-full
+
 # Pre-push review: full CI gate
 review: ci-full
     @echo ""
