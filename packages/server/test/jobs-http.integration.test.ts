@@ -335,7 +335,7 @@ describe("compile and job HTTP routes", () => {
       body: JSON.stringify({ job_id: ids.secondRun }),
     });
     expect(second.status).toBe(202);
-    expect((await second.json()).id).toBe(ids.run);
+    expect(await second.json()).toMatchObject({ id: ids.run });
 
     const stored = await run(
       Effect.gen(function* () {
@@ -356,7 +356,7 @@ describe("compile and job HTTP routes", () => {
     expect(await list.json()).toMatchObject({ items: [{ id: ids.run }], pagination: { total: 1 } });
     const get = await request(`/v1/vaults/${ids.vault}/jobs/${ids.run}`, current().aliceToken);
     expect(get.status).toBe(200);
-    expect((await get.json()).id).toBe(ids.run);
+    expect(await get.json()).toMatchObject({ id: ids.run });
     const invalid = await request(
       `/v1/vaults/${ids.vault}/jobs?status=unknown`,
       current().aliceToken,

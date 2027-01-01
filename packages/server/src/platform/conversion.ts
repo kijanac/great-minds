@@ -21,9 +21,13 @@ export type ExtractedArticle = {
 };
 
 export const htmlToMarkdown = async (html: string, url: string): Promise<ExtractedArticle> => {
-  const [{ JSDOM }, { Defuddle }] = await Promise.all([import("jsdom"), import("defuddle/node")]);
-  const dom = new JSDOM(html, { url });
-  const article = await Defuddle(dom, url, { markdown: true });
+  const [{ parse, serialize }, { parseHTML }, { Defuddle }] = await Promise.all([
+    import("parse5"),
+    import("linkedom"),
+    import("defuddle/node"),
+  ]);
+  const { document } = parseHTML(serialize(parse(html, { scriptingEnabled: false })));
+  const article = await Defuddle(document, url, { markdown: true });
   const title = nullableString(article.title);
   return {
     title,
