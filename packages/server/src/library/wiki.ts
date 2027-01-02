@@ -6,7 +6,7 @@ import {
   type WikiContents,
   type WikiListQuery,
 } from "@great-minds/domain";
-import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
 import { pageEnvelope, oneTotal } from "../platform/pagination.ts";
@@ -76,10 +76,7 @@ export const listArticlePage = (
   Effect.gen(function* () {
     const where = and(...conditions);
     const countRows = yield* db.query((d) =>
-      d
-        .select({ total: sql<number>`count(*)` })
-        .from(wikiArticles)
-        .where(where),
+      d.select({ total: count() }).from(wikiArticles).where(where),
     );
     const rows = yield* db.query((d) =>
       d

@@ -12,7 +12,7 @@ import {
   type Uuid,
   type Validation,
 } from "@great-minds/domain";
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, type SQL } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 
 import { sourceSummary } from "./document-metadata.ts";
@@ -73,12 +73,9 @@ export const SourcesServiceLive = Layer.effect(
       listSources: ({ vaultId }, query) =>
         Effect.gen(function* () {
           const where = and(...sourceConditions(query));
-          const countRows = yield* vaultFiles.vault(vaultId).query((d) =>
-            d
-              .select({ total: sql<number>`count(*)` })
-              .from(sourceDocuments)
-              .where(where),
-          );
+          const countRows = yield* vaultFiles
+            .vault(vaultId)
+            .query((d) => d.select({ total: count() }).from(sourceDocuments).where(where));
           const rows = yield* vaultFiles
             .vault(vaultId)
             .query((d) =>
