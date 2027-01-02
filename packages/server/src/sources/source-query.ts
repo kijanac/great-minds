@@ -1,13 +1,13 @@
 import { sourceDocuments, type VaultDatabase } from "@great-minds/database";
 import { BadRequest, type SourceQuery } from "@great-minds/domain";
-import { and, asc, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, count, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { Effect } from "effect";
 
 import type { VaultConfigFile } from "../vaults/vault-config.ts";
 
 export const countSources = (db: VaultDatabase) =>
   db
-    .query((d) => d.select({ total: sql<number>`count(*)` }).from(sourceDocuments))
+    .query((d) => d.select({ total: count() }).from(sourceDocuments))
     .pipe(Effect.map((rows) => rows[0]?.total ?? 0));
 
 const tagKey = (tag: string) => {
@@ -108,10 +108,7 @@ export const querySourceRows = (
     const limit = query.limit ?? defaultLimit;
     const offset = query.offset ?? 0;
     const [counted] = yield* db.query((d) =>
-      d
-        .select({ total: sql<number>`count(*)` })
-        .from(sourceDocuments)
-        .where(where),
+      d.select({ total: count() }).from(sourceDocuments).where(where),
     );
     const rows = yield* db.query((d) =>
       d
